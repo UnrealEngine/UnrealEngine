@@ -6,6 +6,7 @@
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/MemberOrigin.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
@@ -339,7 +340,7 @@ const CFunction* CSemanticProgram::GetAwaitableFunction() const
     return _awaitableFunction.Get();
 }
 
-const CInterface* CSemanticProgram::GetAwaitableInterface() const
+const CClass* CSemanticProgram::GetAwaitableInterface() const
 {
     const CFunction* AwaitableFunction = GetAwaitableFunction();
     if (!AwaitableFunction)
@@ -348,15 +349,15 @@ const CInterface* CSemanticProgram::GetAwaitableInterface() const
     }
     const CTypeBase& ReturnType = AwaitableFunction->_Signature.GetFunctionType()->GetReturnType();
     const CTypeType& ReturnTypeType = ReturnType.GetNormalType().AsChecked<CTypeType>();
-    return &ReturnTypeType.PositiveType()->GetNormalType().AsChecked<CInterface>();
+    return &ReturnTypeType.PositiveType()->GetNormalType().AsChecked<CClass>();
 }
 
-const CClassDefinition* CSemanticProgram::GetLeaderboardClassDefinition() const
+const CClass* CSemanticProgram::GetLeaderboardClassDefinition() const
 {
     return _leaderboardClassDefinition.Get();
 }
 
-const CClassDefinition* CSemanticProgram::GetEntitlementClassDefinition() const
+const CClass* CSemanticProgram::GetEntitlementClassDefinition() const
 {
     return _entitlementClassDefinition.Get();
 }
@@ -592,9 +593,10 @@ const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
 
 const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max)
 {
-    const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.Find(CIntType::Key{ Min, Max });
-
-    if (PreexistingConstrainedInt) { return *PreexistingConstrainedInt; }
+    if (const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.Find(CIntType::Key{ Min, Max }))
+    {
+        return *PreexistingConstrainedInt;
+    }
 
     const int32_t TypeIndex = _ConstrainedIntTypes.AddNew(*this, Min, Max);
     return *_ConstrainedIntTypes[TypeIndex];
@@ -602,11 +604,12 @@ const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeIn
 
 const CFloatType& CSemanticProgram::GetOrCreateConstrainedFloatType(double Min, double Max)
 {
-    const int64_t MinRanking = CMath::FloatRanking(Min);
-    const int64_t MaxRanking = CMath::FloatRanking(Max);
-    const CFloatType* PreexistingType = _ConstrainedFloatTypes.Find(CFloatType::Key{ MinRanking, MaxRanking });
-
-    if (PreexistingType) { return *PreexistingType; }
+    int64_t MinRanking = CMath::FloatRanking(Min);
+    int64_t MaxRanking = CMath::FloatRanking(Max);
+    if (const CFloatType* PreexistingType = _ConstrainedFloatTypes.Find(CFloatType::Key{ MinRanking, MaxRanking }))
+    {
+        return *PreexistingType;
+    }
 
     const int32_t TypeIndex = _ConstrainedFloatTypes.AddNew(*this, Min, Max, MinRanking, MaxRanking);
     return *_ConstrainedFloatTypes[TypeIndex];
@@ -635,12 +638,6 @@ CInstantiatedClass& CSemanticProgram::CreateInstantiatedClass(const CClass& Clas
 {
     int32_t I = _InstantiatedClasses.AddNew(*this, Class, Polarity, Move(Arguments));
     return *_InstantiatedClasses[I];
-}
-
-CInstantiatedInterface& CSemanticProgram::CreateInstantiatedInterface(const CInterface& Interface, ETypePolarity Polarity, TArray<STypeVariableSubstitution> Arguments)
-{
-    int32_t I = _InstantiatedInterfaces.AddNew(*this, Interface, Polarity, Move(Arguments));
-    return *_InstantiatedInterfaces[I];
 }
 
 CSemanticProgram::SExplicitTypeParam CSemanticProgram::CreateExplicitTypeParam(
@@ -797,12 +794,12 @@ void CSemanticProgram::PopulateCoreAPI()
     // TODO-Verse: Consider - C# attributes have `Attribute` suffix though allow just the root. So `nativeAttribute` class would allow `[native]`.
     // Could use prefix which would ensure starting with capital: `Attr_native`
     
-    auto CreateAttributeClass = [&](CModulePart& ParentScope, const char* Name, CClass* SuperClass = nullptr, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
+    auto CreateAttributeClass = [&](CModulePart& ParentScope, const char* Name, CClass* SuperClass = nullptr, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClass*
     {
-        CClassDefinition* Class = &ParentScope.CreateClass(_Symbols->AddChecked(Name), SuperClass);
+        CClass* Class = &ParentScope.CreateClass(_Symbols->AddChecked(Name), SuperClass);
         Class->_ConstructorEffects = EffectSets::Computes;
-        Class->_bHasCyclesBroken = true;
         Class->SetAccessLevel(AccessLevel);
+        Class->SetInheritanceInitialized();
         return Class;
     };
     _attributeClass  = CreateAttributeClass(VerseModuleBuiltInPart, "attribute", nullptr, SAccessLevel::EKind::EpicInternal);
@@ -833,8 +830,8 @@ void CSemanticProgram::PopulateCoreAPI()
 
         auto AddAttribScopeAttributes = [&](CClass* Class) -> void
         {
-            Class->_Definition->AddAttributeClass(_attributeScopeAttributeClass);
-            Class->_Definition->AddAttributeClass(_attributeScopeAttribute);
+            Class->AddAttributeClass(_attributeScopeAttributeClass);
+            Class->AddAttributeClass(_attributeScopeAttribute);
         };
 
         AddAttribScopeAttributes(_attributeScopeAttribute);
@@ -862,114 +859,114 @@ void CSemanticProgram::PopulateCoreAPI()
     }
     _abstractClass = CreateAttributeClass(VerseModuleBuiltInPart, "abstract", _attributeClass);
     {
-        _abstractClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _abstractClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _abstractClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _abstractClass->AddAttributeClass(_attributeScopeClassMacro);
+        _abstractClass->AddAttributeClass(_attributeScopeClass);
+        _abstractClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _finalClass = CreateAttributeClass(VerseModuleBuiltInPart, "final", _attributeClass);
     {
         // It's a bit of a hack that the classmacro scope needs to be used together with the name scope. This is to deal with the
         // fact that final is otherwise used with names.
-        _finalClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _finalClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _finalClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _finalClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _finalClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _finalClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _finalClass->AddAttributeClass(_attributeScopeFunction);
+        _finalClass->AddAttributeClass(_attributeScopeData);
+        _finalClass->AddAttributeClass(_attributeScopeClass);
+        _finalClass->AddAttributeClass(_attributeScopeClassMacro);
+        _finalClass->AddAttributeClass(_attributeScopeName);
+        _finalClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _concreteClass = CreateAttributeClass(VerseModuleBuiltInPart, "concrete", _attributeClass);
     {
-        _concreteClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _concreteClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _concreteClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _concreteClass->_Definition->AddAttributeClass(_attributeScopeStructMacro);
-        _concreteClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _concreteClass->AddAttributeClass(_attributeScopeClass);
+        _concreteClass->AddAttributeClass(_attributeScopeClassMacro);
+        _concreteClass->AddAttributeClass(_attributeScopeStruct);
+        _concreteClass->AddAttributeClass(_attributeScopeStructMacro);
+        _concreteClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _uniqueClass = CreateAttributeClass(VerseModuleBuiltInPart, "unique", _attributeClass);
     {
-        _uniqueClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _uniqueClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _uniqueClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _uniqueClass->_Definition->AddAttributeClass(_attributeScopeInterfaceMacro);
-        _uniqueClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _uniqueClass->AddAttributeClass(_attributeScopeClass);
+        _uniqueClass->AddAttributeClass(_attributeScopeClassMacro);
+        _uniqueClass->AddAttributeClass(_attributeScopeInterface);
+        _uniqueClass->AddAttributeClass(_attributeScopeInterfaceMacro);
+        _uniqueClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _intrinsicClass = CreateAttributeClass(VerseModuleBuiltInPart, "intrinsic", _attributeClass, SAccessLevel::EKind::Private);
     {
-        _intrinsicClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _intrinsicClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _intrinsicClass->AddAttributeClass(_attributeScopeFunction);
+        _intrinsicClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _nativeClass = CreateAttributeClass(VerseModuleBuiltInPart, "native", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeAttributeClass);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
-        _nativeClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _nativeClass->AddAttributeClass(_attributeScopeClass);
+        _nativeClass->AddAttributeClass(_attributeScopeStruct);
+        _nativeClass->AddAttributeClass(_attributeScopeFunction);
+        _nativeClass->AddAttributeClass(_attributeScopeData);
+        _nativeClass->AddAttributeClass(_attributeScopeEnum);
+        _nativeClass->AddAttributeClass(_attributeScopeEnumerator);
+        _nativeClass->AddAttributeClass(_attributeScopeAttributeClass);
+        _nativeClass->AddAttributeClass(_attributeScopeInterface);
+        _nativeClass->AddAttributeClass(_attributeScopeName);
+        _nativeClass->AddAttributeClass(_attributeScopeTypeDefinition);
+        _nativeClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _nativeCallClass = CreateAttributeClass(VerseModuleBuiltInPart, "native_callable", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _nativeCallClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _nativeCallClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _nativeCallClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _nativeCallClass->AddAttributeClass(_attributeScopeFunction);
+        _nativeCallClass->AddAttributeClass(_attributeScopeName);
+        _nativeCallClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _castableClass = CreateAttributeClass(VerseModuleBuiltInPart, "castable", _attributeClass);
     {
-        _castableClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _castableClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _castableClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _castableClass->_Definition->AddAttributeClass(_attributeScopeInterfaceMacro);
+        _castableClass->AddAttributeClass(_attributeScopeClass);
+        _castableClass->AddAttributeClass(_attributeScopeClassMacro);
+        _castableClass->AddAttributeClass(_attributeScopeInterface);
+        _castableClass->AddAttributeClass(_attributeScopeInterfaceMacro);
     }
     _constructorClass = CreateAttributeClass(VerseModuleBuiltInPart, "constructor", _attributeClass);
     {
-        _constructorClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _constructorClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _constructorClass->_Definition->AddAttributeClass(_attributeScopeIdentifier);
-        _constructorClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _constructorClass->AddAttributeClass(_attributeScopeFunction);
+        _constructorClass->AddAttributeClass(_attributeScopeName);
+        _constructorClass->AddAttributeClass(_attributeScopeIdentifier);
+        _constructorClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _finalSuperBaseClass = CreateAttributeClass(VerseModuleBuiltInPart, "final_super_base", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
         // final_super_base only applies to class and interface declarations
-        _finalSuperBaseClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _finalSuperBaseClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _finalSuperBaseClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _finalSuperBaseClass->_Definition->AddAttributeClass(_attributeScopeInterfaceMacro);
+        _finalSuperBaseClass->AddAttributeClass(_attributeScopeClass);
+        _finalSuperBaseClass->AddAttributeClass(_attributeScopeClassMacro);
+        _finalSuperBaseClass->AddAttributeClass(_attributeScopeInterface);
+        _finalSuperBaseClass->AddAttributeClass(_attributeScopeInterfaceMacro);
     }
     _finalSuperClass = CreateAttributeClass(VerseModuleBuiltInPart, "final_super", _attributeClass);
     {
         // direct only applies to class declarations
-        _finalSuperClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _finalSuperClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
+        _finalSuperClass->AddAttributeClass(_attributeScopeClass);
+        _finalSuperClass->AddAttributeClass(_attributeScopeClassMacro);
     }
     _overrideClass = CreateAttributeClass(VerseModuleBuiltInPart, "override", _attributeClass);
     {
-        _overrideClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _overrideClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _overrideClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _overrideClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _overrideClass->AddAttributeClass(_attributeScopeFunction);
+        _overrideClass->AddAttributeClass(_attributeScopeData);
+        _overrideClass->AddAttributeClass(_attributeScopeName);
+        _overrideClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _openClass = CreateAttributeClass(VerseModuleBuiltInPart, "open", _attributeClass);
     {
-        _openClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _openClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
+        _openClass->AddAttributeClass(_attributeScopeEnum);
+        _openClass->AddAttributeClass(_attributeScopeEnumMacro);
     }
     _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
     {
-        _closedClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _closedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _closedClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
-        _closedClass->_Definition->AddAttributeClass(_attributeScopeEffect);
-        _closedClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _closedClass->AddAttributeClass(_attributeScopeFunction);
+        _closedClass->AddAttributeClass(_attributeScopeEnum);
+        _closedClass->AddAttributeClass(_attributeScopeEnumMacro);
+        _closedClass->AddAttributeClass(_attributeScopeEffect);
+        _closedClass->AddAttributeClass(_attributeScopeSpecifier);
     }
 
-    auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
+    auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClass*
     {
-        CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
+        CClass* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
         Result->AddAttributeClass(_attributeScopeFunction);
         Result->AddAttributeClass(_attributeScopeClass);
         Result->AddAttributeClass(_attributeScopeInterface);
@@ -979,9 +976,9 @@ void CSemanticProgram::PopulateCoreAPI()
         Result->AddAttributeClass(_attributeScopeSpecifier);
         return Result;
     };
-    auto MakeAccessLevelAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
+    auto MakeAccessLevelAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClass*
     {
-        CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
+        CClass* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
         AddStandardAccessLevelAttributes(&Result->GetAttributes());
         return Result;
     };
@@ -1009,50 +1006,50 @@ void CSemanticProgram::PopulateCoreAPI()
         "expose_to_web_data_sync_service_reads",
         _attributeClass,
         SAccessLevel::EKind::EpicInternal);
-    _expose_to_web_data_sync_service_reads->_Definition->AddAttributeClass(_attributeScopeData);
-    _expose_to_web_data_sync_service_reads->_Definition->AddAttributeClass(_attributeScopeAttribute);
+    _expose_to_web_data_sync_service_reads->AddAttributeClass(_attributeScopeData);
+    _expose_to_web_data_sync_service_reads->AddAttributeClass(_attributeScopeAttribute);
 
     _expose_to_web_data_sync_service_writes = CreateAttributeClass(
         VerseModuleBuiltInPart,
         "expose_to_web_data_sync_service_writes",
         _attributeClass,
         SAccessLevel::EKind::EpicInternal);
-    _expose_to_web_data_sync_service_writes->_Definition->AddAttributeClass(_attributeScopeData);
-    _expose_to_web_data_sync_service_writes->_Definition->AddAttributeClass(_attributeScopeAttribute);
+    _expose_to_web_data_sync_service_writes->AddAttributeClass(_attributeScopeData);
+    _expose_to_web_data_sync_service_writes->AddAttributeClass(_attributeScopeAttribute);
 
     PopulateEffectDescriptorTable();
 
     _localizes = CreateAttributeClass(VerseModuleBuiltInPart, "localizes", _attributeClass, SAccessLevel::EKind::Public);
     {
-        _localizes->_Definition->AddAttributeClass(_attributeScopeName);
-        _localizes->_Definition->AddAttributeClass(_attributeScopeData);
-        _localizes->_Definition->AddAttributeClass(_attributeScopeSpecifier);
-        _localizes->_Definition->AddAttributeClass(_attributeScopeFunction);
+        _localizes->AddAttributeClass(_attributeScopeName);
+        _localizes->AddAttributeClass(_attributeScopeData);
+        _localizes->AddAttributeClass(_attributeScopeSpecifier);
+        _localizes->AddAttributeClass(_attributeScopeFunction);
     }
 
     _ignore_unreachable = CreateAttributeClass(VerseModuleBuiltInPart, "ignore_unreachable", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _ignore_unreachable->_Definition->AddAttributeClass(_attributeScopeExpression);
-        _ignore_unreachable->_Definition->AddAttributeClass(_attributeScopeAttribute);
+        _ignore_unreachable->AddAttributeClass(_attributeScopeExpression);
+        _ignore_unreachable->AddAttributeClass(_attributeScopeAttribute);
     }
 
     _availableClass = CreateAttributeClass(NativeModuleBuiltInPart, "available", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
+        _availableClass->AddAttributeClass(_attributeScopeClass);
+        _availableClass->AddAttributeClass(_attributeScopeStruct);
+        _availableClass->AddAttributeClass(_attributeScopeData);
+        _availableClass->AddAttributeClass(_attributeScopeFunction);
+        _availableClass->AddAttributeClass(_attributeScopeEnum);
+        _availableClass->AddAttributeClass(_attributeScopeEnumerator);
+        _availableClass->AddAttributeClass(_attributeScopeInterface);
+        _availableClass->AddAttributeClass(_attributeScopeAttribute);
+        _availableClass->AddAttributeClass(_attributeScopeTypeDefinition);
         // TODO: Modules are unique in that multiple modules with the same name are coalesced (CModulePart),
         // TODO: but the attributes are not combined in a meaningful way. We can't support that until the 
         // TODO: module-parts can retain their own @available versioning.
-        _availableClass->_Definition->AddAttributeClass(_attributeScopeModule);
+        _availableClass->AddAttributeClass(_attributeScopeModule);
 
-        TSPtr<CDataDefinition> availableMinUploadedAtFNVersion = _availableClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._MinUploadedAtFNVersion, _intType);
+        TSPtr<CDataDefinition> availableMinUploadedAtFNVersion = _availableClass->CreateDataDefinition(_IntrinsicSymbols._MinUploadedAtFNVersion, _intType);
         availableMinUploadedAtFNVersion->_NegativeType = _intType;
         availableMinUploadedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
         availableMinUploadedAtFNVersion->SetHasInitializer();
@@ -1060,32 +1057,32 @@ void CSemanticProgram::PopulateCoreAPI()
 
     _experimentalClass = CreateAttributeClass(VerseModuleBuiltInPart, "experimental", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
-        _experimentalClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
+        _experimentalClass->AddAttributeClass(_attributeScopeClass);
+        _experimentalClass->AddAttributeClass(_attributeScopeStruct);
+        _experimentalClass->AddAttributeClass(_attributeScopeData);
+        _experimentalClass->AddAttributeClass(_attributeScopeFunction);
+        _experimentalClass->AddAttributeClass(_attributeScopeEnum);
+        _experimentalClass->AddAttributeClass(_attributeScopeEnumerator);
+        _experimentalClass->AddAttributeClass(_attributeScopeInterface);
+        _experimentalClass->AddAttributeClass(_attributeScopeTypeDefinition);
+        _experimentalClass->AddAttributeClass(_attributeScopeAttribute);
     }
 
     _deprecatedClass = CreateAttributeClass(VerseModuleBuiltInPart, "deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeModule);
+        _deprecatedClass->AddAttributeClass(_attributeScopeClass);
+        _deprecatedClass->AddAttributeClass(_attributeScopeStruct);
+        _deprecatedClass->AddAttributeClass(_attributeScopeData);
+        _deprecatedClass->AddAttributeClass(_attributeScopeFunction);
+        _deprecatedClass->AddAttributeClass(_attributeScopeEnum);
+        _deprecatedClass->AddAttributeClass(_attributeScopeEnumerator);
+        _deprecatedClass->AddAttributeClass(_attributeScopeInterface);
+        _deprecatedClass->AddAttributeClass(_attributeScopeAttribute);
+        _deprecatedClass->AddAttributeClass(_attributeScopeTypeDefinition);
+        _deprecatedClass->AddAttributeClass(_attributeScopeModule);
 
         // Optional Message field — supports `@deprecated{Message := "..."}` syntax. Bare `@deprecated` continues to work.
-        TSPtr<CDataDefinition> deprecatedMessage = _deprecatedClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._Message, _stringAlias->GetType());
+        TSPtr<CDataDefinition> deprecatedMessage = _deprecatedClass->CreateDataDefinition(_IntrinsicSymbols._Message, _stringAlias->GetType());
         deprecatedMessage->_NegativeType = _stringAlias->GetType();
         deprecatedMessage->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
         deprecatedMessage->SetHasInitializer();
@@ -1093,7 +1090,7 @@ void CSemanticProgram::PopulateCoreAPI()
         // Optional DiscontinuedAtFNVersion field — when set, uses from a project at or above this version
         // are upgraded from the warning to a hard compile error. Setting it requires Message to be set,
         // so authors are forced to provide migration guidance alongside the publish-blocking enforcement.
-        TSPtr<CDataDefinition> deprecatedDiscontinuedAtFNVersion = _deprecatedClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._DiscontinuedAtFNVersion, _intType);
+        TSPtr<CDataDefinition> deprecatedDiscontinuedAtFNVersion = _deprecatedClass->CreateDataDefinition(_IntrinsicSymbols._DiscontinuedAtFNVersion, _intType);
         deprecatedDiscontinuedAtFNVersion->_NegativeType = _intType;
         deprecatedDiscontinuedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
         deprecatedDiscontinuedAtFNVersion->SetHasInitializer();
@@ -1101,70 +1098,70 @@ void CSemanticProgram::PopulateCoreAPI()
 
     _persistentClass = CreateAttributeClass(VerseModuleBuiltInPart, "persistent", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _persistentClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _persistentClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _persistentClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _persistentClass->_Definition->AddAttributeClass(_attributeScopeStructMacro);
-        _persistentClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _persistentClass->AddAttributeClass(_attributeScopeClass);
+        _persistentClass->AddAttributeClass(_attributeScopeClassMacro);
+        _persistentClass->AddAttributeClass(_attributeScopeStruct);
+        _persistentClass->AddAttributeClass(_attributeScopeStructMacro);
+        _persistentClass->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     _persistableClass = CreateAttributeClass(VerseModuleBuiltInPart, "persistable", _attributeClass, SAccessLevel::EKind::Public);
     {
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeStructMacro);
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
-        _persistableClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _persistableClass->AddAttributeClass(_attributeScopeClass);
+        _persistableClass->AddAttributeClass(_attributeScopeClassMacro);
+        _persistableClass->AddAttributeClass(_attributeScopeStruct);
+        _persistableClass->AddAttributeClass(_attributeScopeStructMacro);
+        _persistableClass->AddAttributeClass(_attributeScopeEnum);
+        _persistableClass->AddAttributeClass(_attributeScopeEnumMacro);
+        _persistableClass->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     _uhtComparableClass = CreateAttributeClass(VerseModuleBuiltInPart, "uht_comparable", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _uhtComparableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _uhtComparableClass->_Definition->AddAttributeClass(_attributeScopeStructMacro);
+        _uhtComparableClass->AddAttributeClass(_attributeScopeStruct);
+        _uhtComparableClass->AddAttributeClass(_attributeScopeStructMacro);
     }
 
     _moduleScopedVarWeakMapKeyClass = CreateAttributeClass(VerseModuleBuiltInPart, "module_scoped_var_weak_map_key", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _moduleScopedVarWeakMapKeyClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _moduleScopedVarWeakMapKeyClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
-        _moduleScopedVarWeakMapKeyClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _moduleScopedVarWeakMapKeyClass->AddAttributeClass(_attributeScopeClass);
+        _moduleScopedVarWeakMapKeyClass->AddAttributeClass(_attributeScopeClassMacro);
+        _moduleScopedVarWeakMapKeyClass->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     _rtfmAlwaysOpen = CreateAttributeClass(VerseModuleBuiltInPart, "rtfm_always_open", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _rtfmAlwaysOpen->_Definition->AddAttributeClass(_attributeScopeFunction);
+        _rtfmAlwaysOpen->AddAttributeClass(_attributeScopeFunction);
     }
 
     _vmNoEffectToken = CreateAttributeClass(VerseModuleBuiltInPart, "vm_no_effect_token", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _vmNoEffectToken->_Definition->AddAttributeClass(_attributeScopeFunction);
+        _vmNoEffectToken->AddAttributeClass(_attributeScopeFunction);
     }
 
     _getterClass = CreateAttributeClass(VerseModuleBuiltInPart, "getter_attribute", _attributeClass, SAccessLevel::EKind::EpicInternal);
 
     {
-        _getterClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _getterClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _getterClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _getterClass->AddAttributeClass(_attributeScopeData);
+        _getterClass->AddAttributeClass(_attributeScopeName);
+        _getterClass->AddAttributeClass(_attributeScopeSpecifier);
     }
     _setterClass = CreateAttributeClass(VerseModuleBuiltInPart, "setter_attribute", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _setterClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _setterClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _setterClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _setterClass->AddAttributeClass(_attributeScopeData);
+        _setterClass->AddAttributeClass(_attributeScopeName);
+        _setterClass->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     {
-        _predictsClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _predictsClass->_Definition->AddAttributeClass(_attributeScopeName);
-        _predictsClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+        _predictsClass->AddAttributeClass(_attributeScopeData);
+        _predictsClass->AddAttributeClass(_attributeScopeName);
+        _predictsClass->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     _predictsExternClass = CreateAttributeClass(VerseModuleBuiltInPart, "predicts_extern", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
-        _predictsExternClass->_Definition->AddAttributeClass(_attributeScopeData);
+        _predictsExternClass->AddAttributeClass(_attributeScopeData);
     }
 
     // TODO-Verse: Likely future attributes:
@@ -1939,7 +1936,7 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
             if (A.Effects.Num() == B.Effects.Num())
             {
                 // alphabetical sorting is important because this code is indirectly used in mangled symbol generation
-                return A.Class->Definition()->AsNameStringView() < B.Class->Definition()->AsNameStringView();
+                return A.Class->AsNameStringView() < B.Class->AsNameStringView();
             }
             
             return A.Effects.Num() > B.Effects.Num();
@@ -1968,20 +1965,20 @@ void CSemanticProgram::ValidateEffectDescriptorTable(const TMap<const CClass*, S
 
         for (const CClass* TargetClass : SourceDescriptor._MutualExclusions)
         {
-            ULANG_ASSERTF(TargetClass != nullptr, "Null references are not allowed inside the effect descriptor table - mutual exclusion list for `%s`", SourceClass->Definition()->AsNameCString());
-            ULANG_ASSERTF(SourceClass != TargetClass, "Effect classes cannot be mutually exclusive with themselves - `%s`", SourceClass->Definition()->AsNameCString());
+            ULANG_ASSERTF(TargetClass != nullptr, "Null references are not allowed inside the effect descriptor table - mutual exclusion list for `%s`", SourceClass->AsNameCString());
+            ULANG_ASSERTF(SourceClass != TargetClass, "Effect classes cannot be mutually exclusive with themselves - `%s`", SourceClass->AsNameCString());
 
             const SEffectDescriptor* TargetDescriptor = DescriptorTable.Find(TargetClass);
-            ULANG_ASSERTF(TargetDescriptor != nullptr, "All mutually exclusive effect classes must also have a descriptor in the table - `%s` is missing", TargetClass->Definition()->AsNameCString());
-            ULANG_ASSERTF(TargetDescriptor->_MutualExclusions.Contains(SourceClass), "All mutual exclusion relationships must be reciprocated - `%s` lacks `%s`", TargetClass->Definition()->AsNameCString(), SourceClass->Definition()->AsNameCString());
+            ULANG_ASSERTF(TargetDescriptor != nullptr, "All mutually exclusive effect classes must also have a descriptor in the table - `%s` is missing", TargetClass->AsNameCString());
+            ULANG_ASSERTF(TargetDescriptor->_MutualExclusions.Contains(SourceClass), "All mutual exclusion relationships must be reciprocated - `%s` lacks `%s`", TargetClass->AsNameCString(), SourceClass->AsNameCString());
         }
 
-        ULANG_ASSERTF(_AllEffectClasses.Contains(SourceClass), "All effect classes must be in both the descriptor table and the all-effects list", SourceClass->Definition()->AsNameCString());
+        ULANG_ASSERTF(_AllEffectClasses.Contains(SourceClass), "All effect classes must be in both the descriptor table and the all-effects list", SourceClass->AsNameCString());
     }
 
     for (const CClass* EffectClass : _AllEffectClasses)
     {
-        ULANG_ASSERTF(DescriptorTable.Contains(EffectClass), "All effect classes must be in both the descriptor table and the all-effects list", EffectClass->Definition()->AsNameCString());
+        ULANG_ASSERTF(DescriptorTable.Contains(EffectClass), "All effect classes must be in both the descriptor table and the all-effects list", EffectClass->AsNameCString());
     }
 }
 
@@ -1999,7 +1996,7 @@ const SEffectDescriptor& CSemanticProgram::FindEffectDescriptorChecked(const CCl
 {
     const SEffectDescriptor* ResultDescriptor = GetEffectDescriptorTableForVersion(UploadedAtFNVersion).Find(effectClass);
 
-    ULANG_ASSERTF(ResultDescriptor != nullptr, "Failed to find an effect descriptor for the `%s` effect class", effectClass->Definition()->AsNameCString());
+    ULANG_ASSERTF(ResultDescriptor != nullptr, "Failed to find an effect descriptor for the `%s` effect class", effectClass->AsNameCString());
     
     return *ResultDescriptor;
 }

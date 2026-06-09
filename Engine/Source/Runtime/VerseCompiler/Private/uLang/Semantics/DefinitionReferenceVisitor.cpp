@@ -7,7 +7,6 @@
 #include "uLang/Semantics/ModuleAlias.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
-#include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/SourceProject/VerseScope.h"
@@ -70,16 +69,7 @@ void FDefinitionReferenceVisitor::VisitElement(CAstNode& AstNode)
 	case EAstNodeType::Identifier_Class:
 		if (const CClass* Class = static_cast<const CExprIdentifierClass&>(AstNode).GetClass(Program))
 		{
-			if (const CDefinition* Definition = Class->Definition())
-			{
-				OnReference(*Definition);
-			}
-		}
-		break;
-	case EAstNodeType::Identifier_Interface:
-		if (const CInterface* Interface = static_cast<const CExprInterfaceType&>(AstNode).GetInterface(Program))
-		{
-			OnReference(*Interface);
+			OnReference(*Class->_Generalized);
 		}
 		break;
 	case EAstNodeType::Identifier_Enum:
@@ -111,7 +101,6 @@ void FDefinitionReferenceVisitor::VisitElement(CAstNode& AstNode)
 	case EAstNodeType::Definition:
 	case EAstNodeType::Definition_Module:
 	case EAstNodeType::Definition_Enum:
-	case EAstNodeType::Definition_Interface:
 	case EAstNodeType::Definition_Class:
 	case EAstNodeType::Definition_Data:
 	case EAstNodeType::Definition_IterationPair:

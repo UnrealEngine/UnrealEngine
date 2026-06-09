@@ -3,33 +3,31 @@
 
 #pragma once
 
-#include "uLang/Common/Containers/SharedPointerSet.h"
+#include "uLang/Semantics/ClassKind.h"
+#include "uLang/Common/Containers/UniquePointer.h"
+#include "uLang/Common/Containers/UniquePointerArray.h"
 #include "uLang/Common/Containers/UniquePointerSet.h"
-#include "uLang/Semantics/Attributable.h"
 #include "uLang/Semantics/Definition.h"
-#include "uLang/Semantics/DataDefinition.h"
-#include "uLang/Semantics/MemberOrigin.h"
-#include "uLang/Semantics/SemanticFunction.h"
-#include "uLang/Semantics/SemanticInterface.h"
+#include "uLang/Semantics/Effects.h"
+#include "uLang/Semantics/Attributable.h"
+#include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/SemanticScope.h"
-#include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/StructOrClass.h"
-#include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitSet.h"
+#include "uLang/Common/Containers/Array.h"
 
 #define UE_API VERSECOMPILER_API
 
 namespace uLang
 {
-
-// Forward declarations
-class CClassDefinition;
+class CClass;
+class CExprCodeBlock;
+class CExprClassDefinition;
+class CSemanticProgram;
+class CVisitSet;
 
 /**
- *  Class defining a class instance / object
- *  [Might break off CStructType to differentiate stack based types.]
+ *  Unified representation of a class, interface, or struct; distinguished by _ClassKind.
  **/
-class CClass : public CNominalType, public CLogicalScope
+class CClass : public CDefinition, public CNominalType, public CLogicalScope
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Class;
@@ -37,23 +35,32 @@ public:
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     // Public data
-    CClassDefinition* const _Definition;
-    const EStructOrClass _StructOrClass;
-    CClass* _Superclass;
+    const EClassKind _ClassKind;
+    CClass* _Superclass{nullptr};
 
-    TArray<CInterface*> _SuperInterfaces;
-    // Flattened array of all interfaces this class inherits (including interfaces from its super-class).
-    // Not initially filled out -- cached after we've fully constructed the whole type hierarchy.
-    TArray<CInterface*> _AllInheritedInterfaces;
+    TArray<CClass*> _SuperInterfaces;
+
+    // Analysis of a class's inheritance closure: the class itself, followed by every class and interface it transitively inherits
+    // (through the superclass chain and super-interface edges).
+    // If the inheritance was cyclic through the original CClass, _bCyclic=true and _OriginalAndInherited holds only the class itself.
+    struct SInheritanceClosure
+    {
+        TArray<CClass*> _OriginalAndInherited; // This CClass, followed by all transitively inherited classes and interfaces.
+        bool _bCyclic = false;                 // Whether a cycle back through the analyzed class was found while building the closure.
+    };
 
     SEffectSet _ConstructorEffects;
 
-    // Kept alive via _Definition's IrNode's (CExprClassDefinition) Members field.
-    // We don't hold a shared reference to this because the Ir tree has to be 
+    // Attributes on the class macro, like "class<unique>" (accessed via the generalized type).
+    CAttributable _EffectAttributable;
+    TOptional<SAccessLevel> _ConstructorAccessLevel;
+
+    // Kept alive via IrNode's (CExprClassDefinition) Members field.
+    // We don't hold a shared reference to this because the Ir tree has to be
     // destroyed before the AST.
     TArray<CExprCodeBlock*> _IrBlockClauses;
 
-    CClass* _GeneralizedClass{this};
+    CClass* _Generalized{this};
 
     TArray<STypeVariableSubstitution> _TypeVariableSubstitutions;
 
@@ -84,36 +91,25 @@ public:
         return { _TypeVariableSubstitutions };
     }
 
-    TURefSet<CClass, CClass::Key> _InstantiatedClasses;
+    TURefSet<CClass, CClass::Key> _Instantiations;
 
-    TUPtr<CClass> _OwnedNegativeClass;
+    TUPtr<CClass> _OwnedNegative;
 
-    CClass* _NegativeClass;
-
-    bool _bHasCyclesBroken{false};
+    CClass* _Negative{nullptr};
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     // Methods
 
-    // Construct a generalized positive class
+    // Construct a positive class. Automatically creates the negative-polarity counterpart.
     UE_API CClass(
-        CClassDefinition*,
+        EClassKind ClassKind,
         CScope& EnclosingScope,
-        CClass* Superclass = nullptr,
-        TArray<CInterface*>&& SuperInterfaces = {},
-        EStructOrClass = EStructOrClass::Class,
-        SEffectSet ConstructorEffects = EffectSets::ClassAndInterfaceDefault);
-
-    // Construct a positive class instantiation
-    UE_API CClass(
-        CScope* ParentScope,
-        CClassDefinition*,
-        EStructOrClass,
+        const CSymbol& Name,
         CClass* Superclass,
-        TArray<CInterface*>&& SuperInterfaces,
+        TArray<CClass*>&& SuperInterfaces,
         SEffectSet ConstructorEffects,
-        CClass* GeneralizedClass,
-        TArray<STypeVariableSubstitution>);
+        CClass* Generalized,
+        TArray<STypeVariableSubstitution>&& TypeVariableSubstitutions = {});
 
     // Construct a negative class from a positive class
     UE_API explicit CClass(CClass* PositiveClass);
@@ -122,24 +118,42 @@ public:
 
     UE_API const CTypeType* GetTypeType() const;
 
-    UE_API void SetSuperclass(CClass* SuperClass);
+    void SetSuperclass(CClass* Superclass)
+    {
+        ULANG_ASSERTF(!Superclass || IsClass(), "Only classes may have a superclass");
+        _Superclass = Superclass;
+    }
 
-    /// Determine if current class is the same class or a subclass of the specified `Class`
-    bool IsClass(const CClass& Class) const;
+    /// Is this type the same as or a subtype of the given type (through its superclass chain
+    /// and the interfaces it implements)?
+    UE_API bool IsSubtypeOf(const CClass& Type) const;
 
-    /// Determine if current class is a subclass / descendant / child of the specified `Class` (and not the same class!)
-    bool IsSubclassOf(const CClass& Superclass) const;
+    // The inheritance closure, computed from the direct super edges on first use and cached. Asserts
+    // if queried before this class and every class it inherits have initialized inheritance
+    // (SetInheritanceInitialized) -- only then are all the super edges it walks final, so the cache
+    // stays correct.
+    UE_API const SInheritanceClosure& GetOrComputeInheritanceClosure() const;
 
-    /// Determine if current class is a superclass / ancestor / parent of the specified `Class` (and not the same class!)
-    bool IsSuperclassOf(const CClass& Subclass) const;
+    // Mark this class's direct super edges (_Superclass/_SuperInterfaces) as final. A subtype query
+    // (which builds and caches the inheritance closure) must not run before this.
+    UE_API void SetInheritanceInitialized();
 
-    /// Determine if current class implements `Interface`
-    UE_API bool ImplementsInterface(const CInterface& Interface) const;
+    // The interfaces this type satisfies -- the interface entries of the inheritance closure, i.e. this
+    // type itself if it is an interface, plus every transitively inherited interface.
+    UE_API TArray<CClass*> GetImplementedInterfaces() const;
+
+    // Is this a class (rather than an interface or struct)?
+    bool IsClass() const { return _ClassKind == EClassKind::Class; }
+
+    // Is this an interface?
+    bool IsInterface() const { return _ClassKind == EClassKind::Interface; }
 
     /// Is this class a struct?
-    bool IsStruct() const { return _StructOrClass == EStructOrClass::Struct; }
+    bool IsStruct() const { return _ClassKind == EClassKind::Struct; }
 
-    bool IsNative() const { return Definition()->IsNative(); }
+    EClassKind GetClassKind() const { return _ClassKind; }
+
+    bool IsNative() const { return _Generalized->CDefinition::IsNative(); }
 
     bool IsNativeRepresentation() const;
 
@@ -151,13 +165,7 @@ public:
 
     UE_API bool IsUnique() const;
 
-    UE_API bool HasOrInheritsVar(CVisitSet& VisitSet) const;
-
-    bool HasOrInheritsVar() const
-    {
-        CVisitSet VisitSet; 
-        return HasOrInheritsVar(VisitSet);
-    }
+    UE_API bool HasOrInheritsVar() const;
 
     /// Does this class hold a concrete attribute?
     UE_API bool HasConcreteAttribute() const;
@@ -187,11 +195,11 @@ public:
     UE_API bool HasFinalSuperAttribute() const;
 
     // CScope interface
-    virtual CSymbol GetScopeName() const override { return Definition()->GetName(); }
+    virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
-    virtual const CDefinition* ScopeAsDefinition() const override { return Definition(); }
+    virtual const CDefinition* ScopeAsDefinition() const override { return this; }
     UE_API virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
-    virtual CScope* GetNegativeScope() const override { return _NegativeClass; }
+    virtual CScope* GetNegativeScope() const override { return _Negative; }
 
     // CLogicalScope interface.
     UE_API virtual SmallDefinitionArray FindDefinitions(
@@ -212,63 +220,32 @@ public:
     UE_API virtual EComparability GetComparability() const override;
     UE_API EComparability GetComparability(CVisitSet&) const;
     UE_API bool IsPersistable() const override;
-    virtual void SetRevision(SemanticRevision Revision) override;
+    UE_API virtual void SetRevision(SemanticRevision Revision) override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return !IsStruct(); }
 
     // CNominalType interface.
-    virtual const CDefinition* Definition() const override;
+    virtual const CDefinition* Definition() const override { return _Generalized; }
 
-    template<typename TFunc>
-    void ForEachAncestorClassOrInterface(const TFunc& Func)
-    {
-        for (CInterface* Interface : _AllInheritedInterfaces)
-        {
-            Func(Interface, nullptr, Interface);
-        }
-        for (CClass* Class = _Superclass; Class; Class = Class->_Superclass)
-        {
-            Func(Class, Class, nullptr);
-        }
-    }
+    const CAttributable& GetAttributes() const { return Definition()->CDefinition::GetAttributes(); }
+    CAttributable& GetAttributes() { return const_cast<CDefinition*>(Definition())->CDefinition::GetAttributes(); }
 
-    const CAttributable& GetAttributes() const;
-    CAttributable& GetAttributes();
+    const CAttributable& GetEffectAttributable() const { return _Generalized->_EffectAttributable; }
 
-    bool HasCyclesBroken() const;
-    
     bool IsParametric() const
     {
-        return !!(_OwnedNegativeClass ? _TypeVariableSubstitutions : _NegativeClass->_TypeVariableSubstitutions).Num();
+        return !!(IsPositiveType() ? _TypeVariableSubstitutions : _Negative->_TypeVariableSubstitutions).Num();
     }
+
+    bool IsPositiveType() const { return !!_OwnedNegative; }
+
+    const CClass* GetSuperClass() const { return _Superclass; }
 
     UE_API bool IsPersonaConstructible() const;
 
-private:
-    // The slow-path for `IsClass`, used when `HasCyclesBroken` is false.
-    UE_API bool IsClassSlowPath(const CClass& Class) const;
-};  // CClass
-
-class CClassDefinition : public CDefinition, public CClass
-{
-public:
-    CAttributable _EffectAttributable;
-    TOptional<SAccessLevel> _ConstructorAccessLevel;
-
-    CClassDefinition(const CSymbol& ClassName,
-                 CScope& EnclosingScope,
-                 CClass* Superclass = nullptr,
-                 TArray<CInterface*>&& SuperInterfaces = {},
-                 EStructOrClass StructOrClass = EStructOrClass::Class)
-        : CDefinition(StaticDefinitionKind, EnclosingScope, ClassName)
-        , CClass(this, EnclosingScope, Superclass, Move(SuperInterfaces), StructOrClass)
-    {}
-
-    using CDefinition::GetAttributes;
-
     SAccessLevel DerivedConstructorAccessLevel() const
     {
-        return _ConstructorAccessLevel.Get(SAccessLevel::EKind::Public);
+        return _Generalized->_ConstructorAccessLevel.Get(SAccessLevel::EKind::Public);
     }
 
     // CDefinition interface.
@@ -290,7 +267,16 @@ public:
 
     UE_API void MarkEntitlementCompatConstraint() const;
 
+    // Instantiate this type at the given polarity.
+    UE_API CClass* Instantiate(ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& Substitutions) const;
+
 private:
+    mutable TOptional<SInheritanceClosure> _InheritanceClosure;
+
+    // Whether this class's direct super edges (_Superclass/_SuperInterfaces) are final and won't
+    // change. Set via SetInheritanceInitialized, which syncs both polarities.
+    bool _bInheritanceInitialized{false};
+
     mutable bool _bPersistenceCompatConstraint{false};
     mutable bool _bEntitlementCompatConstraint{false};
 };
@@ -304,7 +290,7 @@ public:
     {
     }
 
-    virtual bool CanBeCustomAccessorDataType() const override { return true; };
+    virtual bool CanBeCustomAccessorDataType() const override { return !_Class->IsInterface(); };
 
 protected:
     UE_API virtual const CNormalType& CreateNormalType() const override;
@@ -312,107 +298,6 @@ protected:
 private:
     const CClass* _Class;
 };
-
-// Eagerly instantiate a class.
-VERSECOMPILER_API CClass* InstantiateClass(const CClass&, ETypePolarity, const TArray<STypeVariableSubstitution>&);
-
-//=======================================================================================
-// CClass Inline Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-inline const CDefinition* CClass::Definition() const
-{
-    return _Definition;
-}
-
-//---------------------------------------------------------------------------------------
-inline void CClass::SetSuperclass(CClass* Superclass)
-{
-    // TODO-Verse: add _Subclasses
-    _Superclass = Superclass;
-}
-
-//---------------------------------------------------------------------------------------
-inline bool CClass::IsClass(const CClass& Class) const
-{
-    if (ULANG_LIKELY(HasCyclesBroken()))
-    {
-        return (this == &Class) || this->IsSubclassOf(Class);
-    }
-    else
-    {
-        return IsClassSlowPath(Class);
-    }
-}
-
-//---------------------------------------------------------------------------------------
-inline bool CClass::IsSubclassOf(const CClass& Superclass) const
-{
-    const CClass* RelatedClass = _Superclass;
-
-    while (RelatedClass)
-    {
-        if (RelatedClass == &Superclass)
-        {
-            return true;
-        }
-
-        RelatedClass = RelatedClass->_Superclass;
-    }
-
-    return false;
-}
-
-//---------------------------------------------------------------------------------------
-inline bool CClass::IsSuperclassOf(const CClass& Subclass) const
-{
-    const CClass* RelatedClass = Subclass._Superclass;
-
-    while (RelatedClass)
-    {
-        if (RelatedClass == this)
-        {
-            return true;
-        }
-
-        RelatedClass = RelatedClass->_Superclass;
-    }
-
-    return false;
-}
-
-//---------------------------------------------------------------------------------------
-inline void CClass::SetRevision(SemanticRevision Revision)
-{
-    CClass* Class = this;
-    do
-    {
-        ULANG_ENSUREF(Revision >= Class->GetRevision(), "Revision to be set must not be smaller than existing revisions.");
-        if (Class->GetRevision() == Revision)
-        {
-            break;
-        }
-
-        Class->CLogicalScope::SetRevision(Revision);
-        Class = Class->_Superclass;
-    } while (Class);
-}
-
-inline const CAttributable& CClass::GetAttributes() const
-{
-    return _Definition->GetAttributes();
-}
-
-inline CAttributable& CClass::GetAttributes()
-{
-    return _Definition->GetAttributes();
-}
-
-inline bool CClass::HasCyclesBroken() const
-{
-    return _Definition->_bHasCyclesBroken;
-}
 
 }  // namespace uLang
 

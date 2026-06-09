@@ -16,6 +16,7 @@
 #include "uLang/Semantics/AvailableAttributeUtils.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -635,44 +636,6 @@ const CTupleType& CNamedType::ToTupleType() const
 // SemanticTypeUtils
 //=======================================================================================
 
-const CClass* SemanticTypeUtils::AsSingleClass(const CNormalType& NegativeType, const CNormalType& PositiveType)
-{
-    const CClass* NegativeClass = NegativeType.AsNullable<CClass>();
-    if (!NegativeClass || NegativeClass->_StructOrClass != EStructOrClass::Class)
-    {
-        return nullptr;
-    }
-    const CClass* PositiveClass = PositiveType.AsNullable<CClass>();
-    if (!PositiveClass || PositiveClass->_StructOrClass != EStructOrClass::Class)
-    {
-        return nullptr;
-    }
-    if (NegativeClass != PositiveClass->_NegativeClass)
-    {
-        return nullptr;
-    }
-    return PositiveClass;
-}
-
-const CInterface* SemanticTypeUtils::AsSingleInterface(const CNormalType& NegativeType, const CNormalType& PositiveType)
-{
-    const CInterface* NegativeInterface = NegativeType.AsNullable<CInterface>();
-    if (!NegativeInterface)
-    {
-        return nullptr;
-    }
-    const CInterface* PositiveInterface = PositiveType.AsNullable<CInterface>();
-    if (!PositiveInterface)
-    {
-        return nullptr;
-    }
-    if (NegativeInterface != PositiveInterface->_NegativeInterface)
-    {
-        return nullptr;
-    }
-    return PositiveInterface;
-}
-
 static const CTypeBase* SubstituteMapType(const CMapType& MapType, ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& InstTypeVariables)
 {
     CSemanticProgram& Program = MapType.GetProgram();
@@ -835,11 +798,6 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
     case ETypeKind::Class:
         return &Program.CreateInstantiatedClass(
             NormalType.AsChecked<CClass>(),
-            Polarity,
-            InstTypeVariables);
-    case ETypeKind::Interface:
-        return &Program.CreateInstantiatedInterface(
-            NormalType.AsChecked<CInterface>(),
             Polarity,
             InstTypeVariables);
     case ETypeKind::Tuple:
@@ -1288,7 +1246,6 @@ namespace {
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
         case ETypeKind::Class:
-        case ETypeKind::Interface:
         case ETypeKind::Unknown:
         case ETypeKind::False:
         case ETypeKind::True:
@@ -1440,19 +1397,11 @@ namespace {
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
-            if (Class->_GeneralizedClass == Class)
+            if (Class->_Generalized == Class)
             {
                 return nullptr;
             }
-            return Class->_GeneralizedClass;
-        }
-        if (const CInterface* Interface = NormalType.AsNullable<CInterface>())
-        {
-            if (Interface->_GeneralizedInterface == Interface)
-            {
-                return nullptr;
-            }
-            return Interface->_GeneralizedInterface;
+            return Class->_Generalized;
         }
         if (const CMapType* MapType = NormalType.AsNullable<CMapType>(); MapType && !MapType->IsWeak())
         {
@@ -1504,15 +1453,15 @@ namespace {
         switch (DesiredPolarity)
         {
         case ETypePolarity::Positive:
-            if (Class._OwnedNegativeClass)
+            if (Class.IsPositiveType())
             {
                 return nullptr;
             }
-            return Class._NegativeClass;
+            return Class._Negative;
         case ETypePolarity::Negative:
-            if (Class._OwnedNegativeClass)
+            if (Class.IsPositiveType())
             {
-                return Class._NegativeClass;
+                return Class._Negative;
             }
             return nullptr;
         default:
@@ -1524,33 +1473,6 @@ namespace {
     {
         const CClass* NewClass = AsPolarityClassImpl(Class, ETypePolarity::Positive);
         return NewClass? *NewClass : Class;
-    }
-
-    const CInterface* AsPolarityInterfaceImpl(const CInterface& Interface, ETypePolarity DesiredPolarity)
-    {
-        switch (DesiredPolarity)
-        {
-        case ETypePolarity::Positive:
-            if (Interface._OwnedNegativeInterface)
-            {
-                return nullptr;
-            }
-            return Interface._NegativeInterface;
-        case ETypePolarity::Negative:
-            if (Interface._OwnedNegativeInterface)
-            {
-                return Interface._OwnedNegativeInterface;
-            }
-            return nullptr;
-        default:
-            ULANG_UNREACHABLE();
-        }
-    }
-
-    const CInterface& AsPositiveInterface(const CInterface& Interface)
-    {
-        const CInterface* NewInterface = AsPolarityInterfaceImpl(Interface, ETypePolarity::Positive);
-        return NewInterface? *NewInterface : Interface;
     }
 
     const CTypeBase* AsPolarityImpl(
@@ -1577,10 +1499,6 @@ namespace {
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
             return AsPolarityClassImpl(*Class, DesiredPolarity);
-        }
-        if (const CInterface* Interface = NormalType.AsNullable<CInterface>())
-        {
-           return AsPolarityInterfaceImpl(*Interface, DesiredPolarity);
         }
         return Transform(Type, CurrentPolarity, [&](const CTypeBase& ChildType, ETypePolarity CurrentPolarity)
         {
@@ -1612,46 +1530,7 @@ const CTypeBase& SemanticTypeUtils::AsNegative(const CTypeBase& Type, const TArr
 }
 
 namespace {
-    using TInterfaceSet = TArrayG<const CInterface*, TInlineElementAllocator<8>>;
-
-    // Utility functions for collecting all interfaces implemented by a class or interface (including the interface itself).
-    // A set might be a better type for FoundInterfaces (but probably not if they are small).
-    void CollectAllInterfaces(TInterfaceSet& FoundInterfaces, const CInterface* Interface)
-    {
-        if (!FoundInterfaces.Contains(Interface))
-        {
-            FoundInterfaces.Add(Interface);
-            const TArray<CInterface*>& SuperInterfaces = Interface->_SuperInterfaces;
-            for (const CInterface* SuperInterface : SuperInterfaces)
-            {
-                CollectAllInterfaces(FoundInterfaces, SuperInterface);
-            }
-        }
-    }
-
-    void CollectAllInterfaces(TInterfaceSet& FoundInterfaces, const CClass* Class, CVisitSet& VisitSet)
-    {
-        for (const CClass* SuperClass = Class;
-            SuperClass;
-            SuperClass = SuperClass->_Superclass)
-        {
-            if (!SuperClass->TryMarkVisited(VisitSet))
-            {
-                break;
-            }
-            const TArray<CInterface*>& SuperInterfaces = SuperClass->_SuperInterfaces;
-            for (const CInterface* SuperInterface : SuperInterfaces)
-            {
-                CollectAllInterfaces(FoundInterfaces, SuperInterface);
-            }
-        }
-    }
-
-    void CollectAllInterfaces(TInterfaceSet& FoundInterfaces, const CClass* Class)
-    {
-        CVisitSet VisitSet;
-        CollectAllInterfaces(FoundInterfaces, Class, VisitSet);
-    }
+    using TInterfaceSet = TArrayG<const CClass*, TInlineElementAllocator<8>>;
 
     TArray<STypeVariableSubstitution> JoinTypeVariableSubstitutions(
         const TArray<STypeVariableSubstitution>& TypeVariables,
@@ -1680,17 +1559,19 @@ namespace {
         return TypeVariableSubstitutions;
     }
 
-    // Utility function that takes two containers with interfaces and returns container with the interfaces that are common to both.
-    // If a interface is included in the result, then none of its super_interfaces are.
-    TInterfaceSet FindCommonInterfaces(const TInterfaceSet& LhsInterfaces, const TInterfaceSet& RhsInterfaces, const uint32_t UploadedAtFnVersion)
+    // Returns the interfaces common to two types -- those both implement (including either type itself
+    // if it is an interface). If an interface is in the result, none of its super-interfaces are.
+    TInterfaceSet FindCommonInterfaces(const CClass& Lhs, const CClass& Rhs, const uint32_t UploadedAtFnVersion)
     {
+        TArray<CClass*> LhsInterfaces = Lhs.GetImplementedInterfaces();
+        TArray<CClass*> RhsInterfaces = Rhs.GetImplementedInterfaces();
         TInterfaceSet CommonInterfaces;
-        for (const CInterface* LhsInterface : LhsInterfaces)
+        for (const CClass* LhsInterface : LhsInterfaces)
         {
-            const CInterface* GeneralizedInterface = LhsInterface->_GeneralizedInterface;
-            for (const CInterface* RhsInterface : RhsInterfaces)
+            const CClass* GeneralizedInterface = LhsInterface->_Generalized;
+            for (const CClass* RhsInterface : RhsInterfaces)
             {
-                if (GeneralizedInterface != RhsInterface->_GeneralizedInterface)
+                if (GeneralizedInterface != RhsInterface->_Generalized)
                 {
                     continue;
                 }
@@ -1699,8 +1580,8 @@ namespace {
                     LhsInterface->_TypeVariableSubstitutions,
                     RhsInterface->_TypeVariableSubstitutions,
                     UploadedAtFnVersion);
-                const CInterface* Interface;
-                if (auto InstantiatedInterface = InstantiateInterface(*GeneralizedInterface, ETypePolarity::Positive, TypeVariableSubstitutions))
+                const CClass* Interface;
+                if (auto* InstantiatedInterface = GeneralizedInterface->Instantiate(ETypePolarity::Positive, TypeVariableSubstitutions))
                 {
                     Interface = InstantiatedInterface;
                 }
@@ -1708,7 +1589,7 @@ namespace {
                 {
                     Interface = GeneralizedInterface;
                 }
-                if (CommonInterfaces.ContainsByPredicate([Interface, UploadedAtFnVersion](const CInterface* CommonInterface) { return SemanticTypeUtils::IsSubtype(CommonInterface, Interface, UploadedAtFnVersion); }))
+                if (CommonInterfaces.ContainsByPredicate([Interface, UploadedAtFnVersion](const CClass* CommonInterface) { return SemanticTypeUtils::IsSubtype(CommonInterface, Interface, UploadedAtFnVersion); }))
                 {
                     continue;
                 }
@@ -1746,26 +1627,6 @@ namespace {
         }
 
         return true;
-    }
-
-    /// Compute the join of a Interface and a Interface/Class: the "least" unique interface that is implemented by both the Interface and the Interface/Class.
-    /// Return AnyType if no suitable unique interface is found.
-    template<typename TClassOrInterface>
-    const CTypeBase* JoinInterfaces(const CInterface* Interface, const TClassOrInterface* ClassOrInterface, const uint32_t UploadedAtFnVersion)
-    {
-        TInterfaceSet Interfaces1;
-        CollectAllInterfaces(Interfaces1, Interface);
-        TInterfaceSet Interfaces2;
-        CollectAllInterfaces(Interfaces2, ClassOrInterface);
-        TInterfaceSet Common = FindCommonInterfaces(Interfaces1, Interfaces2, UploadedAtFnVersion);
-        if (1 == Common.Num())
-        {
-            return Common[0];
-        }
-        else
-        {   // No common interface or more than one distinct common interfaces
-            return &Interface->CTypeBase::GetProgram()._anyType;
-        }
     }
 
     template <
@@ -1872,22 +1733,51 @@ namespace {
         const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
-        //ULANG_ASSERT(Class1.HasCyclesBroken() && Class2.HasCyclesBroken());
-        if (Class1._GeneralizedClass != Class2._GeneralizedClass)
+        if (Class1._Generalized != Class2._Generalized)
         {
-            if (!VerseFN::UploadedAtFNVersion::AgentInheritsFromEntity(UploadedAtFnVersion) && SemanticTypeUtils::IsAgentTypeExclusive(Class1._GeneralizedClass))
+            if (Class1.IsInterface())
             {
+                return MatchAncestorInterfaces(
+                    Class1._SuperInterfaces, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                    Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
+                    F);
+            }
+            else if (Class2.IsInterface())
+            {
+                // Class/struct subtype of interface: walk Class1's superclass
+                // chain and, at each level, walk super-interfaces. `Visited` is
+                // shared across chain levels to dedup interfaces inherited via
+                // multiple paths.
+                bool Matched = false;
+                TSet<const CClass*> Visited;
+                for (const CClass* I = &Class1; I; I = I->_Superclass)
+                {
+                    if (!MatchAncestorInterfaces(
+                        I->_SuperInterfaces, Type1Polarity, Arg1,
+                        Class2, Type2Polarity, Arg2,
+                        F, Matched, Visited))
+                    {
+                        return false;
+                    }
+                }
+                return Matched;
+            }
+            else
+            {
+                if (!VerseFN::UploadedAtFNVersion::AgentInheritsFromEntity(UploadedAtFnVersion) && SemanticTypeUtils::IsAgentTypeExclusive(Class1._Generalized))
+                {
+                    return false;
+                }
+
+                if (const CClass* Superclass = Class1._Superclass)
+                {
+                    return uLang::Invoke(
+                        F,
+                        Superclass, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                        &Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
+                }
                 return false;
             }
-
-            if (const CClass* Superclass = Class1._Superclass)
-            {
-                return uLang::Invoke(
-                    F,
-                    Superclass, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                    &Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
-            }
-            return false;
         }
         if (&AsPositiveClass(Class1) == &AsPositiveClass(Class2))
         {
@@ -1931,7 +1821,7 @@ namespace {
                 "Classes with the same definition should have the same number of super interfaces");
             for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
             {
-                if (!MatchInterfaceInterface(
+                if (!MatchClassClass(
                     *Class1._SuperInterfaces[SuperIndex], Type1Polarity, Arg1,
                     *Class2._SuperInterfaces[SuperIndex], Type2Polarity, Arg2,
                     UploadedAtFnVersion, F))
@@ -1946,19 +1836,19 @@ namespace {
     template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction, typename TVisited>
     bool MatchAncestorInterfaces(
         const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
-        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+        const CClass& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F,
         bool& Matched,
         TVisited& Visited)
     {
-        for (const CInterface* Interface1 : SuperInterfaces1)
+        for (const CClass* Interface1 : SuperInterfaces1)
         {
             if (Visited.Contains(Interface1))
             {
                 continue;
             }
             Visited.Insert(Interface1);
-            if (Interface1->_GeneralizedInterface == Interface2._GeneralizedInterface)
+            if (Interface1->_Generalized == Interface2._Generalized)
             {
                 if (!uLang::Invoke(
                     F,
@@ -1988,10 +1878,10 @@ namespace {
     template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction>
     bool MatchAncestorInterfaces(
         const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
-        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+        const CClass& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F, bool& Matched)
     {
-        TSet<const CInterface*> Visited;
+        TSet<const CClass*> Visited;
         return MatchAncestorInterfaces(
             SuperInterfaces1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
             Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
@@ -2003,7 +1893,7 @@ namespace {
     template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction>
     bool MatchAncestorInterfaces(
         const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
-        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+        const CClass& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         bool Matched = false;
@@ -2012,82 +1902,6 @@ namespace {
             Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F,
             Matched) && Matched;
-    }
-
-    template <typename TArg1, typename TArg2, typename TFunction>
-    bool MatchInterfaceInterface(
-        const CInterface& Interface1, ETypePolarity Type1Polarity, TArg1&& Arg1,
-        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
-        uint32_t UploadedAtFnVersion,
-        TFunction F)
-    {
-        if (Interface1._GeneralizedInterface != Interface2._GeneralizedInterface)
-        {
-            return MatchAncestorInterfaces(
-                Interface1._SuperInterfaces, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
-                F);
-        }
-        if (&AsPositiveInterface(Interface1) == &AsPositiveInterface(Interface2))
-        {
-            return true;
-        }
-        const int32_t NumDefinitions = Interface1.GetDefinitions().Num();
-        ULANG_ASSERTF(
-            NumDefinitions == Interface2.GetDefinitions().Num(),
-            "Interfaces with same definition should have the same number of members: %s %d <> %d",
-            Interface1.AsNameCString(), NumDefinitions, Interface2.GetDefinitions().Num());
-        for (int32_t DefinitionIndex = 0; DefinitionIndex != NumDefinitions; ++DefinitionIndex)
-        {
-            const CDefinition& Definition1 = *Interface1.GetDefinitions()[DefinitionIndex];
-            const CDefinition& Definition2 = *Interface2.GetDefinitions()[DefinitionIndex];
-            if (!MatchDefinition(
-                Definition1, Type1Polarity, Arg1,
-                Definition2, Type2Polarity, Arg2,
-                UploadedAtFnVersion, F))
-            {
-                return false;
-            }
-        }
-        if (VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFields(UploadedAtFnVersion))
-        {
-            const int32_t NumSuperInterfaces = Interface1._SuperInterfaces.Num();
-            ULANG_ASSERTF(
-                NumSuperInterfaces == Interface2._SuperInterfaces.Num(),
-                "Interfaces with the same definition should have the same number of super interfaces");
-            for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
-            {
-                if (!MatchInterfaceInterface(
-                    *Interface1._SuperInterfaces[SuperIndex], Type1Polarity, Arg1,
-                    *Interface2._SuperInterfaces[SuperIndex], Type2Polarity, Arg2,
-                    UploadedAtFnVersion, F))
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    template <typename TArg1, typename TArg2, typename TFunction>
-    bool MatchClassInterface(
-        const CClass& Class1, ETypePolarity Type1Polarity, TArg1&& Arg1,
-        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
-        TFunction F)
-    {
-        bool Matched = false;
-        TSet<const CInterface*> Visited;
-        for (const CClass* I = &Class1; I; I = I->_Superclass)
-        {
-            if (!MatchAncestorInterfaces(
-                I->_SuperInterfaces, Type1Polarity, Arg1,
-                Interface2, Type2Polarity, Arg2,
-                F, Matched, Visited))
-            {
-                return false;
-            }
-        }
-        return Matched;
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
@@ -2435,14 +2249,6 @@ namespace {
                 *TupleType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 F);
         }
-        if (NormalType1.IsA<CClass>() && NormalType2.IsA<CInterface>())
-        {
-            // Classes that implement a interface are subtypes of the interface type.
-            return MatchClassInterface(
-                NormalType1.AsChecked<CClass>(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                NormalType2.AsChecked<CInterface>(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
-                F);
-        }
         const ETypeKind Kind = NormalType1.GetKind();
         if (Kind != NormalType2.GetKind())
         {
@@ -2456,25 +2262,11 @@ namespace {
             return false;
 
         case ETypeKind::Class:
-        {
-            const CClass& Class1 = NormalType1.AsChecked<CClass>();
-            const CClass& Class2 = NormalType2.AsChecked<CClass>();
             return MatchClassClass(
-                Class1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
+                NormalType1.AsChecked<CClass>(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                NormalType2.AsChecked<CClass>(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 UploadedAtFnVersion,
                 F);
-        }
-        case ETypeKind::Interface:
-        {
-            const CInterface& Interface1 = NormalType1.AsChecked<CInterface>();
-            const CInterface& Interface2 = NormalType2.AsChecked<CInterface>();
-            return MatchInterfaceInterface(
-                Interface1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-                Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
-                UploadedAtFnVersion,
-                F);
-        }
 
         case ETypeKind::Array:
         {
@@ -3289,15 +3081,15 @@ const CClass* JoinClasses(const CClass& Class1, const CClass& Class2, const uint
     {
         const CClass* HierarchyClass1 = Hierarchy1[I];
         const CClass* HierarchyClass2 = Hierarchy2[I + Offset];
-        const CClass* GeneralizedClass = HierarchyClass1->_GeneralizedClass;
-        if (GeneralizedClass == HierarchyClass2->_GeneralizedClass)
+        const CClass* GeneralizedClass = HierarchyClass1->_Generalized;
+        if (GeneralizedClass == HierarchyClass2->_Generalized)
         {
             TArray<STypeVariableSubstitution> TypeVariableSubstitutions = JoinTypeVariableSubstitutions(
                 GeneralizedClass->_TypeVariableSubstitutions,
                 HierarchyClass1->_TypeVariableSubstitutions,
                 HierarchyClass2->_TypeVariableSubstitutions,
                 UploadedAtFnVersion);
-            if (auto InstantiatedClass = InstantiateClass(*GeneralizedClass, ETypePolarity::Positive, TypeVariableSubstitutions))
+            if (auto* InstantiatedClass = GeneralizedClass->Instantiate(ETypePolarity::Positive, TypeVariableSubstitutions))
             {
                 return InstantiatedClass;
             }
@@ -3429,14 +3221,6 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         // represent with the current vocabulary of types.  Approximate with
         // `any`.
         return &Program._anyType;
-    }
-    // If one type is $class, and the other is $interface, the result is $interface if $class implements its, otherwise try to find a common $interface.
-    else if ((NormalType1.IsA<CClass>() && NormalType2.IsA<CInterface>())
-          || (NormalType2.IsA<CClass>() && NormalType1.IsA<CInterface>()))
-    {
-        const CInterface* Interface = &(NormalType1.IsA<CInterface>() ? NormalType1 : NormalType2).AsChecked<CInterface>();
-        const CClass* Class         = &(NormalType1.IsA<CClass>()     ? NormalType1 : NormalType2).AsChecked<CClass>();
-        return JoinInterfaces(Interface, Class, UploadedAtFnVersion);
     }
     else if (NormalType1.IsA<CVoidType>() && NormalType2.IsA<CTrueType>()) { return Type2; }
     else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CVoidType>()) { return Type1; }
@@ -3575,18 +3359,14 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             // For classes, find the most derived common ancestor
             const CClass* CommonClass = JoinClasses(Class1, Class2, UploadedAtFnVersion);
 
-            // Find the set of interfaces both classes implement.
-            TInterfaceSet Interfaces1;
-            CollectAllInterfaces(Interfaces1, &Class1);
-            TInterfaceSet Interfaces2;
-            CollectAllInterfaces(Interfaces2, &Class2);
-            TInterfaceSet CommonInterfaces = FindCommonInterfaces(Interfaces1, Interfaces2, UploadedAtFnVersion);
+            // Find the set of interfaces both classes/interfaces implement.
+            TInterfaceSet CommonInterfaces = FindCommonInterfaces(Class1, Class2, UploadedAtFnVersion);
 
             // If there is a join of the two classes ignoring interfaces and it
             // is a subtype of the joins of the interfaces, use it.
             if (CommonClass)
             {
-                if (AllOf(CommonInterfaces, [=](const CInterface* CommonInterface) { return IsSubtype(CommonClass, CommonInterface, UploadedAtFnVersion); }))
+                if (AllOf(CommonInterfaces, [=](const CClass* CommonInterface) { return IsSubtype(CommonClass, CommonInterface, UploadedAtFnVersion); }))
                 {
                     return CommonClass;
                 }
@@ -3614,13 +3394,6 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             const CTypeBase* NegativeType = Meet(TypeType1.NegativeType(), TypeType2.NegativeType(), UploadedAtFnVersion);
             const CTypeBase* PositiveType = Join(TypeType1.PositiveType(), TypeType2.PositiveType(), UploadedAtFnVersion);
             return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
-        }
-        case ETypeKind::Interface:
-        {
-            // For interfaces, find the most derived common ancestor
-            const CInterface* Interface1 = &NormalType1.AsChecked<CInterface>();
-            const CInterface* Interface2 = &NormalType2.AsChecked<CInterface>();
-            return JoinInterfaces(Interface1, Interface2, UploadedAtFnVersion);
         }
         case ETypeKind::Array:
         {
@@ -4027,18 +3800,6 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         }
         return &Program.GetOrCreateTupleType(Move(ResultElements));
     }
-    // If one type is a class, and the other is a interface, the result is a class if the class implements the interface, otherwise false.
-    else if ((NormalType1.IsA<CClass>() && NormalType2.IsA<CInterface>())
-          || (NormalType2.IsA<CClass>() && NormalType1.IsA<CInterface>()))
-    {
-        const CInterface& Interface = (NormalType1.IsA<CInterface>() ? NormalType1 : NormalType2).AsChecked<CInterface>();
-        const CClass&     Class     = (NormalType1.IsA<CClass>()     ? NormalType1 : NormalType2).AsChecked<CClass>();
-        if (SemanticTypeUtils::IsSubtype(&Class, &Interface, UploadedAtFnVersion))
-        {
-            return &Class;
-        }
-        return &Program._falseType;
-    }
     // If either type is false or unknown, the result is that type.
     else if (NormalType1.IsA<CFalseType>()) { return Type1; }
     else if (NormalType2.IsA<CFalseType>()) { return Type2; }
@@ -4119,20 +3880,11 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
 
         case ETypeKind::Class:
         {
-            // For classes, if one is a subclass of the other, that is the meet of the two classes.
+            // For classes/interfaces, if one is a subtype of the other, that is the meet of the two classes/interfaces.
             const CClass& Class1 = NormalType1.AsChecked<CClass>();
             const CClass& Class2 = NormalType2.AsChecked<CClass>();
             if (SemanticTypeUtils::IsSubtype(&Class1, &Class2, UploadedAtFnVersion)) { return Type1; }
             if (SemanticTypeUtils::IsSubtype(&Class2, &Class1, UploadedAtFnVersion)) { return Type2; }
-            return &Program._falseType;
-        }
-        case ETypeKind::Interface:
-        {
-            // For interfaces, if one is a subinterface of the other, that is the meet of the two interfaces.
-            const CInterface& Interface1 = NormalType1.AsChecked<CInterface>();
-            const CInterface& Interface2 = NormalType2.AsChecked<CInterface>();
-            if (SemanticTypeUtils::IsSubtype(&Interface2, &Interface1, UploadedAtFnVersion)) { return Type2; }
-            if (SemanticTypeUtils::IsSubtype(&Interface1, &Interface2, UploadedAtFnVersion)) { return Type1; }
             return &Program._falseType;
         }
         case ETypeKind::Type:
@@ -4426,37 +4178,41 @@ bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleT
 
 bool IsAnyClassDistinct(const CNormalType& Type)
 {
-    if (Type.GetKind() == ETypeKind::Interface)
+    if (const CClass* Class = Type.AsNullable<CClass>())
     {
-        return false;
+        return !Class->IsInterface();
     }
     return true;
 }
 
 bool IsClassDistinct(const CNormalType& Type1, const CClass& Class2, const uint32_t UploadedAtFnVersion)
 {
-    if (Type1.GetKind() == ETypeKind::Interface)
-    {
-        return false;
-    }
     if (const CClass* Class1 = Type1.AsNullable<CClass>())
     {
-        if (Class1->IsStruct())
+        switch (Class2.GetClassKind())
         {
-            return true;
+        case EClassKind::Class:
+            switch (Class1->GetClassKind())
+            {
+            case EClassKind::Struct:
+                return true;
+            case EClassKind::Interface:
+                return false;
+            case EClassKind::Class:
+            {
+                const CClass& PositiveClass1 = AsPositiveClass(*Class1);
+                const CClass& PositiveClass2 = AsPositiveClass(Class2);
+                return !IsSubtype(&PositiveClass1, &PositiveClass2, UploadedAtFnVersion) && !IsSubtype(&PositiveClass2, &PositiveClass1, UploadedAtFnVersion);
+            }
+            }
+            ULANG_UNREACHABLE();
+        case EClassKind::Struct:
+            return Class1 != &Class2;
+        case EClassKind::Interface:
+            return Class1->GetClassKind() != EClassKind::Class;
+        default:
+            ULANG_UNREACHABLE();
         }
-        const CClass& PositiveClass1 = AsPositiveClass(*Class1);
-        const CClass& PositiveClass2 = AsPositiveClass(Class2);
-        return !IsSubtype(&PositiveClass1, &PositiveClass2, UploadedAtFnVersion) && !IsSubtype(&PositiveClass2, &PositiveClass1, UploadedAtFnVersion);
-    }
-    return true;
-}
-
-bool IsStructDistinct(const CNormalType& Type1, const CClass& Struct2)
-{
-    if (Type1.IsA<CClass>())
-    {
-        return &Type1 != &Struct2;
     }
     return true;
 }
@@ -4624,11 +4380,11 @@ bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& Domai
     // Classes and structs
     if (const CClass* DomainClass1 = DomainType1.AsNullable<CClass>())
     {
-        return DomainClass1->IsStruct() ? IsStructDistinct(DomainType2, *DomainClass1) : IsClassDistinct(DomainType2, *DomainClass1, UploadedAtFnVersion);
+        return IsClassDistinct(DomainType2, *DomainClass1, UploadedAtFnVersion);
     }
     if (const CClass* DomainClass2 = DomainType2.AsNullable<CClass>())
     {
-        return DomainClass2->IsStruct() ? IsStructDistinct(DomainType1, *DomainClass2) : IsClassDistinct(DomainType1, *DomainClass2, UploadedAtFnVersion);
+        return IsClassDistinct(DomainType1, *DomainClass2, UploadedAtFnVersion);
     }
     // Subtype types
     if (const CTypeType* DomainTypeType1 = DomainType1.AsNullable<CTypeType>())
@@ -4788,12 +4544,21 @@ bool SemanticTypeUtils::IsAttributeType(const CTypeBase* Type)
 {
     if (const CClass* Class = Type->GetNormalType().AsNullable<CClass>())
     {
-        return Class->IsClass(*Type->GetProgram()._attributeClass);
+        return Class->IsClass()
+            && Class->IsSubtypeOf(*Type->GetProgram()._attributeClass);
     }
     else
     {
         return false;
     }
+}
+
+bool SemanticTypeUtils::IsScopedAccessSpecifier(const CClass& Class)
+{
+    // A scoped access level (CScopedAccessLevelDefinition) is built with _scopedClass as its direct
+    // superclass, so checking that edge identifies one -- and, unlike the full subtype relation, it
+    // can be evaluated before the inheritance closure is available.
+    return Class._Superclass == Class.GetProgram()._scopedClass;
 }
 
 void SemanticTypeUtils::ForEachType(
@@ -4855,9 +4620,6 @@ void SemanticTypeUtils::ForEachType(
         goto case_LogicalScope;
     case ETypeKind::Module:
         LogicalScope = &NormalType.AsChecked<CModule>();
-        goto case_LogicalScope;
-    case ETypeKind::Interface:
-        LogicalScope = &NormalType.AsChecked<CInterface>();
         goto case_LogicalScope;
     case_LogicalScope:
         for (const TSRef<CDefinition>& Definition : LogicalScope->GetDefinitions())
@@ -4999,31 +4761,11 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPac
     case ETypeKind::Persistable:
         return;
 
-    case ETypeKind::Interface:
-    {
-        const CInterface& Interface = NormalType.AsChecked<CInterface>();
-        Functor(*Interface._GeneralizedInterface, Interface.GetName());
-        if (&Interface == Interface._GeneralizedInterface)
-        {
-            return;
-        }
-        if (VisitorPackage && !VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(VisitorPackage->_UploadedAtFNVersion))
-        {
-            return;
-        }
-        for (auto [TypeVariable, NegativeType, PositiveType] : Interface._TypeVariableSubstitutions)
-        {
-            VisitAllDefinitions(NegativeType, VisitorPackage, Functor);
-            VisitAllDefinitions(PositiveType, VisitorPackage, Functor);
-        }
-        return;
-    }
-
     case ETypeKind::Class:
     {
         const CClass& Class = NormalType.AsChecked<CClass>();
-        Functor(*Class.Definition(), Class.Definition()->GetName());
-        if (&Class == Class._GeneralizedClass)
+        Functor(*Class._Generalized, Class.GetName());
+        if (&Class == Class._Generalized)
         {
             return;
         }
@@ -5194,9 +4936,6 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
     case ETypeKind::Module:
         LogicalScope = &NormalType.AsChecked<CModule>();
         goto case_LogicalScope;
-    case ETypeKind::Interface:
-        LogicalScope = &NormalType.AsChecked<CInterface>();
-        goto case_LogicalScope;
     case_LogicalScope:
         for (const TSRef<CDefinition>& Definition : LogicalScope->GetDefinitions())
         {
@@ -5323,14 +5062,14 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
 
 bool SemanticTypeUtils::IsMessageType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
 {
-    const CClassDefinition* _messageClass = Type->GetProgram()._message_class.Get();
+    const CClass* _messageClass = Type->GetProgram()._message_class.Get();
     ULANG_ASSERTF(_messageClass, "Verse message type is missing!");
     return IsSubtype(Type, _messageClass, UploadedAtFnVersion);
 }
 
 bool SemanticTypeUtils::IsLeaderboardType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
 {
-    if (const CClassDefinition* LeaderboardClass = Type->GetProgram().GetLeaderboardClassDefinition())
+    if (const CClass* LeaderboardClass = Type->GetProgram().GetLeaderboardClassDefinition())
     {
         return IsSubtype(Type, LeaderboardClass, UploadedAtFnVersion);
     }
@@ -5339,7 +5078,7 @@ bool SemanticTypeUtils::IsLeaderboardType(const CTypeBase* Type, uint32_t Upload
 
 bool SemanticTypeUtils::IsEntitlementType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
 {
-    if (const CClassDefinition* EntitlementClass = Type->GetProgram().GetEntitlementClassDefinition())
+    if (const CClass* EntitlementClass = Type->GetProgram().GetEntitlementClassDefinition())
     {
         return IsSubtype(Type, EntitlementClass, UploadedAtFnVersion);
     }
@@ -5468,6 +5207,10 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     const CNormalType& NormalType = FlatType.GetNormalType();
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
+        if (Class->IsInterface())
+        {
+            return EIsEditable::Yes;
+        }
         // @HACK: https://jira.it.epicgames.com/browse/SOL-3577, https://jira.it.epicgames.com/browse/SOL-8017
         // @editable classifiable_subset only supports tags as the parametric type atm.
         // At some point the editor should have better knowledge about verse types, and specifically the arguments to parametric verse types.
@@ -5481,7 +5224,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
                     const CNormalType& SubstitutionNormalType = Substitution._PositiveType->GetNormalType();
                     const CClass* SubstitutionNormalClass = SubstitutionNormalType.IsA<CClass>() ? &SubstitutionNormalType.AsChecked<CClass>() : nullptr;
 
-                    if (SubstitutionNormalClass && SubstitutionNormalClass->GetScopePath('/', EPathMode::Default) == "Verse.org/Simulation/Tags/tag")
+                    if (SubstitutionNormalClass && !SubstitutionNormalClass->IsInterface() && SubstitutionNormalClass->GetScopePath('/', EPathMode::Default) == "Verse.org/Simulation/Tags/tag")
                     {
                         continue;
                     }
@@ -5492,10 +5235,6 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
         }
 
         return (Class->IsStruct() && !Class->IsExplicitlyConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
-    }
-    if (NormalType.IsA<CInterface>())
-    {
-        return EIsEditable::Yes;
     }
     if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
@@ -5601,7 +5340,7 @@ const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalT
     return *I;
 }
 
-CClassDefinition* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataDefinition* Def)
+CClass* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataDefinition* Def)
 {
     if (!Def)
     {
@@ -5609,8 +5348,8 @@ CClassDefinition* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataD
     }
     if (CDefinition* MaybeClass = const_cast<CDefinition*>(Def->_EnclosingScope.ScopeAsDefinition()))
     {
-        if (auto* ClassDef = MaybeClass->AsNullable<CClassDefinition>();
-            ClassDef && ClassDef->_StructOrClass == EStructOrClass::Class)
+        if (auto* ClassDef = MaybeClass->AsNullable<CClass>();
+            ClassDef && ClassDef->IsClass())
         {
             return ClassDef;
         }
@@ -5680,7 +5419,7 @@ void SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
         {
             FillTypeVariablePolaritiesImpl(Superclass, Polarity, TypeVariablePolarities, Visited);
         }
-        for (const CInterface* SuperInterface : Class._SuperInterfaces)
+        for (const CClass* SuperInterface : Class._SuperInterfaces)
         {
             FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
         }
@@ -5801,27 +5540,6 @@ void SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
             Polarity,
             TypeVariablePolarities,
             Visited);
-        break;
-    }
-    case ETypeKind::Interface:
-    {
-        const CInterface& Interface = NormalType.AsChecked<CInterface>();
-        if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
-        {
-            break;
-        }
-        for (const CInterface* SuperInterface : Interface._SuperInterfaces)
-        {
-            FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
-        }
-        for (const CFunction* Function : Interface.GetDefinitionsOfKind<CFunction>())
-        {
-            FillTypeVariablePolaritiesImpl(
-                Function->_Signature.GetFunctionType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-        }
         break;
     }
     case ETypeKind::Tuple:

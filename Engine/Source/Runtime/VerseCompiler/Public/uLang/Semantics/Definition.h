@@ -26,7 +26,6 @@ struct STypeVariableSubstitution;
     v(Enumeration, "enumeration") \
     v(Enumerator, "enumerator") \
     v(Function, "function") \
-    v(Interface, "interface") \
     v(Module, "module") \
     v(ModuleAlias, "module alias") \
     v(TypeAlias, "type alias") \

@@ -20,9 +20,10 @@
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/ScopedAccessLevelType.h"
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
-#include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/UnknownType.h"
 #include "uLang/Syntax/VstNode.h"
@@ -357,7 +358,7 @@ private:
         case EAstNodeType::Identifier_Unresolved:         // CExprIdentifierUnresolved - An existing identifier that is unresolved. It is produced by desugaring and consumed by analysis.
             return GenIdentifierUnresolved(static_cast<CExprIdentifierUnresolved&> (AstNode));
 
-        case EAstNodeType::Identifier_Class:              // CExprIdentifierClass - Type identifier - e.g. my_type, int, color, string
+        case EAstNodeType::Identifier_Class:       // CExprIdentifierClass - class, struct, or interface type identifier
             return GenIdentifierClass(static_cast<CExprIdentifierClass&>(AstNode));
         case EAstNodeType::Identifier_Module:             // CExprIdentifierModule - Module name
             return GenIdentifierModule(static_cast<CExprIdentifierModule&>(AstNode));
@@ -365,8 +366,6 @@ private:
             return GenIdentifierModuleAlias(static_cast<CExprIdentifierModuleAlias&>(AstNode));
         case EAstNodeType::Identifier_Enum:               // CExprEnumerationType - Enum name
             return GenIdentifierEnum(static_cast<CExprEnumerationType&>(AstNode));
-        case EAstNodeType::Identifier_Interface:              // CExprInterfaceType - Interface name
-            return GenIdentifierInterface(static_cast<CExprInterfaceType&>(AstNode));
         case EAstNodeType::Identifier_Data:               // CExprIdentifierData - Scoped data-definition (class member, local, etc.)
             return GenIdentifierData(static_cast<CExprIdentifierData&>(AstNode));
         case EAstNodeType::Identifier_TypeAlias:          // CExprIdentifierTypeAlias - Access to type alias
@@ -505,9 +504,7 @@ private:
             return GenModuleDefinition(static_cast<CExprModuleDefinition&>(AstNode));
         case EAstNodeType::Definition_Enum:        // CExprEnumDefinition
             return GenEnumDefinition(static_cast<CExprEnumDefinition&>(AstNode));
-        case EAstNodeType::Definition_Interface:   // CExprInterfaceDefinition
-            return GenInterfaceDefinition(static_cast<CExprInterfaceDefinition&>(AstNode));
-        case EAstNodeType::Definition_Class:       // CExprClassDefinition
+        case EAstNodeType::Definition_Class:
             return GenClassDefinition(static_cast<CExprClassDefinition&>(AstNode));
         case EAstNodeType::Definition_Data:        // CExprDataDefinition
             return GenDataDefinition(static_cast<CExprDataDefinition&>(AstNode));
@@ -1612,12 +1609,6 @@ private:
         return IrNode;
     }
 
-    TSRef<CExprInterfaceType> GenIdentifierInterface(CExprInterfaceType& AstNode)
-    {
-        TSRef<CExprInterfaceType> IrNode = NewIrNode<CExprInterfaceType>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
-        return IrNode;
-    }
-
     TSRef<CExpressionBase> GenIdentifierData(CExprIdentifierData& AstNode)
     {
         // If a data definition is instantiated as part of a parametric type, lower it to its prototype definition+generic type.
@@ -1689,14 +1680,7 @@ private:
         CScope& EnclosingScope = AstNode._Function._EnclosingScope;
         if (EnclosingScope.GetKind() == CScope::EKind::Class)
         {
-            for (const STypeVariableSubstitution Substitution : static_cast<const CClass&>(EnclosingScope)._TypeVariableSubstitutions)
-            {
-                InstTypeVariables.Emplace(Substitution._NegativeType, Substitution._PositiveType);
-            }
-        }
-        else if (EnclosingScope.GetKind() == CScope::EKind::Interface)
-        {
-            for (const STypeVariableSubstitution Substitution : static_cast<const CInterface&>(EnclosingScope)._TypeVariableSubstitutions)
+            for (const STypeVariableSubstitution Substitution : EnclosingScope.AsClass()->_TypeVariableSubstitutions)
             {
                 InstTypeVariables.Emplace(Substitution._NegativeType, Substitution._PositiveType);
             }
@@ -2542,120 +2526,84 @@ private:
         return nullptr;
     }
 
-    TSRef<CExprInterfaceDefinition> GenInterfaceDefinition(CExprInterfaceDefinition& AstNode)
+    void LowerInterfaceDataFieldInitializer(CDataDefinition* DataMember)
     {
-        ULANG_ASSERTF(AstNode._Interface.GetAstNode() == &AstNode, "Not this node!");
-        TSRef<CExprInterfaceDefinition> IrNode = NewIrNode<CExprInterfaceDefinition>(
-            AstNode._Interface,
-            EVstMappingType::Ir);
-        TArray<TSRef<CExpressionBase>> SuperInterfaces = GenNodes(AstNode.SuperInterfaces());
-        IrNode->SetSuperInterfaces(Move(SuperInterfaces));
-        TGuardValue<CScope*> ScopeGuard(_Scope, &AstNode._Interface);
-        TArray<TSRef<CExpressionBase>> Members = GenNodes(AstNode.Members());
-        IrNode->SetMembers(Move(Members));
-        AstNode._Interface.SetIrNode(IrNode);
-   
-        if (_TargetVM == SBuildParams::EWhichVM::BPVM)
+        const Verse::Vst::Node* MappedVstNode = DataMember->GetIrNode()->GetMappedVstNode();
+
+        // If data member has value then add a new method to enclosing definition that calculates the value. 
+        // i := interface:
+        //        V:t = e 
+        // =>
+        // V_defun_XXXXXX():t = e     (XXXXXX is calculated from the qualified name to make it more unique in the module)  
+        // i := interface
+        //        V:t = e
+        // In addition an expression for calling the new function is generated to be used by implementing classes to create the default value for the data member.
+        CScope* EnclosingScope = GetModuleScopeForBindings(&DataMember->_EnclosingScope);
+        if (!EnclosingScope)
         {
-            CInterface& SemanticInterface = AstNode._Interface;
-            // If data member has value then add a new method to enclosing definition that calculates the value. 
-            // i := interface:
-            //        V:t = e 
-            // =>
-            // V_defun_XXXXXX():t = e     (XXXXXX is calculated from the qualified name to make it more unique in the module)  
-            // i := interface
-            //        V:t = e
-            // In addition an expression for calling the new function is generated to be used by implementing classes to create the default value for the data member.
-            CScope* EnclosingScope = GetModuleScopeForBindings(&SemanticInterface._EnclosingScope);
-            if (!EnclosingScope)
-            {
-                AppendGlitch(
-                    AstNode,
-                    EDiagnostic::ErrSemantic_Internal,
-                    CUTF8String("No enclosing scope while processing interface definition for %s", SemanticInterface.AsNameCString()));
-                return IrNode;
-            }
-            for (CDataDefinition* DataMember : SemanticInterface.GetDefinitionsOfKind<CDataDefinition>())
-            {
-                // No override of data members in interfaces, due to semantics
-                if (DataMember->GetOverriddenDefinition() != nullptr)
-                {
-                    continue;
-                }
-                // don't generate a property for data members that have getters/setters
-                // This doesn't work for digests since they don't tell if there are accessors or not.
-                // Take care of that problem in SolarisCodeGenerator.
-                if (DataMember->_OptionalAccessors)
-                {
-                    continue;
-                }
-                // Create definition for init value of property, if any
-                // If this is a digest then the following is incorrect if the data field has accessors defined in the interface.
-                // We will catch that error later.
-                if (DataMember->HasInitializer())
-                {
-                    const Verse::Vst::Node* MappedVstNode = DataMember->GetIrNode()->GetMappedVstNode();
-
-                    // Create IR for the function that creates the default value
-                    // V_defun_XXXXXX():t = e
-                    // where e is the default value of the data member
-                    CUTF8String HashName = GetQualifiedNameString(*DataMember);
-                    const uint32 Hash = UE::HashStringFNV1a32(FUtf8StringView(HashName.AsCString(), HashName.ByteLen()));
-                    CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(CUTF8String("%s_defun_%x", DataMember->GetName().AsCString(), Hash), true);
-
-                    // V_defun_XXXXX()
-                    TSRef<CExprIdentifierUnresolved> ElementCallee = TSRef<CExprIdentifierUnresolved>::New(NewName);
-                    ElementCallee->SetIrMappedVstNode(MappedVstNode);
-                    TSRef<CExprMakeTuple> ElementArgument = TSRef<CExprMakeTuple>::New();
-                    ElementArgument->SetIrMappedVstNode(MappedVstNode);
-                    CTupleType::ElementArray ElementArray;
-                    const CTypeBase& ArgumentType = _SemanticProgram->GetOrCreateTupleType(Move(ElementArray));
-                    ElementArgument->SetResultType(&ArgumentType);
-                    const CFunctionType* FunctionType = &_SemanticProgram->GetOrCreateFunctionType(
-                        ArgumentType,
-                        *DataMember->GetType());
-                    TSRef<CExprInvocation> Element = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(ElementCallee), Move(ElementArgument), FunctionType, DataMember->GetType());
-                    Element->SetIrMappedVstNode(MappedVstNode);
-
-                    // V_defun_XXXXX() := e
-                    TSPtr<CExpressionBase> ValueDomain; // Ok to ignore this, since we are late in the compiler pipeline.
-                    TSPtr<CExpressionBase> Value = DataMember->GetIrNode()->Value();
-                    TSRef<CFunction> Function = EnclosingScope->CreateFunction(NewName);
-                    Function->SetTrackLinkDependecies(true);
-                    // Make the function internal. This prevents it from being included in digests
-                    // (only packages with EVersePackageType::Assets includes internal, and there are no interfaces there),
-                    // and the code that uses the function is created after verification of valid scope.
-                    Function->SetAccessLevel({ SAccessLevel::EKind::Internal });
-                    Function->MapSignature(*FunctionType, _SemanticProgram->GetRevision()); // Or should it be GetNextRevision?
-                    TSRef<CExprFunctionDefinition> DefaultFunction = TSRef<CExprFunctionDefinition>::New(Function, Move(Element), Move(ValueDomain), Move(Value), EVstMappingType::Ir);
-                    DefaultFunction->SetIrMappedVstNode(MappedVstNode);
-
-                    // Would be nice to add to enclosing AST instead of this hack
-                    DataMember->DefaultFunction = DefaultFunction;
-
-                    // Create a call to default function, used by classes that implements this interface
-                    // V_defun_XXXX()
-                    TSRef<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*Function, FunctionType);
-                    Callee->SetIrMappedVstNode(MappedVstNode);
-                    TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New();
-                    Argument->SetIrMappedVstNode(MappedVstNode);
-                    Argument->SetResultType(&ArgumentType);
-                    TSRef<CExprInvocation> DefaultValue = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(Callee), Move(Argument), FunctionType, DataMember->GetType());
-                    DefaultValue->SetIrMappedVstNode(MappedVstNode);
-                    DataMember->DefaultValue = DefaultValue;
-
-                    // Rewrite data value in field to external{}
-                    TSRef<CExprExternal> External = TSRef<CExprExternal>::New(_Program);
-                    DataMember->GetIrNode()->SetValue(External);
-                }
-            }
+            AppendGlitch(
+                *DataMember->GetIrNode(),
+                EDiagnostic::ErrSemantic_Internal,
+                CUTF8String("No enclosing scope while processing interface definition for %s", GetQualifiedNameString(*DataMember).AsCString()));
+            return;
         }
-        return IrNode;
+
+        // Create IR for the function that creates the default value
+        // V_defun_XXXXXX():t = e
+        // where e is the default value of the data member
+        CUTF8String HashName = GetQualifiedNameString(*DataMember);
+        const uint32 Hash = UE::HashStringFNV1a32(FUtf8StringView(HashName.AsCString(), HashName.ByteLen()));
+        CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(CUTF8String("%s_defun_%x", DataMember->GetName().AsCString(), Hash), true);
+
+        // V_defun_XXXXX()
+        TSRef<CExprIdentifierUnresolved> ElementCallee = TSRef<CExprIdentifierUnresolved>::New(NewName);
+        ElementCallee->SetIrMappedVstNode(MappedVstNode);
+        TSRef<CExprMakeTuple> ElementArgument = TSRef<CExprMakeTuple>::New();
+        ElementArgument->SetIrMappedVstNode(MappedVstNode);
+        CTupleType::ElementArray ElementArray;
+        const CTypeBase& ArgumentType = _SemanticProgram->GetOrCreateTupleType(Move(ElementArray));
+        ElementArgument->SetResultType(&ArgumentType);
+        const CFunctionType* FunctionType = &_SemanticProgram->GetOrCreateFunctionType(
+            ArgumentType,
+            *DataMember->GetType());
+        TSRef<CExprInvocation> Element = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(ElementCallee), Move(ElementArgument), FunctionType, DataMember->GetType());
+        Element->SetIrMappedVstNode(MappedVstNode);
+
+        // V_defun_XXXXX() := e
+        TSPtr<CExpressionBase> ValueDomain; // Ok to ignore this, since we are late in the compiler pipeline.
+        TSPtr<CExpressionBase> Value = DataMember->GetIrNode()->Value();
+        TSRef<CFunction> Function = EnclosingScope->CreateFunction(NewName);
+        Function->SetTrackLinkDependecies(true);
+        // Make the function internal. This prevents it from being included in digests
+        // (only packages with EVersePackageType::Assets includes internal, and there are no interfaces there),
+        // and the code that uses the function is created after verification of valid scope.
+        Function->SetAccessLevel({ SAccessLevel::EKind::Internal });
+        Function->MapSignature(*FunctionType, _SemanticProgram->GetRevision()); // Or should it be GetNextRevision?
+        TSRef<CExprFunctionDefinition> DefaultFunction = TSRef<CExprFunctionDefinition>::New(Function, Move(Element), Move(ValueDomain), Move(Value), EVstMappingType::Ir);
+        DefaultFunction->SetIrMappedVstNode(MappedVstNode);
+
+        // Would be nice to add to enclosing AST instead of this hack
+        DataMember->DefaultFunction = DefaultFunction;
+
+        // Create a call to default function, used by classes that implements this interface
+        // V_defun_XXXX()
+        TSRef<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*Function, FunctionType);
+        Callee->SetIrMappedVstNode(MappedVstNode);
+        TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New();
+        Argument->SetIrMappedVstNode(MappedVstNode);
+        Argument->SetResultType(&ArgumentType);
+        TSRef<CExprInvocation> DefaultValue = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(Callee), Move(Argument), FunctionType, DataMember->GetType());
+        DefaultValue->SetIrMappedVstNode(MappedVstNode);
+        DataMember->DefaultValue = DefaultValue;
+
+        // Rewrite data value in field to external{}
+        TSRef<CExprExternal> External = TSRef<CExprExternal>::New(_Program);
+        DataMember->GetIrNode()->SetValue(External);
     }
 
     TSRef<CExprClassDefinition> GenClassDefinition(CExprClassDefinition& AstNode)
     {
-        ULANG_ASSERTF(AstNode._Class._Definition->GetAstNode() == &AstNode, "Not this node!");
+        ULANG_ASSERTF(AstNode._Class.GetAstNode() == &AstNode, "Not this node!");
         TSRef<CExprClassDefinition> IrNode = NewIrNode<CExprClassDefinition>(
             AstNode._Class,
             EVstMappingType::Ir);
@@ -2666,11 +2614,17 @@ private:
         TGuardValue<CScope*> ScopeGuard(_Scope, &AstNode._Class);
 
         TArray<TSRef<CExpressionBase>> IrMembers = GenNodes(AstNode.Members());
-        for (const TSRef<CExpressionBase>& Member : IrMembers)
+
+        const bool bIsInterface = AstNode._Class.IsInterface();
+        if (!bIsInterface)
         {
-            if (Member->GetNodeType() == EAstNodeType::Flow_CodeBlock)
+            // Class/struct: collect block clauses and generate coercion wrappers for overriding functions.
+            for (const TSRef<CExpressionBase>& Member : IrMembers)
             {
-                IrNode->_Class._IrBlockClauses.Add(Member.As<CExprCodeBlock>().Get());
+                if (Member->GetNodeType() == EAstNodeType::Flow_CodeBlock)
+                {
+                    IrNode->_Class._IrBlockClauses.Add(Member.As<CExprCodeBlock>().Get());
+                }
             }
         }
 
@@ -2684,22 +2638,52 @@ private:
         {
             if (CDataDefinition* DataDefinition = Definitions[I]->AsNullable<CDataDefinition>())
             {
-                ULANG_ASSERT(DataDefinition->GetIrNode()->GetNodeType() == EAstNodeType::Definition_Data);
-                CExprDataDefinition& DefinitionIr = *static_cast<CExprDataDefinition*>(DataDefinition->GetIrNode());
-
-                // Data definitions that override an inherited field must coerce the overridden default value to
-                // the overridden field type.
-                if (DefinitionIr.Value().IsValid())
+                if (bIsInterface && _TargetVM == SBuildParams::EWhichVM::BPVM)
                 {
-                    const CDataDefinition& OverriddenPrototypeDefinition = *DataDefinition->GetBaseOverriddenDefinition().GetPrototypeDefinition();
+                    // No override of data members in interfaces, due to semantics
+                    if (DataDefinition->GetOverriddenDefinition() != nullptr)
+                    {
+                        continue;
+                    }
+                    // don't generate a property for data members that have getters/setters
+                    // This doesn't work for digests since they don't tell if there are accessors or not.
+                    // Take care of that problem in SolarisCodeGenerator.
+                    if (DataDefinition->_OptionalAccessors)
+                    {
+                        continue;
+                    }
+                    // Create definition for init value of property, if any
+                    // If this is a digest then the following is incorrect if the data field has accessors defined in the interface.
+                    // We will catch that error later.
+                    if (DataDefinition->HasInitializer())
+                    {
+                        LowerInterfaceDataFieldInitializer(DataDefinition);
+                    }
+                }
+                else if (!bIsInterface)
+                {
+                    ULANG_ASSERT(DataDefinition->GetIrNode()->GetNodeType() == EAstNodeType::Definition_Data);
+                    CExprDataDefinition& DefinitionIr = *static_cast<CExprDataDefinition*>(DataDefinition->GetIrNode());
 
-                    const CTypeBase* PrototypeInitializerType = OverriddenPrototypeDefinition.GetType();
+                    // Data definitions that override an inherited field must coerce the overridden default value to
+                    // the overridden field type.
+                    if (DefinitionIr.Value().IsValid())
+                    {
+                        const CDataDefinition& OverriddenPrototypeDefinition = *DataDefinition->GetBaseOverriddenDefinition().GetPrototypeDefinition();
 
-                    DefinitionIr.SetValue(CoerceToType(DefinitionIr.TakeValue().AsRef(), PrototypeInitializerType));
+                        const CTypeBase* PrototypeInitializerType = OverriddenPrototypeDefinition.GetType();
+
+                        DefinitionIr.SetValue(CoerceToType(DefinitionIr.TakeValue().AsRef(), PrototypeInitializerType));
+                    }
                 }
             }
             else if (CFunction* Function = Definitions[I]->AsNullable<CFunction>())
             {
+                if (bIsInterface)
+                {
+                    continue;
+                }
+
                 if (Function->HasAttributeClass(_Program._nativeClass, _Program))
                 {
                     // Native methods are required to implement the prototype of
@@ -2775,8 +2759,7 @@ private:
         }
 
         IrNode->SetMembers(Move(IrMembers));
-
-        AstNode._Class._Definition->SetIrNode(IrNode);
+        AstNode._Class.SetIrNode(IrNode);
 
         return IrNode;
     }

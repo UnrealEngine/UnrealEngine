@@ -7,6 +7,7 @@
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Containers/UniquePointer.h"
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/Expression.h"
 
 #define UE_API VERSECOMPILER_API
 

@@ -7,7 +7,7 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
-#include "uLang/Semantics/SemanticInterface.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/ScopedAccessLevelType.h"
 
@@ -202,10 +202,6 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
                 {
                     return Class->_Class;
                 }
-                else if (const CExprInterfaceDefinition* Interface = AsNullable<CExprInterfaceDefinition>(ValueExpr))
-                {
-                    return Interface->_Interface;
-                } 
                 else if (const CExprModuleDefinition* Module = AsNullable<CExprModuleDefinition>(ValueExpr)) // In case we start with parametric modules
                 {
                     return *Module->_SemanticModule->GetModule();
@@ -340,11 +336,8 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Identifier_ModuleAlias:
         return GetDefinitionQualifier(AsNullable<CExprIdentifierModuleAlias>(Expr)->_ModuleAlias);
 
-    case EAstNodeType::Identifier_Interface:
-        return GetDefinitionQualifier(*AsNullable<CExprInterfaceType>(Expr)->GetInterface(Program));
-
     case EAstNodeType::Identifier_Class:
-        return GetDefinitionQualifier(*AsNullable<CExprIdentifierClass>(Expr)->GetClass(Program)->_Definition);
+        return GetDefinitionQualifier(*AsNullable<CExprIdentifierClass>(Expr)->GetClass(Program));
 
     case EAstNodeType::Identifier_TypeAlias:
     {
@@ -430,11 +423,7 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
                 }
                 else if (const CExprClassDefinition* Class = AsNullable<CExprClassDefinition>(Def->Value()))
                 {
-                    return GetDefinitionQualifier(*Class->_Class._Definition);
-                }
-                else if (const CExprInterfaceDefinition* Interface = AsNullable<CExprInterfaceDefinition>(Def->Value()))
-                {
-                    return GetDefinitionQualifier(Interface->_Interface);
+                    return GetDefinitionQualifier(Class->_Class);
                 }
                 else if (const CExprEnumDefinition* Enum = AsNullable<CExprEnumDefinition>(Def->Value()))
                 {
@@ -589,7 +578,6 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Concurrent_When:
     case EAstNodeType::Definition_Module:
     case EAstNodeType::Definition_Enum:
-    case EAstNodeType::Definition_Interface:
     case EAstNodeType::Definition_Class:
     case EAstNodeType::Definition_Data:
     case EAstNodeType::Definition_IterationPair:

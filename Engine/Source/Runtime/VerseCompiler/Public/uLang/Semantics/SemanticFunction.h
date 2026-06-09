@@ -137,8 +137,6 @@ public:
 
     UE_API TSPtr<CExprClassDefinition> GetBodyClassDefinitionAst() const;
 
-    UE_API TSPtr<CExprInterfaceDefinition> GetBodyInterfaceDefinitionAst() const;
-
     AUTORTFM_DISABLE TSPtr<CExpressionBase> GetReturnTypeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->ValueDomain() : nullptr; }
     
     AUTORTFM_DISABLE TSPtr<CExpressionBase> GetDefineeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available"); return GetAstNode() ? GetAstNode()->Element() : nullptr; }
@@ -146,8 +144,6 @@ public:
     AUTORTFM_DISABLE CExpressionBase* GetBodyIr() const { return GetIrNode()->Value(); }
 
     UE_API CExprClassDefinition* GetBodyClassDefinitionIr() const;
-
-    UE_API CExprInterfaceDefinition* GetBodyInterfaceDefinitionIr() const;
 
     AUTORTFM_DISABLE CExpressionBase* GetReturnTypeIr() const { return GetIrNode()->ValueDomain(); }
 

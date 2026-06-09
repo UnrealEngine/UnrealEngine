@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Semantics/Definition.h"
+#include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Semantics/SemanticProgram.h"
@@ -65,7 +66,8 @@ CDefinition::~CDefinition()
 const CDefinition& CDefinition::GetBaseClassOverriddenDefinition() const 
 {
     const CDefinition* BaseOverriddenDefinition = this;
-    while (BaseOverriddenDefinition->GetOverriddenDefinition() != nullptr && BaseOverriddenDefinition->GetOverriddenDefinition()->_EnclosingScope.GetKind() != CScope::EKind::Interface)
+    while (BaseOverriddenDefinition->GetOverriddenDefinition() != nullptr
+        && !BaseOverriddenDefinition->GetOverriddenDefinition()->_EnclosingScope.AsClass(EClassKind::Interface))
     {
         BaseOverriddenDefinition = BaseOverriddenDefinition->GetOverriddenDefinition();
     }
@@ -87,8 +89,7 @@ SAccessLevel CDefinition::DerivedAccessLevel() const
 
 bool CDefinition::IsInstanceMember() const
 {
-    return _EnclosingScope.GetKind() == CScope::EKind::Class
-        || _EnclosingScope.GetKind() == CScope::EKind::Interface;
+    return _EnclosingScope.GetKind() == CScope::EKind::Class;
 }
 
 bool CDefinition::IsDeprecated() const
@@ -136,7 +137,7 @@ CUTF8String GetQualifiedNameString(const CDefinition& Definition)
 
 CUTF8String GetCrcNameString(const CDefinition& Definition)
 {
-    if (Definition.GetKind() == CDefinition::EKind::Data && Definition._EnclosingScope.GetKind() == uLang::CScope::EKind::Interface)
+    if (Definition.GetKind() == CDefinition::EKind::Data && Definition._EnclosingScope.AsClass(EClassKind::Interface))
     {
         return GetQualifiedNameString(Definition);
     }

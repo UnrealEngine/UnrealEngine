@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Semantics/Attributable.h"
-#include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/SemanticFunction.h"
 
 namespace uLang
 {
@@ -159,7 +160,7 @@ bool CAttributable::IsAttributeClassImpl(const SAttribute& Attr, const CClass* A
             }
             else if constexpr (TMode == EFindAttributeMode::IncludeSubtypes)
             {
-                if (ClassType->IsClass(*AttributeClass))
+                if (ClassType->IsSubtypeOf(*AttributeClass))
                 {
                     return true;
                 }

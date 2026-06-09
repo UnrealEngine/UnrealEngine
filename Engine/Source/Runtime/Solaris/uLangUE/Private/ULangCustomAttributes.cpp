@@ -64,7 +64,8 @@ AUTORTFM_DISABLE TSharedPtr<CAttributeValue> CreateProperty(const uLang::CSemant
 		case uLang::EAstNodeType::Invoke_ArchetypeInstantiation:
 		{
 			const uLang::CExprArchetypeInstantiation& ArchetypeInstantiationExpr = static_cast<const uLang::CExprArchetypeInstantiation&>(ArgValueExpr);
-			const uLang::CClass* AttributeClass = &ArchetypeInstantiationExpr.GetClassOrInterface(*SemanticProgram)->AsChecked<uLang::CClass>();
+			const uLang::CClass* AttributeClass = ArchetypeInstantiationExpr.GetClassOrInterface(*SemanticProgram);
+			ULANG_ASSERT(AttributeClass);
 
 			TSharedPtr<CAttributeClassValue> ChildObjectProp = MakeShared<CAttributeClassValue>();
 			const uLang::CNominalType* AttrNominalType = AttributeClass->GetNormalType().AsNominalType();
@@ -168,7 +169,7 @@ TSharedPtr<CAttributeValue> ExtractCustomAttributeInfo(const uLang::CSemanticPro
 			const uLang::CClass* AttrClass = AttrIdentifier.GetClass(*SemanticProgram);
 
 			TSharedPtr<CAttributeTypeValue> Payload = MakeShared<CAttributeTypeValue>();
-			Payload->TypeName = FULangConversionUtils::ULangStrToFString(AttrClass->_Definition->AsNameStringView());
+			Payload->TypeName = FULangConversionUtils::ULangStrToFString(AttrClass->AsNameStringView());
 			Payload->FullTypeName = Payload->TypeName;
 			return Payload;
 		}

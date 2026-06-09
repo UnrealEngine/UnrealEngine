@@ -3,6 +3,7 @@
 #include "uLang/Semantics/SemanticScope.h"
 
 #include "uLang/Common/Algo/AnyOf.h"
+#include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/AvailableAttributeUtils.h"
 #include "uLang/Semantics/CaptureControlScope.h"
 #include "uLang/Semantics/ControlScope.h"
@@ -10,9 +11,10 @@
 #include "uLang/Semantics/ModuleAlias.h"
 #include "uLang/Semantics/ScopedAccessLevelType.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/StructOrClass.h"
+#include "uLang/Semantics/ClassKind.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeScope.h"
 #include "uLang/Semantics/TypeVariable.h"
@@ -234,7 +236,7 @@ T* CScope::GetCaptureScope(U* This)
         {
             return static_cast<std::conditional_t<std::is_const_v<T>, const CFunction, CFunction>*>(Scope);
         }
-        if (Scope->_Kind == uLang::Cases<EKind::Class, EKind::Interface, EKind::Type>)
+        if (Scope->_Kind == uLang::Cases<EKind::Class, EKind::Type>)
         {
             continue;
         }
@@ -261,7 +263,7 @@ const TSPtr<CSymbolTable>& CScope::GetSymbols() const
 const CScope& CScope::GetParametricTypeScope() const
 {
     const CScope* Scope = this;
-    if ((GetKind() == EKind::Class || GetKind() == EKind::Interface) &&
+    if (GetKind() == EKind::Class &&
         (_Parent && _Parent->GetKind() == CScope::EKind::Function))
     {
         Scope = _Parent;
@@ -284,11 +286,33 @@ const CLogicalScope& CScope::GetLogicalScope() const
     }
 }
 
+const CClass* CScope::AsClass() const
+{
+    return GetKind() == EKind::Class ? static_cast<const CClass*>(this) : nullptr;
+}
+
+CClass* CScope::AsClass()
+{
+    return GetKind() == EKind::Class ? static_cast<CClass*>(this) : nullptr;
+}
+
+const CClass* CScope::AsClass(EClassKind Kind) const
+{
+    const CClass* Class = AsClass();
+    return Class && Class->GetClassKind() == Kind ? Class : nullptr;
+}
+
+CClass* CScope::AsClass(EClassKind Kind)
+{
+    CClass* Class = AsClass();
+    return Class && Class->GetClassKind() == Kind ? Class : nullptr;
+}
+
 uLang::CLogicalScope* CScope::GetEnclosingClassOrInterface()
 {
     for (CScope* Scope = this; Scope; Scope = Scope->_Parent)
     {
-        if (Scope->_Kind == EKind::Class || Scope->_Kind == EKind::Interface)
+        if (Scope->_Kind == EKind::Class)
         {
             return static_cast<CLogicalScope*>(Scope);
         }
@@ -344,10 +368,10 @@ CModule& CScope::CreateModule(const CSymbol& ModuleName)
     return Module;
 }
 
-CClassDefinition& CScope::CreateClass(const CSymbol& ClassName, CClass* Superclass, TArray<CInterface*>&& SuperInterfaces, EStructOrClass StructOrClass)
+CClass& CScope::CreateClass(const CSymbol& ClassName, CClass* Superclass, TArray<CClass*>&& SuperInterfaces, EClassKind ClassKind)
 {
-    TSRef<CClassDefinition> NewClass = TSRef<CClassDefinition>::New(ClassName, *this, Superclass, Move(SuperInterfaces), StructOrClass);
-    CClassDefinition& Class = *NewClass;
+    TSRef<CClass> NewClass = TSRef<CClass>::New(ClassKind, *this, ClassName, Superclass, Move(SuperInterfaces), EffectSets::ClassAndInterfaceDefault, nullptr);
+    CClass& Class = *NewClass;
     GetLogicalScope().AddDefinitionToLogicalScope(Move(NewClass));
     return Class;
 }
@@ -362,13 +386,6 @@ TSRef<CScopedAccessLevelDefinition> CScope::CreateScopedAccessLevelDefinition(TO
     return NewClass;
 }
 
-CInterface& CScope::CreateInterface(const CSymbol& InterfaceName, const TArray<CInterface*>& SuperInterfaces)
-{
-    TSRef<CInterface> NewInterface = TSRef<CInterface>::New(InterfaceName, *this, SuperInterfaces);
-    CInterface& Interface = *NewInterface;
-    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewInterface));
-    return Interface;
-}
 
 CEnumeration& CScope::CreateEnumeration(const CSymbol& EnumerationName)
 {
@@ -675,13 +692,13 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         return false;
     }
 
-    auto GetScopeClassOrInterface = [](const CScope* Scope) -> const CLogicalScope*
+    auto GetScopeClass = [](const CScope* Scope) -> const CClass*
     {        
         for (const CScope* I = Scope; I; I = I->GetParentScope())
         {
-            if (I->GetKind() == Cases<CScope::EKind::Class, CScope::EKind::Interface>)
+            if (const CClass* Class = I->AsClass())
             {
-                return static_cast<const CLogicalScope*>(I);
+                return Class;
             }
         }
         return nullptr;
@@ -714,8 +731,8 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     }
     case SAccessLevel::EKind::Protected:
     {
-        const CLogicalScope* ReferencingClassOrInterface = GetScopeClassOrInterface(this);
-        if (!ReferencingClassOrInterface)
+        const CClass* ReferencingClass = GetScopeClass(this);
+        if (!ReferencingClass)
         {
             return false;
         }
@@ -724,35 +741,19 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         {
             DefinitionScope = &Definition._EnclosingScope;
         }
-        const CLogicalScope* DefinitionClassOrInterface = GetScopeClassOrInterface(DefinitionScope);
-        if (!DefinitionClassOrInterface)
+        const CClass* DefinitionClass = GetScopeClass(DefinitionScope);
+        if (!DefinitionClass)
         {
             return false;
         }
 
-        if (ReferencingClassOrInterface->GetKind() == CScope::EKind::Class)
-        {
-            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Class)
-            {
-                return static_cast<const CClass*>(ReferencingClassOrInterface)->IsClass(*static_cast<const CClass*>(DefinitionClassOrInterface));
-            }
-            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Interface)
-            {
-                return static_cast<const CClass*>(ReferencingClassOrInterface)->ImplementsInterface(*static_cast<const CInterface*>(DefinitionClassOrInterface));
-            }
-        }
-        else if (ReferencingClassOrInterface->GetKind() == CScope::EKind::Interface)
-        {
-            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Interface)
-            {
-                return static_cast<const CInterface*>(ReferencingClassOrInterface)->IsInterface(*static_cast<const CInterface*>(DefinitionClassOrInterface));
-            }
-        }
-        return false;
+        // Protected access is granted when the referencing class is the defining class or
+        // a subtype of it -- following both the superclass chain and the interfaces it implements.
+        return ReferencingClass->IsSubtypeOf(*DefinitionClass);
     }
     case SAccessLevel::EKind::Private:
     {
-        const CLogicalScope* ReferencingClassOrInterface = GetScopeClassOrInterface(this);
+        const CClass* ReferencingClassOrInterface = GetScopeClass(this);
         if (!ReferencingClassOrInterface)
         {
             return false;
@@ -762,7 +763,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         {
             DefinitionScope = &Definition._EnclosingScope;
         }
-        const CLogicalScope* DefinitionClassOrInterface = GetScopeClassOrInterface(DefinitionScope);
+        const CClass* DefinitionClassOrInterface = GetScopeClass(DefinitionScope);
         if (!DefinitionClassOrInterface)
         {
             return false;
@@ -810,7 +811,6 @@ const char* CScope::KindToCString(CScope::EKind Kind)
         CSCOPE_KINDTOCSTRING_CASE(Class, "class")
         CSCOPE_KINDTOCSTRING_CASE(Function, "function")
         CSCOPE_KINDTOCSTRING_CASE(ControlScope, "control scope")
-        CSCOPE_KINDTOCSTRING_CASE(Interface, "interface")
         CSCOPE_KINDTOCSTRING_CASE(Type, "type")
         CSCOPE_KINDTOCSTRING_CASE(Enumeration, "enumeration")
     default:
@@ -951,7 +951,7 @@ SQualifier CLogicalScope::AsQualifier() const
     {
         return SQualifier::Local();
     }
-    if ((GetKind() == EKind::Class || GetKind() == EKind::Interface) &&
+    if (GetKind() == EKind::Class &&
         (_Parent && _Parent->GetKind() == CScope::EKind::Function))
     {
         return SQualifier::LogicalScope(static_cast<const CFunction*>(_Parent));

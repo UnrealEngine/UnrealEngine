@@ -4,6 +4,7 @@
 
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Diagnostics/Diagnostics.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Toolchain/CommandLine.h"

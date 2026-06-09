@@ -13,6 +13,7 @@
 #include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "uLang/Semantics/ClassKind.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/IntOrInfinity.h"
 #include "uLang/Semantics/MemberOrigin.h"
@@ -31,7 +32,6 @@ namespace uLang
 struct SQualifier;
 class CSymbol;
 class CClass;
-class CInterface;
 class CDefinition;
 class CFunctionType;
 class CAstPackage;
@@ -47,7 +47,6 @@ class CTypeVariable;
 class CTupleType;
 class CUnknownType;
 class CAliasType;
-class CClassDefinition;
 class CDataDefinition;
 class CCastableType;
 class CConcreteType;
@@ -80,7 +79,6 @@ class CConcreteType;
     v(Pointer, CPointerType) \
     v(Reference, CReferenceType) \
     v(Option, COptionType) \
-    v(Interface, CInterface) \
     v(Tuple, CTupleType) \
     v(Function, CFunctionType) \
     v(Variable, CTypeVariable) \
@@ -1677,10 +1675,6 @@ struct SNormalTypePolarity
  **/
 namespace SemanticTypeUtils
 {
-    VERSECOMPILER_API const CClass* AsSingleClass(const CNormalType& NegativeType, const CNormalType& PositiveType);
-
-    VERSECOMPILER_API const CInterface* AsSingleInterface(const CNormalType& NegativeType, const CNormalType& PositiveType);
-
     VERSECOMPILER_API TArray<STypeVariableSubstitution> Instantiate(const TArray<const CTypeVariable*>& TypeVariables, const uint32_t UploadedAtFnVersion);
 
     VERSECOMPILER_API const CTypeBase* Substitute(const CTypeBase&, ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& InstTypeVariables);
@@ -1736,6 +1730,10 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API bool IsUnknownType(const CTypeBase* Type);
 
     VERSECOMPILER_API bool IsAttributeType(const CTypeBase* Type);
+
+    // Whether the class is a scoped access specifier. Checks the direct superclass edge rather than
+    // the full subtype relation, so it can be evaluated before the inheritance closure is available.
+    VERSECOMPILER_API bool IsScopedAccessSpecifier(const CClass& Class);
 
     VERSECOMPILER_API void ForEachType(
         const CTypeBase*, ETypePolarity,
@@ -1800,7 +1798,7 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTypeBase& StripCastableAndConcrete(const CTypeBase&, ETypeConstraintFlags&);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& OutConstraintFlags);
-    VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
+    VERSECOMPILER_API CClass* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
 
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase&);

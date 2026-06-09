@@ -11,7 +11,8 @@
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticClass.h"
-#include "uLang/Semantics/SemanticInterface.h"
+#include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/UnknownType.h"
 #include "uLang/Semantics/VisitSet.h"
@@ -341,13 +342,13 @@ public:
 
     // Awaitable class
     UE_API const CFunction* GetAwaitableFunction() const;
-    UE_API const CInterface* GetAwaitableInterface() const;
+    UE_API const CClass* GetAwaitableInterface() const;
 
     // Leaderboard class
-    UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
+    UE_API const CClass* GetLeaderboardClassDefinition() const;
 
     // Entitlement class
-    UE_API const CClassDefinition* GetEntitlementClassDefinition() const;
+    UE_API const CClass* GetEntitlementClassDefinition() const;
 
     // Attribute classes
     CClass* _attributeClass{nullptr};
@@ -446,34 +447,34 @@ public:
         mutable TOptional<DefinitionType*> _CachedValue;
     };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this, "/Verse.org/Simulation/editable" };
-    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
+    TCachedIntrinsicDefinition<CClass> _editable{ *this, "/Verse.org/Simulation/editable" };
+    TCachedIntrinsicDefinition<CClass> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
+    TCachedIntrinsicDefinition<CClass> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
     TCachedIntrinsicDefinition<CFunction> _import_as{ *this, "/Verse.org/Native/import_as" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _cpp_name_attribute{ *this, "/Verse.org/Native/cpp_name_attribute" };
+    TCachedIntrinsicDefinition<CClass> _cpp_name_attribute{ *this, "/Verse.org/Native/cpp_name_attribute" };
     TCachedIntrinsicDefinition<CFunction> _cpp_name{ *this, "/Verse.org/Native/cpp_name" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
+    TCachedIntrinsicDefinition<CClass> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
+    TCachedIntrinsicDefinition<CClass> _message_class{ *this, "/Verse.org/Verse/message" };
 
     TCachedIntrinsicDefinition<CFunction> _taskFunction{ *this, "/Verse.org/Concurrency/task" };
 
     TCachedIntrinsicDefinition<CFunction> _awaitableFunction{ *this, "/Verse.org/Concurrency/awaitable" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
+    TCachedIntrinsicDefinition<CClass> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
+    TCachedIntrinsicDefinition<CClass> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
+    TCachedIntrinsicDefinition<CClass> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
+    TCachedIntrinsicDefinition<CClass> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _preload{ *this, "/Verse.org/Native/preload" };
+    TCachedIntrinsicDefinition<CClass> _preload{ *this, "/Verse.org/Native/preload" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _parameterized_property_interface{*this, "/Verse.org/Assets/parameterized_property_interface"};
+    TCachedIntrinsicDefinition<CClass> _parameterized_property_interface{*this, "/Verse.org/Assets/parameterized_property_interface"};
 
     TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
@@ -644,8 +645,6 @@ public:
 
     UE_API CInstantiatedClass& CreateInstantiatedClass(const CClass&, ETypePolarity, TArray<STypeVariableSubstitution>);
 
-    UE_API CInstantiatedInterface& CreateInstantiatedInterface(const CInterface&, ETypePolarity, TArray<STypeVariableSubstitution>);
-
     struct SExplicitTypeParam
     {
         CDataDefinition* DataDefinition;
@@ -754,11 +753,8 @@ private:
     // Floats constrained with the 'where' clause (the top float also happens to be retained here for easy hash-consing).
     TURefSet<CFloatType, CFloatType::Key> _ConstrainedFloatTypes;
 
-    // Instantiated classes
+    // Instantiated CClasses (which may be classes, structs, or interfaces).
     TURefArray<CInstantiatedClass> _InstantiatedClasses;
-
-    // Instantiated interfaces
-    TURefArray<CInstantiatedInterface> _InstantiatedInterfaces;
 
     // Default unknown type
     TUPtr<CUnknownType> _DefaultUnknownType;

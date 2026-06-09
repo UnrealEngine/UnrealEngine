@@ -13,7 +13,6 @@
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticFunction.h"
-#include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
@@ -111,14 +110,14 @@ private:
             {
             case CDefinition::EKind::Class: 
             {
-                const CClass* cls = static_cast<const CClass*>(&Definition->AsChecked<CClassDefinition>());
-                if (cls->IsSubclassOf(*_Program._scopedClass))
+                const CClass& Class = Definition->AsChecked<CClass>();
+                if (SemanticTypeUtils::IsScopedAccessSpecifier(Class))
                 {
                     bGeneratedAnything |= GenerateForScopedAccessLevel(Definition->AsChecked<CScopedAccessLevelDefinition>(), Parent);
                 }
                 else
                 {
-                    bGeneratedAnything |= GenerateDefinitionForClass(Definition->AsChecked<CClassDefinition>(), Parent);
+                    bGeneratedAnything |= GenerateDefinitionForClass(Class, Parent);
                 }
             }
             break;
@@ -126,7 +125,6 @@ private:
             case CDefinition::EKind::Enumeration: bGeneratedAnything |= GenerateForEnumeration(Definition->AsChecked<CEnumeration>(), Parent); break;
             case CDefinition::EKind::Enumerator: bGeneratedAnything |= GenerateForEnumerator(Definition->AsChecked<CEnumerator>(), Parent); break;
             case CDefinition::EKind::Function: bGeneratedAnything |= GenerateForFunction(Definition->AsChecked<CFunction>(), Parent); break;
-            case CDefinition::EKind::Interface: bGeneratedAnything |= GenerateDefinitionForInterface(Definition->AsChecked<CInterface>(), Parent); break;
             case CDefinition::EKind::Module: bGeneratedAnything |= GenerateForModule(Definition->AsChecked<CModule>(), Parent); break;
             case CDefinition::EKind::ModuleAlias: bGeneratedAnything |= GenerateForModuleAlias(Definition->AsChecked<CModuleAlias>(), Parent); break;
             case CDefinition::EKind::TypeAlias: bGeneratedAnything |= GenerateForTypeAlias(Definition->AsChecked<CTypeAlias>(), Parent); break;
@@ -297,7 +295,7 @@ private:
         return true;
     }
 
-    TArray<Verse::Vst::TNodePtr<Verse::Vst::Node>> GenerateForSuperType(const CExpressionBase& SuperType, TArray<const CInterface*>& VisitedPublicSuperInterfaces) const
+    TArray<Verse::Vst::TNodePtr<Verse::Vst::Node>> GenerateForSuperType(const CExpressionBase& SuperType, TArray<const CClass*>& VisitedPublicSuperInterfaces) const
     {
         using namespace Verse::Vst;
         // Properly generate qualifiers for a subset of syntax.
@@ -305,8 +303,8 @@ private:
 
         if (SuperType.GetNodeType() == EAstNodeType::Identifier_Class)
         {
-            const CExprIdentifierClass& SuperClassIdentifier = static_cast<const CExprIdentifierClass&>(SuperType);
-            const CClass* SuperClass = SuperClassIdentifier.GetClass(_Program);
+            const CExprIdentifierClass& SuperTypeIdentifier = static_cast<const CExprIdentifierClass&>(SuperType);
+            const CClass* SuperClass = SuperTypeIdentifier.GetClass(_Program);
             // TODO: (yiliang.siew) This has to take `scoped` into account. See: https://jira.it.epicgames.com/browse/FORT-941451
             TArray<const CNominalType*> PublicSuperTypes = PublifyType(SuperClass, VisitedPublicSuperInterfaces);
 
@@ -315,32 +313,8 @@ private:
                 // If the type we are trying to publify is already public we just take it
                 if (SuperClass == PublicSuperTypes[0])
                 {
-                    TNodeRef<Identifier> SuperClassId = GenerateUseOfDefinition(*SuperClass->Definition());
-                    Ret.Add(Move(SuperClassId));
-                }
-                else
-                {
-                    for (const CNominalType* PublicType : PublicSuperTypes)
-                    {
-                        Ret.Add(GenerateForType(PublicType));
-                    }
-                }
-            }
-        }
-        else if (SuperType.GetNodeType() == EAstNodeType::Identifier_Interface)
-        {
-            const CExprInterfaceType& SuperInterfaceIdentifier = static_cast<const CExprInterfaceType&>(SuperType);
-            const CInterface* SuperInterface = SuperInterfaceIdentifier.GetInterface(_Program);
-            // TODO: (yiliang.siew) This has to take `scoped` into account. https://jira.it.epicgames.com/browse/FORT-941451
-            TArray<const CNominalType*> PublicSuperTypes = PublifyType(SuperInterface, VisitedPublicSuperInterfaces);
-
-            if (PublicSuperTypes.Num())
-            {
-                // If the type we are trying to publify is already public we just take it
-                if (SuperInterface == PublicSuperTypes[0])
-                {
-                    TNodeRef<Identifier> SuperInterfaceId = GenerateUseOfDefinition(*SuperInterface);
-                    Ret.Add(Move(SuperInterfaceId));
+                    TNodeRef<Identifier> SuperTypeId = GenerateUseOfDefinition(*SuperClass->Definition());
+                    Ret.Add(Move(SuperTypeId));
                 }
                 else
                 {
@@ -359,7 +333,7 @@ private:
             const CTypeType& SuperTypeType = SuperResultType->GetNormalType().AsChecked<CTypeType>();
             const CNormalType& SuperNormalType = SuperTypeType.PositiveType()->GetNormalType();
 
-            if (SuperNormalType.AsNullable<CClass>() || SuperNormalType.AsNullable<CInterface>())
+            if (SuperNormalType.AsNullable<CClass>())
             {
                 TArray<const CNominalType*> PublicSuperTypes = PublifyType(&SuperNormalType, VisitedPublicSuperInterfaces);
 
@@ -405,7 +379,7 @@ private:
             TNodeRef<Clause> SuperClause = TNodeRef<Clause>::New(vsyntax::res_of, NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             SuperClause->SetNewLineAfter(true);
             bool bEmptySuperClause = true;
-            TArray<const CInterface*> VisitedSuperInterface;
+            TArray<const CClass*> VisitedSuperInterface;
             for (const TSRef<CExpressionBase>& SuperType : SuperTypes)
             {
                 for (TNodePtr<Node> SuperNode : GenerateForSuperType(*SuperType, VisitedSuperInterface))
@@ -642,7 +616,7 @@ private:
         return true;
     }
 
-    bool GenerateDefinitionForClass(const CClassDefinition& Class, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
+    bool GenerateDefinitionForClass(const CClass& Class, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         // Cull inaccessible classes
         if (!ShouldGenerate(Class))
@@ -651,7 +625,7 @@ private:
         }
         return GenerateDefinitionForClassOrInterface(
             Class,
-            Class.IsStruct()? "struct" : "class",
+            ClassKindAsCString(Class.GetClassKind()),
             Class,
             Class,
             Class.GetIrNode()->SuperTypes(),
@@ -660,49 +634,18 @@ private:
             Class._ConstructorAccessLevel);
     }
 
-    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForClass(const CFunction* Function, const CClassDefinition& Class) const
+    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForClass(const CFunction* Function, const CClass& Class) const
     {
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Class.GetAstNode());
         return GenerateMacroForClassOrInterface(
-            // Structs have not need for, nor the ability to hide, a `Variance` field.
+            // Structs have no need for, nor the ability to hide, a `Variance` field.
             Class.IsStruct() ? nullptr : Function,
             Class,
-            Class.IsStruct()? "struct" : "class",
+            ClassKindAsCString(Class.GetClassKind()),
             Class,
             Class.GetIrNode()->SuperTypes(),
             &Class._EffectAttributable,
             Class._ConstructorAccessLevel);
-    }
-
-    bool GenerateDefinitionForInterface(const CInterface& Interface, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
-    {
-        // Cull inaccessible classes
-        if (!ShouldGenerate(Interface))
-        {
-            return false;
-        }
-        return GenerateDefinitionForClassOrInterface(
-            Interface,
-            "interface",
-            Interface,
-            Interface,
-            Interface.GetIrNode()->SuperInterfaces(),
-            Parent,
-            &Interface._EffectAttributable,
-            Interface._ConstructorAccessLevel);
-    }
-
-    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForInterface(const CFunction* Function, const CInterface& Interface) const
-    {
-        TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Interface.GetAstNode());
-        return GenerateMacroForClassOrInterface(
-            Function,
-            Interface,
-            "interface",
-            Interface,
-            Interface.GetIrNode()->SuperInterfaces(),
-            &Interface._EffectAttributable,
-            Interface._ConstructorAccessLevel);
     }
 
     bool GenerateForEnumerator(const CEnumerator& Enumerator, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
@@ -899,9 +842,7 @@ private:
                 TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
                     NullWhence(),
                     Call,
-                    GenerateMacroForClass(
-                        &Function,
-                        *Class._Definition));
+                    GenerateMacroForClass(&Function, Class));
                 DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
 
                 TArray<SAttribute> Attributes = Function.GetAttributes()._Attributes;
@@ -910,16 +851,6 @@ private:
                     Attributes.Push(Move(*NativeAttribute));
                 }
                 GenerateForAttributes(Attributes, Function, FunctionName, DefinitionVst);
-                Parent->AppendChild(DefinitionVst);
-            }
-            else if (Body->GetNodeType() == EAstNodeType::Definition_Interface)
-            {
-                TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
-                    NullWhence(),
-                    Call,
-                    GenerateMacroForInterface(&Function, static_cast<const CExprInterfaceDefinition&>(*Body)._Interface));
-                DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
-                GenerateForAttributes(Function, FunctionName, DefinitionVst);
                 Parent->AppendChild(DefinitionVst);
             }
             else
@@ -1316,29 +1247,6 @@ private:
             Invocation->AppendChild(Move(ArgumentsClause));
             return Move(Invocation);
         }
-        case ETypeKind::Interface:
-        {
-            const CInterface& Interface = Type.AsChecked<CInterface>();
-            if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
-            {
-                return GenerateUseOfDefinition(Interface);
-            }
-            TNodeRef<Identifier> Name = GenerateUseOfDefinition(*static_cast<const CFunction*>(Interface.GetParentScope()));
-            Name->SetTag(PrePostCall::Expression);
-            TNodeRef<Clause> ArgumentsClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
-            for (const STypeVariableSubstitution& InstTypeVariable : Interface._TypeVariableSubstitutions)
-            {
-                if (InstTypeVariable._TypeVariable->_ExplicitParam && InstTypeVariable._TypeVariable->_NegativeTypeVariable)
-                {
-                    ArgumentsClause->AppendChild(GenerateForType(InstTypeVariable._PositiveType));
-                }
-            }
-            ArgumentsClause->SetTag(PrePostCall::SureCall);
-            TNodeRef<PrePostCall> Invocation = TNodeRef<PrePostCall>::New(NullWhence());
-            Invocation->AppendChild(Move(Name));
-            Invocation->AppendChild(Move(ArgumentsClause));
-            return Move(Invocation);
-        }
         case ETypeKind::Tuple:
             return GenerateForTupleType(Type.AsChecked<CTupleType>());
         case ETypeKind::Enumeration:
@@ -1481,7 +1389,7 @@ private:
         }
     }
 
-    bool IsEpicInternalOnlyAttributeClass(const CClassDefinition& AttributeClass) const
+    bool IsEpicInternalOnlyAttributeClass(const CClass& AttributeClass) const
     {
         // Allow the built-in attributes so the attribute scope attributes used to define attributes
         // that *aren't* epic_internal are preserved.
@@ -1635,7 +1543,7 @@ private:
                 AttribMacro = GenerateForType(AttributeClass);
             }
 
-            bool bIsEditableAttribute = !!_Program._editable.Get() && AttributeClass->IsClass(*_Program._editable.Get());
+            bool bIsEditableAttribute = !!_Program._editable.Get() && AttributeClass->IsSubtypeOf(*_Program._editable.Get());
 
             TNodeRef<Clause> ValueClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::Synthetic, Clause::EPunctuation::Braces);
 
@@ -1839,7 +1747,6 @@ private:
         case EAstNodeType::Identifier_Module:
         case EAstNodeType::Identifier_ModuleAlias:
         case EAstNodeType::Identifier_Enum:
-        case EAstNodeType::Identifier_Interface:
         case EAstNodeType::Identifier_TypeAlias:
         case EAstNodeType::Identifier_TypeVariable:
         case EAstNodeType::Identifier_OverloadedFunction:
@@ -1906,7 +1813,6 @@ private:
         case EAstNodeType::Concurrent_When:
         case EAstNodeType::Definition_Module:
         case EAstNodeType::Definition_Enum:
-        case EAstNodeType::Definition_Interface:
         case EAstNodeType::Definition_Class:
         case EAstNodeType::Definition_Data:
         case EAstNodeType::Definition_IterationPair:
@@ -1941,7 +1847,7 @@ private:
         // Determine which attributable to put the attribute on
         Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
 
-        if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass->_Definition))
+        if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass))
         {
             // Filter out Epic-internal attributes from public-only digests.
             return;
@@ -1985,7 +1891,7 @@ private:
             }
             return;
         }
-        else if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass->_Definition))
+        else if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass))
         {
             // Filter out Epic-internal attributes from public-only digests.
             return;
@@ -2062,7 +1968,7 @@ private:
                     || AttributeClass == _Program._privateClass
                     || AttributeClass == _Program._epicInternalClass;
 
-                if (AttributeClass->IsSubclassOf(*_Program._scopedClass))
+                if (SemanticTypeUtils::IsScopedAccessSpecifier(*AttributeClass))
                 {
                     GenerateForScopedAttribute(*static_cast<const CScopedAccessLevelDefinition*>(AttributeClass), SelectAttributable);
                 }
@@ -2178,7 +2084,7 @@ private:
     // For a given class, find the nearest ancestor that is public
     const CClass* PublifySuperclass(const CClass* Class) const
     {
-        while (Class && !IsUsable(*Class->_Definition))
+        while (Class && !IsUsable(*Class))
         {
             Class = Class->_Superclass;
         }
@@ -2187,7 +2093,7 @@ private:
     }
 
     // For a given single interface, find the set of nearest ancestors that are all public
-    TArray<const CInterface*> PublifySuperInterface(const CInterface* Interface) const
+    TArray<const CClass*> PublifySuperInterface(const CClass* Interface) const
     {
         // Is it public?
         if (IsUsable(*Interface))
@@ -2197,11 +2103,11 @@ private:
         }
 
         // No, find public super interfaces
-        TArray<const CInterface*> Result;
-        for (const CInterface* SuperInterface : Interface->_SuperInterfaces)
+        TArray<const CClass*> Result;
+        for (const CClass* SuperInterface : Interface->_SuperInterfaces)
         {
-            TArray<const CInterface*> PublicSuperInterfaces = PublifySuperInterface(SuperInterface);
-            for (const CInterface* PublicSuperInterface : PublicSuperInterfaces)
+            TArray<const CClass*> PublicSuperInterfaces = PublifySuperInterface(SuperInterface);
+            for (const CClass* PublicSuperInterface : PublicSuperInterfaces)
             {
                 Result.Add(PublicSuperInterface);
             }
@@ -2211,13 +2117,13 @@ private:
     }
 
     // For a given set of interfaces, find the set of nearest ancestors that are all public
-    TArray<const CInterface*> PublifySuperInterfaces(const TArray<CInterface*>& Interfaces) const
+    TArray<const CClass*> PublifySuperInterfaces(const TArray<CClass*>& Interfaces) const
     {
-        TArray<const CInterface*> Result;
-        for (const CInterface* Interface : Interfaces)
+        TArray<const CClass*> Result;
+        for (const CClass* Interface : Interfaces)
         {
-            TArray<const CInterface*> PublicSuperInterfaces = PublifySuperInterface(Interface);
-            for (const CInterface* PublicSuperInterface : PublicSuperInterfaces)
+            TArray<const CClass*> PublicSuperInterfaces = PublifySuperInterface(Interface);
+            for (const CClass* PublicSuperInterface : PublicSuperInterfaces)
             {
                 Result.Add(PublicSuperInterface);
             }
@@ -2226,65 +2132,47 @@ private:
         return Result;
     }
 
-    TArray<const CNominalType*> PublifyType(const CTypeBase* TypeToPublify, TArray<const CInterface*>& VisitedPublicSuperInterfaces) const
+    TArray<const CNominalType*> PublifyType(const CTypeBase* TypeToPublify, TArray<const CClass*>& VisitedPublicSuperInterfaces) const
     {
-        if (const CClass* Class = TypeToPublify->GetNormalType().AsNullable<CClass>())
+        const CClass* Class = TypeToPublify->GetNormalType().AsNullable<CClass>();
+        if (!Class)
         {
-            if (IsUsable(*Class->_Definition))
-            {
-                return { Class };
-            }
-            else
-            {
-                TArray<const CNominalType*> Publified;
-
-                if (Class->_Superclass)
-                {
-                    Publified.Append(PublifyType(Class->_Superclass, VisitedPublicSuperInterfaces));
-                }
-                
-                for (const CInterface* SuperInterface : PublifySuperInterfaces(Class->_SuperInterfaces))
-                {
-                    int32_t NumVisitedSuperInterfaces = VisitedPublicSuperInterfaces.Num();
-                    if (VisitedPublicSuperInterfaces.AddUnique(SuperInterface) == NumVisitedSuperInterfaces)
-                    {
-                        Publified.Add(SuperInterface);
-                    }
-                }
-
-                return Publified;
-            }
+            return {};
         }
-        else if (const CInterface* Interface = TypeToPublify->GetNormalType().AsNullable<CInterface>())
+
+        if (IsUsable(*Class))
         {
-            if (IsUsable(*Interface))
+            // For interfaces, deduplicate via VisitedPublicSuperInterfaces.
+            if (Class->IsInterface())
             {
                 int32_t NumVisitedSuperInterfaces = VisitedPublicSuperInterfaces.Num();
-                if (VisitedPublicSuperInterfaces.AddUnique(Interface) == NumVisitedSuperInterfaces)
-                {
-                    return { Interface };
-                }
-                else
+                if (VisitedPublicSuperInterfaces.AddUnique(Class) != NumVisitedSuperInterfaces)
                 {
                     return {};
                 }
             }
-            
-            TArray<const CNominalType*> Publified;
-
-            for (const CInterface* SuperInterface : PublifySuperInterfaces(Interface->_SuperInterfaces))
-            {
-                int32_t NumVisitedSuperInterfaces = VisitedPublicSuperInterfaces.Num();
-                if (VisitedPublicSuperInterfaces.AddUnique(SuperInterface) == NumVisitedSuperInterfaces)
-                {
-                    Publified.Add(SuperInterface);
-                }
-            }
-
-            return Publified;
+            return { Class };
         }
 
-        return {};
+        TArray<const CNominalType*> Publified;
+
+        // Recurse into superclass (null for interfaces, so this is a no-op for them).
+        if (Class->_Superclass)
+        {
+            Publified.Append(PublifyType(Class->_Superclass, VisitedPublicSuperInterfaces));
+        }
+
+        // Recurse into super-interfaces.
+        for (const CClass* SuperInterface : PublifySuperInterfaces(Class->_SuperInterfaces))
+        {
+            int32_t NumVisitedSuperInterfaces = VisitedPublicSuperInterfaces.Num();
+            if (VisitedPublicSuperInterfaces.AddUnique(SuperInterface) == NumVisitedSuperInterfaces)
+            {
+                Publified.Add(SuperInterface);
+            }
+        }
+
+        return Publified;
     }
 
     bool DefinitionSubjectToScopedAccess(const CDefinition& Definition) const

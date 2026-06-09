@@ -14,7 +14,7 @@
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/Revision.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/StructOrClass.h"
+#include "uLang/Semantics/ClassKind.h"
 #include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
@@ -28,12 +28,10 @@ class CAstCompilationUnit;
 class CCaptureControlScope;
 class CControlScope;
 class CClass;
-class CClassDefinition;
 class CDataDefinition;
 class CEnumeration;
 class CEnumerator;
 class CFunction;
-class CInterface;
 class CLogicalScope;
 class CModule;
 class CModulePart;
@@ -83,7 +81,6 @@ public:
         Class,
         Function,
         ControlScope, // A nested scope within a function body
-        Interface,
         Type,
         Enumeration
     };
@@ -135,6 +132,14 @@ public:
 
     bool IsLogicalScope() const { return AsLogicalScopeNullable() != nullptr; }
 
+    // Iff this scope is a class, interface, or struct (EKind::Class), return it as a CClass; otherwise return null.
+    UE_API const CClass* AsClass() const;
+    UE_API CClass* AsClass();
+
+    /// As AsClass(), but further restricted to the given class kind; otherwise return null.
+    UE_API const CClass* AsClass(EClassKind Kind) const;
+    UE_API CClass* AsClass(EClassKind Kind);
+
     const CLogicalScope* GetEnclosingClassOrInterface() const { return const_cast<CScope*>(this)->GetEnclosingClassOrInterface(); }
     UE_API CLogicalScope* GetEnclosingClassOrInterface();
 
@@ -156,9 +161,8 @@ public:
     UE_API bool IsBuiltInScope() const;
 
     UE_API CModule& CreateModule(const CSymbol& ModuleName);
-    UE_API CClassDefinition& CreateClass(const CSymbol& ClassName, CClass* Superclass = nullptr, TArray<CInterface*>&& SuperInterfaces = {}, EStructOrClass StructOrClass = EStructOrClass::Class);
+    UE_API CClass& CreateClass(const CSymbol& ClassName, CClass* Superclass = nullptr, TArray<CClass*>&& SuperInterfaces = {}, EClassKind ClassKind = EClassKind::Class);
     UE_API CEnumeration& CreateEnumeration(const CSymbol& EnumerationName);
-    UE_API CInterface& CreateInterface(const CSymbol& InterfaceName, const TArray<CInterface*>& SuperInterfaces = {});
     UE_API TSRef<CFunction> CreateFunction(const CSymbol FunctionName);
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName);
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName, const CTypeBase* Type);

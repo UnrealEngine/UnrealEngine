@@ -12,10 +12,13 @@ namespace uLang
     //=======================================================================================
 
     CScopedAccessLevelDefinition::CScopedAccessLevelDefinition(TOptional<CSymbol> ClassName, CScope& EnclosingScope)
-        : CClassDefinition(ClassName.IsSet()?*ClassName:CSymbol(), EnclosingScope, EnclosingScope.GetProgram()._scopedClass)
+        : CClass(EClassKind::Class, EnclosingScope,
+            ClassName.IsSet() ? *ClassName : CSymbol(),
+            EnclosingScope.GetProgram()._scopedClass, {}, EffectSets::ClassAndInterfaceDefault, this)
         , _IsAnonymous(!ClassName.IsSet())
     {
-        _bHasCyclesBroken = true;
+        // Built directly with _scopedClass as its fixed superclass, so its inheritance is final here.
+        SetInheritanceInitialized();
     }
 
     // CDefinition interface

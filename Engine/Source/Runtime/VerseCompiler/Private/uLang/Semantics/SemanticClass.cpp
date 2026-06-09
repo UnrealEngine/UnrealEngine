@@ -1,17 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Semantics/SemanticClass.h"
-
-#include "uLang/Common/Algo/FindIf.h"
+#include "uLang/Semantics/DataDefinition.h"
+#include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/MemberOrigin.h"
-#include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/VisitSet.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseVersion.h"
-
-#include "uLang/Semantics/Expression.h"
 
 namespace uLang
 {
@@ -50,118 +48,171 @@ EImportAsMode GetImportAsMode(const CDefinition& Definition, const CSemanticProg
     return Definition.IsNative() ? EImportAsMode::Transparent : EImportAsMode::NA;
 }
 
-CClass::CClass(
-    CClassDefinition* Definition,
-    CScope& EnclosingScope,
-    CClass* Superclass /*= nullptr*/,
-    TArray<CInterface*>&& SuperInterfaces /*= {}*/,
-    EStructOrClass StructOrClass /*= EStructOrClass::Class*/,
-    SEffectSet ConstructorEffects /*= EffectSets::ClassAndInterfaceDefault*/)
-    : CClass(&EnclosingScope, Definition, StructOrClass, Superclass, Move(SuperInterfaces), ConstructorEffects, this, {})
+static TArray<CClass*> GetNegativeInterfaces(const TArray<CClass*>& Interfaces)
 {
+    TArray<CClass*> NegativeInterfaces;
+    NegativeInterfaces.Reserve(Interfaces.Num());
+    for (CClass* Interface : Interfaces)
+    {
+        NegativeInterfaces.Add(Interface->_Negative);
+    }
+    return NegativeInterfaces;
 }
 
 CClass::CClass(
-    CScope* ParentScope,
-    CClassDefinition* Definition,
-    EStructOrClass StructOrClass,
+    EClassKind ClassKind,
+    CScope& EnclosingScope,
+    const CSymbol& Name,
     CClass* Superclass,
-    TArray<CInterface*>&& SuperInterfaces,
+    TArray<CClass*>&& SuperInterfaces,
     SEffectSet ConstructorEffects,
-    CClass* GeneralizedClass,
-    TArray<STypeVariableSubstitution> TypeVariableSubstitutions)
-    : CNominalType(StaticTypeKind, ParentScope->GetProgram())
-    , CLogicalScope(CScope::EKind::Class, ParentScope, ParentScope->GetProgram())
-    , _Definition(Definition)
-    , _StructOrClass(StructOrClass)
+    CClass* Generalized,
+    TArray<STypeVariableSubstitution>&& TypeVariableSubstitutions)
+    : CDefinition(CDefinition::EKind::Class, EnclosingScope, Name)
+    , CNominalType(StaticTypeKind, EnclosingScope.GetProgram())
+    , CLogicalScope(CScope::EKind::Class, &EnclosingScope, EnclosingScope.GetProgram())
+    , _ClassKind(ClassKind)
     , _Superclass(Superclass)
     , _SuperInterfaces(Move(SuperInterfaces))
     , _ConstructorEffects(ConstructorEffects)
-    , _GeneralizedClass(GeneralizedClass)
+    , _Generalized(Generalized ? Generalized : this)
     , _TypeVariableSubstitutions(Move(TypeVariableSubstitutions))
-    , _OwnedNegativeClass(TUPtr<CClass>::New(this))
-    , _NegativeClass(_OwnedNegativeClass.Get())
+    , _OwnedNegative(TUPtr<CClass>::New(this))
+    , _Negative(_OwnedNegative.Get())
 {
-    _bHasCyclesBroken = Definition->_bHasCyclesBroken;
+    ULANG_ASSERTF(!_Superclass || IsClass(), "Only classes may have a superclass");
 }
 
 CClass::CClass(CClass* PositiveClass)
-    : CNominalType(StaticTypeKind, PositiveClass->GetProgram())
+    : CDefinition(CDefinition::EKind::Class, PositiveClass->_EnclosingScope, PositiveClass->GetName())
+    , CNominalType(StaticTypeKind, PositiveClass->GetProgram())
     , CLogicalScope(CScope::EKind::Class, PositiveClass->GetParentScope(), PositiveClass->GetProgram())
-    , _Definition(PositiveClass->_Definition)
-    , _StructOrClass(PositiveClass->_StructOrClass)
-    , _Superclass(PositiveClass->_Superclass? PositiveClass->_Superclass->_NegativeClass : nullptr)
+    , _ClassKind(PositiveClass->_ClassKind)
+    , _Superclass(PositiveClass->_Superclass ? PositiveClass->_Superclass->_Negative : nullptr)
     , _SuperInterfaces(GetNegativeInterfaces(PositiveClass->_SuperInterfaces))
     , _ConstructorEffects(PositiveClass->_ConstructorEffects)
-    , _GeneralizedClass(PositiveClass->_GeneralizedClass)
-    , _NegativeClass(PositiveClass)
+    , _Generalized(PositiveClass->_Generalized)
+    , _Negative(PositiveClass)
 {
 }
 
-bool CClass::IsClassSlowPath(const CClass& Class) const
+bool CClass::IsSubtypeOf(const CClass& Type) const
 {
-    TArrayG<const CClass*, TInlineElementAllocator<16>> SeenClasses;
-    const CClass* RelatedClass = this;
+    // The inheritance closure is this class plus everything reachable through the superclass chain and
+    // super-interface edges, so the reflexive subtype test is just membership.
+    return GetOrComputeInheritanceClosure()._OriginalAndInherited.Contains(&Type);
+}
 
-    do
+const CClass::SInheritanceClosure& CClass::GetOrComputeInheritanceClosure() const
+{
+    // Computed lazily on first use and cached. Asserts that this class and every class it inherits
+    // have initialized inheritance -- the closure is cached, so those super edges must be final or a
+    // later change would invalidate it. Starts with this class, then walks the superclass chain and
+    // super-interface edges; a cycle back to this class yields a cyclic closure holding only this class.
+    if (!_InheritanceClosure.IsSet())
     {
-        if (SeenClasses.Contains(RelatedClass))
+        ULANG_ASSERT(_bInheritanceInitialized);
+        // The closure stores non-const pointers and the cache is mutable, so dropping const here is safe.
+        SInheritanceClosure Closure;
+        Closure._OriginalAndInherited.Add(const_cast<CClass*>(this));
+        TArrayG<CClass*, TInlineElementAllocator<8>> Pending;
+        TArrayG<const CClass*, TInlineElementAllocator<8>> Seen;
+        Seen.Add(this);
+        if (_Superclass)
         {
-            return false;
+            Pending.Add(_Superclass);
         }
-        SeenClasses.Push(RelatedClass);
-
-        if (RelatedClass == &Class)
+        for (CClass* SuperInterface : _SuperInterfaces)
         {
-            return true;
+            Pending.Add(SuperInterface);
         }
+        while (Pending.Num())
+        {
+            CClass* Current = Pending.Pop(false);
+            if (Current == this)
+            {
+                Closure._OriginalAndInherited.SetNum(1);
+                Closure._bCyclic = true;
+                break;
+            }
+            if (Seen.Contains(Current))
+            {
+                continue;
+            }
+            Seen.Add(Current);
 
-        RelatedClass = RelatedClass->_Superclass;
-    } while (RelatedClass);
+            ULANG_ASSERT(Current->_bInheritanceInitialized);
+            Closure._OriginalAndInherited.Add(Current);
+            if (Current->_Superclass)
+            {
+                Pending.Add(Current->_Superclass);
+            }
+            for (CClass* SuperInterface : Current->_SuperInterfaces)
+            {
+                Pending.Add(SuperInterface);
+            }
+        }
+        _InheritanceClosure.Emplace(Move(Closure));
+    }
+    return _InheritanceClosure.GetValue();
+}
 
-    return false;
+void CClass::SetInheritanceInitialized()
+{
+    _bInheritanceInitialized = true;
+    _Negative->_bInheritanceInitialized = true;
+}
+
+TArray<CClass*> CClass::GetImplementedInterfaces() const
+{
+    TArray<CClass*> Interfaces;
+    for (CClass* Member : GetOrComputeInheritanceClosure()._OriginalAndInherited)
+    {
+        if (Member->IsInterface())
+        {
+            Interfaces.Add(Member);
+        }
+    }
+    return Interfaces;
 }
 
 const CTypeType* CClass::GetTypeType() const
 {
-    return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this);
+    return &GetProgram().GetOrCreateTypeType(this->_Negative, this);
 }
 
 // Only callable Phase > Deferred_Attributes
 bool CClass::IsNativeRepresentation() const
 {
-    if (IsNative())
+    for (const CClass* Class = this; Class; Class = Class->_Superclass)
     {
-        return true;
+        if (Class->IsNative())
+        {
+            return true;
+        }
     }
-
-    if (_Superclass && _Superclass->IsNativeRepresentation())
-    {
-        return true;
-    }
-
     return false;
 }
 
 bool CClass::IsAbstract() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._abstractClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClass(GetProgram()._abstractClass, GetProgram());
 }
 
 bool CClass::IsPersistent() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._persistentClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClass(GetProgram()._persistentClass, GetProgram());
 }
 
 bool CClass::IsModuleScopedVarWeakMapKey() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._moduleScopedVarWeakMapKeyClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClass(GetProgram()._moduleScopedVarWeakMapKeyClass, GetProgram());
 }
 
 // Only callable Phase > Deferred_Attributes
 bool CClass::IsUnique() const
 {
-    if (_Definition->_EffectAttributable.HasAttributeClass(GetProgram()._uniqueClass, GetProgram()))
+    if (GetEffectAttributable().HasAttributeClass(GetProgram()._uniqueClass, GetProgram()))
     {
         return true;
     }
@@ -172,9 +223,9 @@ bool CClass::IsUnique() const
         return true;
     }
 
-    for (const CInterface* Interface : _SuperInterfaces)
+    for (const CClass* SuperInterface : _SuperInterfaces)
     {
-        if (Interface->IsUnique())
+        if (SuperInterface->IsUnique())
         {
             return true;
         }
@@ -183,25 +234,18 @@ bool CClass::IsUnique() const
     return false;
 }
 
-bool CClass::HasOrInheritsVar(CVisitSet& VisitSet) const
+bool CClass::HasOrInheritsVar() const
 {
-    if (!TryMarkVisited(VisitSet))
+    for (CClass* OriginalOrInherited : GetOrComputeInheritanceClosure()._OriginalAndInherited)
     {
-        return false;
-    }
-    if (CLogicalScope::HasVar())
-    {
-        return true;
-    }
-    if (_Superclass && _Superclass->HasOrInheritsVar(VisitSet))
-    {
-        return true;
-    }
-    for (CInterface* SuperInterface : _SuperInterfaces)
-    {
-        if (SuperInterface->HasOrInheritsVar(VisitSet))
+        // For interfaces, HasVar is only checked under a version flag.
+        if (!OriginalOrInherited->IsInterface()
+            || VerseFN::UploadedAtFNVersion::DisallowGlobalInstancesOfInterfaceVars(OriginalOrInherited->GetPackage()->_UploadedAtFNVersion))
         {
-            return true;
+            if (OriginalOrInherited->CLogicalScope::HasVar())
+            {
+                return true;
+            }
         }
     }
     return false;
@@ -209,7 +253,7 @@ bool CClass::HasOrInheritsVar(CVisitSet& VisitSet) const
 
 bool CClass::HasConcreteAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._concreteClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClass(GetProgram()._concreteClass, GetProgram());
 }
 
 const CClass* CClass::FindConcreteBase() const
@@ -240,7 +284,7 @@ const CClass* CClass::FindInitialConcreteBase() const
 
 bool CClass::HasCastableAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClassHack(GetProgram()._castableClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClassHack(GetProgram()._castableClass, GetProgram());
 }
 
 const CNominalType* CClass::FindExplicitlyCastableBase() const
@@ -252,7 +296,7 @@ const CNominalType* CClass::FindExplicitlyCastableBase() const
             return Class;
         }
 
-        for (const CInterface* Interface : Class->_SuperInterfaces)
+        for (const CClass* Interface : Class->_SuperInterfaces)
         {
             if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
             {
@@ -266,12 +310,12 @@ const CNominalType* CClass::FindExplicitlyCastableBase() const
 
 bool CClass::HasFinalSuperBaseAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._finalSuperBaseClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClass(GetProgram()._finalSuperBaseClass, GetProgram());
 }
 
 bool CClass::HasFinalSuperAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._finalSuperClass, GetProgram());
+    return GetEffectAttributable().HasAttributeClass(GetProgram()._finalSuperClass, GetProgram());
 }
 
 SAccessLevel CClass::GetDefaultDefinitionAccessLevel() const
@@ -301,14 +345,15 @@ CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArra
     }
     Builder.Append('(');
 
+    const bool bIsPositive = IsPositiveType();
     const TArray<STypeVariableSubstitution>* InstTypeVariables;
-    if (_OwnedNegativeClass)
+    if (bIsPositive)
     {
         InstTypeVariables = &_TypeVariableSubstitutions;
     }
     else
     {
-        InstTypeVariables = &_NegativeClass->_TypeVariableSubstitutions;
+        InstTypeVariables = &_Negative->_TypeVariableSubstitutions;
     }
     const char* Separator = "";
     for (const STypeVariableSubstitution& InstTypeVariable : *InstTypeVariables)
@@ -320,7 +365,7 @@ CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArra
         Builder.Append(Separator);
         Separator = ",";
         const CTypeBase* Type;
-        if (_OwnedNegativeClass)
+        if (bIsPositive)
         {
             Type = InstTypeVariable._PositiveType;
         }
@@ -360,7 +405,7 @@ void CClass::ForAllDefinitions(
             {
                 _Superclass->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
             }
-            for (CInterface* SuperInterface : _SuperInterfaces)
+            for (CClass* SuperInterface : _SuperInterfaces)
             {
                 SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
             }
@@ -370,31 +415,52 @@ void CClass::ForAllDefinitions(
 
 SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
+    // Walk the supertype closure of `this` — itself, its superclass chain, and super-interfaces
+    // transitively — emitting Originals at each type subject to Origin.
+    // Interfaces are degenerate classes with no superclass; the algorithm is uniform.
+    //
+    // Class chain is walked iteratively. Super-interfaces are walked by recursing into this
+    // function. CVisitSet (passed in) is the only bookkeeping needed: TryMarkVisited at each
+    // recursion entry terminates cycles and dedups diamonds. No separate worklist.
+    //
+    // The result order is not otherwise significant, but override resolution requires that an
+    // overriding definition be visited before the definition or override it overrides. The walk
+    // ensures this by going most-derived first: self, then the superclass chain, then the
+    // super-interfaces of each class in chain order, each super-interface expanded before the next.
+
     SmallDefinitionArray Result;
-    // Diamond inheritance (of interfaces) makes it necessary to 
-    // first do class inheritance ...
-    const CClass* OriginClass = Origin == EMemberOrigin::Inherited ? this->_Superclass : this;
-    while (OriginClass && OriginClass->TryMarkVisited(VisitSet))
+
+    // Phase 1: walk the class chain, emitting Originals. Mark each class in VisitSet.
+    if (Origin != EMemberOrigin::Inherited)
     {
-        // FindDefinition will filter on Qualifier
-        Result.Append(OriginClass->FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
-        OriginClass = Origin == EMemberOrigin::Original ? nullptr : OriginClass->_Superclass;
+        if (!TryMarkVisited(VisitSet))
+        {
+            return Result;
+        }
+        Result.Append(FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
+    }
+    if (Origin == EMemberOrigin::Original)
+    {
+        return Result;
     }
 
-    // .. and then all interfaces.
-    if (Origin != EMemberOrigin::Original)
+    int32_t ChainCount = 1;  // `this` — counted regardless of Origin, for Phase 2.
+    for (const CClass* C = _Superclass; C && C->TryMarkVisited(VisitSet); C = C->_Superclass)
     {
-        CVisitSet InterfaceVisitSet;
-        OriginClass = this;
-        while (OriginClass && OriginClass->TryMarkVisited(InterfaceVisitSet))
-        {
-            for (CInterface* SuperInterface : OriginClass->_SuperInterfaces)
-            {
-                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
-            }
+        Result.Append(C->FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
+        ++ChainCount;
+    }
 
-            OriginClass = OriginClass->_Superclass;
+    // Phase 2: re-traverse the same chain, recursing into each class's super-interfaces.
+    // ChainCount bounds the walk so a cyclic chain (pre-validation) can't spin forever.
+    const CClass* C = this;
+    for (int32_t i = 0; i < ChainCount; ++i)
+    {
+        for (const CClass* SuperInterface : C->_SuperInterfaces)
+        {
+            Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
         }
+        C = C->_Superclass;
     }
     return Result;
 }
@@ -425,7 +491,7 @@ EComparability CClass::GetComparability(CVisitSet& VisitSet) const
         case EImportAsMode::Opaque:
             return EComparability::Incomparable;
         case EImportAsMode::Transparent:
-            if (!_Definition->_EffectAttributable.HasAttributeClassHack(Program._uhtComparableClass, Program))
+            if (!GetEffectAttributable().HasAttributeClassHack(Program._uhtComparableClass, Program))
             {
                 return EComparability::Incomparable;
             }
@@ -468,12 +534,12 @@ EComparability CClass::GetComparability(CVisitSet& VisitSet) const
 
         // Should perhaps use DefinitionClass->IsUnique(), but that isn't resolved
         // until the semantic analyzer is past the Deferred_Attributes phase
-        if (DefinitionClass->_Definition->_EffectAttributable.HasAttributeClassHack(Program._uniqueClass, Program))
+        if (DefinitionClass->GetEffectAttributable().HasAttributeClassHack(Program._uniqueClass, Program))
         {
             return EComparability::ComparableAndHashable;
         }
 
-        for (CInterface* Interface : DefinitionClass->_SuperInterfaces)
+        for (CClass* Interface : DefinitionClass->_SuperInterfaces)
         {
             if (Interface->GetComparability(VisitSet) == EComparability::ComparableAndHashable)
             {
@@ -487,7 +553,8 @@ EComparability CClass::GetComparability(CVisitSet& VisitSet) const
 
 bool CClass::IsPersistable() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClassHack(GetProgram()._persistableClass, GetProgram());
+    return !IsInterface()
+        && GetEffectAttributable().HasAttributeClassHack(GetProgram()._persistableClass, GetProgram());
 }
 
 bool CClass::IsPersonaConstructible() const
@@ -496,7 +563,7 @@ bool CClass::IsPersonaConstructible() const
     {
         return false;
     }
-    if (_Definition->DerivedConstructorAccessLevel() != uLang::SAccessLevel::EKind::Public)
+    if (DerivedConstructorAccessLevel() != SAccessLevel::EKind::Public)
     {
         return false;
     }
@@ -508,9 +575,9 @@ bool CClass::IsPersonaConstructible() const
     {
         return false;
     }
-    for (auto&& DataDefinition : GetDefinitionsOfKind<uLang::CDataDefinition>())
+    for (auto&& DataDefinition : GetDefinitionsOfKind<CDataDefinition>())
     {
-        if (DataDefinition->DerivedAccessLevel() != uLang::SAccessLevel::EKind::Public)
+        if (DataDefinition->DerivedAccessLevel() != SAccessLevel::EKind::Public)
         {
             return false;
         }
@@ -518,39 +585,39 @@ bool CClass::IsPersonaConstructible() const
     return true;
 }
 
-bool CClass::ImplementsInterface(const CInterface& Interface) const
+void CClass::SetRevision(SemanticRevision Revision)
 {
-    for (const CInterface* SuperInterface : _SuperInterfaces)
+    CClass* Class = this;
+    do
     {
-        if (SuperInterface->IsInterface(Interface))
+        ULANG_ENSUREF(Revision >= Class->GetRevision(), "Revision to be set must not be smaller than existing revisions.");
+        if (Class->GetRevision() == Revision)
         {
-            return true;
+            break;
         }
-    }
-    if (_Superclass)
-    {
-        return _Superclass->ImplementsInterface(Interface);
-    }
-    return false;
+
+        Class->CLogicalScope::SetRevision(Revision);
+        Class = Class->_Superclass;
+    } while (Class);
 }
 
-void CClassDefinition::SetAstNode(CExprClassDefinition* AstNode)
+void CClass::SetAstNode(CExprClassDefinition* AstNode)
 {
     CDefinition::SetAstNode(AstNode);
 }
-CExprClassDefinition* CClassDefinition::GetAstNode() const
+CExprClassDefinition* CClass::GetAstNode() const
 {
     return static_cast<CExprClassDefinition*>(CDefinition::GetAstNode());
 }
 
-TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribute(bool bIncludeSupers) const
+TArray<TSRef<CExpressionBase>> CClass::FindMembersWithPredictsAttribute(bool bIncludeSupers) const
 {
     TArray<TSRef<CExpressionBase>> Result;
 
-    const CClassDefinition* Def = this;
+    const CClass* Def = this;
     for (;;)
     {
-        CExprClassDefinition* AstNode = Def->GetAstNode();
+        CExprClassDefinition* AstNode = static_cast<CExprClassDefinition*>(Def->CDefinition::GetAstNode());
         if (AstNode)
         {
             for (const TSRef<CExpressionBase>& Member : AstNode->Members())
@@ -573,23 +640,23 @@ TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribut
             break;
         }
 
-        Def = Def->_Superclass->_Definition;
+        Def = Def->_Superclass->_Generalized;
     }
 
     return Result;
 }
 
-void CClassDefinition::SetIrNode(CExprClassDefinition* AstNode)
+void CClass::SetIrNode(CExprClassDefinition* AstNode)
 {
     CDefinition::SetIrNode(AstNode);
 }
 
-CExprClassDefinition* CClassDefinition::GetIrNode(bool bForce) const
+CExprClassDefinition* CClass::GetIrNode(bool bForce) const
 {
     return static_cast<CExprClassDefinition*>(CDefinition::GetIrNode(bForce));
 }
 
-void CClassDefinition::MarkPersistenceCompatConstraint() const
+void CClass::MarkPersistenceCompatConstraint() const
 {
     if (IsPersistenceCompatConstraint())
     {
@@ -602,7 +669,7 @@ void CClassDefinition::MarkPersistenceCompatConstraint() const
     }
 }
 
-void CClassDefinition::MarkEntitlementCompatConstraint() const
+void CClass::MarkEntitlementCompatConstraint() const
 {
     if (IsEntitlementCompatConstraint())
     {
@@ -617,26 +684,33 @@ void CClassDefinition::MarkEntitlementCompatConstraint() const
 
 const CNormalType& CInstantiatedClass::CreateNormalType() const
 {
-    if (CClass* InstClass = InstantiateClass(*_Class, GetPolarity(), GetSubstitutions()))
+    if (CClass* InstClass = _Class->Instantiate(GetPolarity(), GetSubstitutions()))
     {
         return *InstClass;
     }
     return *_Class;
 }
 
-CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariableSubstitution>& Substitutions)
+static CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariableSubstitution>& Substitutions)
 {
-    if (Class.Definition()->_EnclosingScope.GetKind() != CScope::EKind::Function)
+    if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
     {
         return nullptr;
     }
 
-    TArray<STypeVariableSubstitution> InstTypeVariables = InstantiateTypeVariableSubstitutions(
-        Class._TypeVariableSubstitutions,
-        Substitutions);
+    TArray<STypeVariableSubstitution> InstTypeVariables;
+    InstTypeVariables.Reserve(Class._TypeVariableSubstitutions.Num());
+    for (const STypeVariableSubstitution& TypeVariable : Class._TypeVariableSubstitutions)
+    {
+        const CTypeBase* NegativeType = TypeVariable._NegativeType;
+        const CTypeBase* PositiveType = TypeVariable._PositiveType;
+        NegativeType = SemanticTypeUtils::Substitute(*NegativeType, ETypePolarity::Negative, Substitutions);
+        PositiveType = SemanticTypeUtils::Substitute(*PositiveType, ETypePolarity::Positive, Substitutions);
+        InstTypeVariables.Add({ TypeVariable._TypeVariable, NegativeType, PositiveType });
+    }
 
-    CClass* const GeneralizedClass = Class._GeneralizedClass;
-    if (CClass* const InstClass = GeneralizedClass->_InstantiatedClasses.Find(CClass::Key{ InstTypeVariables }))
+    CClass* const Generalized = Class._Generalized;
+    if (CClass* const InstClass = Generalized->_Instantiations.Find(CClass::Key{ InstTypeVariables }))
     {
         return InstClass;
     }
@@ -650,33 +724,59 @@ CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariable
         }
     }
 
-    int32_t I = GeneralizedClass->_InstantiatedClasses.AddNew(
-        Class.GetParentScope(),
-        Class._Definition,
-        Class._StructOrClass,
-        Superclass,
-        InstantiatePositiveInterfaces(Class._SuperInterfaces, Substitutions),
-        Class._ConstructorEffects,
-        GeneralizedClass,
-        Move(InstTypeVariables));
-    CClass* InstClass = GeneralizedClass->_InstantiatedClasses[I];
+    TArray<CClass*> InstInterfaces;
+    InstInterfaces.Reserve(Class._SuperInterfaces.Num());
+    for (CClass* Interface : Class._SuperInterfaces)
+    {
+        if (CClass* InstInterface = InstantiatePositiveClass(*Interface, Substitutions))
+        {
+            Interface = InstInterface;
+        }
+        InstInterfaces.Add(Interface);
+    }
 
-    Class.InstantiateMembers(*InstClass, *InstClass->_NegativeClass, *InstClass, Substitutions);
+    int32_t I = Generalized->_Instantiations.AddNew(
+        Class._ClassKind,
+        *Class.GetParentScope(),
+        Class.GetName(),
+        Superclass,
+        Move(InstInterfaces),
+        Class._ConstructorEffects,
+        Generalized,
+        Move(InstTypeVariables));
+    CClass* InstClass = Generalized->_Instantiations[I];
+
+    // The instantiated class is built with its substituted super edges already final, so its
+    // inheritance closure may be cached from here.
+    InstClass->SetInheritanceInitialized();
+
+    Class.InstantiateMembers(*InstClass, *InstClass->_Negative, *InstClass, Substitutions);
 
     return InstClass;
 }
 
-CClass* InstantiateClass(const CClass& Class, ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& Substitutions)
+CClass* CClass::Instantiate(ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& Substitutions) const
 {
     switch (Polarity)
     {
     case ETypePolarity::Negative:
-        if (CClass* InstClass = InstantiatePositiveClass(*Class._NegativeClass, Substitutions))
+        if (CClass* InstClass = InstantiatePositiveClass(*_Negative, Substitutions))
         {
-            return InstClass->_NegativeClass;
+            return InstClass->_Negative;
         }
         return nullptr;
-    case ETypePolarity::Positive: return InstantiatePositiveClass(Class, Substitutions);
+    case ETypePolarity::Positive: return InstantiatePositiveClass(*this, Substitutions);
+    default: ULANG_UNREACHABLE();
+    }
+}
+
+const char* ClassKindAsCString(EClassKind Kind)
+{
+    switch (Kind)
+    {
+    case EClassKind::Class:     return "class";
+    case EClassKind::Struct:    return "struct";
+    case EClassKind::Interface: return "interface";
     default: ULANG_UNREACHABLE();
     }
 }

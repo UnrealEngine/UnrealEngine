@@ -8,6 +8,7 @@
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Text/Symbol.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/SemanticTypes.h"
@@ -63,11 +64,10 @@ class CTypeVariable;
     \
     /* Identifiers */ \
     v(Identifier_Unresolved, CExprIdentifierUnresolved)                 /* An existing identifier that is unresolved. It is produced by desugaring and consumed by analysis. */ \
-    v(Identifier_Class, CExprIdentifierClass)                           /* Type identifier - e.g. my_type, int, color, string */ \
+    v(Identifier_Class, CExprIdentifierClass)                           /* Class identifier - class, struct, or interface */ \
     v(Identifier_Module, CExprIdentifierModule)                         /* Module name */ \
     v(Identifier_ModuleAlias, CExprIdentifierModuleAlias)               /* Module alias name */ \
     v(Identifier_Enum, CExprEnumerationType)                            /* Enum name */ \
-    v(Identifier_Interface, CExprInterfaceType)                         /* Interface name */ \
     v(Identifier_Data, CExprIdentifierData)                             /* Scoped data-definition (class member, local, etc.) */ \
     v(Identifier_TypeAlias, CExprIdentifierTypeAlias)                   /* Access to type alias */ \
     v(Identifier_TypeVariable, CExprIdentifierTypeVariable)             /* Access to a type variable */ \
@@ -156,7 +156,6 @@ class CTypeVariable;
     /* Definitions */ \
     v(Definition_Module, CExprModuleDefinition) \
     v(Definition_Enum, CExprEnumDefinition) \
-    v(Definition_Interface, CExprInterfaceDefinition) \
     v(Definition_Class, CExprClassDefinition) \
     v(Definition_Data, CExprDataDefinition) \
     v(Definition_IterationPair, CExprIterationPairDefinition) \
@@ -1064,30 +1063,6 @@ public:
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Identifier_Enum; }
     virtual CUTF8String  GetErrorDesc() const override  { return "enum type identifier"; }
 };
-
-/**
- * Interface identifier
- * @jira SOL-1013 : Shouldn't this inherit from CExprIdentifierClass?
- **/
-class AUTORTFM_DISABLE CExprInterfaceType : public CExprIdentifierBase
-{
-public:
-
-    // Identified type
-
-    CExprInterfaceType(const CTypeType* TypeType, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr)
-        : CExprIdentifierBase(Move(Context), Move(Qualifier))
-    {
-        SetResultType(TypeType);
-    }
-
-    const CTypeType* GetTypeType(const CSemanticProgram& Program) const { return &GetResultType(Program)->GetNormalType().AsChecked<CTypeType>(); }
-    UE_API const CInterface* GetInterface(const CSemanticProgram& Program) const;
-
-    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Identifier_Interface; }
-    virtual CUTF8String GetErrorDesc() const override { return "interface type identifier"; }
-};
-
 
 /**
  * Local or class identifier - temp, arg, captured
@@ -2447,7 +2422,7 @@ class AUTORTFM_DISABLE CExprArchetypeInstantiation : public CExpressionBase
 public:
     UE_API CExprArchetypeInstantiation(TSRef<CExpressionBase>&& ClassAst, CExprMacroCall::CClause&& BodyAst, const CTypeBase* ResultType, const bool bIsDynamicConcreteType);
 
-    UE_API const CNominalType* GetClassOrInterface(const CSemanticProgram& Program) const;
+    UE_API const CClass* GetClassOrInterface(const CSemanticProgram& Program) const;
 
     const TSRefArray<CExpressionBase>& Arguments() const { return _Arguments; }
 
@@ -2881,38 +2856,7 @@ public:
 };
 
 /**
- * Represents a interface definition in the AST.
- */
-class AUTORTFM_DISABLE CExprInterfaceDefinition : public CExpressionBase, public CMemberDefinitions
-{
-public:
-    CInterface& _Interface;
-    
-    const TArray<TSRef<CExpressionBase>>& SuperInterfaces() const { return _SuperInterfaces; }
-    void SetSuperInterfaces(TArray<TSRef<CExpressionBase>>&& SuperInterfaces) { _SuperInterfaces = SuperInterfaces; }
-    void SetSuperInterface(TSRef<CExpressionBase>&& SuperInterface, int32_t Index) { _SuperInterfaces[Index] = Move(SuperInterface); }
-
-    UE_API CExprInterfaceDefinition(CInterface& Interface, TArray<TSRef<CExpressionBase>>&& SuperInterfaces, TArray<TSRef<CExpressionBase>>&& Members, EVstMappingType = EVstMappingType::Ast);
-
-    CExprInterfaceDefinition(CInterface& Interface, EVstMappingType VstMappingType = EVstMappingType::Ast)
-        : CExprInterfaceDefinition(Interface, {}, {}, VstMappingType)
-    {}
-
-    UE_API ~CExprInterfaceDefinition();
-
-    virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Interface; }
-    virtual CUTF8String  GetErrorDesc() const override                   { return "interface definition"; }
-    virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
-    UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
-    virtual bool MayHaveAttributes() const override { return true; }
-    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
-private:
-
-    TArray<TSRef<CExpressionBase>> _SuperInterfaces;
-};
-
-/**
- * Represents a class definition in the AST.
+ * Represents an interface or class definition in the AST.
  */
 class AUTORTFM_DISABLE CExprClassDefinition : public CExpressionBase, public CMemberDefinitions
 {
@@ -2932,11 +2876,25 @@ public:
     void SetSuperTypes(TArray<TSRef<CExpressionBase>>&& SuperTypes) { _SuperTypes = Move(SuperTypes); }
     void SetSuperType(TSRef<CExpressionBase>&& SuperType, int32_t Index) { _SuperTypes[Index] = Move(SuperType); }
 
-    virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Class; }
-    virtual CUTF8String  GetErrorDesc() const override                   { return "class definition"; }
-    virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
-    UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override; 
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Class; }
+    virtual CUTF8String  GetErrorDesc() const override
+    {
+        switch (_Class.GetClassKind())
+        {
+        case EClassKind::Class: return "class definition";
+        case EClassKind::Struct: return "struct definition";
+        case EClassKind::Interface: return "interface definition";
+        default: ULANG_UNREACHABLE();
+        }
+    }
+    virtual void VisitChildren(SAstVisitor& Visitor) const override
+    {
+        Visitor.VisitArray("SuperTypes", _SuperTypes);
+        VisitMembers(Visitor);
+    }
+    UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
     virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
+    virtual bool MayHaveAttributes() const override { return true; }
 private:
     TArray<TSRef<CExpressionBase>> _SuperTypes;
 };

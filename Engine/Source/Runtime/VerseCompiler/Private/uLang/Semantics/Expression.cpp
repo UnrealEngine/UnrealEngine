@@ -244,7 +244,7 @@ CUTF8String CExprIdentifierClass::GetErrorDesc() const
     }
     else
     {
-        return "class identifier";
+        return "type identifier";
     }
 }
 
@@ -278,16 +278,6 @@ CEnumeration const* CExprEnumerationType::GetEnumeration(const CSemanticProgram&
 {
     const CTypeType* TypeType = GetTypeType(Program);
     return &TypeType->PositiveType()->GetNormalType().AsChecked<CEnumeration>();
-}
-
-//=======================================================================================
-// CExprInterfaceType Methods
-//=======================================================================================
-
-CInterface const* CExprInterfaceType::GetInterface(const CSemanticProgram& Program) const
-{
-    const CTypeType* TypeType = GetTypeType(Program);
-    return &TypeType->PositiveType()->GetNormalType().AsChecked<CInterface>();
 }
 
 //=======================================================================================
@@ -885,19 +875,13 @@ CExprArchetypeInstantiation::CExprArchetypeInstantiation(TSRef<CExpressionBase>&
 , _BodyAst(Move(BodyAst))
 , _bIsDynamicConcreteType(bIsDynamicConcreteType)
 {
-    ULANG_ASSERTF(ResultType->GetNormalType().IsA<CClass>() || ResultType->GetNormalType().IsA<CInterface>(), "Expected result type to be a class or interface");
+    ULANG_ASSERTF(ResultType->GetNormalType().IsA<CClass>(), "Expected result type to be a class or interface");
 }
 
-const CNominalType* CExprArchetypeInstantiation::GetClassOrInterface(const CSemanticProgram& Program) const
+const CClass* CExprArchetypeInstantiation::GetClassOrInterface(const CSemanticProgram& Program) const
 {
     const CTypeBase* ResultType = GetResultType(Program);
-
-    if (const CInterface* ResultInterface = ResultType->GetNormalType().AsNullable<CInterface>())
-    {
-        return ResultInterface;
-    }
-
-    return &ResultType->GetNormalType().AsChecked<CClass>();
+    return ResultType->GetNormalType().AsNullable<CClass>();
 }
 
 
@@ -1059,53 +1043,6 @@ void CExprScopedAccessLevelDefinition::VisitImmediates(SAstVisitor& Visitor) con
 }
 
 //=======================================================================================
-// CExprInterfaceDefinition Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-CExprInterfaceDefinition::CExprInterfaceDefinition(CInterface& Interface, TArray<TSRef<CExpressionBase>>&& SuperInterfaces, TArray<TSRef<CExpressionBase>>&& Members, EVstMappingType VstMappingType)
-    : CExpressionBase(VstMappingType)
-    , CMemberDefinitions(Move(Members))
-    , _Interface(Interface)
-    , _SuperInterfaces(Move(SuperInterfaces))
-{
-    if (IsIrNode())
-    {
-        ULANG_ASSERTF(_Interface.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Interface.SetIrNode(this);
-    }
-    else
-    {
-        ULANG_ASSERTF(_Interface.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Interface.SetAstNode(this);
-    }
-    SetResultType(&Interface.GetProgram().GetOrCreateTypeType(Interface._NegativeInterface, &Interface));
-}
-
-//---------------------------------------------------------------------------------------
-CExprInterfaceDefinition::~CExprInterfaceDefinition()
-{
-    if (IsIrNode())
-    {
-        ULANG_ASSERTF(_Interface.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Interface.SetIrNode(nullptr);
-    }
-    else
-    {
-        ULANG_ASSERTF(_Interface.GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Interface.SetAstNode(nullptr);
-    }
-}
-
-//---------------------------------------------------------------------------------------
-void CExprInterfaceDefinition::VisitImmediates(SAstVisitor& Visitor) const
-{
-    CExpressionBase::VisitImmediates(Visitor);
-    Visitor.VisitImmediate("Interface", _Interface);
-}
-
-
-//=======================================================================================
 // CExprClassDefinition Methods
 //=======================================================================================
 
@@ -1118,15 +1055,15 @@ CExprClassDefinition::CExprClassDefinition(CClass& Class, TArray<TSRef<CExpressi
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Class._Definition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Class._Definition->SetIrNode(this);
+        ULANG_ASSERTF(_Class.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        _Class.SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_Class._Definition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Class._Definition->SetAstNode(this);
+        ULANG_ASSERTF(_Class.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        _Class.SetAstNode(this);
     }
-    SetResultType(&Class.GetProgram().GetOrCreateTypeType(Class._NegativeClass, &Class));
+    SetResultType(&Class.GetProgram().GetOrCreateTypeType(Class._Negative, &Class));
 }
 
 //---------------------------------------------------------------------------------------
@@ -1134,13 +1071,13 @@ CExprClassDefinition::~CExprClassDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Class._Definition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Class._Definition->SetIrNode(nullptr);
+        ULANG_ASSERTF(_Class.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        _Class.SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_Class._Definition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Class._Definition->SetAstNode(nullptr);
+        ULANG_ASSERTF(_Class.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        _Class.SetAstNode(nullptr);
     }
 }
 
@@ -1148,7 +1085,7 @@ CExprClassDefinition::~CExprClassDefinition()
 void CExprClassDefinition::VisitImmediates(SAstVisitor& Visitor) const
 {
     CExpressionBase::VisitImmediates(Visitor);
-    Visitor.VisitImmediate("Class", *_Class.Definition());
+    Visitor.VisitImmediate("Class", _Class);
     if (CClass* Super = _Class._Superclass)
     {
         Visitor.VisitImmediate("Superclass", *Super->Definition());
@@ -1590,8 +1527,7 @@ bool HasImplicitClassSelf(const CExprIdentifierData* Expr)
 
     const CScope& Scope = Expr->_DataDefinition._EnclosingScope.GetLogicalScope();
     return !Expr->Context()
-        && Scope.GetKind() == CScope::EKind::Class
-        && static_cast<const CClassDefinition&>(Scope)._StructOrClass == EStructOrClass::Class;
+        && Scope.AsClass(EClassKind::Class);
 }
 
 bool IsClassMemberAccess(const CExprIdentifierData* Expr)
