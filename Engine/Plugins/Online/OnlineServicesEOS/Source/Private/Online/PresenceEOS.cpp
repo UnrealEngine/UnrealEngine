@@ -881,16 +881,18 @@ void FPresenceEOS::StartPresenceRetry()
 
 		UE_LOGF(LogOnlineServices, Log, "PresenceEOS: Retrying presence update for user [%ls] (attempt %d)", *ToLogString(LocalAccountId), Retry->RetryCount);
 
-		// Read our optimistic cache — this is the desired state we want EOS to match.
-		TOnlineResult<FGetCachedPresence> CachedPresenceResult = GetCachedPresence({ LocalAccountId, LocalAccountId });
-		if (!CachedPresenceResult.IsOk())
+		// Read our optimistic cache directly. This is the desired product state we want EOS to match.
+		// Deliberately bypasses the virtual GetCachedPresence, since a derived class may override it to return a transformed view.
+		TMap<FAccountId, TSharedRef<FUserPresence>>* LocalUserPresenceList = PresenceLists.Find(LocalAccountId);
+		TSharedRef<FUserPresence>* CachedPresencePtr = LocalUserPresenceList ? LocalUserPresenceList->Find(LocalAccountId) : nullptr;
+		if (!CachedPresencePtr)
 		{
 			UE_LOGF(LogOnlineServices, Warning, "PresenceEOS: Could not get cached presence for retry, clearing. User=[%ls]", *ToLogString(LocalAccountId));
 			ClearPresenceRetry(LocalAccountId);
 			continue;
 		}
 
-		const TSharedRef<const FUserPresence>& CachedPresence = CachedPresenceResult.GetOkValue().Presence;
+		const TSharedRef<const FUserPresence> CachedPresence = *CachedPresencePtr;
 
 		// Read the EOS SDK's own presence cache to determine what it currently has stored.
 		// Build a partial update (FMutations) representing the delta between EOS and our cache.
