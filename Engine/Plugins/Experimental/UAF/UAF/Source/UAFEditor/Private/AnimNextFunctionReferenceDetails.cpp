@@ -156,6 +156,11 @@ FRigVMGraphFunctionHeader FAnimNextFunctionReferenceDetails::GetCurrentFunctionH
 	bool bMultipleValues = false;
 	PropertyHandle->EnumerateConstRawData([&Ref, &bMultipleValues](const void* InRawData, const int32 InDataIndex, const int32 InNumDatas)
 	{
+		if (InRawData == nullptr)
+		{
+			return true;
+		}
+		
 		const FAnimNextFunctionReference* Current = static_cast<const FAnimNextFunctionReference*>(InRawData);
 		if (!Ref.IsSet())
 		{

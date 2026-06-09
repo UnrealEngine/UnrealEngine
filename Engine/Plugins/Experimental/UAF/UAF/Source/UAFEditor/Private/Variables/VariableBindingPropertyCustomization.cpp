@@ -196,6 +196,13 @@ void FVariableBindingPropertyCustomization::Refresh()
 	TOptional<TInstancedStruct<FAnimNextVariableBindingData>> CommonBindingData;
 	BindingDataHandle->EnumerateConstRawData([this, &CommonBindingData, &CommonBindingStruct](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 	{
+		if (RawData == nullptr)
+		{
+			CommonBindingData = TInstancedStruct<FAnimNextVariableBindingData>();
+			CommonBindingStruct = nullptr;
+			return true;
+		}
+		
 		const TInstancedStruct<FAnimNextVariableBindingData>& BindingData = *static_cast<const TInstancedStruct<FAnimNextVariableBindingData>*>(RawData);
 		if(!CommonBindingData.IsSet())
 		{
@@ -314,6 +321,12 @@ TSharedRef<SWidget> FVariableBindingPropertyCustomization::CreateBindingWidget()
 	TOptional<const UScriptStruct*> CommonBindingStruct;
 	BindingDataHandle->EnumerateConstRawData([&CommonBindingStruct](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 	{
+		if (RawData == nullptr)
+		{
+			CommonBindingStruct = nullptr;
+			return false;
+		}
+		
 		const TInstancedStruct<FAnimNextVariableBindingData>& BindingData = *static_cast<const TInstancedStruct<FAnimNextVariableBindingData>*>(RawData);
 		if(!CommonBindingStruct.IsSet())
 		{

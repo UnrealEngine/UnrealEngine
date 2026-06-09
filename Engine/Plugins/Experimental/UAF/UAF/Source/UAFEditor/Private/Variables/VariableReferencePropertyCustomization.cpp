@@ -231,6 +231,13 @@ void FVariableReferencePropertyCustomization::UpdateCachedData()
 	TOptional<FAnimNextSoftVariableReference> CommonVariableReference;
 	PropertyHandle->EnumerateConstRawData([this, &CommonType, &CommonVariableReference](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 	{
+		if (RawData == nullptr)
+		{
+			CommonVariableReference = FAnimNextSoftVariableReference();
+			CommonType = FAnimNextParamType();
+			return true;
+		}
+		
 		FAnimNextSoftVariableReference VariableReference = GetValue(RawData);
 		if(!CommonVariableReference.IsSet())
 		{
