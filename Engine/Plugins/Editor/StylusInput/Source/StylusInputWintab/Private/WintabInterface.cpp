@@ -7,6 +7,7 @@
 
 #include <GenericPlatform/GenericWindow.h>
 #include <Framework/Application/SlateApplication.h>
+#include <Null/NullPlatformApplicationMisc.h>
 #include <Templates/SharedPointer.h>
 #include <Widgets/SWindow.h>
 #include <Windows/WindowsApplication.h>
@@ -23,22 +24,22 @@ namespace UE::StylusInput::Wintab
 	FWintabInterface::FWintabInterface()
 		: MessageHandler(*this)
 	{
-		if (FSlateApplication::IsInitialized())
+		if (FSlateApplication::IsInitialized() && !FNullPlatformApplicationMisc::IsUsingNullApplication())
 		{
-			if (const TSharedPtr<GenericApplication> WindowsApplication = FSlateApplication::Get().GetPlatformApplication())
+			if (const TSharedPtr<GenericApplication> PlatformApplication = FSlateApplication::Get().GetPlatformApplication())
 			{
-				static_cast<FWindowsApplication*>(WindowsApplication.Get())->AddMessageHandler(MessageHandler);
+				static_cast<FWindowsApplication*>(PlatformApplication.Get())->AddMessageHandler(MessageHandler);
 			}
 		}
 	}
 
 	FWintabInterface::~FWintabInterface()
 	{
-		if (FSlateApplication::IsInitialized())
+		if (FSlateApplication::IsInitialized() && !FNullPlatformApplicationMisc::IsUsingNullApplication())
 		{
-			if (const TSharedPtr<GenericApplication> WindowsApplication = FSlateApplication::Get().GetPlatformApplication())
+			if (const TSharedPtr<GenericApplication> PlatformApplication = FSlateApplication::Get().GetPlatformApplication())
 			{
-				static_cast<FWindowsApplication*>(WindowsApplication.Get())->RemoveMessageHandler(MessageHandler);
+				static_cast<FWindowsApplication*>(PlatformApplication.Get())->RemoveMessageHandler(MessageHandler);
 			}
 		}
 	}
