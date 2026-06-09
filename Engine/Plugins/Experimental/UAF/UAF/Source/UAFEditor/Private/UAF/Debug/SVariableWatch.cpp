@@ -10,6 +10,7 @@
 #include "ISinglePropertyView.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
+#include "Misc/ScopeExit.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "ObjectTrace.h"
 #include "RewindDebugger/UAFTrace.h"
@@ -189,6 +190,15 @@ namespace UE::UAF::Editor
 		}
 
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+		if (!AnalysisSession)
+		{
+			// The trace analysis session may be null when no trace is active (e.g. after PIE ends and the
+			// analysis cache is closed). This can be reached via the focused-document changed delegate.
+			RootDebugInstances.Empty();
+			DebugInstances.Empty();
+			DebugInstanceTreeView->RequestTreeRefresh();
+			return;
+		}
 
 		const double CurrentScrubTime = RewindDebugger->GetScrubTime();
 		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
@@ -198,7 +208,7 @@ namespace UE::UAF::Editor
 
 		TraceServices::FFrame Frame;
 		{
-			const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*RewindDebugger->GetAnalysisSession());
+			const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 			if (!FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
 			{
@@ -328,9 +338,27 @@ namespace UE::UAF::Editor
 #if UAF_TRACE_ENABLED
 		VariablesBoxSource.Empty();
 
-		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
+		// The source was just emptied, so make sure the list is refreshed on every exit path below.
+		ON_SCOPE_EXIT
+		{
+			VariablesBox->RequestListRefresh();
+		};
+
+		if (!RewindDebugger)
+		{
+			return;
+		}
 
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+		if (!AnalysisSession)
+		{
+			// The trace analysis session may be null when no trace is active (e.g. after PIE ends and the
+			// analysis cache is closed). This can be reached via the tree-view selection changed delegate.
+			return;
+		}
+
+		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
+
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 		const FUAFProvider* UAFProvider = AnalysisSession->ReadProvider<FUAFProvider>("UAFProvider");
 		if (!GameplayProvider || !UAFProvider)
@@ -413,8 +441,8 @@ namespace UE::UAF::Editor
 			const FName PropName = PropDesc.Name;
 			VariablesBoxSource.Add(MakeShared<FName>(PropName));
 		}
-		
-		VariablesBox->RequestListRefresh();
+
+		// VariablesBox->RequestListRefresh() is handled by the ON_SCOPE_EXIT above.
 #endif // UAF_TRACE_ENABLED
 	}
 
