@@ -23,6 +23,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "CheatsToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "ConfigSettingsToolset",
 			"Enabled": true
 		},
