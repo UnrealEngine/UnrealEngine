@@ -17,6 +17,7 @@ void FAnimNextStateTreeEditorHost::Init(const TWeakPtr<UE::Workspace::IWorkspace
 	TabHost = MakeShared<UE::StateTreeEditor::FWorkspaceTabHost>();
 	TabHost->RemoveTabConfig(UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId);
 	TabHost->RemoveTabConfig(UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId);
+	TabHost->RemoveTabConfig(UE::StateTreeEditor::FWorkspaceTabHost::GraphViewTabID);
 
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedEditor = InWeakWorkspaceEditor.Pin();
 	check(SharedEditor.IsValid());
