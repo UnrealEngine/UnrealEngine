@@ -20,14 +20,15 @@ namespace ASDCore
 
 inline constexpr int32 ASDCompileJobListVersion = 1;
 
-/** Args shared by every job. CompressChunkSizeMB is the PSDB compression MinChunkSize in MB,
- *  set once at setupcompilejobs time so workers compress uniformly. */
+/** Args shared by every job. Identity strings (AppName/ExeFilename/EngineName) plus worker
+ *  behavior flags set once at setupcompilejobs time so all workers behave uniformly:*/
 struct FASDCompileJobCommon
 {
 	FString AppName;
 	FString ExeFilename;
 	FString EngineName;
 	int32   CompressChunkSizeMB = DefaultCompressChunkSizeMB;
+	bool    bUseDDCCache        = false;
 };
 
 /** A single PSDB compile job. OutputPath is the absolute path where the worker writes its PSDB. */

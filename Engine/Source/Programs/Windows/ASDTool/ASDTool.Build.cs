@@ -25,7 +25,8 @@ public class ASDTool : ModuleRules
 			"PakFile",
 			"PakFileUtilities",
 			"SQLiteCore",
-			"ASDCore"
+			"ASDCore",
+			"DerivedDataCache"
 		});
 
 		bEnableExceptions = true;

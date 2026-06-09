@@ -37,6 +37,7 @@ struct FSetupArgs
 	bool    bListOnly       = false;// -ListOnly             print discovery and exit
 	bool    bLocalAdapter   = false;// -LocalAdapter         restrict to installed GPU families
 	int32   CompressChunkSizeMB = ASDCore::DefaultCompressChunkSizeMB; // -CompressChunkSize=<MB>  forwarded into job-list Common
+	bool    bUseDDCCache    = false;// -DDCCache             forwarded into job-list Common; opt-in DDC caching at compile time
 };
 
 
@@ -351,6 +352,7 @@ static void PrintSetupUsage()
 	UE_LOGF(LogASDTool, Display, "    -ListOnly                  Enumerate plugins and families, don't write a job list");
 	UE_LOGF(LogASDTool, Display, "    -CompressChunkSize=<MB>    PSDB MinChunkSize forwarded to compilepsdbs workers (default %d, range [%d, %d]); bigger = better ratio + less parallelism",
 		ASDCore::DefaultCompressChunkSizeMB, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
+	UE_LOGF(LogASDTool, Display, "    -DDCCache                  Enable DDC caching of compiled PSOs (off by default; recorded in the job list and consumed by workers)");
 	UE_LOGF(LogASDTool, Display, "    -Help                      Print this help message");
 }
 
@@ -360,6 +362,7 @@ static bool ParseSetupArgs(FSetupArgs& OutArgs)
 
 	OutArgs.bListOnly      = FParse::Param(CmdLine, TEXT("ListOnly"));
 	OutArgs.bLocalAdapter  = FParse::Param(CmdLine, TEXT("LocalAdapter"));
+	OutArgs.bUseDDCCache   = FParse::Param(CmdLine, TEXT("DDCCache"));
 
 	FParse::Value(CmdLine, TEXT("-SODBPath="),           OutArgs.SODBPath);
 	FParse::Value(CmdLine, TEXT("-OutputDir="),          OutArgs.OutputDir);
@@ -582,6 +585,7 @@ int32 SetupCompileJobs()
 	JobList.Common.ExeFilename         = Args.ExeFilename;
 	JobList.Common.EngineName          = Args.EngineName;
 	JobList.Common.CompressChunkSizeMB = Args.CompressChunkSizeMB;
+	JobList.Common.bUseDDCCache        = Args.bUseDDCCache;
 	JobList.Jobs                       = MoveTemp(Jobs);
 
 	FString WriteError;

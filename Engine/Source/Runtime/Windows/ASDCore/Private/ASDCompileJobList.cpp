@@ -28,6 +28,7 @@ namespace JsonFields
 	static const TCHAR* ExeFilename          = TEXT("ExeFilename");
 	static const TCHAR* EngineName           = TEXT("EngineName");
 	static const TCHAR* CompressChunkSizeMB  = TEXT("CompressChunkSizeMB");
+	static const TCHAR* bUseDDCCache         = TEXT("bUseDDCCache");
 
 	// Per job
 	static const TCHAR* AdapterFamily   = TEXT("AdapterFamily");
@@ -54,6 +55,7 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	CommonObj->SetStringField(JsonFields::ExeFilename, List.Common.ExeFilename);
 	CommonObj->SetStringField(JsonFields::EngineName,  List.Common.EngineName);
 	CommonObj->SetNumberField(JsonFields::CompressChunkSizeMB, List.Common.CompressChunkSizeMB);
+	CommonObj->SetBoolField  (JsonFields::bUseDDCCache,        List.Common.bUseDDCCache);
 	Root->SetObjectField(JsonFields::Common, CommonObj);
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
@@ -164,6 +166,9 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		}
 		OutList.Common.CompressChunkSizeMB = static_cast<int32>(ChunkSizeField);
 	}
+
+	// Missing field falls through to the C++ default (false) in FASDCompileJobCommon.
+	(*CommonObj)->TryGetBoolField(JsonFields::bUseDDCCache, OutList.Common.bUseDDCCache);
 
 	// Embedded-quote check on Common fields. These are interpolated into quoted command-line
 	// arguments downstream; an embedded '"' would produce a malformed worker invocation.

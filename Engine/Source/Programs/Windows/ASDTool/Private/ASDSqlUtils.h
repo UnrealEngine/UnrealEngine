@@ -59,8 +59,6 @@ private:
 	sqlite3_stmt* StmtInputLayoutAssoc  = nullptr;  // input_layout_to_input_element_associations
 
 	void Cleanup();
-	void ExecSQL(const char* SQL);
-	void PrepareSQLite(const char* SQL, sqlite3_stmt** OutStmt);
 	void CreateSchema();
 
 	// Helper: insert all graphics state sub-table rows and return their FK keys.
@@ -80,11 +78,13 @@ private:
 };
 
 //--------------------------------------------------------------------------------------------------
-// Helpers
+// Shared SQLite helpers 
 //--------------------------------------------------------------------------------------------------
 
-/** Merge N per-worker PSDBs into a single destination PSDB via SQLite ATTACH.
- *  All inserts are content-addressed (INSERT OR IGNORE), keyids remapped through key content. */
-bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, double& OutMergeSeconds);
+/** Run a one-shot SQL statement. Returns true on SQLITE_OK; logs error + frees errmsg on failure. */
+bool SqlExec(sqlite3* DB, const char* SQL);
+
+/** Prepare a statement. Returns true on SQLITE_OK; logs error and sets *OutStmt = nullptr on failure. */
+bool SqlPrepare(sqlite3* DB, const char* SQL, sqlite3_stmt** OutStmt);
 
 } // namespace ASDTool
