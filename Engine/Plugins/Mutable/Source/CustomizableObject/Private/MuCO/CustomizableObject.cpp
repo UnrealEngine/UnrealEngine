@@ -2833,6 +2833,7 @@ void SerializeCompilationOptionsForDDC(FArchive& Ar, FCompilationOptions& Option
 	Ar << Options.bAnimBpPhysicsManipulationEnabled;
 	Ar << Options.ParamNamesToSelectedOptions;
 	Ar << Options.bUseLegacyLayouts;
+	Ar << Options.bIsForBaking;
 }
 
 
