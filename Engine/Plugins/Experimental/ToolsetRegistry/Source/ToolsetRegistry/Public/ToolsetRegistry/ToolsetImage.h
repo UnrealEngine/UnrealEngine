@@ -25,11 +25,15 @@ public:
 
 	/// Populates the ToolsetImage based on a raw color image.
 	/// Format controls the channel layout of Bitmap in memory (default BGRA matches FColor on LE).
+	UE_DEPRECATED(5.9, "Use SetFromImageView instead")
 	UE_API bool SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions,
 		ERGBFormat Format = ERGBFormat::BGRA);
 
 	/// Populates the ToolsetImage from a file saved on disk.
 	UE_API bool SetFromFile(const FString& Path);
+
+	/// Populates from FImageView, a wrapper around various image types.
+	UE_API bool SetFromImageView(const FImageView& Image, bool bForceOpaque = false);
 };
 
 #undef UE_API

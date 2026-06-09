@@ -4,6 +4,7 @@
 
 #include "CollectionManagerScriptingTypes.h"
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Templates/SubclassOf.h"
 
@@ -17,7 +18,25 @@ class FJsonObject;
 class IConsoleObject;
 class UObject;
 class UToolCallAsyncResultImage;
+class UToolCallAsyncResultImageArray;
 class UToolCallAsyncResultVoid;
+
+/**
+ * Severity of an editor notification toast. Maps directly onto Slate's
+ * SNotificationItem::ECompletionState, which drives the toast's icon.
+ */
+UENUM(BlueprintType)
+enum class EEditorNotificationState : uint8
+{
+	/** Neutral information; no status icon (CS_None). */
+	None,
+	/** In-progress / pending; shows a throbber (CS_Pending). */
+	Pending,
+	/** Success; green check icon (CS_Success). */
+	Success,
+	/** Failure; red cross icon (CS_Fail). */
+	Fail,
+};
 
 /*
  * Options bag for StartPIE. All fields are optional; defaults run a standard
@@ -206,6 +225,53 @@ struct FContentBrowserCollectionInfo
 	ECollectionScriptingShareType ShareType = ECollectionScriptingShareType::Local;
 };
 
+/**
+ * Editor group a show flag belongs to (mirrors the engine's EShowFlagGroup),
+ * matching how the viewport Show menu organises flags.
+ */
+UENUM(BlueprintType)
+enum class EEditorShowFlagGroup : uint8
+{
+	Normal,
+	Advanced,
+	PostProcess,
+	CollisionModes,
+	Developer,
+	Visualize,
+	LightTypes,
+	LightingComponents,
+	LightingFeatures,
+	Lumen,
+	MegaLights,
+	Nanite,
+	Hidden,
+	Transient,
+	Custom,
+};
+
+/**
+ * Static description of one engine show flag: its toggle name, a human-readable
+ * display name, and the editor group it belongs to. The live on/off state is a
+ * separate, per-viewport query — see GetShowFlag.
+ */
+USTRUCT(BlueprintType)
+struct FShowFlagInfo
+{
+	GENERATED_BODY()
+
+	/** Internal flag name, accepted by GetShowFlag and SetShowFlag (e.g. "StaticMeshes"). */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FString Name;
+
+	/** Human-readable display name (e.g. "Static Meshes" for the "StaticMeshes" flag). Falls back to Name when none is registered. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FString DisplayName;
+
+	/** Editor group the flag belongs to. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	EEditorShowFlagGroup Group = EEditorShowFlagGroup::PostProcess;
+};
+
 /// Tools for querying and modifying Unreal Editor state: console variables, asset imaging,
 /// actor and asset selection, scene outliner folder selection, viewport camera, content browser
 /// navigation, content browser collections, and Play-In-Editor session control.
@@ -241,6 +307,19 @@ public:
 	static void SetCVarValue(const FString& Name, const FString& Value);
 
 	/*
+	 * Shows a transient editor notification (Slate toast, bottom-right).
+	 * @param Message The text to display.
+	 * @param State The notification's status, which drives its icon. Defaults to
+	 *   None (neutral info, no icon).
+	 * @param ExpireDuration Seconds the toast remains on screen before it fades out.
+	 *   Defaults to 1 (FNotificationInfo's own default).
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void ShowNotification(
+		const FString& Message, EEditorNotificationState State = EEditorNotificationState::None,
+		float ExpireDuration = 1.f);
+
+	/*	 
 	 * Renders a thumbnail for the specified asset (e.g. static meshes, skeletal meshes,
 	 * skeletons, animations, montages, materials, textures).
 	 * @param AssetPath The path to the asset, e.g. '/Game/Meshes/SM_Cube'.
@@ -248,6 +327,19 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static UToolCallAsyncResultImage* CaptureAssetImage(const FString& AssetPath);
+
+	/*
+	 * Returns the assets' existing cached thumbnails (the images the Content Browser shows) without
+	 * loading or rendering the assets.
+	 *
+	 * On success the result's value holds one image per requested path, in request order; an entry is
+	 * an empty image when the asset has no saved thumbnail or its thumbnail could not be decoded. The
+	 * call completes with an error instead if any requested path cannot be found.
+	 * @param AssetPaths The asset paths to fetch, e.g. '/Game/Meshes/SM_Cube'.
+	 * @return An async result whose value is one image per requested path, in request order.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static UToolCallAsyncResultImageArray* GetAssetThumbnails(const TArray<FString>& AssetPaths);
 
 	/*
 	 * Captures an image of the entire editor application as the user sees it.
@@ -359,6 +451,39 @@ public:
 	static FVector ScreenCoordsToWorld(FVector2D Coords, float TraceDistance = 100000.f);
 
 	/*
+	 * Sets the view mode of the active level editor viewport (e.g. Lit, Unlit,
+	 * Wireframe, Lighting-only, complexity visualizations).
+	 * @param ViewMode The view mode to apply.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void SetViewportViewMode(TEnumAsByte<EViewModeIndex> ViewMode);
+
+	/*
+	 * Lists every engine show flag with its display name and editor group.
+	 * @return One entry per show flag.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static TArray<FShowFlagInfo> ListShowFlags();
+
+	/*
+	 * Reads whether a named engine show flag is currently enabled on the active level
+	 * editor viewport.
+	 * @param FlagName The show flag name (see ListShowFlags).
+	 * @return True if the flag is enabled, false if disabled.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static bool GetShowFlag(const FString& FlagName);
+
+	/*
+	 * Toggles a named engine show flag on the active level editor viewport (e.g.
+	 * "Navigation", "Collision", "Grid", "Bounds", "Fog", "Landscape", "Volumes").
+	 * @param FlagName The show flag name (see ListShowFlags).
+	 * @param bEnabled Whether to enable or disable the flag.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void SetShowFlag(const FString& FlagName, bool bEnabled);
+
+	/*
 	 * Gets the list of assets selected in the content browser.
 	 * @return A list of full object paths to the assets selected in the content browser.
 	 */
@@ -444,6 +569,30 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static void RemoveAssetsFromCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths);
+
+	/*
+	 * Lists the IDs of all registered editor modes (e.g. "EM_Default",
+	 * "EM_Landscape", "EM_Foliage"), ordered by mode priority.
+	 * @return The registered editor mode IDs, in priority order.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static TArray<FString> ListEditorModes();
+
+	/*
+	 * Returns the IDs of the currently active editor modes. More than one mode can
+	 * be active at once; the default placement mode ("EM_Default") is usually present.
+	 * @return The active editor mode IDs.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static TArray<FString> GetActiveEditorModes();
+
+	/*
+	 * Activates the specified editor mode. Pass "EM_Default" (or an empty string) to
+	 * return to the default placement/select mode. Cannot be used during PIE.
+	 * @param ModeId The editor mode ID to activate (see ListEditorModes).
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void SetEditorMode(const FString& ModeId);
 
 	/*
 	 * Starts a Play-In-Editor or Simulate-In-Editor session using the current level.

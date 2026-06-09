@@ -11,10 +11,14 @@
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Containers/Ticker.h"
+#include "Dom/JsonObject.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SWindow.h"
 #include "Editor.h"
 #include "EditorAssetLibrary.h"
+#include "EditorModeManager.h"
 #include "FolderTreeItem.h"
 #include "IContentBrowserSingleton.h"
 #include "ILevelEditor.h"
@@ -22,6 +26,7 @@
 #include "SSceneOutliner.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/AssetManager.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Editor/GroupActor.h"
 #include "Engine/LevelBounds.h"
 #include "Engine/LevelScriptActor.h"
@@ -45,19 +50,26 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/ObjectThumbnail.h"
+#include "Misc/ObjectThumbnail.inl"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "PlayInEditorDataTypes.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
+#include "ShowFlags.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Selection.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
+#include "Tools/Modes.h"
+#include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
+#include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "UObject/StrongObjectPtr.h"
@@ -67,17 +79,86 @@
 
 #include "BitmapAnnotation.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAppToolset)
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorToolset, Log, All);
 
 namespace
 {
+	// Accept either object paths (/Game/Foo.Foo) or package paths (/Game/Foo). For the
+	// latter, synthesize the asset name from the package leaf so downstream APIs that
+	// require a complete object path can find the entry. Unparseable inputs (folder
+	// paths, empty strings, etc.) yield an invalid path.
+	FSoftObjectPath NormalizeAssetPath(const FString& InPath)
+	{
+		FSoftObjectPath Path(InPath);
+		if (Path.IsNull() || !Path.GetAssetFName().IsNone())
+		{
+			return Path;
+		}
+		const FString AssetName = FPackageName::GetLongPackageAssetName(InPath);
+		if (AssetName.IsEmpty())
+		{
+			return FSoftObjectPath();
+		}
+		return FSoftObjectPath(FTopLevelAssetPath(Path.GetLongPackageFName(), FName(*AssetName)));
+	}
+
+
+	// Encodes a rendered or cached FObjectThumbnail as a PNG FToolsetImage.
+	// Returns an error string when the thumbnail has no valid pixel data. Shared by the
+	// live-render (CaptureAssetImage) and cached (GetAssetThumbnails) paths.
+	TValueOrError<FToolsetImage, FString> ToolsetImageFromObjectThumbnail(const FObjectThumbnail& Thumbnail, bool bForceOpaque)
+	{
+		if (!Thumbnail.HasValidImageData())
+		{
+			return MakeError(FString(TEXT("thumbnail image data was empty or malformed")));
+		}
+
+		FToolsetImage Image;
+		if (!Image.SetFromImageView(Thumbnail.GetImage(), bForceOpaque))
+		{
+			return MakeError(FString(TEXT("failed to encode thumbnail image")));
+		}
+		return MakeValue(MoveTemp(Image));
+	}
+
+	// An explicit switch rather than a value-for-value cast, so EEditorShowFlagGroup and EShowFlagGroup
+	// need not stay aligned. The static_assert trips when ShowFlags.h adds or removes a group, forcing
+	// this mapping to be revisited; unmapped values fall back to PostProcess.
+	EEditorShowFlagGroup ToEditorShowFlagGroup(EShowFlagGroup Group)
+	{
+		static_assert(static_cast<int32>(EEditorShowFlagGroup::Custom) + 1 == SFG_Max,
+			"EShowFlagGroup changed; update ToEditorShowFlagGroup and EEditorShowFlagGroup to match ShowFlags.h.");
+		switch (Group)
+		{
+		case SFG_Normal:				return EEditorShowFlagGroup::Normal;
+		case SFG_Advanced:				return EEditorShowFlagGroup::Advanced;
+		case SFG_PostProcess:			return EEditorShowFlagGroup::PostProcess;
+		case SFG_CollisionModes:		return EEditorShowFlagGroup::CollisionModes;
+		case SFG_Developer:				return EEditorShowFlagGroup::Developer;
+		case SFG_Visualize:				return EEditorShowFlagGroup::Visualize;
+		case SFG_LightTypes:			return EEditorShowFlagGroup::LightTypes;
+		case SFG_LightingComponents:	return EEditorShowFlagGroup::LightingComponents;
+		case SFG_LightingFeatures:		return EEditorShowFlagGroup::LightingFeatures;
+		case SFG_Lumen:					return EEditorShowFlagGroup::Lumen;
+		case SFG_MegaLights:			return EEditorShowFlagGroup::MegaLights;
+		case SFG_Nanite:				return EEditorShowFlagGroup::Nanite;
+		case SFG_Hidden:				return EEditorShowFlagGroup::Hidden;
+		case SFG_Transient:				return EEditorShowFlagGroup::Transient;
+		case SFG_Custom:				return EEditorShowFlagGroup::Custom;
+		default:						return EEditorShowFlagGroup::PostProcess;
+		}
+	}
+
 	// Helper that renders an asset thumbnail and resolves a result.
 	// Initiates an async load then polls each tick until the asset is loaded and
 	// all compilation (assets and shaders) is complete before rendering.
-	struct FAssetThumbnailCapture : public TSharedFromThis<FAssetThumbnailCapture>
+	class FAssetThumbnailCapture : public TSharedFromThis<FAssetThumbnailCapture>
 	{
+	public:
 		explicit FAssetThumbnailCapture(const FString& InAssetPath) :
 			AssetPath(InAssetPath),
 			Result(NewObject<UToolCallAsyncResultImage>()),
@@ -169,40 +250,19 @@ namespace
 				nullptr,
 				&NewThumbnail);
 
-			const int32 Width = NewThumbnail.GetImageWidth();
-			const int32 Height = NewThumbnail.GetImageHeight();
-			const TArray<uint8>& ImageBytes = NewThumbnail.GetUncompressedImageData();
-			const int32 ExpectedBytes = Width * Height * 4; // BGRA8, 4 bytes per pixel
-
-			if (Width == 0 || Height == 0 || ImageBytes.Num() != ExpectedBytes)
+			// CaptureAssetImage wants an image with no translucency, which thumbnails can have
+			constexpr bool bForceOpaque = true;
+			TValueOrError<FToolsetImage, FString> Converted =
+				ToolsetImageFromObjectThumbnail(NewThumbnail, bForceOpaque);
+			if (Converted.HasValue())
 			{
-				Result->SetError(FString::Printf(
-					TEXT("Failed to render thumbnail for: %s"), *Asset->GetPathName()));
-				return false;
-			}
-
-			// The thumbnail data is raw BGRA8. Copy into FColor and swap R and B so the
-			// memory layout is RGBA, then encode with ERGBFormat::RGBA (no libpng channel
-			// transform needed). This avoids relying on PNG_TRANSFORM_BGR being compiled in.
-			// Force alpha to 255 since some thumbnail renderers do not write the alpha channel.
-			TArray<FColor> Colors;
-			Colors.SetNumUninitialized(Width * Height);
-			FMemory::Memcpy(Colors.GetData(), ImageBytes.GetData(), ImageBytes.Num());
-			for (FColor& Color : Colors)
-			{
-				Swap(Color.R, Color.B);
-				Color.A = 255;
-			}
-
-			FToolsetImage Image;
-			if (Image.SetFromBitmap(Colors, FIntPoint(Width, Height), ERGBFormat::RGBA))
-			{
-				Result->SetValue(Image);
+				Result->SetValue(Converted.GetValue());
 			}
 			else
 			{
 				Result->SetError(FString::Printf(
-					TEXT("Failed to encode thumbnail for: %s"), *Asset->GetPathName()));
+					TEXT("Failed to render thumbnail for %s: %s"),
+					*Asset->GetPathName(), *Converted.GetError()));
 			}
 			return false;
 		}
@@ -214,7 +274,145 @@ namespace
 		double StartTime;
 	};
 
+	// Reads cached asset thumbnails on the game thread, then PNG-compresses them on background tasks,
+	// completing an async array result once every task finishes. Mirrors FAssetThumbnailCapture's
+	// ticker-driven lifetime.
+	class FAssetThumbnailBatch : public TSharedFromThis<FAssetThumbnailBatch>
+	{
+	public:
+		FAssetThumbnailBatch() :
+			Result(NewObject<UToolCallAsyncResultImageArray>())
+		{
+		}
 
+		static TStrongObjectPtr<UToolCallAsyncResultImageArray> Start(const TArray<FString>& InAssetPaths)
+		{
+			return MakeShared<FAssetThumbnailBatch>()->StartBatch(InAssetPaths);
+		}
+
+	private:
+		// One unit of compression work: which output slot it fills and the raw thumbnail to encode.
+		struct FEncodeJob
+		{
+			int32 Index;
+			FObjectThumbnail Thumbnail;
+		};
+
+		TStrongObjectPtr<UToolCallAsyncResultImageArray> StartBatch(const TArray<FString>& AssetPaths)
+		{
+			const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+			// A missing asset is the most likely failure and costs almost nothing to detect, so fail
+			// the whole call up front — before any compression work — rather than returning a partial
+			// result.
+			TArray<FAssetData> AssetDatas;
+			AssetDatas.Reserve(AssetPaths.Num());
+			TArray<FString> NotFound;
+			for (const FString& AssetPath : AssetPaths)
+			{
+				const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
+				FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+				if (!AssetData.IsValid())
+				{
+					NotFound.Add(AssetPath);
+				}
+				AssetDatas.Add(MoveTemp(AssetData));
+			}
+			if (NotFound.Num() > 0)
+			{
+				Result->SetError(FString::Printf(
+					TEXT("GetAssetThumbnails: %d of %d asset(s) not found: %s"),
+					NotFound.Num(), AssetPaths.Num(), *FString::Join(NotFound, TEXT(", "))));
+				return Result;
+			}
+
+			Images.SetNum(AssetPaths.Num());
+
+			// Asset registry and package access are game-thread-only, so read the cached thumbnails
+			// here. An asset with no saved thumbnail keeps its empty slot — not a failure.
+			for (int32 Index = 0; Index < AssetDatas.Num(); ++Index)
+			{
+				FObjectThumbnail Cached;
+				if (ThumbnailTools::LoadThumbnailFromPackage(AssetDatas[Index], Cached))
+				{
+					EncodeJobs.Add(FEncodeJob{ Index, MoveTemp(Cached) });
+				}
+			}
+
+			// Empty request, or no asset had a saved thumbnail — nothing to compress.
+			if (EncodeJobs.Num() == 0)
+			{
+				Result->SetValue(MoveTemp(Images));
+				return Result;
+			}
+
+			// Load the image codec on the game thread so the worker tasks can fetch the already-loaded
+			// module safely — modules may only be *loaded* from the game thread.
+			FModuleManager::Get().LoadModule(TEXT("ImageWrapper"));
+
+			// PNG-compressing a thumbnail is ~7ms, so compress them on background tasks rather than
+			// blocking the game thread. One task per thumbnail benchmarked fastest: the scheduler's
+			// per-task cost is negligible next to the compress, and finer granularity keeps more
+			// workers busy.
+			NumTasks = EncodeJobs.Num();
+			for (int32 JobIndex = 0; JobIndex < NumTasks; ++JobIndex)
+			{
+				// Launch and forget — the scheduler owns the task; completion is tracked via
+				// CompletedTasks instead of retained handles (which would be O(N) memory). Capturing
+				// JobIndex by value is safe because EncodeJobs and Images are never resized after
+				// launch and each task writes only its own slot, so no locking is needed.
+				UE::Tasks::Launch(TEXT("GetAssetThumbnails.Encode"),
+					[this, JobIndex]
+					{
+						const FEncodeJob& Job = EncodeJobs[JobIndex];
+						// Don't convert thumbnail opacity for general usage.
+						constexpr bool bForceOpaque = false;
+						TValueOrError<FToolsetImage, FString> Converted =
+							ToolsetImageFromObjectThumbnail(Job.Thumbnail, bForceOpaque);
+						if (Converted.HasValue())
+						{
+							Images[Job.Index] = Converted.StealValue();
+						}
+						// A thumbnail that fails to decode keeps its empty slot — not a failure.
+						CompletedTasks.fetch_add(1, std::memory_order_acq_rel);
+					});
+			}
+
+			// The ticker keeps this batch — and the buffers the tasks write into — alive until every
+			// compression task has finished.
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda(
+					[This = AsShared().ToSharedPtr()](float) mutable -> bool
+					{
+						bool bContinue = This->OnTick();
+						if (!bContinue) This.Reset();
+						return bContinue;
+					}));
+			return Result;
+		}
+
+		// Returns true to keep ticking, false once every compression task has completed. Counting
+		// completions rather than scanning task handles keeps the per-tick cost O(1).
+		bool OnTick()
+		{
+			if (CompletedTasks.load(std::memory_order_acquire) < NumTasks)
+			{
+				return true;
+			}
+			TickerHandle.Reset();
+			Result->SetValue(MoveTemp(Images));
+			return false;
+		}
+
+		TStrongObjectPtr<UToolCallAsyncResultImageArray> Result;
+		TArray<FEncodeJob> EncodeJobs;
+		TArray<FToolsetImage> Images;
+		FTSTicker::FDelegateHandle TickerHandle;
+		// acq_rel increments chain each task's image writes into the count, so when OnTick's
+		// acquire-load sees CompletedTasks == NumTasks, every image write is visible to it.
+		std::atomic<int32> CompletedTasks{ 0 };
+		int32 NumTasks = 0;
+	};
 }
 
 FString UEditorAppToolset::SearchCVars(const FString& Name)
@@ -333,28 +531,6 @@ TSharedPtr<FJsonObject> UEditorAppToolset::CVarToJson(IConsoleObject* CVar)
 	return CVarData;
 }
 
-namespace
-{
-	// Accept either object paths (/Game/Foo.Foo) or package paths (/Game/Foo). For the
-	// latter, synthesize the asset name from the package leaf so downstream APIs that
-	// require a complete object path can find the entry. Unparseable inputs (folder
-	// paths, empty strings, etc.) yield an invalid path.
-	FSoftObjectPath NormalizeAssetPath(const FString& InPath)
-	{
-		FSoftObjectPath Path(InPath);
-		if (Path.IsNull() || !Path.GetAssetFName().IsNone())
-		{
-			return Path;
-		}
-		const FString AssetName = FPackageName::GetLongPackageAssetName(InPath);
-		if (AssetName.IsEmpty())
-		{
-			return FSoftObjectPath();
-		}
-		return FSoftObjectPath(FTopLevelAssetPath(Path.GetLongPackageFName(), FName(*AssetName)));
-	}
-}
-
 UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& AssetPath)
 {
 	TObjectPtr<UToolCallAsyncResultImage> Result = NewObject<UToolCallAsyncResultImage>();
@@ -387,6 +563,11 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 		Result = FAssetThumbnailCapture::Start(ObjectPath).Get();
 	}
 	return Result.Get();
+}
+
+UToolCallAsyncResultImageArray* UEditorAppToolset::GetAssetThumbnails(const TArray<FString>& AssetPaths)
+{
+	return FAssetThumbnailBatch::Start(AssetPaths).Get();
 }
 
 TArray<AActor*> UEditorAppToolset::GetSelectedActors()
@@ -1133,7 +1314,7 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 
 	FToolsetImage Image;
 	const TArray<FColor>& Final = ScaledPixels.Num() > 0 ? ScaledPixels : Canvas;
-	if (!Image.SetFromBitmap(Final, Dimensions))
+	if (!Image.SetFromImageView(FImageView(Final.GetData(), Dimensions.X, Dimensions.Y)))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode editor screenshot."));
 		return FToolsetImage{};
@@ -1557,10 +1738,7 @@ FViewportCapture UEditorAppToolset::CaptureViewport(
 
 	// GetViewportScreenShot returns pixels with varying alpha; force opaque so the PNG output
 	// is a normal RGB image rather than something with transparent holes.
-	for (FColor& Pixel : Bitmap)
-	{
-		Pixel.A = 255;
-	}
+	constexpr bool bForceOpaque = true;
 
 	// Camera fields reflect the capture pose, not the (about-to-be-restored) live pose.
 	Out.CameraLocation = ViewportClient->GetViewLocation();
@@ -1570,7 +1748,7 @@ FViewportCapture UEditorAppToolset::CaptureViewport(
 	// Plain capture: skip annotation overlay, encode the framebuffer as-is, and return.
 	if (!Annotations.IsSet())
 	{
-		if (!Out.Image.SetFromBitmap(Bitmap, Size))
+		if (!Out.Image.SetFromImageView(FImageView(Bitmap.GetData(), Size.X, Size.Y), bForceOpaque))
 		{
 			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode viewport screenshot."));
 		}
@@ -1746,11 +1924,193 @@ FViewportCapture UEditorAppToolset::CaptureViewport(
 	}
 
 	// --- 5. Encode result -------------------------------------------------------------------
-	if (!Out.Image.SetFromBitmap(Bitmap, Size))
+	if (!Out.Image.SetFromImageView(FImageView(Bitmap.GetData(), Size.X, Size.Y), bForceOpaque))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode annotated viewport screenshot."));
 		return Out;
 	}
 
 	return Out;
+}
+
+
+void UEditorAppToolset::ShowNotification(const FString& Message, EEditorNotificationState State, float ExpireDuration)
+{
+	// Map the toolset enum onto Slate's completion state, which drives the icon.
+	SNotificationItem::ECompletionState CompletionState = SNotificationItem::CS_None;
+	switch (State)
+	{
+	case EEditorNotificationState::Pending: CompletionState = SNotificationItem::CS_Pending; break;
+	case EEditorNotificationState::Success: CompletionState = SNotificationItem::CS_Success; break;
+	case EEditorNotificationState::Fail:    CompletionState = SNotificationItem::CS_Fail;    break;
+	case EEditorNotificationState::None:    CompletionState = SNotificationItem::CS_None;    break;
+	}
+
+	FNotificationInfo Info(FText::FromString(Message));
+	Info.ExpireDuration = ExpireDuration;
+	Info.bUseSuccessFailIcons = true;
+	Info.bFireAndForget = true;
+
+	TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info);
+	if (Item.IsValid())
+	{
+		Item->SetCompletionState(CompletionState);
+	}
+}
+
+void UEditorAppToolset::SetViewportViewMode(TEnumAsByte<EViewModeIndex> ViewMode)
+{
+	FLevelEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
+	if (!ViewportClient)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No active level editor viewport."));
+		return;
+	}
+
+	ViewportClient->SetViewMode(ViewMode);
+	ViewportClient->Invalidate();
+}
+
+TArray<FShowFlagInfo> UEditorAppToolset::ListShowFlags()
+{
+	// Static catalog — independent of any viewport. Walks every built-in and custom
+	// show flag via FEngineShowFlags' visitor interface, recording its display name
+	// and editor group.
+	struct FShowFlagInfoCollector
+	{
+		TArray<FShowFlagInfo> Infos;
+
+		void Collect(const FString& Name)
+		{
+			FShowFlagInfo Info;
+			Info.Name = Name;
+			FText DisplayName;
+			Info.DisplayName = FEngineShowFlags::FindShowFlagDisplayName(Name, DisplayName)
+				? DisplayName.ToString() : Name;
+
+			Info.Group = ToEditorShowFlagGroup(FEngineShowFlags::FindShowFlagGroup(*Name));
+			Infos.Add(MoveTemp(Info));
+		}
+		bool OnEngineShowFlag(uint32 Index, const FString& Name) { Collect(Name); return true; }
+		bool OnCustomShowFlag(uint32 Index, const FString& Name) { Collect(Name); return true; }
+	};
+
+	FShowFlagInfoCollector Collector;
+	FEngineShowFlags::IterateAllFlags(Collector);
+	Collector.Infos.Sort([](const FShowFlagInfo& A, const FShowFlagInfo& B) { return A.Name < B.Name; });
+	return Collector.Infos;
+}
+
+bool UEditorAppToolset::GetShowFlag(const FString& FlagName)
+{
+	FLevelEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
+	if (!ViewportClient)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No active level editor viewport."));
+		return false;
+	}
+
+	const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*FlagName);
+	if (FlagIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Unknown show flag '%s'."), *FlagName));
+		return false;
+	}
+
+	return ViewportClient->EngineShowFlags.GetSingleFlag(FlagIndex);
+}
+
+void UEditorAppToolset::SetShowFlag(const FString& FlagName, bool bEnabled)
+{
+	FLevelEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
+	if (!ViewportClient)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No active level editor viewport."));
+		return;
+	}
+
+	const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*FlagName);
+	if (FlagIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Unknown show flag '%s'."), *FlagName));
+		return;
+	}
+
+	ViewportClient->EngineShowFlags.SetSingleFlag(FlagIndex, bEnabled);
+	ViewportClient->Invalidate();
+}
+
+TArray<FString> UEditorAppToolset::ListEditorModes()
+{
+	TArray<FString> ModeIds;
+	UAssetEditorSubsystem* AssetEditorSubsystem =
+		GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetEditorSubsystem)
+	{
+		return ModeIds;
+	}
+	for (const FEditorModeInfo& Info : AssetEditorSubsystem->GetEditorModeInfoOrderedByPriority())
+	{
+		ModeIds.Add(Info.ID.ToString());
+	}
+	return ModeIds;
+}
+
+TArray<FString> UEditorAppToolset::GetActiveEditorModes()
+{
+	TArray<FString> ActiveIds;
+	UAssetEditorSubsystem* AssetEditorSubsystem =
+		GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetEditorSubsystem)
+	{
+		return ActiveIds;
+	}
+	FEditorModeTools& ModeTools = GLevelEditorModeTools();
+	for (const FEditorModeInfo& Info : AssetEditorSubsystem->GetEditorModeInfoOrderedByPriority())
+	{
+		if (ModeTools.IsModeActive(Info.ID))
+		{
+			ActiveIds.Add(Info.ID.ToString());
+		}
+	}
+	return ActiveIds;
+}
+
+void UEditorAppToolset::SetEditorMode(const FString& ModeId)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	if (GEditor->PlayWorld)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Cannot change the editor mode while a play session is active."));
+		return;
+	}
+
+	FEditorModeTools& ModeTools = GLevelEditorModeTools();
+
+	// Empty or "EM_Default" returns to the standard placement/select mode.
+	if (ModeId.IsEmpty() || ModeId == TEXT("EM_Default"))
+	{
+		ModeTools.ActivateDefaultMode();
+		return;
+	}
+
+	const FEditorModeID Mode(*ModeId);
+	UAssetEditorSubsystem* AssetEditorSubsystem =
+		GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	FEditorModeInfo ModeInfo;
+	if (!AssetEditorSubsystem || !AssetEditorSubsystem->FindEditorModeInfo(Mode, ModeInfo))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Unknown editor mode '%s'. Use ListEditorModes to discover valid IDs."), *ModeId));
+		return;
+	}
+
+	ModeTools.ActivateMode(Mode, /*bToggle=*/false);
 }

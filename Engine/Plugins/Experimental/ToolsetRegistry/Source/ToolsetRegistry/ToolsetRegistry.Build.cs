@@ -42,6 +42,8 @@ public class ToolsetRegistry : ModuleRules
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
 				"Engine",
+				"ImageCore",
+				"ImageWrapper",
 				"Json",
 				"JsonUtilities",
 				"JsonUtilitiesEditor",

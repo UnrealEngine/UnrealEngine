@@ -281,7 +281,7 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 	FIntVector Size;
 	if (FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), ColorData, Size))
 	{
-		Result.SetFromBitmap(ColorData, FIntPoint(Size.X, Size.Y));
+		Result.SetFromImageView(FImageView(ColorData.GetData(),Size.X, Size.Y));
 	}
 
 	return Result;

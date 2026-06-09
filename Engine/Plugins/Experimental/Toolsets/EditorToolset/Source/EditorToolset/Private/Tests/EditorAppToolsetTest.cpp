@@ -6,13 +6,21 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CollectionManagerModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
+#include "Engine/DataTable.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Misc/ObjectThumbnail.h"
+#include "Misc/ObjectThumbnail.inl"
+#include "ObjectTools.h"
+#include "ToolsetRegistry/ToolsetImage.h"
+#include "UObject/Package.h"
 #include "FolderTreeItem.h"
 #include "ILevelEditor.h"
 #include "ISceneOutliner.h"
@@ -31,6 +39,7 @@
 #include "EditorAppToolsetTestUtilities.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
+#include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 
@@ -393,6 +402,144 @@ void FEditorAppToolsetSpec::Define()
 		TestTrue(
 			FString::Printf(TEXT("Error mentions CaptureViewport: '%s'"), *Result->Error),
 			Result->Error.Contains(TEXT("CaptureViewport")));
+	});
+
+	// GetAssetThumbnails tests
+
+	It(TEXT("GetAssetThumbnails returns one image per request, in order"), [this]()
+	{
+		// Two engine assets with distinct saved thumbnails so a swapped/misordered result is caught.
+		const TArray<FString> Paths = {
+			TEXT("/Engine/BasicShapes/Cube.Cube"),
+			TEXT("/Engine/BasicShapes/Sphere.Sphere"),
+		};
+
+		// Independently reproduce what the tool should return for each path — load the cached
+		// thumbnail and PNG-encode it the same way GetAssetThumbnails does — to use as an oracle.
+		// Comparing slot-for-slot against this verifies each image corresponds to its path, not just
+		// that the counts match.
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		TArray<FString> Expected;
+		for (const FString& Path : Paths)
+		{
+			const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(Path));
+			FObjectThumbnail Thumbnail;
+			if (!TestTrue(FString::Printf(TEXT("Loaded a saved thumbnail for %s"), *Path),
+					ThumbnailTools::LoadThumbnailFromPackage(AssetData, Thumbnail)))
+			{
+				return;
+			}
+			FToolsetImage Image;
+			if (!TestTrue(FString::Printf(TEXT("Encoded the thumbnail for %s"), *Path),
+					Image.SetFromImageView(Thumbnail.GetImage(), /*bForceOpaque=*/false)))
+			{
+				return;
+			}
+			Expected.Add(Image.Data);
+		}
+		// Distinct inputs are what make this an ordering test; assert the precondition.
+		TestNotEqual("Test assets have distinct thumbnails", Expected[0], Expected[1]);
+
+		UToolCallAsyncResultImageArray* Result = UEditorAppToolset::GetAssetThumbnails(Paths);
+		if (!TestNotNull("Result", Result))
+		{
+			return;
+		}
+		TStrongObjectPtr<UToolCallAsyncResultImageArray> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[this, StrongResult, Paths, Expected]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false; // not done yet
+				}
+				TestTrue("No error", StrongResult->Error.IsEmpty());
+				if (!TestEqual("One image per request", StrongResult->Value.Num(), Paths.Num()))
+				{
+					return true;
+				}
+				for (int32 Index = 0; Index < Paths.Num(); ++Index)
+				{
+					TestEqual(
+						FString::Printf(TEXT("Image at slot %d matches %s"), Index, *Paths[Index]),
+						StrongResult->Value[Index].Data, Expected[Index]);
+				}
+				return true; // done
+			}));
+	});
+
+	It(TEXT("GetAssetThumbnails fails the whole call when any asset is missing"), [this]()
+	{
+		const TArray<FString> Paths = {
+			TEXT("/Engine/BasicShapes/Cube.Cube"),                  // exists
+			TEXT("/Game/NonExistent/DoesNotExist.DoesNotExist"),    // not found
+		};
+		UToolCallAsyncResultImageArray* Result = UEditorAppToolset::GetAssetThumbnails(Paths);
+		if (!TestNotNull("Result", Result))
+		{
+			return;
+		}
+		// A missing asset is detected before any compression starts, so the result errors synchronously.
+		TestTrue("Complete", Result->bIsComplete);
+		const FString Error = Result->Error;
+		TestFalse("Error is set", Error.IsEmpty());
+		TestTrue("Error names the not-found cause", Error.Contains(TEXT("not found")));
+		TestTrue("Error names the bad path", Error.Contains(TEXT("DoesNotExist")));
+	});
+
+	It(TEXT("GetAssetThumbnails returns an empty image for an asset with no saved thumbnail"), [this]()
+	{
+		// Create and register a fresh in-memory asset. It resolves in the asset registry but its
+		// package has never had a thumbnail saved, so this deterministically exercises the
+		// no-thumbnail branch — rather than relying on some engine asset happening to lack one
+		// (engine assets usually have cached thumbnails).
+		const FString PackageName = TEXT("/Game/EditorAppToolsetTest_NoThumbnail");
+		const FString ObjectPath = PackageName + TEXT(".EditorAppToolsetTest_NoThumbnail");
+		UPackage* Package = CreatePackage(*PackageName);
+		if (!TestNotNull(TEXT("Package"), Package))
+		{
+			return;
+		}
+		UDataTable* Asset = NewObject<UDataTable>(
+			Package, TEXT("EditorAppToolsetTest_NoThumbnail"), RF_Public | RF_Standalone);
+		if (!TestNotNull(TEXT("Asset"), Asset))
+		{
+			return;
+		}
+		FAssetRegistryModule::AssetCreated(Asset);
+		ON_SCOPE_EXIT
+		{
+			// Drop the throwaway asset from the registry and let GC reclaim the in-memory package.
+			FAssetRegistryModule::AssetDeleted(Asset);
+			Asset->ClearFlags(RF_Public | RF_Standalone);
+			Asset->MarkAsGarbage();
+		};
+
+		UToolCallAsyncResultImageArray* Result = UEditorAppToolset::GetAssetThumbnails({ ObjectPath });
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+		// No saved thumbnail means no compression work, so the result completes synchronously.
+		TestTrue(TEXT("Complete"), Result->bIsComplete);
+		TestTrue(TEXT("No error"), Result->Error.IsEmpty());
+		if (TestEqual(TEXT("One image"), Result->Value.Num(), 1))
+		{
+			TestTrue(TEXT("Empty image for an asset with no saved thumbnail"), Result->Value[0].Data.IsEmpty());
+		}
+	});
+
+	It(TEXT("GetAssetThumbnails returns an empty array for an empty request"), [this]()
+	{
+		UToolCallAsyncResultImageArray* Result = UEditorAppToolset::GetAssetThumbnails({});
+		if (!TestNotNull("Result", Result))
+		{
+			return;
+		}
+		// No assets to compress, so it completes synchronously.
+		TestTrue("Complete", Result->bIsComplete);
+		TestTrue("No error", Result->Error.IsEmpty());
+		TestEqual("Empty result", Result->Value.Num(), 0);
 	});
 
 	It(TEXT("CaptureEditorImage screenshots the entire editor window"), [this]()
@@ -1072,6 +1219,157 @@ void FEditorAppToolsetSpec::Define()
 					HorizontalDist < 10.f);
 				TestTrue(TEXT("Pawn Z within 200cm of requested (gravity tolerance)"),VerticalDist < 200.f);
 			});
+	});
+
+	// ShowNotification tests
+
+	It(TEXT("ShowNotification does not raise for any state"), [this]()
+	{
+		// Smoke test only: FSlateNotificationManager exposes no way to query whether a toast was
+		// actually displayed, so this verifies the call path runs without raising, not that a
+		// notification appeared on screen.
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::ShowNotification(TEXT("Info toast"), EEditorNotificationState::None);
+			UEditorAppToolset::ShowNotification(TEXT("Pending toast"), EEditorNotificationState::Pending);
+			UEditorAppToolset::ShowNotification(TEXT("Success toast"), EEditorNotificationState::Success);
+			UEditorAppToolset::ShowNotification(TEXT("Fail toast"), EEditorNotificationState::Fail);
+		});
+		TestTrue("No script error raised", Handler.GetException().IsEmpty());
+	});
+
+	// View mode / show flag tests
+
+	It(TEXT("SetViewportViewMode changes the active view mode"), [this]()
+	{
+		if (!GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
+			return;
+		}
+		const EViewModeIndex Original = GCurrentLevelEditingViewportClient->GetViewMode();
+		ON_SCOPE_EXIT { GCurrentLevelEditingViewportClient->SetViewMode(Original); };
+
+		UEditorAppToolset::SetViewportViewMode(VMI_Unlit);
+		TestEqual("View mode is Unlit",
+			static_cast<int32>(GCurrentLevelEditingViewportClient->GetViewMode()), static_cast<int32>(VMI_Unlit));
+		UEditorAppToolset::SetViewportViewMode(VMI_Lit);
+		TestEqual("View mode is Lit",
+			static_cast<int32>(GCurrentLevelEditingViewportClient->GetViewMode()), static_cast<int32>(VMI_Lit));
+	});
+
+	It(TEXT("ListShowFlags returns the static show flag catalog"), [this]()
+	{
+		// Static catalog — no viewport required.
+		const TArray<FShowFlagInfo> Flags = UEditorAppToolset::ListShowFlags();
+		TestTrue("Returns a non-empty list", Flags.Num() > 0);
+
+		const FShowFlagInfo* Grid = Flags.FindByPredicate(
+			[](const FShowFlagInfo& Info) { return Info.Name == TEXT("Grid"); });
+		if (!TestNotNull("Contains the Grid flag", Grid))
+		{
+			return;
+		}
+		TestFalse("Grid flag has a display name", Grid->DisplayName.IsEmpty());
+	});
+
+	It(TEXT("SetShowFlag and GetShowFlag round-trip"), [this]()
+	{
+		if (!GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
+			return;
+		}
+		const bool bOriginal = UEditorAppToolset::GetShowFlag(TEXT("Grid"));
+		ON_SCOPE_EXIT { UEditorAppToolset::SetShowFlag(TEXT("Grid"), bOriginal); };
+
+		UEditorAppToolset::SetShowFlag(TEXT("Grid"), false);
+		TestFalse("Grid is disabled", UEditorAppToolset::GetShowFlag(TEXT("Grid")));
+		UEditorAppToolset::SetShowFlag(TEXT("Grid"), true);
+		TestTrue("Grid is enabled", UEditorAppToolset::GetShowFlag(TEXT("Grid")));
+	});
+
+	It(TEXT("GetShowFlag raises a script error for an unknown flag"), [this]()
+	{
+		if (!GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::GetShowFlag(TEXT("NotARealShowFlag"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("Unknown show flag")));
+	});
+
+	It(TEXT("SetShowFlag raises a script error for an unknown flag"), [this]()
+	{
+		if (!GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::SetShowFlag(TEXT("NotARealShowFlag"), true);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("Unknown show flag")));
+	});
+
+	// Editor mode tests
+
+	It(TEXT("Active editor modes are a subset of the listed editor modes"), [this]()
+	{
+		// This spec runs in EditorContext, so GEditor must exist; its absence is a real failure.
+		if (!TestNotNull(TEXT("GEditor exists"), GEditor))
+		{
+			return;
+		}
+		const TArray<FString> Listed = UEditorAppToolset::ListEditorModes();
+		const TArray<FString> Active = UEditorAppToolset::GetActiveEditorModes();
+		for (const FString& Id : Active)
+		{
+			TestTrue(FString::Printf(TEXT("Active mode '%s' appears in ListEditorModes"), *Id),
+				Listed.Contains(Id));
+		}
+	});
+
+	It(TEXT("SetEditorMode to EM_Default does not raise"), [this]()
+	{
+		// EditorContext guarantees GEditor; a lingering PIE session would invalidate this test,
+		// so treat both as failures rather than silently skipping.
+		if (!TestNotNull(TEXT("GEditor exists"), GEditor) ||
+			!TestNull(TEXT("No active PIE session"), GEditor->PlayWorld))
+		{
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::SetEditorMode(TEXT("EM_Default"));
+		});
+		TestTrue("No script error raised", Handler.GetException().IsEmpty());
+	});
+
+	It(TEXT("SetEditorMode raises a script error for an unknown mode id"), [this]()
+	{
+		// EditorContext guarantees GEditor; a lingering PIE session would invalidate this test,
+		// so treat both as failures rather than silently skipping.
+		if (!TestNotNull(TEXT("GEditor exists"), GEditor) ||
+			!TestNull(TEXT("No active PIE session"), GEditor->PlayWorld))
+		{
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::SetEditorMode(TEXT("EM_NotARealMode"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("Unknown editor mode")));
 	});
 }
 
