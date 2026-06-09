@@ -604,6 +604,32 @@ bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedPar
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestBypassSignInRequirementTrue,
+	"AI.Assistant.WebApi.BypassSignInRequirementTrue",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestBypassSignInRequirementTrue::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	WebApi->BypassSignInRequirement(true);
+	return WebApi->TestExpectAsyncFunctionCall(
+		*this, nullptr, TEXT("bypassSignInRequirement"), TEXT("true")).IsValid();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestBypassSignInRequirementFalse,
+	"AI.Assistant.WebApi.BypassSignInRequirementFalse",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestBypassSignInRequirementFalse::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	WebApi->BypassSignInRequirement(false);
+	return WebApi->TestExpectAsyncFunctionCall(
+		*this, nullptr, TEXT("bypassSignInRequirement"), TEXT("false")).IsValid();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestUpdateGlobalLocale,
 	"AIAssistant.Assistant.WebApi.UpdateGlobalLocale",
 	AIAssistantTest::Flags);

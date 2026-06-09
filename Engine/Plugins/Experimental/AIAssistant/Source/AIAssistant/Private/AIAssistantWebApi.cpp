@@ -136,6 +136,13 @@ try {
 			*WebApiObjectName, TEXT("setAgentEnvironment"), AgentEnvironmentId);
 	}
 
+	void FWebApi::BypassSignInRequirement(bool bBypass)
+	{
+		(void)ExecuteFunction(
+			*WebApiObjectName, TEXT("bypassSignInRequirement"),
+			bBypass ? TEXT("true") : TEXT("false"));
+	}
+
 	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
 	{
 		(void)ExecuteFunction(

@@ -61,6 +61,10 @@ namespace UE::AIAssistant
 		// Set agent environment for the conversational UI.
 		void SetAgentEnvironment(const FAgentEnvironmentId& AgentEnvironmentId);
 
+		// Bypass the assistant's sign-in requirement for this session.
+		// The requirement must never be bypassed in production.
+		void BypassSignInRequirement(bool bBypass);
+
 		// Update the global locale state.
 		void UpdateGlobalLocale(const FString& LocaleString);
 
