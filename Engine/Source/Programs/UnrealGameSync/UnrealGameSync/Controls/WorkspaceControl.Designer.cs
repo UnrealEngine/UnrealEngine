@@ -33,6 +33,8 @@ namespace UnrealGameSync
 			OptionsContextMenu_AutoResolveConflicts = new ToolStripMenuItem();
 			OptionsContextMenu_AlwaysClobberFiles = new ToolStripMenuItem();
 			OptionsContextMenu_AlwaysDeleteFiles = new ToolStripMenuItem();
+			OptionsContextMenu_PreferSolutionFileType = new ToolStripMenuItem();
+			OptionsContextMenu_PreferSlnf = new ToolStripMenuItem();
 			OptionsContextMenu_PreferSlnx = new ToolStripMenuItem();
 			OptionsContextMenu_SyncFilter = new ToolStripMenuItem();
 			OptionsContextMenu_Presets = new ToolStripMenuItem();
@@ -191,7 +193,7 @@ namespace UnrealGameSync
 			// 
 			// OptionsContextMenu
 			// 
-			OptionsContextMenu.Items.AddRange(new ToolStripItem[] { OptionsContextMenu_ApplicationSettings, toolStripSeparator2, OptionsContextMenu_ScheduledSync, OptionsContextMenu_SyncPrecompiledBinaries, OptionsContextMenu_SyncPrecompiledBinariesProjectOverride, OptionsContextMenu_ImportSnapshots, OptionsContextMenu_AutoResolveConflicts, OptionsContextMenu_AlwaysClobberFiles, OptionsContextMenu_AlwaysDeleteFiles, OptionsContextMenu_PreferSlnx, OptionsContextMenu_SyncFilter, OptionsContextMenu_Presets, toolStripSeparator3, OptionsContextMenu_EditorBuildConfiguration, OptionsContextMenu_CustomizeBuildSteps, OptionsContextMenu_EditorArguments, toolStripSeparator5, tabLabelsToolStripMenuItem, showChangesToolStripMenuItem, OptionsContextMenu_TimeZone, toolStripSeparator6, OptionsContextMenu_Diagnostics });
+			OptionsContextMenu.Items.AddRange(new ToolStripItem[] { OptionsContextMenu_ApplicationSettings, toolStripSeparator2, OptionsContextMenu_ScheduledSync, OptionsContextMenu_SyncPrecompiledBinaries, OptionsContextMenu_SyncPrecompiledBinariesProjectOverride, OptionsContextMenu_ImportSnapshots, OptionsContextMenu_AutoResolveConflicts, OptionsContextMenu_AlwaysClobberFiles, OptionsContextMenu_AlwaysDeleteFiles, OptionsContextMenu_PreferSolutionFileType, OptionsContextMenu_SyncFilter, OptionsContextMenu_Presets, toolStripSeparator3, OptionsContextMenu_EditorBuildConfiguration, OptionsContextMenu_CustomizeBuildSteps, OptionsContextMenu_EditorArguments, toolStripSeparator5, tabLabelsToolStripMenuItem, showChangesToolStripMenuItem, OptionsContextMenu_TimeZone, toolStripSeparator6, OptionsContextMenu_Diagnostics });
 			OptionsContextMenu.Name = "ToolsMenuStrip";
 			OptionsContextMenu.Size = new Size(302, 402);
 			// 
@@ -278,12 +280,26 @@ namespace UnrealGameSync
 			OptionsContextMenu_AlwaysDeleteFiles.Size = new Size(301, 22);
 			OptionsContextMenu_AlwaysDeleteFiles.Text = "Always Delete Files";
 			OptionsContextMenu_AlwaysDeleteFiles.Click += OptionsContextMenu_AlwaysDeleteFiles_Click;
-			// 
+			//
+			// OptionsContextMenu_PreferSolutionFileType
+			//
+			OptionsContextMenu_PreferSolutionFileType.DropDownItems.AddRange(new ToolStripItem[] { OptionsContextMenu_PreferSlnf, OptionsContextMenu_PreferSlnx });
+			OptionsContextMenu_PreferSolutionFileType.Name = nameof(OptionsContextMenu_PreferSolutionFileType);
+			OptionsContextMenu_PreferSolutionFileType.Size = new Size(301, 22);
+			OptionsContextMenu_PreferSolutionFileType.Text = "Solution Opening Priority";
+			//
+			// OptionsContextMenu_PreferSlnf
+			//
+			OptionsContextMenu_PreferSlnf.Name = nameof(OptionsContextMenu_PreferSlnf);
+			OptionsContextMenu_PreferSlnf.Size = new Size(301, 22);
+			OptionsContextMenu_PreferSlnf.Text = ".slnf (solution filter)";
+			OptionsContextMenu_PreferSlnf.Click += OptionsContextMenu_PreferSlnf_Click;
+			//
 			// OptionsContextMenu_PreferSlnx
-			// 
+			//
 			OptionsContextMenu_PreferSlnx.Name = nameof(OptionsContextMenu_PreferSlnx);
 			OptionsContextMenu_PreferSlnx.Size = new Size(301, 22);
-			OptionsContextMenu_PreferSlnx.Text = "Prefer opening .slnx";
+			OptionsContextMenu_PreferSlnx.Text = ".slnx (solution XML)";
 			OptionsContextMenu_PreferSlnx.Click += OptionsContextMenu_PreferSlnx_Click;
 			// 
 			// OptionsContextMenu_SyncFilter
@@ -1369,6 +1385,8 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_AutoResolveConflicts;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_AlwaysClobberFiles;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_AlwaysDeleteFiles;
+		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_PreferSolutionFileType;
+		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_PreferSlnf;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_PreferSlnx;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_EditorArguments;
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_OpenVisualStudio;

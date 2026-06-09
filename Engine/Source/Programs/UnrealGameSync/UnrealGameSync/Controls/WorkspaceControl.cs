@@ -292,6 +292,15 @@ namespace UnrealGameSync
 			// Winforms doesn't seem to DPI scale the left gutter for toolstrip menus correctly, but setting a custom image forces it to work correctly. (?)
 			OptionsContextMenu_ApplicationSettings.Image = s_hackToolStripMenuGutter;
 
+			OptionsContextMenu_PreferSolutionFileType.DropDown.Closing += (sender, eventArgs) =>
+			{
+				// Prevent the menu from closing since the checkboxes are not mutually exclusive
+				if (eventArgs.CloseReason == ToolStripDropDownCloseReason.ItemClicked)
+				{
+					eventArgs.Cancel = true;
+				}
+			};
+
 			_mainThreadSynchronizationContext = SynchronizationContext.Current!;
 
 			_owner = owner;
@@ -5454,6 +5463,8 @@ namespace UnrealGameSync
 			OptionsContextMenu_AlwaysClobberFiles.Checked = _settings.Global.AlwaysClobberFiles;
 			OptionsContextMenu_AlwaysDeleteFiles.Checked = _settings.Global.AlwaysDeleteFiles;
 			OptionsContextMenu_PreferSlnx.Checked = _settings.Global.PreferSlnx;
+			OptionsContextMenu_PreferSlnf.Checked = _settings.Global.PreferSlnf;
+			UpdatePreferSolutionFileTypeText();
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
@@ -6211,6 +6222,30 @@ namespace UnrealGameSync
 			OptionsContextMenu_PreferSlnx.Checked = !OptionsContextMenu_PreferSlnx.Checked;
 			_settings.Global.PreferSlnx = OptionsContextMenu_PreferSlnx.Checked;
 			_settings.Save(_logger);
+			UpdatePreferSolutionFileTypeText();
+		}
+
+		private void OptionsContextMenu_PreferSlnf_Click(object sender, EventArgs e)
+		{
+			OptionsContextMenu_PreferSlnf.Checked = !OptionsContextMenu_PreferSlnf.Checked;
+			_settings.Global.PreferSlnf = OptionsContextMenu_PreferSlnf.Checked;
+			_settings.Save(_logger);
+			UpdatePreferSolutionFileTypeText();
+		}
+
+		private void UpdatePreferSolutionFileTypeText()
+		{
+			List<string> order = new List<string>();
+			if (OptionsContextMenu_PreferSlnf.Checked)
+			{
+				order.Add(".slnf");
+			}
+			if (OptionsContextMenu_PreferSlnx.Checked)
+			{
+				order.Add(".slnx");
+			}
+			order.Add(".sln");
+			OptionsContextMenu_PreferSolutionFileType.Text = $"Solution Opening Priority ({string.Join(" -> ", order)})";
 		}
 
 		private void OptionsContextMenu_EditorArguments_Click(object sender, EventArgs e)
@@ -6314,50 +6349,45 @@ namespace UnrealGameSync
 			List<FileReference> attemptedSolutionPaths = [];
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
 
-			bool TryFindSolutionFile(FileReference? solutionFileCandidate, [NotNullWhen(true)] out FileReference? foundSolutionFile)
+			FileReference? FindSolutionFile(FileReference? solutionFileCandidate)
 			{
 				if (solutionFileCandidate is null)
 				{
-					foundSolutionFile = null;
-					return false;
+					return null;
 				}
 
 				FileReference? CheckPath(string ext)
 				{
-					FileReference candidate = solutionFileCandidate.ChangeExtension(ext);
-					attemptedSolutionPaths.Add(candidate);
+					FileReference candidate = solutionFileCandidate + ext;
+					if (!attemptedSolutionPaths.Contains(candidate))
+					{
+						attemptedSolutionPaths.Add(candidate);
+					}
 					return FileReference.Exists(candidate) ? candidate : null;
 				}
 
+				// Build the priority-ordered list of extensions to try. Enabled types come first (.slnf beats .slnx when both are enabled)
+				//  .sln is always the final fallback and cannot be disabled.
+				List<string> extensions = new List<string>();
+				if (options.HasFlag(WorkspaceUpdateOptions.PreferSlnf))
+				{
+					extensions.Add(".slnf");
+				}
 				if (options.HasFlag(WorkspaceUpdateOptions.PreferSlnx))
 				{
-					if (CheckPath(".slnx") is FileReference foundSlnx)
-					{
-						foundSolutionFile = foundSlnx;
-						return true;
-					}
-					if (CheckPath(".sln") is FileReference foundSln)
-					{
-						foundSolutionFile = foundSln;
-						return true;
-					}
+					extensions.Add(".slnx");
 				}
-				else
+				extensions.Add(".sln");
+
+				foreach (string ext in extensions)
 				{
-					if (CheckPath(".sln") is FileReference foundSln)
+					if (CheckPath(ext) is FileReference found)
 					{
-						foundSolutionFile = foundSln;
-						return true;
-					}
-					if (CheckPath(".slnx") is FileReference foundSlnx)
-					{
-						foundSolutionFile = foundSlnx;
-						return true;
+						return found;
 					}
 				}
 
-				foundSolutionFile = null;
-				return false;
+				return null;
 			}
 
 			FileReference? solutionFileName = null;
@@ -6369,6 +6399,7 @@ namespace UnrealGameSync
 				try
 				{
 					solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim());
+					solutionFileName = FindSolutionFile(solutionFileName);
 				}
 				catch (Exception ex)
 				{
@@ -6377,7 +6408,7 @@ namespace UnrealGameSync
 			}
 
 			// Check PrimaryProjectName.txt if PrimaryProjectPath.txt doesn't exist
-			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
+			if (solutionFileName == null)
 			{
 				FileReference primaryProjectNameFileName = FileReference.Combine(BranchDirectoryName, "Engine", "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
 				if (!FileReference.Exists(primaryProjectNameFileName))
@@ -6391,6 +6422,7 @@ namespace UnrealGameSync
 					{
 						string primaryProjectName = FileReference.ReadAllText(primaryProjectNameFileName).Trim();
 						solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName);
+						solutionFileName = FindSolutionFile(solutionFileName);
 					}
 					catch (Exception ex)
 					{
@@ -6400,16 +6432,17 @@ namespace UnrealGameSync
 			}
 
 			// Fallback to opening the sln in the project if not including all projects in solution
-			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
+			if (solutionFileName == null)
 			{
 				if (!options.HasFlag(WorkspaceUpdateOptions.IncludeAllProjectsInSolution) && SelectedFileName.HasExtension(".uproject"))
 				{
-					solutionFileName = SelectedFileName;
+					solutionFileName = SelectedFileName.ChangeExtension(null);
+					solutionFileName = FindSolutionFile(solutionFileName);
 				}
 			}
 
 			// Fallback to UE#.sln in the branch directory
-			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
+			if (solutionFileName == null)
 			{
 				string primaryProjectName = "UE5";
 				if (FileReference.Exists(FileReference.Combine(BranchDirectoryName, "UE4.sln")))
@@ -6417,9 +6450,10 @@ namespace UnrealGameSync
 					primaryProjectName = "UE4";
 				}
 				solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName);
+				solutionFileName = FindSolutionFile(solutionFileName);
 			}
 
-			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
+			if (solutionFileName == null)
 			{
 				MessageBox.Show($"Couldn't find solution. Tried:\n{String.Join("\n", attemptedSolutionPaths)}");
 			}
