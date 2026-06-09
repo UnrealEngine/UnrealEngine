@@ -187,9 +187,11 @@ void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
 		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+		++NumPlansUpdated;
 	}
 
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
+	++NumLoaded;
 }
 
 void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)

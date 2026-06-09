@@ -33,7 +33,6 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Serialization/PackageStore.h"
 #include "Serialization/UnversionedPropertySerializationInternal.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -401,36 +400,6 @@ private:
 #if PP_WITH_ENGINE_HOOKS
 
 bool ShouldUseHooks(FArchive&);
-
-class FPersistentBatchLoader
-	: public FBatchLoader
-{
-public:
-	using FBatchLoader::FBatchLoader;
-
-	void					Load(UObject* Dst, int32 ObjectIndex);
-	static void				PrintDebugInfo();
-
-private:
-	static inline int32		NumLoaded = 0;
-	static inline int32		NumPlansUpdated = 0;
-};
-
-void FPersistentBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
-{
-	FStructView In = GetStructView(ObjectIndex);
-	NumPlansUpdated += !HasLoadPlan(In.Schema.Id, *Plans);
-	++NumLoaded;
-
-	return FBatchLoader::Load(Dst, ObjectIndex);
-}
-
-void FPersistentBatchLoader::PrintDebugInfo()
-{
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", NumLoaded);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas: {NumMetaBound}", NumMetaBound);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumPlansUpdated}", NumPlansUpdated);
-}
 
 #endif // PP_WITH_ENGINE_HOOKS
 
@@ -976,345 +945,218 @@ bool UseObjectOverride(UObject* Object, FArchive& Ar)
 	return false;
 }
 
-struct FPlainPropsLinkerSandbox
+class FLinkerSandbox
 {
+public:
+	FLinkerSandbox()
+	: SandboxDir(FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"))))
+	{}
+
+	// Roundtrip api
+	FString Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions);
+	int32 LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc);
+
+	// Hooks api
+	void SavePlainProps(const FLinkerSave& LinkerSave);
+	bool LoadObject(const FSerializeOverrideContext& Context);
+	bool LoadProperties(const FSerializeOverrideContext& Context);
+
+	// Internal api
+	UPackage* MountBaselinePackage(FName PackageName, bool bClone);
+	UPackage* MountPlainPropsPackage(FName PackageName, bool bClone);
+	UPackage* LoadBaselinePackage(UPackage* Package);
+	UPackage* LoadPlainPropsPackage(UPackage* Package);
+	void PrintPackageToFile(FName PackageName, EMarkupFormat MarkupFormat, bool bUseLoadedPath = false);
+	void Empty();
+
+private:
 	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
 	static constexpr uint32 BaseNumber = 8848;
 	static constexpr uint32 PPNumber = 8849;
 
-	struct FSavedPackage
+	struct FMountedBatch
 	{
-		FName PackageName;
-		FPackagePath PackagePath;
-		FSharedBuffer PackageData;
-		TArray64<uint8> PlainPropsData;
-		TArray<FText> Texts;
+		FName OriginalName;
+		FName CloneName;
+		TUniquePtr<FLoadingHooks> Hooks;
 	};
 
-	struct FMountedLinker
-	{
-		FMountedLinker(const FSavedPackage& Saved, FName InPackageName)
-			: PackageName(InPackageName)
-			, PackagePath(Saved.PackagePath)
-			, Package(NewObject<UPackage>(/*Outer*/nullptr, PackageName))
-			, LinkerReader(new FLargeMemoryReader(static_cast<const uint8*>(Saved.PackageData.GetData()), Saved.PackageData.GetSize(), ELargeMemoryReaderFlags::Persistent, PackageName))
-			, LinkerLoad(FLinkerLoad::CreateLinker(FUObjectThreadContext::Get().GetSerializeContext(), Package, Saved.PackagePath, LoadFlags, LinkerReader))
-		{
-			check(LinkerLoad->GetLoader_Unsafe() == LinkerReader);
-		}
+	FMountedBatch* EnsureBegin(UObject* Object);
 
-		~FMountedLinker()
-		{
-			// This will first destroy and free the LinkerReader then the LinkerLoad
-			ResetLoaders(Package);
-		}
-
-		FName PackageName;
-		FPackagePath PackagePath;
-		UPackage* Package;
-		FLargeMemoryReader* LinkerReader;
-		FLinkerLoad* LinkerLoad;
-	};
-
-	struct FMountedLinkerBatch
-	{
-		FMountedLinkerBatch(const FSavedPackage& Saved, FName InPackageName)
-			: MountedLinker(Saved, InPackageName)
-			, Properties(*MountedLinker.LinkerLoad)
-			, Customs(Properties, GUE.Customs)
-			, BatchView(MakeMemoryView(Saved.PlainPropsData))
-			, RemapPackageName(FSensitiveName(Saved.PackageName), FSensitiveName(InPackageName))
-			, BatchLoader(Customs.Overlay, BatchView, RemapPackageName)
-		{
-			Properties.GiveTexts(CopyTemp(Saved.Texts));
-		}
-
-		FMountedLinker MountedLinker;
-		FLinkerPropertyBatch Properties;
-		FLinkerPropertyBindings Customs;
-		FMemoryView BatchView;
-		TPair<FSensitiveName, FSensitiveName> RemapPackageName;
-		FPersistentBatchLoader BatchLoader;
-	};
-
-	class FPackageStoreBackend final : public IPackageStoreBackend
-	{
-		struct FEntry
-		{
-			FName PackageName;
-			EPackageExtension Extension;
-		};
-		TMap<FName, FEntry> Packages;
-
-	public:
-		void AddPackage(FName PackageName, const FPackagePath& PackagePath)
-		{
-			Packages.Add(PackagePath.GetPackageFName(), { PackageName, PackagePath.GetHeaderExtension() });
-		}
-
-		void ClearPackages()
-		{
-			Packages.Reset();
-		}
-
-		virtual EPackageLoader GetSupportedLoaders() override
-		{
-			return EPackageLoader::LinkerLoad;
-		}
-
-		virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext>) override {}
-		virtual void BeginRead() override {}
-		virtual void EndRead() override {}
-
-		virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutEntry) override
-		{
-			if (const FEntry* Entry = Packages.Find(PackageName))
-			{
-				OutEntry.LoaderType = EPackageLoader::LinkerLoad;
-				OutEntry.PackageExtension = Entry->Extension;
-#if WITH_EDITORONLY_DATA
-				OutEntry.LinkerLoadCaseCorrectedPackageName = Entry->PackageName;
-#endif
-				return EPackageStoreEntryStatus::Ok;
-			}
-			return EPackageStoreEntryStatus::Missing;
-		}
-
-		virtual bool GetPackageRedirectInfo(FPackageId, FName&, FPackageId&) override
-		{
-			return false;
-		}
-	};
-
-	static bool bAllAssets;
-	static TMap<FName, FSavedPackage> SavedPackages;
-	static TMap<FName, TUniquePtr<FMountedLinker>> MountedBaselinePackages;
-	static TMap<FName, TUniquePtr<FMountedLinkerBatch>> MountedPlainpropsPackages;
-	static TSharedPtr<FPackageStoreBackend> PackageStoreBackend;
-
-	static void SavePlainProps(const FLinkerSave& LinkerSave)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps);
-		FName PackageName = LinkerSave.LinkerRoot->GetFName();
-
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Saving PlainProps for {PackageName}...", PackageName);
-		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
-		SavedPackage.PackageName = PackageName;
-		check(!LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty());
-		SavedPackage.PackagePath = LinkerSave.LinkerRoot->GetLoadedPath();
-		SavedPackage.PlainPropsData = CreateUObjectPacket(LinkerSave, &(SavedPackage.Texts));
-	}
-
-	static void SavePackageToMemory(const FLinkerSave& LinkerSave, uint8* Data, int64 Size)
-	{
-		FName PackageName = LinkerSave.LinkerRoot->GetFName();
-		FSavedPackage& SavedPackage = SavedPackages.FindChecked(PackageName);
-		SavedPackage.PackageData = FSharedBuffer::TakeOwnership(Data, Size, FMemory::Free);
-	}
-
-	static bool OpenPackageReader(const FPackagePath& PackagePath, FArchive*& Ar)
-	{
-		FName PackageName = PackagePath.GetPackageFName();
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			Ar = new FLargeMemoryReader(static_cast<const uint8*>(SavedData->PackageData.GetData()), SavedData->PackageData.GetSize(), ELargeMemoryReaderFlags::Persistent, PackageName);
-			return true;
-		}
-		return false;
-	}
-
-	[[nodiscard]] static UPackage* MountBaselinePackage(FName PackageName, bool bClone)
-	{
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			FName NewPackageName = PackageName;
-			if (bClone)
-			{
-				NewPackageName = *WriteToString<256>("/CloneBaseline", PackageName);
-			}
-			UE_LOGFMT(LogPlainPropsUObject, Log, " Mounting baseline for {Package}...", NewPackageName);
-			TUniquePtr<FMountedLinker> MountedInstance(new FMountedLinker(*SavedData, NewPackageName));
-			UPackage* Out = MountedInstance->Package;
-			MountedBaselinePackages.Emplace(NewPackageName, MoveTemp(MountedInstance));
-			PackageStoreBackend->AddPackage(NewPackageName, SavedData->PackagePath);
-			return Out;
-		}
-		return nullptr;
-	}
-
-	[[nodiscard]] static UPackage* MountPlainPropsPackage(FName PackageName, bool bClone)
-	{
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			FName NewPackageName = PackageName;
-			if (bClone)
-			{
-				NewPackageName = *WriteToString<256>("/ClonePlainProps", PackageName);
-			}
-			UE_LOGFMT(LogPlainPropsUObject, Log, " Mounting plainprops for {Package}...", NewPackageName);
-			TUniquePtr<FMountedLinkerBatch> MountedInstance(new FMountedLinkerBatch(*SavedData, NewPackageName));
-			UPackage* Out = MountedInstance->MountedLinker.Package;
-			MountedPlainpropsPackages.Add(NewPackageName, MoveTemp(MountedInstance));
-			PackageStoreBackend->AddPackage(NewPackageName, SavedData->PackagePath);
-			return Out;
-		}
-		return nullptr;
-	}
-
-	static void Initialize(uint32 NumPackages, bool bInAllAssets)
-	{
-		bAllAssets = bInAllAssets;
-		SavedPackages.Reserve(NumPackages);
-		MountedBaselinePackages.Reserve(NumPackages);
-		MountedPlainpropsPackages.Reserve(NumPackages);
-		
-		PackageStoreBackend = MakeShared<FPackageStoreBackend>();
-		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), /*Priority=*/10);
-	}
-
-	static void Shutdown()
-	{
-		MountedBaselinePackages.Empty();
-		MountedPlainpropsPackages.Empty();
-		SavedPackages.Empty();
-		PackageStoreBackend->ClearPackages();
-	}
-
-	static UPackage* LoadBaselinePackage(UPackage* Package)
-	{
-		if (TUniquePtr<FMountedLinker>* MountedLinkerPtr = MountedBaselinePackages.Find(Package->GetFName()))
-		{
-			FMountedLinker& MountedLinker = **MountedLinkerPtr;
-
-			UE_LOGFMT(LogPlainPropsUObject, Log, " Loading baseline for {Package}...", MountedLinker.PackageName);
-			return LoadPackage(MountedLinker.Package, MountedLinker.PackagePath, LoadFlags);
-		}
-		return nullptr;
-	}
-
-	static UPackage* LoadPlainPropsPackage(UPackage* Package)
-	{
-		if (TUniquePtr<FMountedLinkerBatch>* LinkerBatchPtr = MountedPlainpropsPackages.Find(Package->GetFName()))
-		{
-			FMountedLinkerBatch& LinkerBatch = **LinkerBatchPtr;
-
-			UE_LOGFMT(LogPlainPropsUObject, Log, " Loading PlainProps for {Package}...", LinkerBatch.MountedLinker.PackageName);
-			return LoadPackage(LinkerBatch.MountedLinker.Package, LinkerBatch.MountedLinker.PackagePath, LoadFlags);
-		}
-
-		return nullptr;
-	}
-
-	static uint32 RoundtripToTextFromMemory(FName PackageName, EMarkupFormat MarkupFormat)
-	{
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
-			StableBatch.RoundtripTextForPackage();
-		}
-		return 0;
-	}
-
-	static void PrintPackageToFile(FName PackageName, EMarkupFormat MarkupFormat, bool bUseLoadedPath = false)
-	{
-		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
-		{
-			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
-			StableBatch.PrintPackageToFile(PackageName, SavedData->PackagePath, bUseLoadedPath);
-		}
-	}
-
-	static const FObjectExport* LoadInternal(UObject* Object, FArchive& Ar)
-	{
-		if (!ShouldUseHooks(Ar))
-		{
-			return nullptr;
-		}
-		FName PackageName = Object->GetPackage()->GetFName();
-		TUniquePtr<FMountedLinkerBatch>* LinkerBatchPtr = MountedPlainpropsPackages.Find(PackageName);
-		checkf(LinkerBatchPtr || !bAllAssets,
-			TEXT("Missing package '%s' when roundtripping all assets"), *PackageName.ToString());
-		if (!LinkerBatchPtr)
-		{
-			return nullptr;
-		}
-		FMountedLinkerBatch& LinkerBatch = **LinkerBatchPtr;
-
-		FPersistentBatchLoader& BatchLoader = LinkerBatch.BatchLoader;
-		FLinkerLoad* LinkerLoad = LinkerBatch.MountedLinker.LinkerLoad;
-		check(LinkerLoad == Object->GetLinker());
-
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(Object == SerializeContext->SerializedObject);
-
-		const int32 ExportIndex = Object->GetLinkerIndex();
-		const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
-		const FObjectExport* ExportPtr = &Export;
-		check(Export.Object == Object);
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainProps);
-		BatchLoader.Load(Object, ExportIndex);
-
-		return ExportPtr;
-	}
-
-	static bool LoadObject(const FSerializeOverrideContext& Context)
-	{
-		UObject* Object = const_cast<UObject*>(Context.Object);
-		if (Object == nullptr)
-		{
-			return true;
-		}
-
-		const FLinkerLoad* Linker = Object->GetLinker();
-		check(Linker != nullptr);
-		FArchive& Ar = *(Linker->GetLoader_Unsafe());
-
-		if (UseObjectOverride(Object, Ar))
-		{
-			return LoadInternal(Object, Ar) != nullptr;
-		}
-		return false;
-	}
-
-	static bool LoadProperties(const FSerializeOverrideContext& Context)
-	{
-		uint8* Data = (uint8*)(Context.Object);
-		FArchive* Ar = Context.Archive;
-
-		if (Ar == nullptr || Data == nullptr)
-		{
-			return false;
-		}
-
-		if (const FObjectExport* ExportPtr = LoadInternal((UObject*)Data, *Ar))
-		{
-			// We need to adjust the archive when we override property loading,
-			// and not when completely overriding custom serialize object loading.
-			check(GSerializeOverride); 
-			check(ExportPtr);
-			#if WITH_EDITOR
-			const int32 Pos = Ar->Tell();
-			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-			check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
-			const int32 ScriptSerializationSize = ExportPtr->ScriptSerializationEndOffset - ExportPtr->ScriptSerializationStartOffset;
-			check(ScriptSerializationSize >= 0);
-			Ar->Seek(Pos + ScriptSerializationSize);
-			#else
-			// todo: SerializedObjectScriptStartOffset does not exist in client builds
-			unimplemented();
-			#endif
-			return true;
-		}
-		return false;
-	}
+	FString SandboxDir;
+	bool bAllAssets = false;
+	ERoundtrip SaveOptions = ERoundtrip::None;
+	uint32 NumExcludedPackages = 0;
+	TArray<FName> PackageNames;
+	TArray<UPackage*> SavedPackages;
+	TMap<FName, TArray<FText>> SavedTexts;
+	TMap<FName, FMountedBatch*> BatchByOriginalName;
+	TMap<FName, FPackagePath> MountedBaselinePackages;
+	TMap<FName, TUniquePtr<FMountedBatch>> MountedPlainpropsPackages;
 };
 
-bool FPlainPropsLinkerSandbox::bAllAssets;
-TMap<FName, FPlainPropsLinkerSandbox::FSavedPackage> FPlainPropsLinkerSandbox::SavedPackages;
-TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinkerBatch>> FPlainPropsLinkerSandbox::MountedPlainpropsPackages;
-TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinker>> FPlainPropsLinkerSandbox::MountedBaselinePackages;
-TSharedPtr<FPlainPropsLinkerSandbox::FPackageStoreBackend> FPlainPropsLinkerSandbox::PackageStoreBackend;
+void FLinkerSandbox::SavePlainProps(const FLinkerSave& LinkerSave)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps);
+	FName PackageName = LinkerSave.LinkerRoot->GetFName();
+
+	UE_LOGFMT(LogPlainPropsUObject, Log, " Saving PlainProps for {PackageName}...", PackageName);
+	TArray<FText>& Texts = SavedTexts.FindOrAdd(PackageName);
+	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave, &Texts);
+	WriteUObjectPacket(*(LinkerSave.Saver), Packet);
+
+	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable))
+	{
+		EMarkupFormat MarkupFormat = EnumHasAnyFlags(SaveOptions, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
+		FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, MarkupFormat);
+		StableBatch.RoundtripTextForPackage();
+	}
+}
+
+UPackage* FLinkerSandbox::MountBaselinePackage(FName PackageName, bool bClone)
+{
+	FName NewPackageName = bClone ? FName(*WriteToString<256>("/CloneBaseline", PackageName)) : PackageName;
+	UE_LOGFMT(LogPlainPropsUObject, Log, " Mounting baseline for {Package}...", NewPackageName);
+	UPackage* Out = NewObject<UPackage>(/*Outer*/nullptr, NewPackageName);
+	MountedBaselinePackages.Add(NewPackageName, FPackagePath::FromPackageNameUnchecked(PackageName));
+	return Out;
+}
+
+UPackage* FLinkerSandbox::MountPlainPropsPackage(FName PackageName, bool bClone)
+{
+	FName NewPackageName = bClone ? FName(*WriteToString<256>("/ClonePlainProps", PackageName)) : PackageName;
+	UE_LOGFMT(LogPlainPropsUObject, Log, " Mounting plainprops for {Package}...", NewPackageName);
+	UPackage* Out = NewObject<UPackage>(/*Outer*/nullptr, NewPackageName);
+	TUniquePtr<FMountedBatch> MountedInstance(new FMountedBatch());
+	MountedInstance->OriginalName = PackageName;
+	MountedInstance->CloneName = NewPackageName;
+	BatchByOriginalName.Add(PackageName, MountedInstance.Get());
+	MountedPlainpropsPackages.Add(NewPackageName, MoveTemp(MountedInstance));
+	return Out;
+}
+
+void FLinkerSandbox::Empty()
+{
+	BatchByOriginalName.Empty();
+	MountedBaselinePackages.Empty();
+	MountedPlainpropsPackages.Empty();
+	SavedTexts.Empty();
+}
+
+UPackage* FLinkerSandbox::LoadBaselinePackage(UPackage* Package)
+{
+	if (const FPackagePath* PackagePath = MountedBaselinePackages.Find(Package->GetFName()))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Loading baseline for {Package}...", Package->GetFName());
+		return LoadPackage(Package, *PackagePath, LoadFlags);
+	}
+	return nullptr;
+}
+
+UPackage* FLinkerSandbox::LoadPlainPropsPackage(UPackage* Package)
+{
+	if (TUniquePtr<FMountedBatch>* BatchPtr = MountedPlainpropsPackages.Find(Package->GetFName()))
+	{
+		FMountedBatch& Batch = **BatchPtr;
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Loading PlainProps for {Package}...", Batch.CloneName);
+		return LoadPackage(Package, FPackagePath::FromPackageNameUnchecked(Batch.OriginalName), LoadFlags);
+	}
+
+	return nullptr;
+}
+
+void FLinkerSandbox::PrintPackageToFile(FName PackageName, EMarkupFormat MarkupFormat, bool bUseLoadedPath)
+{
+	if (FMountedBatch** BatchPtr = BatchByOriginalName.Find(PackageName); BatchPtr && (*BatchPtr)->Hooks)
+	{
+		FMountedBatch& Batch = **BatchPtr;
+		FBatchTextRoundtripper StableBatch(FMemoryView(Batch.Hooks->GetPacket()), ESchemaFormat::StableNames, MarkupFormat);
+		StableBatch.PrintPackageToFile(PackageName, FPackagePath::FromPackageNameUnchecked(PackageName), bUseLoadedPath);
+	}
+}
+
+FLinkerSandbox::FMountedBatch* FLinkerSandbox::EnsureBegin(UObject* Object)
+{
+	FName PackageName = Object->GetPackage()->GetFName();
+	TUniquePtr<FMountedBatch>* BatchPtr = MountedPlainpropsPackages.Find(PackageName);
+	if (!BatchPtr)
+	{
+		return nullptr;
+	}
+	FMountedBatch& Batch = **BatchPtr;
+	if (!Batch.Hooks)
+	{
+		FLinkerLoad& LinkerLoad = *static_cast<FLinkerLoad*>(Object->GetLinker());
+		FArchive* Loader = LinkerLoad.GetLoader_Unsafe();
+		FPackageOffsetTable::FSpan AuxSpan = LinkerLoad.OffsetTable.Find("ness");
+		check(AuxSpan);
+
+		int64 RestorePos = Loader->Tell();
+		Loader->Seek(AuxSpan.Offset);
+
+		TPair<FSensitiveName, FSensitiveName> RemapPackageName(FSensitiveName(Batch.OriginalName), FSensitiveName(Batch.CloneName));
+		Batch.Hooks = MakeUnique<FLoadingHooks>();
+		Batch.Hooks->OnBegin(LinkerLoad, RemapPackageName, CopyTemp(SavedTexts.FindChecked(Batch.OriginalName)));
+
+		Loader->Seek(RestorePos);
+	}
+	return &Batch;
+}
+
+// see SerializeObject in PlainPropsUObjectHooks
+bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
+{
+	UObject* Object = const_cast<UObject*>(Context.Object);
+
+	if (Object == nullptr)
+	{
+		return true;
+	}
+
+	const FLinkerLoad* Linker = Object->GetLinker();
+	check(Linker != nullptr);
+	FArchive* Archive = Linker->GetLoader_Unsafe();
+
+	FMountedBatch* Batch = EnsureBegin(Object);
+	checkf(Batch || !bAllAssets,
+		TEXT("Missing package '%s' when roundtripping all assets"), *Object->GetPackage()->GetFName().ToString());
+	if (!Batch)
+	{
+		return false;
+	}
+
+	return Batch->Hooks->OnSerializeObject(*Archive, Object);
+}
+
+// see SerializeProperties in PlainPropsUObjectHooks
+bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
+{
+	UObject* Object = const_cast<UObject*>(Context.Object);
+	FArchive* Archive = Context.Archive;
+
+	if (!ShouldUseHooks(*Archive))
+	{
+		return false;
+	}
+
+	const FLinkerLoad* Linker = Object->GetLinker();
+	if (Linker == nullptr)
+	{
+		return false;
+	}
+
+	Archive = Linker->GetLoader_Unsafe();
+
+	FMountedBatch* Batch = EnsureBegin(Object);
+	checkf(Batch || !bAllAssets,
+		TEXT("Missing package '%s' when roundtripping all assets"), *Object->GetPackage()->GetFName().ToString());
+	if (!Batch)
+	{
+		return false;
+	}
+
+	return Batch->Hooks->OnSerializeProperties(*Archive, Object);
+}
 
 #endif
 
@@ -1656,75 +1498,88 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 ////////////////////////////////////////////////////////////////////////////////
 
 #if PP_WITH_ENGINE_HOOKS
-struct FScopeSaveTestPackage
+
+struct FScopedSaveHooks
 {
-	FORCENOINLINE FScopeSaveTestPackage()
+	FORCENOINLINE FScopedSaveHooks(FLinkerSandbox* Sandbox)
 	{
+		check(SaveSandbox == nullptr);
+		SaveSandbox = Sandbox;
 		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
 		ExternalWriteExportsFunc = SavePackageSettings.ExternalWriteExportsFunc;
-		ExternalWriteFileFunc = SavePackageSettings.ExternalWriteFileFunc;
-
-		SavePackageSettings.ExternalWriteExportsFunc = &FPlainPropsLinkerSandbox::SavePlainProps;
-		SavePackageSettings.ExternalWriteFileFunc = &FPlainPropsLinkerSandbox::SavePackageToMemory;
+		SavePackageSettings.ExternalWriteExportsFunc = &SavePlainProps;
 	}
 
-	~FScopeSaveTestPackage()
+	~FScopedSaveHooks()
 	{
+		SaveSandbox = nullptr;
 		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
 		SavePackageSettings.ExternalWriteExportsFunc = ExternalWriteExportsFunc;
-		SavePackageSettings.ExternalWriteFileFunc = ExternalWriteFileFunc;
+	}
+
+	static void SavePlainProps(const FLinkerSave& LinkerSave)
+	{
+		SaveSandbox->SavePlainProps(LinkerSave);
 	}
 
 	void(*ExternalWriteExportsFunc)(const FLinkerSave& LinkerSave) = nullptr;
-	void(*ExternalWriteFileFunc)(const FLinkerSave& LinkerSave, uint8* Data, int64 Size) = nullptr;
+	inline static FLinkerSandbox* SaveSandbox;
 };
 
-struct FScopeLoadTestPackage
+struct FScopedLoadHooks
 {
-	FScopeLoadTestPackage(bool bInPlainProps)
-		: SerializeOverrideFunc(GSerializeOverride)
-		, LoadFromPackageFileFunc(GLoadFromPackageFileOverride)
-		, bPlainProps(bInPlainProps)
+	FScopedLoadHooks(FLinkerSandbox* Sandbox) : SerializeOverrideFunc(GSerializeOverride)
 	{
-		if (bPlainProps)
+		check(LoadSandbox == nullptr);
+		LoadSandbox = Sandbox;
+		GSerializeOverride = [] (const FSerializeOverrideContext& Context)
 		{
-			GSerializeOverride = [] (const FSerializeOverrideContext& Context)
+			switch (Context.Type)
 			{
-				switch (Context.Type)
-				{
-				case FSerializeOverrideContext::EType::OBJECT:		return FPlainPropsLinkerSandbox::LoadObject(Context);
-				case FSerializeOverrideContext::EType::PROPERTIES:	return FPlainPropsLinkerSandbox::LoadProperties(Context);
-				default:											return false;
-				}
-			};
-
-		}
-		GLoadFromPackageFileOverride = &FPlainPropsLinkerSandbox::OpenPackageReader;
+			case FSerializeOverrideContext::EType::OBJECT:		return SerializeObject(Context);
+			case FSerializeOverrideContext::EType::PROPERTIES:	return SerializeProperties(Context);
+			default:											return false;
+			}
+		};
 	}
 
-	~FScopeLoadTestPackage()
+	~FScopedLoadHooks()
 	{
-		if (bPlainProps)
-		{
-			GSerializeOverride = SerializeOverrideFunc;
-		}
-		GLoadFromPackageFileOverride = LoadFromPackageFileFunc;
+		LoadSandbox = nullptr;
+		GSerializeOverride = SerializeOverrideFunc;
+	}
+
+	static bool SerializeObject(const FSerializeOverrideContext& Context)
+	{
+		return LoadSandbox->LoadObject(Context);
+	}
+	static bool SerializeProperties(const FSerializeOverrideContext& Context)
+	{
+		return LoadSandbox->LoadProperties(Context);
 	}
 
 	bool (*SerializeOverrideFunc)(const FSerializeOverrideContext&) = nullptr;
-	bool (*LoadFromPackageFileFunc)(const FPackagePath&, FArchive*&) = nullptr;
-	bool bPlainProps;
+	inline static FLinkerSandbox* LoadSandbox;
 };
 #else
-struct FScopeEmptyBase 
+struct FScopeEmptyBase
 {
 	FScopeEmptyBase() {}
 	~FScopeEmptyBase() {}
 };
-struct FScopeSaveTestPackage : public FScopeEmptyBase {};
-struct FScopeLoadTestPackage : public FScopeEmptyBase
+struct FScopedSaveHooks : public FScopeEmptyBase
 {
-	FScopeLoadTestPackage(bool) {};
+	FScopedSaveHooks(FLinkerSandbox* Sandbox) {};
+};
+struct FScopedLoadHooks : public FScopeEmptyBase
+{
+	FScopedLoadHooks(FLinkerSandbox* Sandbox) {};
+};
+class FLinkerSandbox
+{
+public:
+	FString Save(TConstArrayView<UObject*>, ERoundtrip) { return {}; }
+	int32 LoadAndDiff(const FLinkerDiffFilter&, FDropPackagesFunc) { return 0; }
 };
 #endif // PP_WITH_ENGINE_HOOKS
 
@@ -1818,23 +1673,14 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 	DropPackagesFunc(MoveTemp(Packages), NewNumber);
 }
 
-int32 RoundtripViaLinkerBatch(
-	TConstArrayView<UObject*> Objects,
-	ERoundtrip Options,
-	const FLinkerDiffFilter& DiffFilter,
-	FDropPackagesFunc DropPackagesFunc)
-{
-	int32 RoundtripResult = 0;
-
 #if PP_WITH_ENGINE_HOOKS
-	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaLinkerBatch);
+FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
+	SaveOptions = InOptions;
 
-	TArray<FName> PackageNames;
-	TArray<UPackage*> SavedPackages;
-	TArray<UPackage*> BaselinePackages;
-	TArray<UPackage*> PlainPropsPackages;
+	IFileManager::Get().DeleteDirectory(*SandboxDir, /*RequireExists*/ false, /*Tree*/ true);
 
-	uint32 NumExcludedPackages = 0;
 	{
 		TArray<UObject*> AllPackages;
 		// Collect all packages
@@ -1890,14 +1736,17 @@ int32 RoundtripViaLinkerBatch(
 	}
 	const int32 NumPackagesToSave = SavedPackages.Num();
 
-	const bool bCheckForMissingAssets = !Objects.Num() && !NumExcludedPackages;
-	FPlainPropsLinkerSandbox::Initialize(NumPackagesToSave, bCheckForMissingAssets);
+	bAllAssets = !Objects.Num() && !NumExcludedPackages;
+	SavedTexts.Reserve(NumPackagesToSave);
+	BatchByOriginalName.Reserve(NumPackagesToSave);
+	MountedBaselinePackages.Reserve(NumPackagesToSave);
+	MountedPlainpropsPackages.Reserve(NumPackagesToSave);
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {NumPackagesToSave}/{TotalNum} packages...",
 		NumPackagesToSave, NumPackagesToSave + NumExcludedPackages);
 
 	{
-		FScopeSaveTestPackage SaveScope;
+		FScopedSaveHooks SaveScope(this);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(SavePackages);
 		for (TArray<UPackage*>::TIterator It(SavedPackages); It; ++It)
@@ -1906,9 +1755,9 @@ int32 RoundtripViaLinkerBatch(
 			UObject* Asset = Package->FindAssetInPackage();
 			FSavePackageArgs SaveArgs;
 			SaveArgs.TopLevelFlags = RF_Standalone;
-			SaveArgs.SaveFlags = SAVE_Async; // Write progress to temp memory instead of a temp file
-											 // Always use either one of TPS (default) or UPS for saving the baseline package
-			if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
+			SaveArgs.SaveFlags = SAVE_Async;
+			// Always use either one of TPS (default) or UPS for saving the baseline package
+			if (EnumHasAnyFlags(SaveOptions, ERoundtrip::UPS))
 			{
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
@@ -1932,6 +1781,7 @@ int32 RoundtripViaLinkerBatch(
 			}
 		}
 
+		UPackage::WaitForAsyncFileWrites();
 		// Unpin remaining packages, no more GC is expected, and some DropPackage callbacks tend to recreate uobjects.
 		for (UPackage* Package : SavedPackages)
 		{
@@ -1939,25 +1789,23 @@ int32 RoundtripViaLinkerBatch(
 		}
 	}
 	check(SavedPackages.Num() == PackageNames.Num());
+	return SandboxDir;
+}
+
+int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc)
+{
+	int32 RoundtripResult = 0;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_LoadAndDiff);
+
+	TArray<UPackage*> BaselinePackages;
+	TArray<UPackage*> PlainPropsPackages;
 	const int32 NumPackages = SavedPackages.Num();
 	uint32 NumIgnoredDiffs = 0;
 	uint32 NumDetectedDiffs = 0;
 	uint32 NumTextDiffs = 0;
 
-	// Roundtrip to text, also dumping all packages as yaml to disk
-	if (EnumHasAnyFlags(Options, ERoundtrip::TextMemory | ERoundtrip::TextStable))
-	{
-		EMarkupFormat MarkupFormat = EnumHasAnyFlags(Options, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-		TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripToText);
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Roundtripping {SaveNum} packages to text...", NumPackages);
-		for (FName PackageName : PackageNames)
-		{
-			NumTextDiffs += FPlainPropsLinkerSandbox::RoundtripToTextFromMemory(PackageName, MarkupFormat);
-		}
-	}
-
 	// Roundtrip plain props and diff against baseline (TPS or UPS)
-	if (EnumHasAnyFlags(Options, ERoundtrip::PP))
+	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::PP))
 	{
 		TBitArray<> InstancedSet;
 		InstancedSet.Reserve(NumPackages);
@@ -1977,18 +1825,18 @@ int32 RoundtripViaLinkerBatch(
 			UE_LOGFMT(LogPlainPropsUObject, Display, "Mounting {Num} plain props packages...", NumPackages);
 			for (int32 I = 0; I < NumPackages; ++I)
 			{
-				PlainPropsPackages.Add(FPlainPropsLinkerSandbox::MountPlainPropsPackage(PackageNames[I], InstancedSet[I]));
+				PlainPropsPackages.Add(MountPlainPropsPackage(PackageNames[I], InstancedSet[I]));
 			}
 		}
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainPropsPackages);
 			UE_LOGFMT(LogPlainPropsUObject, Display, "Loading {Num} plain props packages...", NumPackages);
-			FScopeLoadTestPackage LoadScope(/*bPlainProps*/true);
+			FScopedLoadHooks LoadScope(this);
 			double Start = FPlatformTime::Seconds();
 			for (UPackage* Package : PlainPropsPackages)
 			{
-				FPlainPropsLinkerSandbox::LoadPlainPropsPackage(Package);
+				LoadPlainPropsPackage(Package);
 			}
 			UE_LOGF(LogPlainPropsUObject, Display, "Loaded %d plainprops packages in %.2f s",
 				NumPackages, FPlatformTime::Seconds() - Start);
@@ -1996,7 +1844,7 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropPlainPropsPackages);
-			DropPackages(CopyTemp(PlainPropsPackages), DropPackagesFunc, FPlainPropsLinkerSandbox::PPNumber);
+			DropPackages(CopyTemp(PlainPropsPackages), DropPackagesFunc, FLinkerSandbox::PPNumber);
 		}
 
 		{
@@ -2004,17 +1852,16 @@ int32 RoundtripViaLinkerBatch(
 			UE_LOGFMT(LogPlainPropsUObject, Display, "Mounting {Num} baseline packages...", NumPackages);
 			for (int32 I = 0; I < NumPackages; ++I)
 			{
-				BaselinePackages.Add(FPlainPropsLinkerSandbox::MountBaselinePackage(PackageNames[I], InstancedSet[I]));
+				BaselinePackages.Add(MountBaselinePackage(PackageNames[I], InstancedSet[I]));
 			}
 		}
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LoadBaselinePackages);
 			UE_LOGFMT(LogPlainPropsUObject, Display, "Loading {Num} baseline packages...", NumPackages);
-			FScopeLoadTestPackage LoadScope(/*bPlainProps*/false);
 			double Start = FPlatformTime::Seconds();
 			for (UPackage* Package : BaselinePackages)
 			{
-				FPlainPropsLinkerSandbox::LoadBaselinePackage(Package);
+				LoadBaselinePackage(Package);
 			}
 			UE_LOGF(LogPlainPropsUObject, Display, "Loaded %d baseline packages in %.2f s",
 				NumPackages, FPlatformTime::Seconds() - Start);
@@ -2022,7 +1869,7 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropBaselinePackages);
-			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FPlainPropsLinkerSandbox::BaseNumber);
+			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
 		}
 
 		{
@@ -2049,9 +1896,9 @@ int32 RoundtripViaLinkerBatch(
 			constexpr int32 MaxConcurrentBatches = 16;
 			const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
 			ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
-				[&NumDiffs, &NumIgnored, &PackageNames, &BaselinePackages, &PlainPropsPackages, &Filter, Options](int32 I)
+				[this, &NumDiffs, &NumIgnored, &BaselinePackages, &PlainPropsPackages, &Filter](int32 I)
 			{
-				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], PlainPropsPackages[I], Filter, FPlainPropsLinkerSandbox::BaseNumber, FPlainPropsLinkerSandbox::PPNumber);
+				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], PlainPropsPackages[I], Filter, FLinkerSandbox::BaseNumber, FLinkerSandbox::PPNumber);
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
 					DiffObjects(Ctx);
@@ -2067,8 +1914,8 @@ int32 RoundtripViaLinkerBatch(
 
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(PrintToMarkup);
-						EMarkupFormat MarkupFormat = EnumHasAnyFlags(Options, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-						FPlainPropsLinkerSandbox::PrintPackageToFile(PackageNames[I], MarkupFormat);
+						EMarkupFormat MarkupFormat = EnumHasAnyFlags(SaveOptions, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
+						PrintPackageToFile(PackageNames[I], MarkupFormat);
 					}
 
 					{
@@ -2123,10 +1970,12 @@ int32 RoundtripViaLinkerBatch(
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded packages:    {Num}", PackageNames.Num());
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Excluded packages:  {NumExcludedPackages}", NumExcludedPackages);
-	FPersistentBatchLoader::PrintDebugInfo();
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", FBatchLoader::NumLoaded);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas: {NumMetaBound}", FBatchLoader::NumMetaBound);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored diffs:      {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected diffs:     {NumDiffs}", NumDetectedDiffs);
-	UE_CLOGFMT(EnumHasAnyFlags(Options, ERoundtrip::TextMemory | ERoundtrip::TextStable),
+	UE_CLOGFMT(EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable),
 			  LogPlainPropsUObject, Display, "Text diffs:         {NumTextDiffs}", NumTextDiffs);
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Result: {Status}", RoundtripResult ? "Failure" : "Success");
@@ -2140,19 +1989,37 @@ int32 RoundtripViaLinkerBatch(
 	}
 
 #if UE_BUILD_DEBUG
-	// Note: Shutdown is too slow to be enabled by default.
+	// Note: Empty is too slow to be enabled by default.
 	// It will reset and flush all the linkers which loads and detaches all bulk data from the saved memory archive.
 	// This takes ~15s for ~3000 packages in Release config.
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(Shutdown);
-		FScopeLoadTestPackage LoadScope(/*bPlainProps*/false);
-		FPlainPropsLinkerSandbox::Shutdown();
+		TRACE_CPUPROFILER_EVENT_SCOPE(Empty);
+		Empty();
 	}
 #endif
 
-#endif // PP_WITH_ENGINE_HOOKS
 	return RoundtripResult;
 }
+#endif // PP_WITH_ENGINE_HOOKS
+
+////////////////////////////////////////////////////////////////////////////////
+
+FLinkerRoundtrip::FLinkerRoundtrip() : Impl(MakeUnique<FLinkerSandbox>()) {}
+FLinkerRoundtrip::~FLinkerRoundtrip() = default;
+FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+{
+	return Impl->Save(Objects, Options);
+}
+int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc)
+{
+	return Impl->LoadAndDiff(DiffFilter, DropPackagesFunc);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+#if PP_WITH_ENGINE_HOOKS
+static FLinkerSandbox GTestPackageSandbox;
+#endif
 
 bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
@@ -2160,9 +2027,8 @@ bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePack
 
 #if PP_WITH_ENGINE_HOOKS
 	check(Package);
-	checkf(SaveArgs.SaveFlags & SAVE_Async, TEXT("Only packages saved to a temporary memory writer are currently supported"));
 
-	FScopeSaveTestPackage SaveScope;
+	FScopedSaveHooks SaveScope(&GTestPackageSandbox);
 
 	// We need a valid path to be set on the package for when we load it back.
 	SetLoadedPath(Package, Filename);
@@ -2170,20 +2036,6 @@ bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePack
 	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
 
 	IFileManager& FileManager = IFileManager::Get();
-
-	if (SavePackageResult.IsSuccessful())
-	{
-		// Because we have overridden ExternalWriteFileFunc to only write to memory
-		// (see FScopeSaveTestPackage) the previous save did not generate an actual file.
-		// This will cause our package to be considered missing during load (see
-		// TryGetPackageInfoFromPackageStore). As a workaround we create a temporary
-		// empty package file.
-		if (TUniquePtr<FArchive> Ar(FileManager.CreateFileWriter(*Filename)); Ar)
-		{
-			uint32 TempData = 0;
-			Ar->Serialize(&TempData, sizeof(TempData));
-		}
-	}
 
 	bDidSave = SavePackageResult.IsSuccessful() && FileManager.FileExists(*Filename);
 #endif
@@ -2196,12 +2048,12 @@ UPackage* LoadTestPackage(const FString& Filename)
 	UPackage* Package = nullptr;
 
 #if PP_WITH_ENGINE_HOOKS
-	FScopeLoadTestPackage LoadScope(/*bPlainProps*/true);
+	FScopedLoadHooks LoadScope(&GTestPackageSandbox);
 
 	FName PackageName = FName(*Filename);
 
-	Package = FPlainPropsLinkerSandbox::MountPlainPropsPackage(PackageName, /*bClone*/false);
-	FPlainPropsLinkerSandbox::LoadPlainPropsPackage(Package);
+	Package = GTestPackageSandbox.MountPlainPropsPackage(PackageName, /*bClone*/false);
+	GTestPackageSandbox.LoadPlainPropsPackage(Package);
 #endif
 
 	return Package;

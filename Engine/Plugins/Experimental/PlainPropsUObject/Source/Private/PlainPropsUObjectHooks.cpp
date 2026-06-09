@@ -28,36 +28,13 @@ void	SchemaBindAllTypes();
 bool	UseObjectOverride(UObject* Object, FArchive& Ar);
 
 ////////////////////////////////////////////////////////////////////////////////
-class FLoadingHooks
-{
-public:
-	static inline std::atomic<uint32> PackageCount = 0;
-	static inline std::atomic<uint32> ObjectCount = 0;
-
-							FLoadingHooks();
-	bool					IsDone() const { return Num == ExpectNum; }	
-	void					OnBegin(FArchive& LinkerLoad);
-	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
-	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
-	void					OnEnd();
-
-private:
-	void					SerializeImpl(FArchive& Archive, UObject* Object);
-	FUObjectPacket			Packet;
-	FLinkerPropertyBatch	Properties;
-	FLinkerPropertyBindings	Customs;
-	FBatchLoader			BatchLoader;
-	uint32					ExpectNum = 0;
-	uint32					Num = 0;
-};
-
 FLoadingHooks::FLoadingHooks()
 : Customs(Properties, GUE.Customs)
 , BatchLoader(Customs.Overlay)
 {
 }
 
-void FLoadingHooks::OnBegin(FArchive& Archive)
+void FLoadingHooks::OnBegin(FArchive& Archive, TPair<FSensitiveName, FSensitiveName> NameRemap, TArray<FText>&& Texts)
 {
 	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FLoadingHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
@@ -68,10 +45,7 @@ void FLoadingHooks::OnBegin(FArchive& Archive)
 	Packet = FUObjectPacket(ReadUObjectPacket(*Loader));
 
 	Properties = FLinkerPropertyBatch(LinkerLoad);
-
-	FName Names[2] = {};
-	FSensitiveName SensitiveNames[] = { FSensitiveName(Names[0]), FSensitiveName(Names[1]) };
-	TPair<FSensitiveName, FSensitiveName> NameRemap(SensitiveNames[0], SensitiveNames[1]);
+	Properties.GiveTexts(MoveTemp(Texts));
 
 	BatchLoader.~FBatchLoader();
 	new (&BatchLoader) FBatchLoader(Customs.Overlay, Packet, NameRemap);
@@ -214,7 +188,9 @@ static FLoadingHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
 	Archive->Seek(PacketOffset);
 
 	FLoadingHooks* Hooks = new FLoadingHooks();
-	Hooks->OnBegin(Linker);
+	FName EmptyName;
+	TPair<FSensitiveName, FSensitiveName> NameRemap{FSensitiveName(EmptyName), FSensitiveName(EmptyName)};
+	Hooks->OnBegin(Linker, NameRemap, {});
 
 	Archive->Seek(RestorePos);
 

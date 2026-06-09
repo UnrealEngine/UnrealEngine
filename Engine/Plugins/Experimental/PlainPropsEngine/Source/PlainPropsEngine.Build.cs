@@ -19,7 +19,8 @@ public class PlainPropsEngine : ModuleRules
 				"GameplayAbilities",
 				"Niagara",
 				"PlainProps",
-				"PlainPropsUObject"
+				"PlainPropsUObject",
+				"SandboxFile"
 		});
 
 		if (Target.bBuildEditor == true)

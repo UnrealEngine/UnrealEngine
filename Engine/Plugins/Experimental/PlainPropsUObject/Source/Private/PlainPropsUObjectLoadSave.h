@@ -94,15 +94,14 @@ private:
 class FBatchLoader
 {
 public:
+	static inline int32 NumMetaBound = 0;
+	static inline int32 NumLoaded = 0;
+	static inline int32 NumPlansUpdated = 0;
+
 	FBatchLoader(const FCustomBindings& InCustoms);
 	FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames);
 	~FBatchLoader();
 	void Load(UObject* Dst, int32 ObjectIndex);
-
-protected:
-	FStructView GetStructView(int32 ObjectIndex) const;
-	static inline int32 NumMetaBound = 0;
-	FLoadBatchPtr				Plans;
 
 private:
 	void BindStructMetas();
@@ -111,8 +110,10 @@ private:
 	void LoadObject(UObject* Dst, FStructView StructView);
 	void LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex);
 	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
+	FStructView GetStructView(int32 ObjectIndex) const;
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 	void ReadStableNames(FByteReader& It);
+
 	const FCustomBindings&		Customs;
 	const FSchemaBatch*			TranslatedSchemas = nullptr;
 	TArray<FSensitiveName>		Names;
@@ -120,6 +121,7 @@ private:
 	TArray<FStructView>			Objects;
 	TConstArrayView<uint32>		ObjectMap;
 	TMap<int32, FStructView>	DefaultInstanceViews;
+	FLoadBatchPtr				Plans;
 };
 
 } // namespace PlainProps::UE

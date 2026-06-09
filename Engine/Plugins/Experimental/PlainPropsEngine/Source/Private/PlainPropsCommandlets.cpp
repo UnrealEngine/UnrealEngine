@@ -8,11 +8,15 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/World.h"
+#include "HAL/PlatformFileManager.h"
+#include "IPlatformFileSandboxWrapper.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/PackageReload.h"
 #include "UObject/UObjectIterator.h"
@@ -232,6 +236,12 @@ static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE
 // Code inspired by UPackageTools::ReloadPackages
 static void DropPackages(TArray<UPackage*>&& Packages, int32 NewNumber)
 {
+	// Silence benign per package warning "FPathExistence failed to gather correct capitalization" warning per package.
+	// It is triggered from BP->ClearEditorReferences() that forces an AR scan and the GetFilenameOnDisk with the sandbox 
+	// active does not match the original GetFilenameOnDisk path cached on boot.
+	FSelfRegisteringExec::StaticExec(nullptr, TEXT("log LogAssetRegistry Error"), *GLog);
+	ON_SCOPE_EXIT { FSelfRegisteringExec::StaticExec(nullptr, TEXT("log LogAssetRegistry Log"), *GLog); };
+
 	FlushAsyncOperations(TEXT("DropPackages"));
 
 	TArray<UObject*> AllObjects;
@@ -348,6 +358,32 @@ static void InitWorlds()
 	}
 }
 
+struct FScopedSandboxFile
+{
+	FScopedSandboxFile(const FString& SandboxDir)
+	{
+		Sandbox = FSandboxPlatformFile::Create(/*bEntireEngineWillUseThisSandbox*/ false);
+		IPlatformFile& CurrentTop = FPlatformFileManager::Get().GetPlatformFile();
+		if (Sandbox->Initialize(&CurrentTop, *FString::Printf(TEXT("-Sandbox=%s"), *SandboxDir)))
+		{
+			bInserted = FPlatformFileManager::Get().InsertPlatformFile(Sandbox.Get());
+		}
+		checkf(bInserted, TEXT("Failed to mount sandbox at %s"), *SandboxDir);
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Mounted sandbox at {Dir}", *Sandbox->GetSandboxDirectory());
+	}
+
+	~FScopedSandboxFile()
+	{
+		if (bInserted)
+		{
+			FPlatformFileManager::Get().RemovePlatformFile(Sandbox.Get());
+		}
+	}
+
+	TUniquePtr<FSandboxPlatformFile> Sandbox;
+	bool bInserted = false;
+};
+
 //////////////////////////////////////////////////////////////////////////
 
 UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& Init)
@@ -399,7 +435,9 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	int32 Result;
 	if (BatchType == EBatchType::Linker)
 	{
-		Result = RoundtripViaLinkerBatch(Objects, Options, LinkerDiffFilter, DropPackages);
+		FLinkerRoundtrip Roundtrip;
+		FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, Options));
+		Result = Roundtrip.LoadAndDiff(LinkerDiffFilter, DropPackages);
 	}
 	else
 	{
