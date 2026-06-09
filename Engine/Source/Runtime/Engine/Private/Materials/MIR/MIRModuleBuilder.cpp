@@ -141,6 +141,11 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation.
 	TMap<TPair<UMaterialExpression*, FSubgraphContext*>, FSubgraphContext*> SubgraphContexts;
 
+	// Named reroute declarations whose input-wire connection insight has already been recorded.  A declaration is
+	// bypassed during translation (usages read Declaration->Input directly) and its node is only built when its own
+	// output pin is connected, so the edge feeding it is emitted from a usage instead and deduped across usages here.
+	TSet<const UMaterialExpressionNamedRerouteDeclaration*> RerouteDeclarationInsightsRecorded;
+
 	// Substrate material system translator data.
 	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
 
@@ -1098,10 +1103,13 @@ struct MIR::Internal::FModuleBuilderImpl
 			}
 
 			// Emit the SetMaterialProperty instruction
-			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
+			MIR::FValue* OutputArg = Emitter.Private_SetMaterialOutput(Property, PropertyValue);
 
-			// Finally, push this connection insight
-			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue);
+			// Finally, push this connection insight.  Record it against OutputArg (not PropertyValue), which is the
+			// output after StageSwitch peeling was applied (pixel or vertex specific output).  This is the value
+			// that entry point precision analysis actually occurs on, while the original StageSwitch never gets
+			// precision markup set on it.
+			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, OutputArg);
 		}
 
 		if (MaterialAttributesValue)
@@ -1967,6 +1975,36 @@ struct MIR::Internal::FModuleBuilderImpl
 		return true;
 	}
 
+	// Records a single connection insight for an expression input that has a built value flowing into it.
+	// Resolves through subgraph output mappings, mirroring the producer side of RequestInputValue.
+	void PushInputConnectionInsight(const UObject* InputObject, const FExpressionInput* Input, int32 InputIndex)
+	{
+		const int32 OutputIndex = Input->GetConnectedOutputIndex();
+		if (OutputIndex == INDEX_NONE || !Input->Expression)
+		{
+			return;
+		}
+		FExpressionOutput* Output = Input->Expression->GetOutput(OutputIndex);
+
+		// Resolve through subgraph output mappings if the connected expression declares a subgraph.
+		FSubgraphContext* Context = CurrentContext;
+		FSubgraphContext* SubgraphCtx;
+		if (MIR::Find(SubgraphContexts, { Input->Expression, Context }, SubgraphCtx)
+			&& OutputIndex < SubgraphCtx->NumOutputs
+			&& SubgraphCtx->Outputs[OutputIndex].Expression)
+		{
+			const MIR::FSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[OutputIndex];
+			Output = Mapping.Expression->GetOutput(Mapping.OutputIndex);
+			Context = SubgraphCtx;
+		}
+
+		MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context });
+		if (ValuePtr)
+		{
+			MetadataBuilder.OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr);
+		}
+	}
+
 	// Adds an expression connection insight to the MaterialInsights instance, if any.
 	void PushExpressionConnectionInsights(UMaterialExpression* Expression)
 	{
@@ -1986,29 +2024,19 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Go over all expression inputs and emit the connection insights for those that have a value coming in.
 		for (FExpressionInputIterator It{ Expression }; It; ++It)
 		{
-			const int32 OutputIndex = It.Input->GetConnectedOutputIndex();
-			if (OutputIndex == INDEX_NONE)
-			{
-				continue;
-			}
-			FExpressionOutput* Output = It->Expression->GetOutput(OutputIndex);
+			PushInputConnectionInsight(Expression, It.Input, It.Index);
+		}
 
-			// Resolve through subgraph output mappings if the connected expression declares a subgraph.
-			FSubgraphContext* Context = CurrentContext;
-			FSubgraphContext* SubgraphCtx;
-			if (MIR::Find(SubgraphContexts, {It->Expression, Context}, SubgraphCtx)
-				&& OutputIndex < SubgraphCtx->NumOutputs
-				&& SubgraphCtx->Outputs[OutputIndex].Expression)
+		// Named Reroute Usages can reference a Declaration node without a direct input wire, so we need to treat those as
+		// virtual inputs, and record insights for the parent Declaration.  Without this, pins/wires feeding into a
+		// Declaration don't have any color.  Deduped so a declaration referenced by several usages records the edge once.
+		if (UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression))
+		{
+			UMaterialExpressionNamedRerouteDeclaration* Declaration = Usage->Declaration;
+			if (Declaration && !RerouteDeclarationInsightsRecorded.Contains(Declaration))
 			{
-				const MIR::FSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[OutputIndex];
-				Output  = Mapping.Expression->GetOutput(Mapping.OutputIndex);
-				Context = SubgraphCtx;
-			}
-
-			MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
-			if (ValuePtr)
-			{
-				MetadataBuilder.OnConnection(Expression, It.Index, It->Expression, OutputIndex, *ValuePtr);
+				RerouteDeclarationInsightsRecorded.Add(Declaration);
+				PushInputConnectionInsight(Declaration, &Declaration->Input, /*InputIndex*/ 0);
 			}
 		}
 	}

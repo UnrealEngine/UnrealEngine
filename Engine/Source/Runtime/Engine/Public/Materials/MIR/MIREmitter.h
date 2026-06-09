@@ -659,8 +659,11 @@ public:
 	/*----------------------------- Instructions emission -----------------------------*/
 	
 	// Emits an instruction that sets the material attribute with given property to given argument.
+	// Returns a representative output Arg after StageSwitch peeling was applied (pixel or vertex specific output).
+	// This is the value that actually gets analyzed/lowered in the entry point output graph, so callers recording
+	// connection insights should use it rather than the original StageSwitch.
 	// Note: This API is used by the builder and you should not use it manually.
-	void Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg);
+	MIR::FValue* Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg);
 	
 	// Emits a group of custom outputs.
 	// This function emits a new custom output group made of a number of custom outputs. The function emits a number
