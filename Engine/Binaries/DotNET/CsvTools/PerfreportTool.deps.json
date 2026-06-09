@@ -498,14 +498,6 @@
           }
         }
       },
-      "OpenTracing/0.12.1": {
-        "runtime": {
-          "lib/netstandard2.0/OpenTracing.dll": {
-            "assemblyVersion": "0.12.1.0",
-            "fileVersion": "0.12.1.0"
-          }
-        }
-      },
       "Polly/7.2.4": {
         "runtime": {
           "lib/netstandard2.0/Polly.dll": {
@@ -755,8 +747,7 @@
           "Microsoft.Extensions.Configuration": "10.0.7",
           "Microsoft.Extensions.Http.Polly": "10.0.7",
           "Microsoft.Extensions.Logging.Console": "10.0.7",
-          "Microsoft.Extensions.ObjectPool": "10.0.7",
-          "OpenTracing": "0.12.1"
+          "Microsoft.Extensions.ObjectPool": "10.0.7"
         },
         "runtime": {
           "EpicGames.Core.dll": {
@@ -1110,13 +1101,6 @@
       "sha512": "sha512-yRy88RjP9RlFxiaxwkGSh5e7lhSRCUaSwYW323ssK85XTm13b3y65Yp8HuURXNnxGQGo9L4Bz19aQAbrfTyJqA==",
       "path": "microsoft.win32.systemevents/10.0.7",
       "hashPath": "microsoft.win32.systemevents.10.0.7.nupkg.sha512"
-    },
-    "OpenTracing/0.12.1": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-8i/Vnx/lbWzqqJ6J5lofguT4wBS99rfqKujWrFrTGAclQBZ5h1CgBlzGOTqsNjmMsxSTLpC+Ns6/f1RB0c4O/g==",
-      "path": "opentracing/0.12.1",
-      "hashPath": "opentracing.0.12.1.nupkg.sha512"
     },
     "Polly/7.2.4": {
       "type": "package",
