@@ -308,7 +308,7 @@ public:
 	 */
 	template <typename... ArgsType>
 		requires (std::is_constructible_v<OptionalType, ArgsType...>)
-	OptionalType& GetValueOrEmplace(ArgsType&&... Args) &
+	OptionalType& GetValueOrEmplace(ArgsType&&... Args) & UE_LIFETIMEBOUND
 	{
 		if (!IsSet())
 		{
@@ -318,7 +318,7 @@ public:
 	}
 	template <typename... ArgsType>
 		requires (std::is_constructible_v<OptionalType, ArgsType...>)
-	UE_FORCEINLINE_HINT OptionalType&& GetValueOrEmplace(ArgsType&&... Args) &&
+	UE_REWRITE OptionalType&& GetValueOrEmplace(ArgsType&&... Args) && UE_LIFETIMEBOUND
 	{
 		return MoveTempIfPossible(GetValueOrEmplace(Forward<ArgsType>(Args)...));
 	}
