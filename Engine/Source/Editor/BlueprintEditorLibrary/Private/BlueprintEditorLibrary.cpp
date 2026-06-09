@@ -639,6 +639,17 @@ UEdGraph* UBlueprintEditorLibrary::AddFunctionGraph(UBlueprint* Blueprint, const
 
 namespace UE::BlueprintEditorLibrary::Private
 {
+	// Translates an EdGraph (a function graph) into the UFunction UStruct used by
+	// FBlueprintEditorUtils as the "local variable scope". Returns null for member-variable lookups.
+	static const UStruct* ResolveLocalScope(const UBlueprint* Blueprint, const UEdGraph* LocalScope)
+	{
+		if (!LocalScope || !Blueprint || !Blueprint->SkeletonGeneratedClass)
+		{
+			return nullptr;
+		}
+		return FindUField<UFunction>(Blueprint->SkeletonGeneratedClass, LocalScope->GetFName());
+	}
+
 	// Returns true if any graph on the Blueprint contains an event node whose effective
 	// name matches EventName. Covers both override-style events (matched via
 	// EventReference.GetMemberName) and custom events (matched via CustomFunctionName).
@@ -1755,7 +1766,7 @@ void UBlueprintEditorLibrary::SetBlueprintVariableReplication(UBlueprint* Bluepr
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 }
 
-FText UBlueprintEditorLibrary::GetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName)
+FText UBlueprintEditorLibrary::GetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, UEdGraph* LocalScope)
 {
 	if (!Blueprint)
 	{
@@ -1769,10 +1780,11 @@ FText UBlueprintEditorLibrary::GetBlueprintVariableCategory(UBlueprint* Blueprin
 		return FText::GetEmpty();
 	}
 
-	return FBlueprintEditorUtils::GetBlueprintVariableCategory(Blueprint, VariableName, nullptr);
+	const UStruct* Scope = UE::BlueprintEditorLibrary::Private::ResolveLocalScope(Blueprint, LocalScope);
+	return FBlueprintEditorUtils::GetBlueprintVariableCategory(Blueprint, VariableName, Scope);
 }
 
-void UBlueprintEditorLibrary::SetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, const FText& NewCategory)
+void UBlueprintEditorLibrary::SetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, const FText& NewCategory, UEdGraph* LocalScope)
 {
 	if (!Blueprint)
 	{
@@ -1786,7 +1798,46 @@ void UBlueprintEditorLibrary::SetBlueprintVariableCategory(UBlueprint* Blueprint
 		return;
 	}
 
-	FBlueprintEditorUtils::SetBlueprintVariableCategory(Blueprint, VariableName, nullptr, NewCategory);
+	const UStruct* Scope = UE::BlueprintEditorLibrary::Private::ResolveLocalScope(Blueprint, LocalScope);
+	FBlueprintEditorUtils::SetBlueprintVariableCategory(Blueprint, VariableName, Scope, NewCategory);
+}
+
+FString UBlueprintEditorLibrary::GetBlueprintVariableTooltip(UBlueprint* Blueprint, const FName& VariableName, UEdGraph* LocalScope)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return FString();
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return FString();
+	}
+
+	const UStruct* Scope = UE::BlueprintEditorLibrary::Private::ResolveLocalScope(Blueprint, LocalScope);
+	FString OutTooltip;
+	FBlueprintEditorUtils::GetBlueprintVariableMetaData(Blueprint, VariableName, Scope, FBlueprintMetadata::MD_Tooltip, OutTooltip);
+	return OutTooltip;
+}
+
+void UBlueprintEditorLibrary::SetBlueprintVariableTooltip(UBlueprint* Blueprint, const FName& VariableName, const FString& NewTooltip, UEdGraph* LocalScope)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return;
+	}
+
+	const UStruct* Scope = UE::BlueprintEditorLibrary::Private::ResolveLocalScope(Blueprint, LocalScope);
+	FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint, VariableName, Scope, FBlueprintMetadata::MD_Tooltip, NewTooltip);
 }
 
 FString UBlueprintEditorLibrary::GetCommentText(const UEdGraphNode_Comment* CommentNode)
