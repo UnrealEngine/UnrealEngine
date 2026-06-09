@@ -13,21 +13,28 @@ class UGraphNodeContextMenuContext;
 
 namespace UE::StateTree::Editor::GraphView
 {
-	static const FName PC_Link = FName("Link");
-	static const FName PC_Transition = FName("Transition");
+static const FName PC_Link = FName("Link");
+static const FName PC_Transition = FName("Transition");
 
-	UCLASS()
-	class UHierarchyGraphSchema : public UEdGraphSchema
+UCLASS()
+class UHierarchyGraphSchema : public UEdGraphSchema
+{
+	GENERATED_BODY()
+
+public:
+	/** Suppress context menu (no right-click options) */
+	virtual void GetContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override
 	{
-		GENERATED_BODY()
+	}
 
-	public:
-		// Suppress context menu (no right-click options)
-		virtual void GetContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override
-		{
-		}
+	/** Define pin type colors */
+	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
 
-		// Define pin type colors
-		virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
-	};
-}
+	/** Disallow manual connections; links are derived from the StateTree data and created programmatically. */
+	virtual const FPinConnectionResponse CanCreateConnection(const UEdGraphPin* A, const UEdGraphPin* B) const override;
+
+	/** Draws transition connections as orthogonal "grid" lines instead of bezier splines. */
+	virtual class FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const class FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const override;
+};
+
+} //namespace UE::StateTree::Editor::GraphView

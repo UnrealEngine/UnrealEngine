@@ -4,10 +4,19 @@
 #include "HierarchyGraphView/StateTreeHierarchyGraphSchema.h"
 #include "HierarchyGraphView/StateTreeHierarchyGraphNode_State.h"
 
+#include "EdGraph/EdGraphPin.h"
+
 #include "Editor.h"
 #include "SNodePanel.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeState.h"
+#include "StateTreeViewModel.h"
+
+namespace UE::StateTree::Editor::GraphView::Private
+{
+	FIntPoint ComputeEdgePinLocation(TNotNull<const UHierarchyGraphNode_State*> Node, TNotNull<const UHierarchyGraphNode_State*> Other);
+}
 
 namespace UE::StateTree::Editor::GraphView
 {
@@ -64,13 +73,14 @@ namespace UE::StateTree::Editor::GraphView
 		TMap<FGuid, TObjectPtr<UHierarchyGraphNode_State>> PreviousStateIDToNode(StateIDToNode);
 		RootNodes.Reset();
 		StateIDToNode.Reset();
+		ResolvedTransitions.Reset();
 
 		// Create nodes for all states
 		EditorData->VisitHierarchy(
-			[Self=this, &NodesToRemove, &NodesToAdd, &PreviousStateIDToNode](UStateTreeState& State, UStateTreeState* ParentState)
+			[Self=this, ViewModel=ViewModel.Get(), &NodesToRemove, &NodesToAdd, &PreviousStateIDToNode](UStateTreeState& State, UStateTreeState* ParentState)
 			{
 				auto AddHierarchyNode = [Self, ID = State.ID, ParentState](TObjectPtr<UHierarchyGraphNode_State> Node)
-					{	
+					{
 						Self->StateIDToNode.Add(ID, Node);
 						if (ParentState == nullptr)
 						{
@@ -78,28 +88,73 @@ namespace UE::StateTree::Editor::GraphView
 						}
 					};
 
+				// Resolve this state's outgoing transitions so links can be built once all nodes exist.
+				// Reuse the view model's resolver so the graph matches the rest of the editor (and runtime) behavior.
+				TArray<FGuid> TransitionIDs;
+				TransitionIDs.Reserve(State.Transitions.Num());
+				for (const FStateTreeTransition& Transition : State.Transitions)
+				{
+					FResolvedTransition& Resolved = Self->ResolvedTransitions.AddDefaulted_GetRef();
+					Resolved.SourceStateID = State.ID;
+					Resolved.TransitionID = Transition.ID;
+
+					if (const UStateTreeState* TargetState = ViewModel->GetTransitionToState(&State, Transition.ID))
+					{
+						Resolved.TargetStateID = TargetState->ID;
+						Resolved.bParentTransition = ViewModel->GetStateParents(&State).Contains(TargetState);
+					}
+
+					TransitionIDs.Add(Transition.ID);
+				}
+
 				const FGuid ParentStateID = ParentState ? ParentState->ID : FGuid();
+
+				// Reuse the existing node if it still has the same parent, otherwise create a new one.
+				UHierarchyGraphNode_State* GraphNode = nullptr;
 				if (TObjectPtr<UHierarchyGraphNode_State> PreviousNode = PreviousStateIDToNode.FindRef(State.ID))
 				{
 					if (PreviousNode->ParentStateID == ParentStateID)
 					{
-						// Keep the node
 						NodesToRemove.RemoveSingleSwap(PreviousNode);
-						AddHierarchyNode(PreviousNode);
-						return EStateTreeVisitor::Continue;
+						GraphNode = PreviousNode;
 					}
 				}
 
-				UHierarchyGraphNode_State* GraphNode = NewObject<UHierarchyGraphNode_State>(Self);
-				GraphNode->StateID = State.ID;
-				GraphNode->ParentStateID = ParentStateID;
-				GraphNode->AllocateDefaultPins();
-				NodesToAdd.Add(GraphNode);
+				if (GraphNode == nullptr)
+				{
+					GraphNode = NewObject<UHierarchyGraphNode_State>(Self);
+					GraphNode->StateID = State.ID;
+					GraphNode->ParentStateID = ParentStateID;
+					GraphNode->AllocateDefaultPins();
+					NodesToAdd.Add(GraphNode);
+				}
+				GraphNode->DebugStateName = State.Name;
+
+				// Give the node its transition info and (re)build the transition output pins.
+				GraphNode->SetOutgoingTransitions(MoveTemp(TransitionIDs));
 
 				AddHierarchyNode(GraphNode);
 				return EStateTreeVisitor::Continue;
 			});
 
+		// Build each node's incoming transition pins: a node gets one input pin per transition that targets it.
+		// This is a separate pass because incoming transitions are only known once every state has been resolved.
+		{
+			TMap<FGuid, TArray<FGuid>> IncomingTransitionsByState;
+			for (const FResolvedTransition& Resolved : ResolvedTransitions)
+			{
+				if (Resolved.TargetStateID.IsValid())
+				{
+					IncomingTransitionsByState.FindOrAdd(Resolved.TargetStateID).Add(Resolved.TransitionID);
+				}
+			}
+
+			for (const TPair<FGuid, TObjectPtr<UHierarchyGraphNode_State>>& Pair : StateIDToNode)
+			{
+				TArray<FGuid>* Incoming = IncomingTransitionsByState.Find(Pair.Key);
+				Pair.Value->SetIncomingTransitions(Incoming ? MoveTemp(*Incoming) : TArray<FGuid>());
+			}
+		}
 
 		for (UEdGraphNode* Node : NodesToRemove)
 		{
@@ -114,12 +169,103 @@ namespace UE::StateTree::Editor::GraphView
 			AddNode(Node, false, false);
 		}
 
+		// Link the transition pins now that every node has its input and output pins. Each resolved transition links
+		// the source node's output pin to the target node's input pin (matched by the transition ID). Links are only
+		// added when missing, so reused pins do not accumulate duplicate connections across rebuilds.
+		for (const FResolvedTransition& Resolved : ResolvedTransitions)
+		{
+			if (!Resolved.TargetStateID.IsValid())
+			{
+				continue;
+			}
+
+			UHierarchyGraphNode_State* SourceNode = GetNode(Resolved.SourceStateID);
+			UHierarchyGraphNode_State* TargetNode = GetNode(Resolved.TargetStateID);
+			if (!SourceNode || !TargetNode)
+			{
+				continue;
+			}
+
+			UEdGraphPin* OutputPin = SourceNode->FindTransitionPin(Resolved.TransitionID, EGPD_Output);
+			UEdGraphPin* InputPin = TargetNode->FindTransitionPin(Resolved.TransitionID, EGPD_Input);
+			if (OutputPin && InputPin && !OutputPin->LinkedTo.Contains(InputPin))
+			{
+				OutputPin->MakeLinkTo(InputPin);
+			}
+		}
+
 		// Compute layout after nodes are created
 		ComputeLayout(MakeConstArrayView(NodesToAdd));
+
+		// Place the transition pins on the node edges now that the node positions and sizes are final.
+		UpdateTransitionPinLocations();
+	}
+
+	void UHierarchyGraph::UpdateTransitionPinLocations()
+	{
+		for (const FResolvedTransition& Resolved : ResolvedTransitions)
+		{
+			if (!Resolved.TargetStateID.IsValid())
+			{
+				continue;
+			}
+
+			UHierarchyGraphNode_State* SourceNode = GetNode(Resolved.SourceStateID);
+			UHierarchyGraphNode_State* TargetNode = GetNode(Resolved.TargetStateID);
+			if (!SourceNode || !TargetNode)
+			{
+				continue;
+			}
+
+			// The output pin sits on the source edge facing the target.
+			// The input pin sits on the target edge facing the source.
+			// When the target is a parent, it always stays on the parent's top edge.
+			FIntPoint InputLocation;
+			FIntPoint OutputLocation;
+			if (Resolved.ParentTransition())
+			{
+				const int32 SourceCenterX = SourceNode->NodePosX + SourceNode->NodeWidth / 2;
+				const int32 TargetX = FMath::Clamp(SourceCenterX - TargetNode->NodePosX, 0, TargetNode->NodeWidth);
+				InputLocation = FIntPoint(TargetX, 0);
+				OutputLocation = FIntPoint(SourceCenterX - SourceNode->NodePosX, 0);
+			}
+			else
+			{
+				InputLocation = Private::ComputeEdgePinLocation(TargetNode, SourceNode);
+				OutputLocation = Private::ComputeEdgePinLocation(SourceNode, TargetNode);
+			}
+			TargetNode->SetTransitionPinLocation(Resolved.TransitionID, EGPD_Input, InputLocation);
+			SourceNode->SetTransitionPinLocation(Resolved.TransitionID, EGPD_Output, OutputLocation);
+		}
 	}
 
 	namespace Private
 	{
+		// Returns a point on Node's perimeter facing Other, in Node-local coordinates (X in [0, NodeWidth], Y in [0, NodeHeight]).
+ 		// The edge is chosen from the dominant axis of the direction to Other.
+		// Along that edge, the free axis is set to the other state's projected position (clamped to the node).
+		FIntPoint ComputeEdgePinLocation(TNotNull<const UHierarchyGraphNode_State*> Node, TNotNull<const UHierarchyGraphNode_State*> Other)
+		{
+			const FIntPoint Size(Node->NodeWidth, Node->NodeHeight);
+			const FIntPoint NodePos(Node->NodePosX, Node->NodePosY);
+			const FIntPoint NodeCenter(NodePos.X + Size.X / 2, NodePos.Y + Size.Y / 2);
+			const FIntPoint OtherCenter(Other->NodePosX + Other->NodeWidth / 2, Other->NodePosY + Other->NodeHeight / 2);
+			const FIntPoint Delta = OtherCenter - NodeCenter;
+
+			if (FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y))
+			{
+				// Horizontal dominant: right edge if Other is to the right, otherwise left edge. Slide along Y toward Other.
+				const int32 X = Delta.X >= 0 ? Size.X : 0;
+				const int32 Y = FMath::Clamp(OtherCenter.Y - NodePos.Y, 0, Size.Y);
+				return FIntPoint(X, Y);
+			}
+
+			// Vertical dominant: bottom edge if Other is below, otherwise top edge. Slide along X toward Other.
+			const int32 Y = Delta.Y >= 0 ? Size.Y : 0;
+			const int32 X = FMath::Clamp(OtherCenter.X - NodePos.X, 0, Size.X);
+			return FIntPoint(X, Y);
+		}
+
 		bool UpdateBounds(TNotNull<UHierarchyGraphNode_State*> Node, FIntPoint MinBound, FIntPoint MaxBound)
 		{
 			bool bUpdate = false;
@@ -255,6 +401,7 @@ namespace UE::StateTree::Editor::GraphView
 		const FVector2f DeltaPosition = NewPosition - PreviousPosition;
 		UpdateChildPositions(Node, DeltaPosition);
 		UpdateParentBounds(Node);
+		UpdateTransitionPinLocations();
 	}
 
 	void UHierarchyGraph::UpdateChildPositions(TNotNull<UHierarchyGraphNode_State*> Node, const FVector2f DeltaPosition)
