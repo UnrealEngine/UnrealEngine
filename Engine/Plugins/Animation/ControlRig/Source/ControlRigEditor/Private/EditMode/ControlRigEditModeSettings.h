@@ -115,7 +115,7 @@ public:
 	 * If disabled, the DragAnimSliderTool hotkey will leave the widget where you placed it if the widget was visible when you pressed it.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")
-	bool bIndirectSliderMovementShouldSnapSliderToMouse = false;
+	bool bIndirectSliderMovementShouldSnapSliderToMouse = true;
 
 	/**
 	 * Enables the tab menu customization so that users can register contextual utility actions.

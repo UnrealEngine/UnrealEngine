@@ -5,7 +5,10 @@
 #include "EditMode/ControlRigEditModeCommands.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "Editor/ControlRigEditorCommands.h"
+#include "Framework/Commands/InputChord.h"
+#include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
+#include "TweeningUtilsCommands.h"
 #include "ILevelSequenceEditorToolkit.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -25,6 +28,27 @@ static void SaveWidgetState(FToolWidget_FlyoutSavedState State)
 	UControlRigEditModeSettings* ControlRigEditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
 	ControlRigEditModeSettings->LastUIStates.TweenOverlayState = State;
 	ControlRigEditModeSettings->SaveConfig();
+}
+
+/** @return Whether any active chord bound to the SummonTweenWidget command overlaps with one bound to the DragAnimSliderTool command. */
+static bool DoSummonAndDragSliderChordsOverlap()
+{
+	const TSharedPtr<FUICommandInfo>& SummonCommand = FControlRigEditModeCommands::Get().SummonTweenWidget;
+	const TSharedPtr<FUICommandInfo>& DragSliderCommand = TweeningUtilsEditor::FTweeningUtilsCommands::Get().DragAnimSliderTool;
+	if (!SummonCommand.IsValid() || !DragSliderCommand.IsValid())
+	{
+		return false;
+	}
+
+	for (uint8 SummonIndex = 0; SummonIndex < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++SummonIndex)
+	{
+		const TSharedRef<const FInputChord> SummonChord = SummonCommand->GetActiveChord(static_cast<EMultipleKeyBindingIndex>(SummonIndex));
+		if (SummonChord->IsValidChord() && DragSliderCommand->HasActiveChord(*SummonChord))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 }
 	
@@ -68,9 +92,12 @@ FTweenOverlayManager::FTweenOverlayManager(
 	TweeningUtilsEditor::FTweenMouseSlidingController& MouseSlider = Controllers.MouseSlidingController;
 	MouseSlider.OnStartSliding().AddRaw(this, &FTweenOverlayManager::OnStartIndirectSliding);
 	MouseSlider.OnStopSliding().AddRaw(this, &FTweenOverlayManager::OnStopIndirectSliding);
-
-	FlyoutWidgetManager.OnVisibilityChanged().AddRaw(this, &FTweenOverlayManager::OnVisibilityChanged);
-	OnVisibilityChanged(IsShowingWidget());
+	
+	// If the commands overlap,  OnStartIndirectSliding takes precedence and handles moving the widget to the cursor for the duration of the slide.
+	if (Private::DoSummonAndDragSliderChordsOverlap())
+	{
+		FlyoutCommands.UnbindSummonCommand();
+	}
 }
 
 FVector2f FTweenOverlayManager::ComputeOffsetFromWidgetCenterToSliderPosition() const
@@ -93,6 +120,12 @@ FVector2f FTweenOverlayManager::ComputeOffsetFromWidgetCenterToSliderPosition() 
 
 void FTweenOverlayManager::OnStartIndirectSliding()
 {
+	bWasVisibleOnSlideStart = FlyoutWidgetManager.IsShowingWidget();
+	if (!bWasVisibleOnSlideStart)
+	{
+		FlyoutWidgetManager.ShowWidget();
+	}
+	
 	// The widget should be fully visible while indirectly driving the slider
 	FlyoutWidgetManager.UnsubdueContent();
 	
@@ -111,24 +144,10 @@ void FTweenOverlayManager::OnStopIndirectSliding()
 	
 	// Subdue the content again, but don't force it in case the user was already hovering the widget when they started indirectly sliding it.
 	FlyoutWidgetManager.TrySubdueContent();
-}
-
-void FTweenOverlayManager::OnVisibilityChanged(bool bIsVisible)
-{
-	// FControlRigEditModeCommands::SummonTweenWidget is bound to U (default)
-	// FTweeningUtilsCommands::DragAnimSliderTool is bound to U (default), as well. While pressed, once you LMB, you can indirectly manipulate the slider.
-	//
-	// When visible: Indirect slider manipulation SHOULD occur. SummonTweenWidget will place the widget under the cursor such that the slider is directly under the mouse.
-	// When not visible: Indirect slider manipulation SHOULD NOT occur. DragAnimSliderTool will take precedence over SummonTweenWidget.
-	if (bIsVisible && !FlyoutWidgetManager.IsTemporarilyRepositioned())
+	
+	if (!bWasVisibleOnSlideStart)
 	{
-		TweenControllers.GetControllers().MouseSlidingController.BindCommand();
-		FlyoutCommands.UnbindSummonCommand();
-	}
-	else
-	{
-		TweenControllers.GetControllers().MouseSlidingController.UnbindCommand();
-		FlyoutCommands.BindSummonCommand();
+		FlyoutWidgetManager.HideWidget();
 	}
 }
 

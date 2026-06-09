@@ -60,19 +60,18 @@ private:
 	
 	/** Set while the user is sliding using U+LMB. */
 	TSharedPtr<FFlyoutTemporaryPositionOverride> IndirectSlidePositionOverride;
+	/** 
+	 * When OnStartIndirectSliding was called, was the slider visible? 
+	 * This affects whether the widget needs to be hidden again by OnStopIndirectSliding. 
+	 */
+	bool bWasVisibleOnSlideStart = false;
 
 	/** @return Computes the offset the widget should have from the mouse cursor so the center of the slider is under it. */
 	FVector2f ComputeOffsetFromWidgetCenterToSliderPosition() const;
 
-	// When using U+LMB, show move the tween overlay to the mouse.
+	// When using U to indirectly slide, move the tween overlay to the mouse.
 	void OnStartIndirectSliding();
 	void OnStopIndirectSliding();
-
-	/**
-	 * While invisible, gives precedence to SummonTweenWidget by deactivating indirect sliding (DragAnimSliderTool, U+LMB)
-	 * because by default both commands are bound to the same hotkey.
-	 */
-	void OnVisibilityChanged(bool bIsVisible);
 
 	/** If the widget is hidden, temporarily shows the widget and snaps it to the cursor until the user moves the mouse away. */
 	void OnTweenCommandInvoked();

@@ -4,6 +4,7 @@
 
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
 
@@ -34,7 +35,6 @@ namespace UE::TweeningUtilsEditor
 class FMouseSlidingInputProcessor : public IInputProcessor
 {
 	FMouseSlidingController& Owner;
-	bool bIsLeftMouseButtonDown = false;
 	bool bHasStopped = false;
 
 	TOptional<FVector2D> LastMouse;
@@ -42,21 +42,21 @@ class FMouseSlidingInputProcessor : public IInputProcessor
 	bool IsDragCommandKeyUp(const FKeyEvent& InKeyEvent) const
 	{
 		bool bIsMovingSlider = false;
-		
+
 		for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
 		{
 			EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
 			const FInputChord& Chord = *Owner.DragSliderCommand->GetActiveChord(ChordIndex);
 			bIsMovingSlider |= Chord.IsValidChord() && InKeyEvent.GetKey() == Chord.Key;
 		}
-		
+
 		return bIsMovingSlider;
 	}
-	
+
 public:
 
 	FMouseSlidingInputProcessor(FMouseSlidingController& InOwner UE_LIFETIMEBOUND) : Owner(InOwner) {}
-	
+
 	//~ Begin IInputProcessor Interface
 	virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& InKeyEvent) override
 	{
@@ -64,32 +64,13 @@ public:
 		return true;
 	}
 
-	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& InMouseEvent) override
-	{
-		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
-		{
-			bIsLeftMouseButtonDown = true;
-			return true;
-		}
-		return false;
-	}
-	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& InMouseEvent) override
-	{
-		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
-		{
-			bIsLeftMouseButtonDown = false;
-			return true;
-		}
-		return false;
-	}
-
 	virtual bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent& MouseEvent) override
 	{
 		LastMouse = MouseEvent.GetScreenSpacePosition();
 		// We handle the event; this prevents us from formally hovering any widgets for the duration of the operation.
-		return bIsLeftMouseButtonDown;
+		return true;
 	}
-	
+
 	virtual void Tick(const float, FSlateApplication&, TSharedRef<ICursor> InCursor) override
 	{
 		if (bHasStopped)
@@ -98,27 +79,21 @@ public:
 			return;
 		}
 
-		if (!bIsLeftMouseButtonDown && Owner.SlidingState->IsSliding())
-		{
-			Owner.StopSliding(*InCursor);
-			return;
-		}
-		
-		if (!LastMouse || !bIsLeftMouseButtonDown)
+		if (!LastMouse)
 		{
 			return;
 		}
 
 		const FVector2D Mouse = *LastMouse;
 		LastMouse.Reset();
-		
-		if (bIsLeftMouseButtonDown && !Owner.SlidingState->IsSliding())
+
+		if (!Owner.SlidingState->IsSliding())
 		{
 			Owner.StartSliding(Mouse, *InCursor);
 		}
 		Owner.UpdateSliding(Mouse);
 	}
-	//~ Begin IInputProcessor Interface
+	//~ End IInputProcessor Interface
 };
 	
 FMouseSlidingController::FMouseSlidingController(
@@ -172,14 +147,6 @@ FMouseSlidingController::FSlidingState::~FSlidingState()
 
 void FMouseSlidingController::StartListeningForMouseEvents()
 {
-	// The user should first press U and then the LMB. If the LMB is pressed first, ignore.
-	// Other tools, such as the selection marquee in Curve Editor, use it and the interaction of those tools is hard to get right otherwise.
-	const bool bIsLeftMouseButtonDown = FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
-	if (bIsLeftMouseButtonDown)
-	{
-		return;
-	}
-	
 	if (!SlidingState)
 	{
 		SlidingState.Emplace(*this);

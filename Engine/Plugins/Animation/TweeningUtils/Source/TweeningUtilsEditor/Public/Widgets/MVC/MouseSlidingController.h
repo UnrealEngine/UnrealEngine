@@ -23,10 +23,9 @@ class FTweenModel;
 /**
  * Generic controller that allows you to move the mouse while a command is pressed.
  * The sliding value is normalized to [-1,1] depending on whether the mouse was moved left or right.
- * 
- * The user must first press down the key chord for DragSliderCommand, and then the LMB. The user can press and release LMB multiple times while
- * DragSliderCommand's key chord is pressed down.
- * 
+ *
+ * Sliding is active for as long as the key chord for DragSliderCommand is held down. It stops once that chord is released.
+ *
  * During sliding, the mouse is locked to the rect of the virtual slider: the area around where the user started dragging.
  * This is intended to give the user feedback when they've moved the mouse far enough to reach -1 or 1.
  * 
@@ -81,12 +80,12 @@ private:
 
 	/** Used to bind and unbind the DragSliderCommand command. */
 	const TSharedRef<FUICommandList> CommandList;
-	/** The command must be pressed down to start sliding. You also need to press LMB to start sliding. */
+	/** The command must be held down to slide. Sliding continues for as long as it is pressed. */
 	const TSharedPtr<FUICommandInfo> DragSliderCommand;
 
 	struct FSlidingState
 	{
-		/** Listens for DragSliderCommand and LMB going up. Orchestrates calls to StartSliding, StopSliding, and UpdateSliding. */
+		/** Listens for DragSliderCommand going up and for mouse movement. Orchestrates calls to StartSliding, StopSliding, and UpdateSliding. */
 		const TSharedRef<FMouseSlidingInputProcessor> InputProcessor;
 		/** Set while sliding is active. Unset while inactive. */
 		TOptional<FVector2D> InitialMouse;
@@ -107,14 +106,14 @@ private:
 	/** Invoked when sliding stops. */
 	FSimpleMulticastDelegate OnStopSlidingDelegate;
 
-	/** Once DragSliderCommand has triggered, start listening for mouse down events. */
+	/** Once DragSliderCommand has triggered, start listening for mouse movement. */
 	void StartListeningForMouseEvents();
-	/** Once DragSliderCommand is released, stop listening for mouse down events.  */
+	/** Once DragSliderCommand is released, stop listening for mouse events. */
 	void StopListeningForMouseEvents(ICursor& InCursor);
 
-	/** Starts sliding from mouse position and locks the mouse; emits OnUpdateSliding calls. Called once DragSliderCommand and LMB are both down. */
+	/** Starts sliding from mouse position and locks the mouse; emits OnUpdateSliding calls. Called on the first mouse movement after DragSliderCommand is down. */
 	void StartSliding(const FVector2D& InInitialScreenLocation, ICursor& InCursor);
-	/** Stops emiting emitting OnUpdateSliding calls. Unlocks the cursor. Called once either DragSliderCommand or LMB are released. */
+	/** Stops emitting OnUpdateSliding calls. Unlocks the cursor. Called once DragSliderCommand is released. */
 	void StopSliding(ICursor& InCursor);
 	/** Emits a OnUpdateSliding call. Called once per frame while sliding is active. */
 	void UpdateSliding(const FVector2D& InScreenLocation);
