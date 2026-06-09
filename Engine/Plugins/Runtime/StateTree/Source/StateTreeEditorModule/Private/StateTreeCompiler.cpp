@@ -65,7 +65,7 @@ namespace UE::StateTree::Compiler
 	// Version used by AppendToClassSchema. Bump this version number when a recompile of all assets is needed.
 	//Only bump when only the compiler changes.
 	//You do not need to bump the version when the memory layout of UStateTree has changed.
-	static constexpr int32 ClassSchemaVersion = 7;
+	static constexpr int32 ClassSchemaVersion = 8;
 
 	FAutoConsoleVariable CVarLogEnableParameterDelegateDispatcherBinding(
 		TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"),
@@ -95,7 +95,7 @@ namespace UE::StateTree::Compiler
 		TEXT("Use EvaluationScope data for utility considerations instead of SharedInstance data.")
 	);
 
-	bool bEnableValidationOfNestedInputProperpertiesInStructFields = true;
+	bool bEnableValidationOfNestedInputProperpertiesInStructFields = false;
 	FAutoConsoleVariableRef CVarEnableValidationOfNestedInputProperpertiesInStructFields(
 		TEXT("StateTree.Compiler.EnableValidationOfNestedInputProperpertiesInStructFields"),
 		bEnableValidationOfNestedInputProperpertiesInStructFields,
