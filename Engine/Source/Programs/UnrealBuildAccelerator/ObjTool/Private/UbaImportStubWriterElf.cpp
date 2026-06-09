@@ -35,21 +35,26 @@ namespace uba
 				syms.push_back(&kv.second);
 		std::sort(syms.begin(), syms.end(), [](const ExportInfo* a, const ExportInfo* b) { return a->symbol < b->symbol; });
 
-		// Give each data export its own slot in .data so copy relocations stay independent.
+		// Give each data export its own slot in .data so copy relocations stay independent, placed at its real
+		// alignment so the dependent's copy of an over-aligned global (e.g. alignas(128)) is aligned too.
 		// Functions can share one address (resolved via PLT, never copy-relocated).
 		Vector<u64> dataRelAddr(syms.size(), 0);
 		u64 dataSpan = 0;
+		u64 maxDataAlign = 16;
 		for (u64 i = 0; i != syms.size(); ++i)
 		{
 			if (!syms[i]->isData)
 				continue;
-			dataSpan = (dataSpan + 15) & ~15ull;
+			u64 align = syms[i]->alignment < 16 ? 16 : syms[i]->alignment;
+			if (align > maxDataAlign)
+				maxDataAlign = align;
+			dataSpan = (dataSpan + align - 1) & ~(align - 1);
 			dataRelAddr[i] = dataSpan;
 			dataSpan += syms[i]->size ? syms[i]->size : 1;
 		}
-		dataSpan = (dataSpan + 15) & ~15ull;
+		dataSpan = (dataSpan + maxDataAlign - 1) & ~(maxDataAlign - 1);
 		if (!dataSpan)
-			dataSpan = 16;
+			dataSpan = maxDataAlign;
 
 		u64 nsym = syms.size() + 1; // +1 for the null symbol at index 0
 
@@ -97,7 +102,7 @@ namespace uba
 		// .text/.data live past the file image in the load segment (stub carries no real content; the real lib
 		// replaces it at runtime via matching DT_SONAME). They only need to be ALLOC so ld treats exports as defined.
 		u64 textAddr = (total + 15) & ~15ull;
-		u64 dataAddr = textAddr + 16;
+		u64 dataAddr = (textAddr + 16 + maxDataAlign - 1) & ~(maxDataAlign - 1);
 		u64 dataEnd = dataAddr + dataSpan;
 		u16 textNdx = 5, dataNdx = 6;
 
@@ -143,7 +148,7 @@ namespace uba
 		shs[3] = { n_dstr, SHT_STRTAB, 2, strOff, strOff, strSz, 0, 0, 1, 0 };
 		shs[4] = { n_dyn, SHT_DYNAMIC, 3 /*ALLOC+WRITE*/, dynOff, dynOff, dynSz, 3 /*link .dynstr*/, 0, 8, sizeof(Elf64Dyn) };
 		shs[5] = { n_text, SHT_PROGBITS, 2 | 4 /*ALLOC+EXECINSTR*/, textAddr, total, 0, 0, 0, 16, 0 };
-		shs[6] = { n_data, SHT_PROGBITS, 2 | 1 /*ALLOC+WRITE*/, dataAddr, total, dataSpan, 0, 0, 16, 0 };
+		shs[6] = { n_data, SHT_PROGBITS, 2 | 1 /*ALLOC+WRITE*/, dataAddr, total, dataSpan, 0, 0, maxDataAlign, 0 };
 		shs[7] = { n_shstr, SHT_STRTAB, 0, 0, shstrOff, sizeof(shstr), 0, 0, 1, 0 };
 		put(shdrsOff, shs, sizeof(shs));
 

@@ -505,6 +505,12 @@ namespace uba
 			if (objFilesForImpLib.empty() && !objFile.empty())
 				objFilesForImpLib.push_back(objFile);
 
+			bool targetIsElf = forceElf || platform.Contains(TC("Linux")) || platform.Contains(TC("Android"));
+
+			// ELF has no dllexport: exports are selected by linkage/visibility, not DllStorage. Parse with _All so
+			// LLVM IR (LTO bitcode) objects export their externally-linked symbols; the COFF/Windows path keeps _Exports.
+			ObjectFileParseMode parseMode = targetIsElf ? ObjectFileParseMode_All : ObjectFileParseMode_Exports;
+
 			Atomic<bool> success = true;
 			Vector<ObjectFile*> objFiles;
 			objFiles.resize(objFilesForImpLib.size());
@@ -517,7 +523,7 @@ namespace uba
 				FixPath(o.c_str(), currentDir.data, currentDir.count, fixedPath);
 				if (fixedPath.EndsWith(TCV(".res")) || (fixedPath.EndsWith(TCV(".lib")) && !allowLibInputs))
 					return;
-				if (ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, ObjectFileParseMode_Exports, fixedPath.data))
+				if (ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, parseMode, fixedPath.data))
 				{
 					//objectFile->RemoveExportedSymbol("DllMain"); // This is used to patch xinput.lib
 					objFiles[it - objFilesForImpLib.begin()] = objectFile;
@@ -531,7 +537,6 @@ namespace uba
 			if (impLibName.empty() && objFiles.size() == 1)
 				impLibName = objFiles[0]->GetLibName();
 
-			bool targetIsElf = forceElf || platform.Contains(TC("Linux")) || platform.Contains(TC("Android"));
 			if (targetIsElf)
 			{
 				// Stub must match the real .so's dynamic symbol table: only default-visible symbols are auto-exported,
