@@ -16,12 +16,14 @@ namespace UE::MeshPartition
 ULevelInstanceAdapter::ULevelInstanceAdapter()
 {
 	FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ULevelInstanceAdapter::OnLevelAdded);
+	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ULevelInstanceAdapter::OnLevelRemoved);
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
 ULevelInstanceAdapter::~ULevelInstanceAdapter()
 {
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 }
 
 TArray<FBox> ULevelInstanceAdapter::ComputeBounds() const
@@ -114,15 +116,43 @@ void ULevelInstanceAdapter::OnLevelAdded(ULevel* InLevel, UWorld* InWorld)
 
 		if (LevelInstanceInterface == LevelInstance)
 		{
-			LevelInstance->GetLoadedLevel()->OnLoadedActorAddedToLevelEvent.AddUObject(this, &ULevelInstanceAdapter::OnLoadedActorAddedToLevel);
+			if (ULevel* LoadedLevel = LevelInstance->GetLoadedLevel())
+			{
+				LoadedLevel->OnLoadedActorAddedToLevelEvent.AddUObject(this, &ULevelInstanceAdapter::OnLoadedActorAddedToLevel);
+				LoadedLevel->OnLoadedActorRemovedFromLevelEvent.AddUObject(this, &ULevelInstanceAdapter::OnLoadedActorRemovedFromLevel);
+			}
+
 			FixupModifiersInLevelInstance();
 		}
 	}
 }
 
+void ULevelInstanceAdapter::OnLevelRemoved(ULevel* InLevel, UWorld* InWorld)
+{
+	UWorld* World = GetWorld();
+	
+	if ((World == nullptr) || (World != InWorld))
+	{
+		return;
+	}
+
+	ILevelInstanceInterface* LevelInstance = GetOwningLevelInstance();
+
+	if ((LevelInstance == nullptr) || (LevelInstance->GetLoadedLevel() != InLevel))
+	{
+		return;
+	}
+
+	InLevel->OnLoadedActorAddedToLevelEvent.RemoveAll(this);
+	InLevel->OnLoadedActorRemovedFromLevelEvent.RemoveAll(this);
+
+	ReleaseOwnedModifiers();
+}
+
 void ULevelInstanceAdapter::OnLoadedActorAddedToLevel(AActor& InActor)
 {
 	TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(&InActor);
+	
 	for (MeshPartition::UModifierComponent* Modifier : Modifiers)
 	{
 		FixupModifierInstance(Modifier);
@@ -132,6 +162,23 @@ void ULevelInstanceAdapter::OnLoadedActorAddedToLevel(AActor& InActor)
 	{
 		EditorComponent->OnModifierAssigned();
 	}
+}
+
+void ULevelInstanceAdapter::OnLoadedActorRemovedFromLevel(AActor& InActor)
+{
+	TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(&InActor);
+	
+	for (MeshPartition::UModifierComponent* Modifier : Modifiers)
+	{
+		if (IsValid(Modifier))
+		{
+			Modifier->SetAffectedMeshPartition(nullptr);
+		}
+
+		OwnedModifiers.Remove(Modifier);
+	}
+
+	RefreshEditorComponentModifierList();
 }
 
 void ULevelInstanceAdapter::FixupModifiersInLevelInstance()
@@ -165,6 +212,35 @@ void ULevelInstanceAdapter::FixupModifierInstance(MeshPartition::UModifierCompon
 	OwnedModifiers.Emplace(InModifier);
 }
 
+void ULevelInstanceAdapter::ReleaseOwnedModifiers()
+{
+	// Clear AffectedMeshPartition on every modifier we hooked into the parent MeshPartition and empty
+	// OwnedModifiers, then refresh the editor component so those modifiers are removed from its
+	// CurrentModifiers list before they (and the LI temp world that contains them) become unreachable.
+	for (MeshPartition::UModifierComponent* Modifier : OwnedModifiers)
+	{
+		if (IsValid(Modifier))
+		{
+			Modifier->SetAffectedMeshPartition(nullptr);
+		}
+	}
+
+	OwnedModifiers.Reset();
+
+	RefreshEditorComponentModifierList();
+}
+
+void ULevelInstanceAdapter::RefreshEditorComponentModifierList()
+{
+	// Force a synchronous rebuild of the parent editor component's CurrentModifiers list so it drops any
+	// strong TObjectPtr references into the level instance temp world before those objects are collected.
+	if (UMeshPartitionEditorComponent* EditorComponent = GetMeshPartitionEditorComponent())
+	{
+		EditorComponent->OnModifierAssigned();
+		EditorComponent->UpdateModifierList();
+	}
+}
+
 void ULevelInstanceAdapter::OnRegister()
 {
 	Super::OnRegister();
@@ -184,27 +260,11 @@ void ULevelInstanceAdapter::OnComponentDestroyed(bool bDestroyingHierarchy)
 		if (ULevel* LoadedLevel = LevelInstance->GetLoadedLevel())
 		{
 			LoadedLevel->OnLoadedActorAddedToLevelEvent.RemoveAll(this);
+			LoadedLevel->OnLoadedActorRemovedFromLevelEvent.RemoveAll(this);
 		}
 	}
 
-	// Clear AffectedMeshPartition on every modifier we hooked into the parent MeshPartition,
-	// then force a synchronous UpdateModifierList so those modifiers are removed from
-	// the editor component's CurrentModifiers list before they (and the LI temp world that contains them)
-	// become unreachable.
-	for (MeshPartition::UModifierComponent* Modifier : OwnedModifiers)
-	{
-		if (IsValid(Modifier))
-		{
-			Modifier->SetAffectedMeshPartition(nullptr);
-		}
-	}
-	OwnedModifiers.Reset();
-
-	if (UMeshPartitionEditorComponent* EditorComponent = GetMeshPartitionEditorComponent())
-	{
-		EditorComponent->OnModifierAssigned();
-		EditorComponent->UpdateModifierList();
-	}
+	ReleaseOwnedModifiers();
 
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
