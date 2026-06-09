@@ -1832,7 +1832,7 @@ bool ShouldWriteInfoToOpLog()
 
 bool ShouldWriteAdditionalMetaData()
 {
-	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataMetadataToOpLog"), false);
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataMetadataToOpLog"), ShouldWriteInfoToOpLog());
 	return OutputToOpLog.bValue;
 }
 
