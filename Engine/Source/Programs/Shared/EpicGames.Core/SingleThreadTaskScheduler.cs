@@ -18,13 +18,15 @@ public sealed class SingleThreadTaskScheduler : TaskScheduler, IDisposable
 	/// <summary>
 	/// Creates a single-thread task scheduler.
 	/// </summary>
-	public SingleThreadTaskScheduler()
+	/// <param name="isBackground">
+	/// Whether to create the thread as background. Background threads do not prevent the application from terminating when unfinished.
+	/// </param>
+	public SingleThreadTaskScheduler(bool isBackground = true)
 	{
 		_cancellationTokenSource = new CancellationTokenSource();
 		_thread = new Thread(ThreadEntryPoint)
 		{
-			// The thread should not stop the application from exiting, so set it as background.
-			IsBackground = true
+			IsBackground = isBackground,
 		};
 		_thread.Start();
 	}

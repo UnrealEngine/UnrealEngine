@@ -14,6 +14,7 @@ namespace EpicGames.Core
 		readonly Func<CancellationToken, Task> _runTask;
 		Task? _task;
 		readonly CancellationTokenSource _cancellationTokenSource = new();
+		private readonly TaskScheduler _taskScheduler;
 
 		/// <summary>
 		/// Accessor for the underlying task
@@ -24,9 +25,11 @@ namespace EpicGames.Core
 		/// Constructor. Note that the task does not start until <see cref="Start"/> is called.
 		/// </summary>
 		/// <param name="runTask"></param>
-		public BackgroundTask(Func<CancellationToken, Task> runTask)
+		/// <param name="taskScheduler">The task scheduler to use. Will use <see cref="TaskScheduler.Default"/> if null.</param>
+		public BackgroundTask(Func<CancellationToken, Task> runTask, TaskScheduler? taskScheduler = null)
 		{
 			_runTask = runTask;
+			_taskScheduler = taskScheduler ?? TaskScheduler.Default;
 		}
 
 		/// <inheritdoc/>
@@ -40,10 +43,11 @@ namespace EpicGames.Core
 		/// Creates and starts a new background task instance
 		/// </summary>
 		/// <param name="runTask"></param>
+		/// <param name="taskScheduler">The task scheduler to use. Will use <see cref="TaskScheduler.Default"/> if null.</param>
 		/// <returns></returns>
-		public static BackgroundTask StartNew(Func<CancellationToken, Task> runTask)
+		public static BackgroundTask StartNew(Func<CancellationToken, Task> runTask, TaskScheduler? taskScheduler = null)
 		{
-			BackgroundTask task = new(runTask);
+			BackgroundTask task = new(runTask, taskScheduler);
 			task.Start();
 			return task;
 		}
@@ -52,10 +56,11 @@ namespace EpicGames.Core
 		/// Creates and starts a new background task instance
 		/// </summary>
 		/// <param name="runTask"></param>
+		/// <param name="taskScheduler">The task scheduler to use. Will use <see cref="TaskScheduler.Default"/> if null.</param>
 		/// <returns>New background task instance</returns>
-		public static BackgroundTask<T> StartNew<T>(Func<CancellationToken, Task<T>> runTask)
+		public static BackgroundTask<T> StartNew<T>(Func<CancellationToken, Task<T>> runTask, TaskScheduler? taskScheduler = null)
 		{
-			BackgroundTask<T> task = new(runTask);
+			BackgroundTask<T> task = new(runTask, taskScheduler);
 			task.Start();
 			return task;
 		}
@@ -69,7 +74,7 @@ namespace EpicGames.Core
 			{
 				throw new InvalidOperationException("Background task is already running");
 			}
-			_task = Task.Run(() => _runTask(_cancellationTokenSource.Token), _cancellationTokenSource.Token);
+			_task = Task.Factory.StartNew(() => _runTask(_cancellationTokenSource.Token), _cancellationTokenSource.Token, TaskCreationOptions.None, _taskScheduler).Unwrap();
 		}
 
 		/// <summary>
@@ -113,6 +118,7 @@ namespace EpicGames.Core
 		readonly Func<CancellationToken, Task<T>> _runTask;
 		Task<T>? _task;
 		readonly CancellationTokenSource _cancellationTokenSource = new();
+		private readonly TaskScheduler _taskScheduler;
 
 		/// <summary>
 		/// Accessor for the underlying task
@@ -123,9 +129,11 @@ namespace EpicGames.Core
 		/// Constructor. Note that the task does not start until <see cref="Start"/> is called.
 		/// </summary>
 		/// <param name="runTask"></param>
-		public BackgroundTask(Func<CancellationToken, Task<T>> runTask)
+		/// <param name="taskScheduler">The task scheduler to use. Will use <see cref="TaskScheduler.Default"/> if null.</param>
+		public BackgroundTask(Func<CancellationToken, Task<T>> runTask, TaskScheduler? taskScheduler = null)
 		{
 			_runTask = runTask;
+			_taskScheduler = taskScheduler ?? TaskScheduler.Default;
 		}
 
 		/// <inheritdoc/>
@@ -144,7 +152,8 @@ namespace EpicGames.Core
 			{
 				throw new InvalidOperationException("Background task is already running");
 			}
-			_task = System.Threading.Tasks.Task.Run(() => _runTask(_cancellationTokenSource.Token), _cancellationTokenSource.Token);
+			_task = System.Threading.Tasks.Task.Factory.StartNew(
+				() => _runTask(_cancellationTokenSource.Token), _cancellationTokenSource.Token, TaskCreationOptions.None, _taskScheduler).Unwrap();
 		}
 
 		/// <summary>

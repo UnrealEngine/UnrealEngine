@@ -170,7 +170,14 @@ public sealed class OidcAuthState(
 				}
 
 				BackgroundTask? prevAuthWorker = _currentAuthWorker;
-				_currentAuthWorker = BackgroundTask.StartNew(ctx => GetAuthStateHandlerAsync(authTaskId, interactive, prevAuthWorker, ctx));
+#pragma warning disable CA2000 // Dispose objects before losing scope - false positive, it doesn't lose scope, it's captured in the task lambda
+				// We want to wait for the refresh token to be saved, so we don't end up with an invalid refresh token, forcing the user to re-authenticate.
+				// Note that this does spin up a new thread for every time the token is reset or invalidated, but this should be infrequent enough to
+				// not be a concern.
+				SingleThreadTaskScheduler taskScheduler = new(isBackground: false);
+#pragma warning restore CA2000
+
+				_currentAuthWorker = BackgroundTask.StartNew(ctx => GetAuthStateHandlerAsync(authTaskId, interactive, prevAuthWorker, taskScheduler, ctx), taskScheduler);
 
 				_currentAuthInteractive = interactive;
 			}
@@ -213,7 +220,12 @@ public sealed class OidcAuthState(
 		}
 	}
 
-	private async Task GetAuthStateHandlerAsync(int authTaskId, bool interactive, BackgroundTask? prevAuthTask, CancellationToken cancellationToken)
+	private async Task GetAuthStateHandlerAsync(
+		int authTaskId,
+		bool interactive,
+		BackgroundTask? prevAuthTask,
+		SingleThreadTaskScheduler myTaskScheduler,
+		CancellationToken cancellationToken)
 	{
 		Task? disposeTask = null;
 		try
@@ -265,6 +277,10 @@ public sealed class OidcAuthState(
 		}
 		finally
 		{
+			// We have to dispose the task scheduler we ran on, otherwise the program could hang on termination.
+			// Note that this doesn't interrupt the task currently running on the thread, just shuts the thread down once it's finished.
+			myTaskScheduler.Dispose();
+
 			// Wait for the child task to finish being disposed
 			if (disposeTask != null)
 			{
