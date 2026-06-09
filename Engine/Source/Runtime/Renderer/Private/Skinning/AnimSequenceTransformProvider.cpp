@@ -15,6 +15,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
+#include "LogRenderer.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
@@ -573,8 +574,9 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	const bool bIsNaniteMesh = MeshObject->IsNaniteMesh();
 	ProxyUserData->bIsNaniteMesh = bIsNaniteMesh;
 
+	// Build with the skinned asset MinLOD because the streamer doesn't guarantee a recreation of render state.
 	const int32 NumLODs = bIsNaniteMesh ? 1 : MeshRenderData->LODRenderData.Num();
-	const int32 MinLODIndex = bIsNaniteMesh ? 0 : MeshObject->GetMinLOD();
+	const int32 MinLODIndex = bIsNaniteMesh ? 0 : SkinnedAsset->GetMinLodIdx();
 	ProxyUserData->MinLODLevel = MinLODIndex;
 
 	ProxyUserData->LODs.SetNum(NumLODs);
@@ -1304,7 +1306,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxies[Indirection.Index]);
 		FProxyUserData& ProxyUserData = static_cast<FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
 		FAnimSequenceTransformProviderRenderData& RenderData = *ProxyUserData.GetRenderData();
-		const uint32 LODIndex = ProxyUserData.bIsNaniteMesh ? 0u : ExtensionProxy->GetLOD();
+		const uint32 LODIndex = FMath::Max<uint32>(ProxyUserData.bIsNaniteMesh ? 0u : ExtensionProxy->GetLOD(), ProxyUserData.MinLODLevel);
 		const uint32 NumTransforms = ExtensionProxy->GetMaxBoneTransformCount();
 		FProxyUserData::FLOD& LOD = ProxyUserData.LODs[LODIndex];
 		FAnimSequenceTrackRenderPool& Tracks = RenderData.GetLayers()[0].Tracks;
@@ -1405,7 +1407,26 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	{
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Context.Proxies[Indirection.Index]);
 		FProxyUserData& ProxyUserData = static_cast<FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
-		const uint32 LODIndex = ProxyUserData.bIsNaniteMesh ? 0u : ExtensionProxy->GetLOD();
+
+		uint32 LODIndex = ProxyUserData.bIsNaniteMesh ? 0u : ExtensionProxy->GetLOD();
+
+		if (LODIndex < ProxyUserData.MinLODLevel)
+		{
+			static bool bLoggedLODFloorMismatch = false;
+			if (!bLoggedLODFloorMismatch)
+			{
+				bLoggedLODFloorMismatch = true;
+				UE_LOG(LogRenderer, Warning,
+					TEXT("FAnimSequenceTransformProvider: ExtensionProxy->GetLOD() (%u) is below ProxyUserData.MinLODLevel (%u) for asset '%s'. ")
+					TEXT("This indicates the renderer is requesting a lower LOD than the provider built tables for — ")
+					TEXT("likely a streaming-floor or DynamicData->LODIndex update that bypassed proxy re-registration. ")
+					TEXT("Clamping to MinLODLevel. Logging once."),
+					LODIndex, ProxyUserData.MinLODLevel,
+					*ExtensionProxy->GetSkinnedAsset()->GetPathName());
+			}
+			LODIndex = ProxyUserData.MinLODLevel;
+		}
+
 		FProxyUserData::FLOD& LOD = ProxyUserData.LODs[LODIndex];
 		FAnimSequenceTransformProviderRenderData& RenderData = *ProxyUserData.GetRenderData();
 		FAnimSequenceTrackRenderPool& Tracks = RenderData.GetLayers()[0].Tracks;
