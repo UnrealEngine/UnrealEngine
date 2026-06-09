@@ -28,10 +28,12 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
+		// Sequence to play. Edited via the FUAFAnimNodeDescEx asset selector, which hides this property in-place
+		// (see GetAssetPropertyName).
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UAnimSequence> Sequence;
 
-		/** Whether to use the asset's default looping behavior or force an override. */
+		// Whether to use the asset's default looping behavior or force an override. 
 		UPROPERTY(EditAnywhere, Category = Properties)
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
 		
@@ -45,6 +47,7 @@ namespace UE::UAF
 
 		// IAnimNodeDataHasAsset impl
 		virtual UObject* GetAsset() const override { return Sequence; }
+		virtual FName GetAssetPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FUAFSequencePlayerNodeDesc, Sequence); }
 	};
 
 	// Anim node instance for playing an AnimSequence 

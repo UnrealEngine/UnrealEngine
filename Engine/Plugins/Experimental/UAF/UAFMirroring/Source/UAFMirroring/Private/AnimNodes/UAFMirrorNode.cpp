@@ -16,21 +16,6 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFMirrorNode>(Context, *this);
 	}
 
-	void* FUAFMirrorNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
-	{
-		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
-		{
-			return static_cast<IUAFAnimNodeDescHasAsset*>(this);
-		}
-		
-		return FUAFModifierAnimNodeDesc::GetInterface(Id);
-	}
-
-	UObject* FUAFMirrorNodeDesc::GetAsset() const
-	{
-		return MirrorDataTable; 
-	}
-
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// FUAFMirrorNode
 

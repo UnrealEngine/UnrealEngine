@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 
@@ -23,11 +24,11 @@ namespace UE::UAF
 		
 		// Node providing the base animation
 		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFAnimNodeDesc> BaseNode;
+		FUAFAnimNodeDescEx BaseNode;
 
 		// Node providing the additive animation
 		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFAnimNodeDesc> AdditiveNode;
+		FUAFAnimNodeDescEx AdditiveNode;
 		
 		// How much of the additive to apply to the base
 		UPROPERTY(EditAnywhere, Category = Properties)

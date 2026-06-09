@@ -6,7 +6,6 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "AnimOps/UAFMirrorAnimOp.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 
@@ -21,9 +20,6 @@ namespace UE::UAF
 	// Anim node shared data to mirror a pose (and related info)
 	USTRUCT(DisplayName = "Mirror")
 	struct FUAFMirrorNodeDesc : public FUAFModifierAnimNodeDesc
-#if CPP
-	, public IUAFAnimNodeDescHasAsset
-#endif
 	{
 		GENERATED_BODY()
 		
@@ -62,10 +58,6 @@ namespace UE::UAF
 		
 		// FUAFAnimNodeData impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
-		
-		// IAnimNodeDataHasAsset impl
-		UE_API virtual UObject* GetAsset() const override;
 	};
 	
 	// Runtime instance of the mirroring node

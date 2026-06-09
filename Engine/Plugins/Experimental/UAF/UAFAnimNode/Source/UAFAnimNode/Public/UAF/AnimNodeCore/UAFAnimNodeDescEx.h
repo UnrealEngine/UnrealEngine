@@ -49,6 +49,9 @@ namespace UE::UAF
 		// Sets the base anim node
 		// The base will be wrapped by the list of modifiers
 		void SetBase(const TInstancedStruct<FUAFAnimNodeDesc>& Base);
+		
+		// Clears the base anim node
+		void ResetBase();
 
 		// Returns the base anim node
 		TInstancedStruct<FUAFAnimNodeDesc>& GetBase();
@@ -122,6 +125,12 @@ namespace UE::UAF
 	}
 
 #if WITH_EDITORONLY_DATA
+	inline void FUAFAnimNodeDescEx::ResetBase()
+	{
+		BaseNode.Reset();
+		Refresh();
+	}
+	
 	inline void FUAFAnimNodeDescEx::SetBase(const TInstancedStruct<FUAFAnimNodeDesc>& Base)
 	{
 		BaseNode = Base;

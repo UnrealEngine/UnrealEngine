@@ -283,4 +283,9 @@ namespace UE::UAF
 	{
 		return BlendSpace.GetConstantValue();
 	}
+
+	FName FUAFBlendSpacePlayerNodeDesc::GetAssetPropertyName() const
+	{
+		return GET_MEMBER_NAME_CHECKED(FUAFBlendSpacePlayerNodeDesc, BlendSpace);
+	}
 }

@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
+#include "IDetailDragDropHandler.h" // for IDetailDragDropHandler and EItemDropZone
+#include "InstancedStructDetails.h" // for FInstancedStructDataDetails base
+#include "Templates/SharedPointer.h"
+
+class FDetailWidgetRow;
+class FDragDropOperation;
+class IPropertyHandle;
+class IPropertyHandleArray;
+class IPropertyUtilities;
+class SWidget;
+class UScriptStruct;
+
+namespace UE::UAF::AnimNodeEditor
+{
+	class FModifierListController;
+
+	/**
+	 * Collapsible node builder for a single modifier entry in a FUAFAnimNodeDescEx ModifierNodes array.
+	 * The header row shows the type icon + name and delete button; reordering is handled by a drag/drop handler attached to the row 
+	 */
+	class FModifierNodeDetails : public FInstancedStructDataDetails
+	{
+	public:
+		FModifierNodeDetails(TSharedPtr<IPropertyHandle> InElementHandle, TWeakPtr<FModifierListController> InOwner, int32 InIndex);
+
+		//~ Begin FInstancedStructDataDetails / IDetailCustomNodeBuilder interface
+		virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+		virtual FName GetName() const override;
+		//~ End interface
+
+	private:
+		const UScriptStruct* GetModifierStruct() const;
+
+		TSharedPtr<IPropertyHandle> ElementHandle;
+		TWeakPtr<FModifierListController> Owner;
+		int32 Index = INDEX_NONE;
+	};
+
+	/**
+	 * Shared controller for the FUAFAnimNodeDescEx ModifierNodes array.
+	 */
+	class FModifierListController : public TSharedFromThis<FModifierListController>
+	{
+	public:
+		FModifierListController(TSharedRef<IPropertyHandle> InArrayHandle, TSharedPtr<IPropertyUtilities> InPropUtils, FSimpleDelegate InOnModifiersChanged);
+
+		// Number of modifiers currently in the array
+		int32 GetNumModifiers() const;
+
+		TSharedPtr<IPropertyHandle> GetElementHandle(int32 Index) const;
+		TSharedRef<SWidget> MakeAddModifierButton();
+		TSharedPtr<FDragDropOperation> CreateReorderDragOp(int32 Index) const;
+		int32 ComputeReorderIndex(int32 SourceIndex, int32 TargetIndex, EItemDropZone DropZone) const;
+		void MoveModifier(int32 SourceIndex, int32 NewIndex);
+		void OnDeleteModifier(int32 Index);
+
+	private:
+		// Builds the struct-picker menu listing all FUAFModifierAnimNodeDesc child types
+		TSharedRef<SWidget> GenerateAddModifierMenu();
+		void OnAddModifierPicked(const UScriptStruct* InStruct);
+
+		TSharedRef<IPropertyHandle> ArrayHandle;
+		TSharedPtr<IPropertyHandleArray> ArrayInterface;
+		TSharedPtr<IPropertyUtilities> PropUtils;
+		FSimpleDelegate OnModifiersChanged;
+	};
+}

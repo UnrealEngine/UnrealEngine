@@ -27,12 +27,12 @@ namespace UE::UAF
 
 		if (Data->BaseNode.IsValid())
 		{
-			BaseChild = Data->BaseNode.Get().CreateInstance(Context);
+			BaseChild = Data->BaseNode.Get()->CreateInstance(Context);
 		}
 
 		if (Data->SourceNode.IsValid())
 		{
-			SourceChild = Data->SourceNode.Get().CreateInstance(Context);
+			SourceChild = Data->SourceNode.Get()->CreateInstance(Context);
 		}
 
 		if (BaseChild && SourceChild)

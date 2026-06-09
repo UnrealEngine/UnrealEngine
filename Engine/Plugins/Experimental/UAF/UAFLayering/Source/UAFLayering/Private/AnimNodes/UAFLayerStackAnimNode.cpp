@@ -32,6 +32,26 @@ namespace UE::UAF::Layering
 		return MakeAnimNode<FUAFLayerStackNode>(Context, LayerStack->AnimNodeLayerConfig);
 	}
 
+	void* FUAFLayerStackNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	{
+		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
+		{
+			return static_cast<IUAFAnimNodeDescHasAsset*>(this);
+		}
+
+		return nullptr;
+	}
+
+	UObject* FUAFLayerStackNodeDesc::GetAsset() const
+	{
+		return LayerStack;
+	}
+
+	FName FUAFLayerStackNodeDesc::GetAssetPropertyName() const
+	{
+		return GET_MEMBER_NAME_CHECKED(FUAFLayerStackNodeDesc, LayerStack);
+	}
+
 	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers)
 		: FUAFAnimNode(Context) 
 		, LayerConfig(InLayers)

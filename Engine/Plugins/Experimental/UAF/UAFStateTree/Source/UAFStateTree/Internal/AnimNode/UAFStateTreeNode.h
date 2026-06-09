@@ -63,6 +63,11 @@ struct FUAFStateTreeNodeDesc : public FUAFAnimNodeDesc
 		return StateTree;
 	}
 
+	virtual FName GetAssetPropertyName() const override
+	{
+		return GET_MEMBER_NAME_CHECKED(FUAFStateTreeNodeDesc, StateTree);
+	}
+
 	const UStateTree* GetStateTree() const
 	{
 		return StateTree ? StateTree->StateTree : nullptr;
@@ -75,6 +80,8 @@ struct FUAFStateTreeNodeDesc : public FUAFAnimNodeDesc
 
 private:
 
+	// State tree to play. Edited via the FUAFAnimNodeDescEx asset selector, which hides this property in-place
+	// (see GetAssetPropertyName).
 	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UAnimNextStateTree> StateTree;
 };

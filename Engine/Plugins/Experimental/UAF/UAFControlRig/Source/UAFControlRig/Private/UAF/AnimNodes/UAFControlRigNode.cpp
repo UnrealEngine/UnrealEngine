@@ -504,6 +504,13 @@ namespace UE::UAF
 		return ControlRigReference.GetBlueprintClass();
 	}
 
+	FName FUAFControlRigDesc::GetAssetPropertyName() const
+	{
+		// Control rig objects aren't selectable by the regular selection menu, so we need to not hide them from details
+		// Has Asset interface mainly just makes the name of the control rig show in the main asset selector (could revisit this and just not implement has asset) 
+		return FName();
+	}
+
 #if WITH_EDITOR
 	USkeleton* FUAFControlRigDesc::GetPreviewSkeleton() const
 	{
