@@ -18198,7 +18198,7 @@ FName URigVMController::AddTrait(URigVMNode* InNode, UScriptStruct* InTraitScrip
 	TraitPin->CPPType = InTraitScriptStruct->GetStructCPPName();
 	TraitPin->CPPTypeObject = InTraitScriptStruct;
 	TraitPin->CPPTypeObjectPath = *TraitPin->CPPTypeObject->GetPathName();
-	TraitPin->Direction = ERigVMPinDirection::Input;
+	TraitPin->Direction = Trait->GetPreferredDirection();
 	TraitPin->DefaultValueObject = TraitPin->CPPTypeObject;
 
 	{

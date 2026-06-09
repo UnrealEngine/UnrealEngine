@@ -3396,6 +3396,9 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 			{
 				return false;
 			}
+
+			// Build trait list data as entries may support traits (events)
+			BuildTraitListLiteralForNode(UnitNode, InExpr, WorkData);
 		}
 		else
 		{
@@ -3405,7 +3408,9 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 				if (ChildExpr->IsA(FRigVMExprAST::EType::Var))
 				{
 					const FRigVMVarExprAST* SourceVarExpr = GetSourceVarExpr(ChildExpr);
-					if(!SourceVarExpr->IsExecuteContext())
+					if(!SourceVarExpr->IsExecuteContext()
+						&& !SourceVarExpr->GetPin()->IsTraitPin()
+						&& !SourceVarExpr->GetPin()->IsProgrammaticPin())
 					{
 						Operands.Add(WorkData.ExprToOperand.FindChecked(SourceVarExpr));
 					}
@@ -3413,6 +3418,23 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 				else
 				{
 					break;
+				}
+			}
+
+			// Setup the trait list for the context (Similar to TraverseCallExtern
+			const bool bSetupTraits = WorkData.Settings.ASTSettings.bSetupTraits;
+			const FRigVMCallstack EntryCallstack = InExpr->GetProxy().GetCallstack();
+			int32 TraitSetupIndex = INDEX_NONE;
+			if (bSetupTraits)
+			{
+				if (const FRigVMOperand* TraitListOperand = WorkData.TraitListLiterals.Find(UnitNode))
+				{
+					if (WorkData.Settings.SetupNodeInstructionIndex)
+					{
+						WorkData.VM->GetByteCode().SetSubject(WorkData.VM->GetByteCode().GetNumInstructions(), EntryCallstack.GetCallPath(), EntryCallstack.GetStack());
+					}
+					WorkData.VM->GetByteCode().AddSetupTraitsOp(*TraitListOperand);
+					TraitSetupIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
 				}
 			}
 
@@ -3431,8 +3453,11 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 			}
 #endif
 			WorkData.VM->GetByteCode().AddExecuteOp(FunctionIndex, Operands, 0, 0);
-		
-			int32 EntryInstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+
+			int32 EntryInstructionIndex = TraitSetupIndex == INDEX_NONE
+				? WorkData.VM->GetByteCode().GetNumInstructions() - 1
+				: TraitSetupIndex;
+
 			FName Entryname = UnitNode->GetEventName();
 
 			if (WorkData.VM->GetByteCode().FindEntryIndex(Entryname) == INDEX_NONE)
@@ -3445,8 +3470,20 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 
 			if (WorkData.Settings.SetupNodeInstructionIndex)
 			{
-				const FRigVMCallstack Callstack = InExpr->GetProxy().GetCallstack();
-				WorkData.VM->GetByteCode().SetSubject(EntryInstructionIndex, Callstack.GetCallPath(), Callstack.GetStack());
+				WorkData.VM->GetByteCode().SetSubject(EntryInstructionIndex, EntryCallstack.GetCallPath(), EntryCallstack.GetStack());
+			}
+
+			// Cleanup pass: empty-list SetupTraits after the event's Execute so subsequent instructions don't observe this event's traits.
+			if (bSetupTraits && WorkData.TraitListLiterals.Find(UnitNode) != nullptr)
+			{
+				if (const FRigVMOperand* EmptyTraitListOperand = WorkData.TraitListLiterals.Find(nullptr))
+				{
+					if (WorkData.Settings.SetupNodeInstructionIndex)
+					{
+						WorkData.VM->GetByteCode().SetSubject(WorkData.VM->GetByteCode().GetNumInstructions(), EntryCallstack.GetCallPath(), EntryCallstack.GetStack());
+					}
+					WorkData.VM->GetByteCode().AddSetupTraitsOp(*EmptyTraitListOperand);
+				}
 			}
 		}
 	}
@@ -3764,58 +3801,8 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 
 		WorkData.SetupPropertyPathsForFoldedCopies(InExpr);
 
-		if(WorkData.Settings.ASTSettings.bSetupTraits)
-		{
-			const TArray<URigVMPin*> TraitPins = Node->GetTraitPins(); 
-			if(!TraitPins.IsEmpty())
-			{
-				// also take care of the empty trait list
-				if(!WorkData.TraitListLiterals.Contains(nullptr))
-				{
-					const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("EmptyTraitList"));
-					const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, TEXT("()"));
-					WorkData.TraitListLiterals.Add(nullptr, ListOperand);
-				}
-
-				if(!WorkData.TraitListLiterals.Contains(Node))
-				{
-					TArray<FString> DefaultValues;
-					for(const URigVMPin* TraitPin : TraitPins)
-					{
-						auto AddPinRegister = [this, &DefaultValues, &WorkData](const FRigVMVarExprAST* InPinExpr)
-						{
-							const FRigVMOperand TraitOperand = FindOrAddRegister(InPinExpr, WorkData);
-							check(TraitOperand.GetMemoryType() == ERigVMMemoryType::Work);
-							DefaultValues.Add(FString::FromInt(TraitOperand.GetRegisterIndex()));
-						};
-
-						if(const FRigVMVarExprAST* TraitPinExpr = InExpr->FindVarWithPinName(TraitPin->GetFName()))
-						{
-							// Add programmatic pin expressions first. This is done to allow memory handles to be built at runtime and passed to their
-							// respective 'owning' traits
-							const TArray<URigVMPin*> ProgrammaticPins = TraitPin->GetProgrammaticSubPins(); 
-							for(URigVMPin* ProgrammaticPin : ProgrammaticPins)
-							{
-								if(const FRigVMVarExprAST* ProgrammaticPinExpr = InExpr->FindVarWithPinName(*ProgrammaticPin->GetPinPath()))
-								{
-									AddPinRegister(ProgrammaticPinExpr);
-								}
-							}
-
-							AddPinRegister(TraitPinExpr);
-						}
-					}
-
-					if(!DefaultValues.IsEmpty())
-					{
-						const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("TraitList"));
-						const FString DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(DefaultValues, TEXT(",")));
-						const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, DefaultValue);
-						WorkData.TraitListLiterals.Add(Node, ListOperand);
-					}
-				}
-			}
-		}
+		// Build trait list data as extern calls may support traits
+		BuildTraitListLiteralForNode(Node, InExpr, WorkData);
 	}
 	else
 	{
@@ -5335,6 +5322,15 @@ bool URigVMCompiler::TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCom
 						break;
 					}
 				}
+				if (Node->IsA<URigVMUnitNode>() && Node->IsEvent())
+				{
+					// Similar to functions above, events support var pins
+					if (InExpr->GetSourcePin() == VarExpr->GetPin() || InExpr->GetSourcePin()->IsInOuter(VarExpr->GetPin()))
+					{
+						SourceExpr = VarExpr;
+						break;
+					}
+				}
 			}
 		}
 
@@ -6125,6 +6121,59 @@ int32 URigVMCompiler::GetElementSizeFromCPPType(const FString& InCPPType, UScrip
 
 	ensure(false);
 	return 0;
+}
+
+void URigVMCompiler::BuildTraitListLiteralForNode(URigVMNode* InNode, const FRigVMNodeExprAST* InNodeExpr, FRigVMCompilerWorkData& WorkData)
+{
+	if(WorkData.Settings.ASTSettings.bSetupTraits)
+	{
+		const TArray<URigVMPin*> TraitPins = InNode->GetTraitPins();
+		if(!TraitPins.IsEmpty())
+		{
+			// also take care of the empty trait list
+			if(!WorkData.TraitListLiterals.Contains(nullptr))
+			{
+				const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("EmptyTraitList"));
+				const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, TEXT("()"));
+				WorkData.TraitListLiterals.Add(nullptr, ListOperand);
+			}
+			if(!WorkData.TraitListLiterals.Contains(InNode))
+			{
+				TArray<FString> DefaultValues;
+				for(const URigVMPin* TraitPin : TraitPins)
+				{
+					auto AddPinRegister = [this, &DefaultValues, &WorkData](const FRigVMVarExprAST* InPinExpr)
+					{
+						const FRigVMOperand TraitOperand = FindOrAddRegister(InPinExpr, WorkData);
+						check(TraitOperand.GetMemoryType() == ERigVMMemoryType::Work);
+						DefaultValues.Add(FString::FromInt(TraitOperand.GetRegisterIndex()));
+					};
+					if(const FRigVMVarExprAST* TraitPinExpr = InNodeExpr->FindVarWithPinName(TraitPin->GetFName()))
+					{
+						// Add programmatic pin expressions first. This is done to allow memory handles to be built at runtime and passed to their
+						// respective 'owning' traits
+						const TArray<URigVMPin*> ProgrammaticPins = TraitPin->GetProgrammaticSubPins(); 
+						for(URigVMPin* ProgrammaticPin : ProgrammaticPins)
+						{
+							if(const FRigVMVarExprAST* ProgrammaticPinExpr = InNodeExpr->FindVarWithPinName(*ProgrammaticPin->GetPinPath()))
+							{
+								AddPinRegister(ProgrammaticPinExpr);
+							}
+						}
+
+						AddPinRegister(TraitPinExpr);
+					}
+				}
+				if(!DefaultValues.IsEmpty())
+				{
+					const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("TraitList"));
+					const FString DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(DefaultValues, TEXT(",")));
+					const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, DefaultValue);
+					WorkData.TraitListLiterals.Add(InNode, ListOperand);
+				}
+			}
+		}
+	}
 }
 
 FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData)

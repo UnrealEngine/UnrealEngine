@@ -495,6 +495,9 @@ private:
 	UE_API FRigVMOperand FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API const FRigVMCompilerWorkData::FRigVMASTProxyArray& FindProxiesWithSharedOperand(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData);
 
+	// Build (and cache) the per-node TraitList literal for InNode. 
+	UE_API void BuildTraitListLiteralForNode(URigVMNode* InNode, const FRigVMNodeExprAST* InNodeExpr, FRigVMCompilerWorkData& WorkData);
+
 	static UE_API FString GetPinNameWithDirectionPrefix(const URigVMPin* Pin);
 	static UE_API int32 GetOperandFunctionInterfaceParameterIndex(const TArray<FString>& OperandsPinNames, const FRigVMFunctionCompilationData* FunctionCompilationData, const FRigVMOperand& Operand);
 
