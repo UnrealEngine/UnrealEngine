@@ -89,7 +89,7 @@ public:
 	UE_API bool UnregisterOnSetsChanged(const FDelegateHandle InHandle);
 #endif
 
-	const FUAFSet* FindSet(const FUAFSetGuid& SetGuid) const;
+	UE_API const FUAFSet* FindSet(const FUAFSetGuid& SetGuid) const;
 	
 private:
 	bool IsValidSetName(const FName SetName) const;
