@@ -49,10 +49,10 @@ constexpr TCHAR NullableString[] = TEXT("nullable");
 constexpr TCHAR SchemaString[] = TEXT("$schema");
 constexpr TCHAR SchemaLink[] = TEXT("https://ai.google.dev/api/caching#Schema");
 
-inline const FName LLMDescriptionAttributeName(TEXT("llm_description_attribute"));
-inline const FName LLMDescriptionFieldName(TEXT("Description"));
+inline const FName AIDescriptionAttributeName(TEXT("ai_description_attribute"));
+inline const FName AIDescriptionFieldName(TEXT("Description"));
 
-COREUOBJECT_API void InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject);
+COREUOBJECT_API void InjectAIDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject);
 } // namespace Persona
 
 enum class EValueJSONFormat

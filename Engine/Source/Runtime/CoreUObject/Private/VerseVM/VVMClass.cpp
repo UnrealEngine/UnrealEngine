@@ -1539,7 +1539,7 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 						{
 							Property = RestProp->GetOrCreateLegacyProperty(Context);
 						}
-						Verse::Persona::InjectLLMDescription(OwnerStruct, Property, *FieldObject);
+						Verse::Persona::InjectAIDescription(OwnerStruct, Property, *FieldObject);
 					}
 				}
 			}

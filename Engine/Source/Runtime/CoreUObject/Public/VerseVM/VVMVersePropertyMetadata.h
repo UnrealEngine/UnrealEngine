@@ -24,5 +24,5 @@ struct FVersePropertyMetadata
 
 	// Only populated in BPVM
 	UPROPERTY()
-	FString LLMDescription;
+	FString AIDescription;
 };
