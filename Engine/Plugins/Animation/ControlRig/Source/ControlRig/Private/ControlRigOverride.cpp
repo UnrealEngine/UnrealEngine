@@ -185,12 +185,7 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 			OwnerStructPath.FixupCoreRedirects();
 			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
 			Ar << TempPath;
-			// Only force a synchronous load to resolve the owner struct when it is safe to do so.
-			// Calling StaticLoadObject here while we are on the async loading thread (or otherwise
-			// mid-flush) re-enters FlushAsyncLoading and deadlocks the loader - during cook the EDL
-			// bails out to a partial load (WaitingForIo) and the cook fails. In those cases we rely
-			// on ResolveObject + GetPreloadDependencies to make the owner struct available.
-			if (!OwnerStruct && !IsInAsyncLoadingThread() && !IsAsyncLoading() && !UE::IsSavingPackage())
+			if (!OwnerStruct || !UE::IsSavingPackage())
 			{
 				StaticLoadObject(UObject::StaticClass(), nullptr, *OwnerStructPath.ToString());
 				OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
@@ -254,12 +249,6 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		FSoftObjectPath OwnerStructPath = OwnerStruct;
 		Ar << OwnerStructPath;
 		Ar << Path;
-
-		// during object reference collection we should use a hard reference.
-		if (Ar.IsObjectReferenceCollector())
-		{
-			Ar << OwnerStruct;
-		}
 	}
 
 	const int64 ArchivePositionBeforeData = Ar.Tell();

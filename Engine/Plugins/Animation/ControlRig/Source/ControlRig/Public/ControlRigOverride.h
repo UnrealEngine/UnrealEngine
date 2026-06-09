@@ -257,11 +257,7 @@ struct TStructOpsTypeTraits<FControlRigOverrideValue> : public TStructOpsTypeTra
 		WithAddStructReferencedObjects = true,
 		WithGetPreloadDependencies = true,
 	};
-	// Strong is required (in addition to Soft) so the package save harvester invokes our custom
-	// Serialize during hard-reference collection, letting us register the owner struct as a hard
-	// import (see FControlRigOverrideValue::Serialize). The soft path is still written to the
-	// normal on-disk payload; this only affects which references the save harvester collects.
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Strong | EPropertyObjectReferenceType::Soft;
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
 
 /**
