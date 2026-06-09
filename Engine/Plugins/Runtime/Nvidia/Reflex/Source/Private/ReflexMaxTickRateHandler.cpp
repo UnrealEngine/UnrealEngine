@@ -43,6 +43,18 @@ static FAutoConsoleVariableRef CVarEnableReflexInEditor(
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaxTickRateHandler, Log, All);
 
+static NvAPI_Status SafeGetSleepStatus(IUnknown* pDev, NV_GET_SLEEP_STATUS_PARAMS* pGetSleepStatusParams)
+{
+	__try
+	{
+		return NvAPI_D3D_GetSleepStatus(pDev, pGetSleepStatusParams);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		return NVAPI_ERROR;
+	}
+}
+
 void FReflexMaxTickRateHandler::Initialize()
 {
 	if ((RHIGetInterfaceType() == ERHIInterfaceType::D3D11 || RHIGetInterfaceType() == ERHIInterfaceType::D3D12) && IsRHIDeviceNVIDIA())
@@ -68,7 +80,7 @@ void FReflexMaxTickRateHandler::Initialize()
 		SleepStatusParams.version = NV_GET_SLEEP_STATUS_PARAMS_VER1;
 
 		NvAPI_Status status = NVAPI_OK;
-		status = NvAPI_D3D_GetSleepStatus(FReflexModule::GetD3DDevice(), &SleepStatusParams);
+		status = SafeGetSleepStatus(FReflexModule::GetD3DDevice(), &SleepStatusParams);
 
 		if (status == NVAPI_OK)
 		{
