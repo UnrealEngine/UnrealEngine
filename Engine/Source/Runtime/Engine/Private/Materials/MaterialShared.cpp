@@ -3671,9 +3671,10 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 	Params.OutCompileErrors = &CompileErrors;
 	Params.OutErrorExpressions = &ErrorExpressions;
 
-	// MaterialInsights is an editor-only diagnostic payload. Skip during cook.
+	// MaterialInsights is an editor-only diagnostic payload. Skip during cook, and skip for resources that don't own
+	// their interface's insights (e.g. FMatExpressionPreview).
 	UMaterialInterface* Interface = GetMaterialInterface();
-	if (Interface != nullptr && !IsRunningCookCommandlet())
+	if (Interface != nullptr && !IsRunningCookCommandlet() && ShouldWriteMaterialInsights())
 	{
 		Interface->MaterialInsight.Reset(new FMaterialInsights);
 		Params.TargetInsights = Interface->MaterialInsight.Get();

@@ -2634,6 +2634,9 @@ public:
 
 	virtual bool IsPreview() const { return false; }
 
+	/** Whether translating this resource should (re)populate the editor FMaterialInsights on the material it references. */
+	virtual bool ShouldWriteMaterialInsights() const { return true; }
+
 	ENGINE_API const FMaterialCachedExpressionData& GetCachedExpressionData() const;
 
 	/** Is the material required to be complete? Default materials, special engine materials, etc */

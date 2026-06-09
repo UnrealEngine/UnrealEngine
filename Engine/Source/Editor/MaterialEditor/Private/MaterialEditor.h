@@ -123,6 +123,15 @@ public:
 	virtual EMaterialDomain GetMaterialDomain() const override { return MD_Surface; }
 	virtual FString GetMaterialUsageDescription() const override { return FString::Printf(TEXT("FMatExpressionPreview %s"), Expression.IsValid() ? *Expression->GetName() : TEXT("NULL")); }
 	virtual bool IsPreview() const override { return true; }
+
+	/**
+	 * FMatExpressionPreview points to the the main material that owns the previewed expression, not a separate material
+	 * this resource owns.  Translating this thumbnail preview shouldn't write to insights, as that would be overwriting
+	 * the main material's full graph insights, blanking wire colors not reachable from the node until the next editing
+	 * action that refreshes the UX.
+	 */ 
+	virtual bool ShouldWriteMaterialInsights() const override { return false; }
+
 	virtual bool IsTwoSided() const override { return false; }
 	virtual bool IsThinSurface() const override { return false; }
 	virtual bool IsDitheredLODTransition() const override { return false; }
