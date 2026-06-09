@@ -1102,6 +1102,11 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 		PlaceholderTypeAsVerseClass->SolClassFlags |= VCLASS_FinalSuper | VCLASS_Castable | VCLASS_Concrete;
 	}
 	
+	// Set the DisplayName for the newly created placeholder type.
+	// Setting it here at type creation allows for consistent use by editor widgets that call GetDisplayNameText().
+	PlaceholderType->SetMetaData(TEXT("DisplayName"),
+		*FString::Printf(TEXT("(Unresolved) %s"), *PlaceholderType->GetName()));
+
 	// Use the property bag repository for now to register property bag placeholder types for query purposes.
 	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
 	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
