@@ -175,14 +175,6 @@ void UMVVMView::InitializeSources()
 	check(Sources.Num() == NumberOfSources);
 	check(NumberOfSources <= 64); // the max number of source the bitfield can hold.
 
-	if (GeneratedViewClass->DoesListenToViewModelCollectionChanged())
-	{
-		if (UMVVMViewModelCollectionObject* Collection = UE::MVVM::Private::GetGlobalCollection(GetUserWidget()))
-		{
-			Collection->OnCollectionChanged().AddUObject(this, &UMVVMView::HandleViewModelCollectionChanged);
-		}
-	}
-
 	for (int32 Index = 0; Index < NumberOfSources; ++Index)
 	{
 		InitializeSource(FMVVMView_SourceKey(Index));
@@ -214,6 +206,14 @@ void UMVVMView::InitializeSources()
 		for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
 		{
 			ClassExtensions[Index]->OnBindingsInitialized(GetUserWidget(), this, Extensions[Index]);
+		}
+	}
+
+	if (GeneratedViewClass->DoesListenToViewModelCollectionChanged())
+	{
+		if (UMVVMViewModelCollectionObject* Collection = UE::MVVM::Private::GetGlobalCollection(GetUserWidget()))
+		{
+			Collection->OnCollectionChanged().AddUObject(this, &UMVVMView::HandleViewModelCollectionChanged);
 		}
 	}
 
