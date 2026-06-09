@@ -291,10 +291,33 @@ public:
 		DPM_SetCVarsForSingleFragment,
 	};
 
+	/** Inputs to a GatherDeviceProfileCVars run.*/
+	struct FGatherCVarsContext
+	{
+		const FString* DeviceProfileName;
+		EDeviceProfileMode Mode;
+
+		// When null, resolved automatically. Set to a platform's config (ForPlatform(DeviceType)) to preview another
+		// platform's DP, so matching uses that platform's selector. Shared DPs also exist in the
+		// host config, so the auto path can wrongly pick GConfig.
+		FConfigCacheIni* ConfigSystem = nullptr;
+
+		FGatherCVarsContext(const FString* InDeviceProfileName, EDeviceProfileMode InMode, FConfigCacheIni* InConfigSystem = nullptr)
+			: DeviceProfileName(InDeviceProfileName), Mode(InMode), ConfigSystem(InConfigSystem) {}
+
+		const FString& GetDeviceProfileName() const { check(DeviceProfileName != nullptr); return *DeviceProfileName; }
+	};
+
 	/**
 	 * Walk the device profile/fragment chain to get the final set ot CVars in a unified way
 	 */
-	static ENGINE_API TMap<FName, FString> GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode);
+	static ENGINE_API TMap<FName, FString> GatherDeviceProfileCVars(const FGatherCVarsContext& Context);
+
+	UE_DEPRECATED(6.0, "Use GatherDeviceProfileCVars(const FGatherCVarsContext&) instead.")
+	static TMap<FName, FString> GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode)
+	{
+		return GatherDeviceProfileCVars(FGatherCVarsContext(&DeviceProfileName, GatherMode));
+	}
 
 	/**
 	 * Gather all the cvars from the static device profile and then add all of the possible cvars+values from the dynamic/matched rule fragments.

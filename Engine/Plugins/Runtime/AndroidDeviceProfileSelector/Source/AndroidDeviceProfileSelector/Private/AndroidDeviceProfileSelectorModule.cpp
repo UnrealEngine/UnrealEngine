@@ -221,7 +221,8 @@ const EShaderPlatform FAndroidDeviceProfileSelectorModule::GetPreviewShaderPlatf
 	FString ProfileName = ANDROID_DEFAULT_DEVICE_PROFILE_NAME;
 	ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
 	EShaderPlatform ParentShaderPlatform = SP_OPENGL_ES3_1_ANDROID;
-	TMap<FName, FString> DeviceProfileCVars = UDeviceProfileManager::Get().GatherDeviceProfileCVars(ProfileName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues);
+	UDeviceProfileManager::FGatherCVarsContext Context(&ProfileName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues, FConfigCacheIni::ForPlatform(FName("Android")));
+	TMap<FName, FString> DeviceProfileCVars = UDeviceProfileManager::Get().GatherDeviceProfileCVars(Context);
 	if (const FString* DisableVulkanSupport = DeviceProfileCVars.Find(TEXT("r.Android.DisableVulkanSupport")))
 	{
 		bool bIsDisableVulkanSupport = FCString::Atoi(**DisableVulkanSupport) == 1;
