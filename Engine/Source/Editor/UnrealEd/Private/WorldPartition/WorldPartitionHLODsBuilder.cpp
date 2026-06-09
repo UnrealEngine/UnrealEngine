@@ -3,7 +3,6 @@
 #include "WorldPartition/WorldPartitionHLODsBuilder.h"
 
 #include "CoreMinimal.h"
-#include "DiffUtils.h"
 #include "HAL/FileManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
@@ -1896,7 +1895,20 @@ EHLODRebuildPolicyDecision UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditi
 
 		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(LocalFilePathParent);
 		const FPackagePath AssetPath = FPackagePath::FromLocalPath(LocalFilePathCurrent);
-		if (UPackage* TempPackage = DiffUtils::LoadPackageForDiff(TempPackagePath, AssetPath))
+
+		auto LoadParentBranchPackage = [&TempPackagePath, &AssetPath]() -> UPackage*
+		{
+			FLinkerInstancingContext Context;
+			if (!AssetPath.GetLocalFullPath().IsEmpty())
+			{
+				Context.AddTag(ULevel::DontLoadExternalObjectsTag);
+				Context.AddPackageMapping(AssetPath.GetPackageFName(), TempPackagePath.GetPackageFName());
+			}
+
+			return LoadPackage(nullptr, *TempPackagePath.GetPackageName(), LOAD_ForDiff | LOAD_DisableCompileOnLoad, nullptr, &Context);
+		};
+
+		if (UPackage* TempPackage = LoadParentBranchPackage())
 		{
 			// Grab the old asset from that old package
 			const AWorldPartitionHLOD* FoundActor = nullptr;
