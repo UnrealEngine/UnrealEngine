@@ -932,6 +932,7 @@ namespace SkinWeightProfilesInternal
 			if (FirstCount && SecondCount)
 			{
 				check(!FirstIndexBuffer.Channels.IsEmpty());
+				check(!SecondIndexBuffer.Channels.IsEmpty());
 
 				// We need to know the total number of vertices in case we need to adjust the index buffer format.
 				const uint64 TotalVertexCount = pFirst->GetVertexBuffers().GetElementCount() + pSecond->GetVertexBuffers().GetElementCount();
@@ -941,6 +942,14 @@ namespace SkinWeightProfilesInternal
 				if (TotalVertexCount > MaxSupportedVertices)
 				{
 					IndexBufferFormat = TotalVertexCount > MAX_uint16 ? EMeshBufferFormat::UInt32 : EMeshBufferFormat::UInt16;
+				}
+				else if (GetMeshFormatData(pSecond->GetIndexBuffers().Buffers[0].Channels[0].Format).MaxValueBits <= MaxValueBits)
+				{
+					IndexBufferFormat = pFirst->GetIndexBuffers().Buffers[0].Channels[0].Format;
+				}
+				else
+				{
+					IndexBufferFormat = pSecond->GetIndexBuffers().Buffers[0].Channels[0].Format;
 				}
 			}
 			
@@ -2310,6 +2319,11 @@ namespace SkinWeightProfilesInternal
 				}
 			}
 
+		}
+
+		if (Result.NumVertices > MAX_uint16)
+		{
+			Result.IndexSize = 4;
 		}
 
 		return Result;
