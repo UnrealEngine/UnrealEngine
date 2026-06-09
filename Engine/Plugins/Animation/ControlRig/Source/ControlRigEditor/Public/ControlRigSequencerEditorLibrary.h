@@ -344,6 +344,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API bool SmartReduce(FSmartReduceParams& ReduceParams, UMovieSceneSection* MovieSceneSection);
 
+	/**
+	* Bake (resample) all keys on the specified control rig section at a fixed display-frame interval.
+	* @param BakeInterval The interval, in display-rate frames, between baked keys (clamped to a minimum of 1).
+	* @param MovieSceneSection The Control rig section we want to bake
+	* @return returns True if successful, False otherwise
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool BakeKeys(FFrameNumber BakeInterval, UMovieSceneSection* MovieSceneSection);
+
 
 	/**
 	* Bake the constraint to keys based on the passed in frames. This will use the open sequencer to bake. See ConstraintsScriptingLibrary to get the list of available constraints

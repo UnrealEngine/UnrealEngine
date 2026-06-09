@@ -5,8 +5,11 @@
 #include "Delegates/Delegate.h"
 #include "Widgets/SWindow.h"
 #include "Misc/FrameRate.h"
+#include "Misc/FrameNumber.h"
+#include "ControlRigReduceKeysType.h"
 
-DECLARE_DELEGATE_FourParams(FBakeToControlDelegate, bool, float, FFrameRate, bool);
+// Params: ReduceType, SmartReduce TolerancePercentage, SmartReduce SampleRate, bResetControls, BakeInterval (display frames)
+DECLARE_DELEGATE_FiveParams(FBakeToControlDelegate, EControlRigReduceKeysType, float, FFrameRate, bool, FFrameNumber);
 
 struct BakeToControlRigDialog
 {

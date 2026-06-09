@@ -9,6 +9,7 @@
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "ControlRigSequencerEditorLibrary.h"
+#include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "IControlRigEditorModule.h"
 #include "SControlRigAssetReferencePicker.h"
 #include "BakeToControlRigSettings.h"
@@ -142,8 +143,9 @@ FBakeToControlRigResult InitControlRigFromAnimSequence(
 	UObject* BoundActor,
 	USkeletalMeshComponent* SkelMeshComp,
 	UAnimSequence* AnimSequence,
-	bool bReduceKeys,
-	const FSmartReduceParams& SmartReduceParams)
+	EControlRigReduceKeysType ReduceType,
+	const FSmartReduceParams& SmartReduceParams,
+	FFrameNumber BakeInterval)
 {
 	FBakeToControlRigResult Result;
 
@@ -204,12 +206,26 @@ FBakeToControlRigResult InitControlRigFromAnimSequence(
 	LoadData.bResetControls = true;
 	LoadData.StartFrame = StartFrame;
 
+	// Snapshot existing keys so we can reduce/bake only over the keys the import adds.
+	TSet<FFrameNumber> PreLoadKeyTimes;
+	FControlRigParameterTrackEditor::GatherSectionKeyTimes(ParamSection, PreLoadKeyTimes);
+
 	ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), MovieScene, SkelMeshComp, LoadData, DefaultInterpolation);
 
-	if (bReduceKeys)
+	if (Sequencer)
 	{
-		FSmartReduceParams Params = SmartReduceParams;
-		UControlRigSequencerEditorLibrary::SmartReduce(Params, ParamSection);
+		const TOptional<TRange<FFrameNumber>> ImportedRange = FControlRigParameterTrackEditor::GetAddedKeyRange(ParamSection, PreLoadKeyTimes);
+		switch (ReduceType)
+		{
+		case EControlRigReduceKeysType::SmartReduce:
+			FControlRigParameterTrackEditor::SmartReduce(Sequencer, SmartReduceParams, ParamSection, ImportedRange);
+			break;
+		case EControlRigReduceKeysType::Bake:
+			FControlRigParameterTrackEditor::BakeKeys(Sequencer, BakeInterval, ParamSection, ImportedRange);
+			break;
+		default:
+			break;
+		}
 	}
 
 	Result.Track = Track;
@@ -313,7 +329,7 @@ FBakeToControlRigResult HandleBakeToControlRig(
 	Result = InitControlRigFromAnimSequence(
 		Sequencer, OwnerMovieScene, Track, AssetReference,
 		BoundActor, SkelMeshComp, TempAnimSequence,
-		BakeSettings->bReduceKeys, BakeSettings->SmartReduce);
+		BakeSettings->ReduceType, BakeSettings->SmartReduce, BakeSettings->BakeInterval);
 
 	if (!Result.bSuccess)
 	{

@@ -34,6 +34,9 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
+	/** IControlRigEditorModule */
+	virtual TSharedPtr<FExtensibilityManager> GetEditModeToolbarExtensibilityManager() override { return EditModeToolbarExtensibilityManager; }
+
 	/** FRigVMEditorModule interface */
 	virtual UClass* GetRigVMAssetClass() const override;
 	virtual UClass* GetRigVMLegacyBlueprintClass() const override;
@@ -92,5 +95,8 @@ private:
 	/** Guids for registered functions for creating custom UObjects for space and constraint channels for scripting*/
 	FGuid SpaceCustomChannelGuid;
 	FGuid ConstraintCustomChannelGuid;
+
+	/** Extender registry consumed by FControlRigEditModeToolkit::BuildToolBar. */
+	TSharedPtr<FExtensibilityManager> EditModeToolbarExtensibilityManager;
 
 };

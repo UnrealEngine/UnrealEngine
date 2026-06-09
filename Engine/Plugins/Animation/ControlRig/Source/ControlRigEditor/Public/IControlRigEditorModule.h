@@ -20,6 +20,7 @@ class UControlRigRuntimeAsset;
 class UControlRigGraphNode;
 class UControlRigGraphSchema;
 class FConnectionDrawingPolicy;
+class FExtensibilityManager;
 
 class FControlRigClassFilter : public IClassViewerFilter
 {
@@ -69,6 +70,13 @@ public:
 	 * @return	Interface to the new Control Rig editor
 	 */
 	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigRuntimeAsset* Asset) = 0;
+
+	/**
+	 * Extensibility manager for the ControlRig Edit Mode toolkit toolbar. Other modules can
+	 * add an FExtender to the manager to contribute additional toolbar buttons. The toolkit
+	 * applies the combined extenders to its toolbar at the "AnimToolsExtension" hook.
+	 */
+	virtual TSharedPtr<FExtensibilityManager> GetEditModeToolbarExtensibilityManager() = 0;
 
 };
 

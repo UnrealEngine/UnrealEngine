@@ -21,6 +21,7 @@
 #include "Engine/EngineTypes.h"
 #include "EditorUndoClient.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
+#include "ControlRigReduceKeysType.h"
 #include "ScopedTransaction.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 
@@ -407,11 +408,23 @@ public:
 
 	//** Function to load animation into a section, returns true if successful
 	static bool LoadAnimationIntoSection(const TSharedPtr<ISequencer>& InSequencer,  UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
-		FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls,const TOptional<TRange<FFrameNumber>> &InFrameRamge,
+		FFrameNumber StartFrame, EControlRigReduceKeysType ReduceType, const FSmartReduceParams& ReduceParams, FFrameNumber BakeInterval, bool bResetControls,const TOptional<TRange<FFrameNumber>> &InFrameRamge,
 		bool bOntoSelectedControls, UMovieSceneControlRigParameterSection* ParamSection);
 
-	//** Function to smart reduce all keys on all constraints based on the parameters
-	static void SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection);
+	//** Function to smart reduce all keys on all channels based on the parameters.
+	//** If InReduceRange is set, only keys within that range (section tick resolution) are reduced.
+	static void SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InReduceRange = TOptional<TRange<FFrameNumber>>());
+
+	//** Function to bake all keys on all channels at the given display-frame interval.
+	//** If InBakeRange is set, only channels with keys in that range are baked, and only over that range (section tick resolution).
+	static void BakeKeys(const TSharedPtr<ISequencer>& InSequencer, FFrameNumber BakeInterval, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InBakeRange = TOptional<TRange<FFrameNumber>>());
+
+	//** Collect all key times across every channel of the section (section tick resolution).
+	static void GatherSectionKeyTimes(UMovieSceneSection* InSection, TSet<FFrameNumber>& OutKeyTimes);
+
+	//** Hull range of the section's key times, excluding any times present in ExcludeKeyTimes. Unset if no qualifying keys.
+	//** Used to limit reduce/bake to just the keys that were added by an animation import.
+	static TOptional<TRange<FFrameNumber>> GetAddedKeyRange(UMovieSceneSection* InSection, const TSet<FFrameNumber>& ExcludeKeyTimes);
 
 	/** Adds the constraint to sequencer and create the bindings if needed. Note that ControlRig Track auto-generation is disabled in this function. */
 	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,

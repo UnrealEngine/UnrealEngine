@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ControlRigAssetReference.h"
+#include "ControlRigReduceKeysType.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
 
 #define UE_API CONTROLRIGEDITOR_API
@@ -61,8 +62,9 @@ UE_API FBakeToControlRigResult InitControlRigFromAnimSequence(
 	UObject* BoundActor,
 	USkeletalMeshComponent* SkelMeshComp,
 	UAnimSequence* AnimSequence,
-	bool bReduceKeys,
-	const FSmartReduceParams& SmartReduceParams);
+	EControlRigReduceKeysType ReduceType,
+	const FSmartReduceParams& SmartReduceParams,
+	FFrameNumber BakeInterval);
 
 /**
  * Builds the "Filter Asset By Skeleton" toggle and "Bake To Control Rig" submenu
