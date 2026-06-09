@@ -3,10 +3,13 @@
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolServerAccessor.h"
 #include "ModelContextProtocolSettings.h"
+#include "ModelContextProtocolToolResults.h"
+#include "Mocks/MockModelContextProtocolTool.h"
 
 #include "HttpResultCallback.h"
 #include "HttpServerResponse.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -14,9 +17,9 @@
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerScheduleToolsListChangedBroadcastTests
 //
-// Regression coverage for `ScheduleToolsListChangedBroadcast` deferring its SSE
-// write to the next `Tick`, so that callers on the stack of an in-flight tool
-// handler cannot reenter the HTTP connection state machine mid-write.
+// Verifies that `ScheduleToolsListChangedBroadcast` defers its SSE write to the
+// next `Tick`, so that callers on the stack of an in-flight tool handler cannot
+// reenter the HTTP connection state machine mid-write.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerScheduleToolsListChangedBroadcastTests, "AI.ModelContextProtocol.Server.ScheduleToolsListChangedBroadcast", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -70,9 +73,9 @@ void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerUrlPathTests
 //
-// Regression coverage for `FModelContextProtocolServer::StartServer` rejecting
-// misconfigured URL paths before they reach `FHttpRouter::BindRoute` and trip
-// the `HttpPath.IsValidPath()` assertion.
+// Verifies that `FModelContextProtocolServer::StartServer` rejects misconfigured
+// URL paths before they reach `FHttpRouter::BindRoute` and trip the
+// `HttpPath.IsValidPath()` assertion.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests, "AI.ModelContextProtocol.Server.UrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -204,6 +207,80 @@ void FModelContextProtocolSettingsEnforceValidServerUrlPathTests::Define()
 			UModelContextProtocolSettings::EnforceValidServerUrlPath(Path);
 			TestEqual("Valid nested path unchanged", Path, TEXT("/api/mcp"));
 		});
+	});
+}
+
+// ---------------------------------------------------------------------------
+// FModelContextProtocolServerToolCallFramingTests
+//
+// Verifies that `ProcessToolCallJsonRpcCall` chooses its response framing from
+// whether the caller requested progress notifications:
+//   - No progressToken: a single application/json response, Content-Length
+//     framed, with no streaming flags. This is the framing an HTTP/1.1 client
+//     can detect end-of-message on.
+//   - progressToken present: the streaming text/event-stream path - an empty
+//     first write that opens the SSE stream (MultipleWriteStream |
+//     HasAdditionalWrites), then the result as a final SSE write (CloseAfterWrite).
+//
+// Driven at the handler level via FServerAccessor with a synchronous tool, so
+// both writes are captured deterministically without the unframed SSE body
+// having to survive a real HTTP/1.1 client round-trip.
+// ---------------------------------------------------------------------------
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerToolCallFramingTests, "AI.ModelContextProtocol.Server.ToolCallFraming", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+END_DEFINE_SPEC(FModelContextProtocolServerToolCallFramingTests)
+
+void FModelContextProtocolServerToolCallFramingTests::Define()
+{
+	using namespace UE::ModelContextProtocol;
+
+	It("must answer a non-progress tools/call with a single framed application/json response", [this]()
+	{
+		FModelContextProtocolServer Server;
+		TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+
+		const TArray<FCapturedResponse> Responses = FServerAccessor::RunToolCallAndCaptureResponses(Server, Tool, /*bWithProgressToken*/ false);
+
+		if (TestEqual("Non-progress call writes exactly once", Responses.Num(), 1))
+		{
+			const FCapturedResponse& Response = Responses[0];
+			TestTrue("Content-Type is application/json", Response.ContentType.Contains(TEXT("application/json")));
+			TestFalse("Content-Type is not text/event-stream", Response.ContentType.Contains(TEXT("text/event-stream")));
+			TestFalse("No MultipleWriteStream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream));
+			TestFalse("No HasAdditionalWrites flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
+			TestFalse("No SkipHeaderWrite flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite));
+			// The framed JSON body carries the JSON-RPC envelope inline (no SSE "data:" prefix).
+			TestTrue("Body carries the JSON-RPC result", Response.Body.Contains(TEXT("\"result\"")));
+			TestFalse("Body is not SSE-framed", Response.Body.Contains(TEXT("data:")));
+		}
+	});
+
+	It("must answer a progress tools/call with the streamed text/event-stream path", [this]()
+	{
+		FModelContextProtocolServer Server;
+		TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+
+		const TArray<FCapturedResponse> Responses = FServerAccessor::RunToolCallAndCaptureResponses(Server, Tool, /*bWithProgressToken*/ true);
+
+		if (TestEqual("Progress call writes twice (open stream, then result)", Responses.Num(), 2))
+		{
+			// Write 1: opens the SSE stream - empty body, streaming flags, no CloseAfterWrite yet.
+			const FCapturedResponse& Open = Responses[0];
+			TestTrue("First write is text/event-stream", Open.ContentType.Contains(TEXT("text/event-stream")));
+			TestTrue("First write has MultipleWriteStream", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::MultipleWriteStream));
+			TestTrue("First write has HasAdditionalWrites", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
+			TestFalse("First write does not close the connection", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::CloseAfterWrite));
+			TestTrue("First write body is empty", Open.Body.IsEmpty());
+
+			// Write 2: the result as the final SSE event - SkipHeaderWrite + CloseAfterWrite.
+			const FCapturedResponse& Final = Responses[1];
+			TestTrue("Final write is text/event-stream", Final.ContentType.Contains(TEXT("text/event-stream")));
+			TestTrue("Final write has MultipleWriteStream", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::MultipleWriteStream));
+			TestTrue("Final write has SkipHeaderWrite", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::SkipHeaderWrite));
+			TestTrue("Final write closes the connection", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::CloseAfterWrite));
+			TestTrue("Final write is SSE-framed", Final.Body.Contains(TEXT("data:")));
+			TestTrue("Final write carries the JSON-RPC result", Final.Body.Contains(TEXT("\"result\"")));
+		}
 	});
 }
 

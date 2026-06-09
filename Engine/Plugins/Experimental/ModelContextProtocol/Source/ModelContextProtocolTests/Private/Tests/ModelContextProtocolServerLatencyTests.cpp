@@ -20,21 +20,24 @@
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerLatencyTests
 //
-// `ProcessToolCallJsonRpcCall` writes the final tool result via an SSE
-// response carrying `Connection: keep-alive` and the `MultipleWriteStream`
-// flag. `FHttpConnectionResponseWriteContext::ResetContext` omits the
-// Content-Length header for `MultipleWriteStream` responses, and the engine
-// has no chunked-transfer path. A standards-conformant HTTP/1.1 client (curl,
-// libcurl, browser fetch) therefore cannot detect end-of-body and waits for
-// the connection to close. With keep-alive asserted the socket idles until
-// the HttpServer keep-alive timeout (`FHttpConnection::ConnectionKeepAliveTimeout`,
-// currently 15s) elapses, even though the JSON-RPC result was delivered
-// within milliseconds.
+// A non-progress `tools/call` is answered with a single application/json
+// response, which `FHttpServerResponse::Create` frames with a Content-Length.
+// That framing is what lets a standards-conformant HTTP/1.1 client (curl,
+// libcurl, browser fetch) detect end-of-message and return immediately.
+//
+// The alternative shape - an SSE (`MultipleWriteStream`) response - carries no
+// Content-Length, and the engine HTTP server has no chunked-transfer path
+// (`FHttpConnectionResponseWriteContext::ResetContext` omits Content-Length for
+// `MultipleWriteStream` responses). A client cannot detect end-of-body on such a
+// body and, with `Connection: keep-alive` asserted, idles until the HttpServer
+// keep-alive timeout (`FHttpConnection::ConnectionKeepAliveTimeout`, currently
+// 15s) closes the socket, even when the JSON-RPC result was delivered in
+// milliseconds.
 //
 // This test exercises the full happy path - initialize, notifications/initialized,
-// tools/call against a synchronous mock tool - and asserts that the client
-// observes the call completing well before the keep-alive timeout would
-// otherwise mask the response delivery.
+// tools/call against a synchronous mock tool - and asserts the client observes
+// the call completing well under that keep-alive timeout, so an unframed-body
+// response that masked delivery behind the timeout would fail the test.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
@@ -45,9 +48,9 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
 	FString ServerBaseUrl;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 
-	// Body delivery on a healthy local stack is well under 500ms; the bug stretches the
-	// observed round-trip to ~15s. The threshold is generous to absorb CI jitter while
-	// still catching the keep-alive-timeout signature.
+	// Body delivery on a healthy local stack is well under 500ms; an unframed-body response
+	// stretches the observed round-trip to the ~15s keep-alive timeout. The threshold is
+	// generous to absorb CI jitter while still catching that keep-alive-timeout signature.
 	static constexpr double MaxAcceptableCallSeconds = 5.0;
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
@@ -208,6 +211,13 @@ void FModelContextProtocolServerLatencyTests::Define()
 					{
 						TestEqual(TEXT("tools/call response code should be 200"), Response->GetResponseCode(), 200);
 						TestTrue(TEXT("tools/call mock tool should have run"), MockTool.IsValid() && MockTool->bRunCalled);
+						// A non-progress tools/call is answered with a framed application/json response;
+						// that Content-Length framing is what lets the HTTP/1.1 client detect
+						// end-of-message, which is the prompt completion timed below. Asserting the
+						// content type here distinguishes a framing failure from a slow tool: a
+						// text/event-stream body would also explain a near-timeout elapsed time.
+						TestTrue(TEXT("non-progress tools/call should be application/json, not text/event-stream"),
+							Response->GetContentType().Contains(TEXT("application/json")));
 					}
 
 					TestTrue(

@@ -55,8 +55,13 @@ namespace UE::ModelContextProtocol::Tests
 		return Request;
 	}
 
-	/** Parse the first SSE "data:" line from a text/event-stream response into a JSON object. */
-	inline TSharedPtr<FJsonObject> ParseSseJsonResponse(FHttpResponsePtr Response)
+	/**
+	 * Parse a JSON-RPC response body into a JSON object, accepting both shapes the server emits for
+	 * tools/call: an SSE-framed "data: {json}\n\n" body (progress-streaming path) and a single
+	 * application/json body (ordinary non-progress path). When no "data: " line is present the whole
+	 * body is parsed as JSON, so the same helper works regardless of which path the call took.
+	 */
+	inline TSharedPtr<FJsonObject> ParseJsonRpcResponse(FHttpResponsePtr Response)
 	{
 		if (!Response.IsValid())
 		{
@@ -67,7 +72,18 @@ namespace UE::ModelContextProtocol::Tests
 		int32 DataIndex = Content.Find(TEXT("data: "));
 		if (DataIndex == INDEX_NONE)
 		{
-			return nullptr;
+			// Not SSE-framed: a single application/json response (non-progress tools/call, or any of
+			// initialize/ping/tools/list). Parse the entire body as JSON.
+			FString WholeBody = Content;
+			WholeBody.TrimEndInline();
+			TSharedPtr<FJsonObject> JsonObject;
+			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(WholeBody);
+			if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
+			{
+				UE_LOGF(LogModelContextProtocol, Warning, "ParseJsonRpcResponse: Failed to parse JSON from response body: %ls", *WholeBody);
+				return nullptr;
+			}
+			return JsonObject;
 		}
 		FString JsonStr = Content.Mid(DataIndex + 6);
 		// Truncate at the first newline to isolate the single data line
@@ -81,7 +97,7 @@ namespace UE::ModelContextProtocol::Tests
 		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonStr);
 		if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
 		{
-			UE_LOGF(LogModelContextProtocol, Warning, "ParseSseJsonResponse: Failed to parse JSON from SSE data line: %ls", *JsonStr);
+			UE_LOGF(LogModelContextProtocol, Warning, "ParseJsonRpcResponse: Failed to parse JSON from SSE data line: %ls", *JsonStr);
 			return nullptr;
 		}
 		return JsonObject;
