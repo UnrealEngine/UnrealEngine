@@ -116,13 +116,6 @@ static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEX
 
 	FString LocalFilename;
 	bool bHasFilename = FPackageName::TryConvertLongPackageNameToFilename(Package->GetName(), LocalFilename, Extension);
-	
-	// Handle in memory test assets
-	if (!bHasFilename && Package->GetName().StartsWith("/Test"))
-	{
-		return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, Package->GetName() + Extension);
-	}
-
 	check(bHasFilename);
 	LocalFilename = FPaths::ConvertRelativePathToFull(MoveTemp(LocalFilename));
 

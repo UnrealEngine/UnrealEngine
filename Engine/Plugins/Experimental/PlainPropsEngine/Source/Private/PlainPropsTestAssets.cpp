@@ -6,7 +6,9 @@
 
 #include "PlainPropsTestTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
+#include "Misc/Paths.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
@@ -30,10 +32,16 @@
 namespace PlainProps::UE
 {
 
+static FString GetTestMountpoint()
+{
+	static FString TestMountpoint = TEXT("/Test/");
+	return TestMountpoint;
+}
+
 template<typename T>
 T* CreateTestAsset(const FString& AssetName, T* Template = nullptr)
 {
-	const FString PackageName = TEXT("/Test/") + AssetName;
+	const FString PackageName = GetTestMountpoint() / AssetName;
 	UPackage* Package = CreatePackage(*PackageName);
 
 	T* Asset = NewObject<T>(Package, T::StaticClass(), *AssetName, RF_Public | RF_Standalone, Template);
@@ -55,7 +63,7 @@ static UUserDefinedStruct* CreateUserDefinedStruct()
 	static constexpr FGuid VarGuid_bFlag   { 0x00000002, 0x00000000, 0x00000000, 0x00000000 };
 	static constexpr FGuid VarGuid_Label   { 0x00000003, 0x00000000, 0x00000000, 0x00000000 };
 
-	const FString PackageName = TEXT("/Test/PlainPropsTestUDS");
+	const FString PackageName = GetTestMountpoint() / "PlainPropsTestUDS";
 	UPackage* Package = CreatePackage(*PackageName);
 
 	UUserDefinedStruct* UDS = NewObject<UUserDefinedStruct>(Package, TEXT("PlainPropsTestUDS"), RF_Public | RF_Standalone);
@@ -105,7 +113,7 @@ static UUserDefinedStruct* CreateUserDefinedStruct()
 
 static UBlueprint* CreateUDSTestClass(UUserDefinedStruct* UDS)
 {
-	const FString PackageName = TEXT("/Test/PlainPropsUDSTestClass");
+	const FString PackageName = GetTestMountpoint() / "PlainPropsUDSTestClass";
 	UPackage* Package = CreatePackage(*PackageName);
 
 	UBlueprintGeneratedClass* BPGC = NewObject<UBlueprintGeneratedClass>(Package, FName("PlainPropsUDSTestClass_C"), RF_Public | RF_Standalone);
@@ -206,6 +214,8 @@ static UBlueprint* CreateUDSTestClass(UUserDefinedStruct* UDS)
 
 TArray<UObject*> CreateTestAssets()
 {
+	FPackageName::RegisterMountPoint(GetTestMountpoint(), FPaths::ProjectContentDir() / GetTestMountpoint());
+
 	TArray<UObject*> Assets;
 
 	UPlainPropsTestEmptyDataAsset* EmptyAsset = CreateTestAsset<UPlainPropsTestEmptyDataAsset>(TEXT("PlainPropsTestEmptyDataAsset"));
@@ -326,7 +336,7 @@ TArray<UObject*> CreateTestAssets()
 
 		auto CreateBPGCInstance = [&](const FString& AssetName) -> UObject*
 		{
-			UPackage* Package = CreatePackage(*(TEXT("/Test/") + AssetName));
+			UPackage* Package = CreatePackage(*(GetTestMountpoint() / AssetName));
 			UObject* Instance = NewObject<UObject>(Package, BPGC, *AssetName, RF_Public | RF_Standalone);
 			FAssetRegistryModule::AssetCreated(Instance);
 			Package->ClearPackageFlags(PKG_NewlyCreated);
