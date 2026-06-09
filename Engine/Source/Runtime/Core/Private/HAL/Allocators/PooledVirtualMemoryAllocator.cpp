@@ -2,6 +2,7 @@
 
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
 #include "Async/UniqueLock.h"
+#include "Containers/Array.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -302,25 +303,47 @@ uint64 FPooledVirtualMemoryAllocator::GetCachedFreeTotal() const
 
 void FPooledVirtualMemoryAllocator::DumpAllocatorStats(FOutputDevice& Ar)
 {
+	// IMPORTANT: do not call Ar.Logf() (or otherwise allocate) while holding this allocator's locks.
+	// Logging is not allocation-free, so snapshot the stats under each lock and only log after releasing it.
+	struct FPoolStat { double AllocatableKB; double OverheadKB; };
+
+	// Inline storage keeps typical pool counts on the stack; any overflow growth is a small
+	// allocation (not the MallocExternalLarge path), so won't deadlock on the ClassesLocks
+	TArray<FPoolStat, TInlineAllocator<256>> PoolStats;
+
 	for (int32 IdxSizeClass = 0; IdxSizeClass < Limits::NumAllocationSizeClasses; ++IdxSizeClass)
 	{
-		UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
-		SIZE_T AllocationSizeForClass = CalculateAllocationSizeFromClass(IdxSizeClass);
+		const SIZE_T AllocationSizeForClass = CalculateAllocationSizeFromClass(IdxSizeClass);
+
+		PoolStats.Reset();
+
+		{
+			UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
+			for (FPoolDescriptorBase* BaseDesc = ClassesListHeads[IdxSizeClass]; BaseDesc; BaseDesc = BaseDesc->Next)
+			{
+				FPoolDescriptor& Desc = static_cast<FPoolDescriptor&>(*BaseDesc);
+				PoolStats.Add({ (double)Desc.Pool->GetAllocatableMemorySize() / 1024.0,
+				                (double)Desc.Pool->GetOverheadSize() / 1024.0 });
+			}
+		}
+
 		Ar.Logf(TEXT("PooledVirtualMemoryAllocator Index: %d, SizeClass: %.2fKB"),
 			IdxSizeClass,
 			(double)AllocationSizeForClass / 1024.0);
-		for(FPoolDescriptorBase* BaseDesc = ClassesListHeads[IdxSizeClass]; BaseDesc; BaseDesc = BaseDesc->Next)
+		for (const FPoolStat& Stat : PoolStats)
 		{
-			FPoolDescriptor& Desc = static_cast<FPoolDescriptor&>(*BaseDesc);
-
 			Ar.Logf(TEXT("Pool[%3d]: %10.2fKB allocatable, %10.2fKB overhead"),
 				IdxSizeClass,
-				(double)Desc.Pool->GetAllocatableMemorySize() / 1024.0,
-				(double)Desc.Pool->GetOverheadSize() / 1024.0);
+				Stat.AllocatableKB,
+				Stat.OverheadKB);
 		}
 	}
 
-	UE::TUniqueLock Lock(OsAllocatorCacheLock);
-	OsAllocatorCache.DumpAllocatorStats(Ar);
+	uint64 CachedFreeTotal;
+	{
+		UE::TUniqueLock Lock(OsAllocatorCacheLock);
+		CachedFreeTotal = OsAllocatorCache.GetCachedFreeTotal();
+	}
+	Ar.Logf(TEXT("CachedOSPageAllocator = %fkb"), (double)CachedFreeTotal / 1024.0);
 }
 #endif
