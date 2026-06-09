@@ -1833,12 +1833,12 @@ static void FillPrimitiveAccelerationStructureDesc(FMetalDevice& Device, MTL::Pr
 				{
 					IndexBufferRes = Device.DummyIndexBuffer;
 				}
-				
-				GeometryDescriptor->setIndexType(IndexBuffer->GetIndexType());
-				GeometryDescriptor->setIndexBuffer(IndexBufferRes ? IndexBufferRes->GetMTLBuffer() : nullptr);
-				
+
 				const uint32 IndexStride = Initializer.GetIndexBufferStride();
-				uint32 IndexBufferOffset = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
+				const uint32 IndexBufferOffset = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
+
+				GeometryDescriptor->setIndexType(IndexStride == 2 ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32);
+				GeometryDescriptor->setIndexBuffer(IndexBufferRes ? IndexBufferRes->GetMTLBuffer() : nullptr);
 				GeometryDescriptor->setIndexBufferOffset(IndexBufferRes ? IndexBufferRes->GetOffset() + IndexBufferOffset : 0);
 			}
 			
