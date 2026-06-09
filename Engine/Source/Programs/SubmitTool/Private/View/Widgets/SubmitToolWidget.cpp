@@ -649,7 +649,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 						return false;
 					}
 
-					return ModelInterface->IsCLValid();
+					return ModelInterface->IsCLValidForIntegration();
 				})
 			[
 				SNew(STextBlock)
@@ -682,14 +682,16 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 							return true;
 						}
 					
+						// Allowlisted submitters on a locked-down stream still submit directly, so they must wait for optional validators (IsCLValid is strict).
 						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted))
 						{
 							return ModelInterface->IsCLValid();
 						}
 
+						// Non-allowlisted on a locked-down stream: this button opens an integration request, which may proceed without waiting on in-flight optional validators.
 						if(ModelInterface->IsIntegrationRequired())
 						{
-							return ModelInterface->IsCLValid() || (ModelInterface->GetFilesInCL().IsEmpty() && ModelInterface->HasShelvedFiles() && ModelInterface->HasSubmitToolTag());
+							return ModelInterface->IsCLValidForIntegration() || (ModelInterface->GetFilesInCL().IsEmpty() && ModelInterface->HasShelvedFiles() && ModelInterface->HasSubmitToolTag());
 						}
 
 						return false;

@@ -491,7 +491,7 @@ void FModelInterface::EvaluateFailedValidatorsTag()
 
 void FModelInterface::ReevaluateSubmitToolTag()
 {
-	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()));
+	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful());
 }
 
 void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
@@ -845,7 +845,7 @@ void FModelInterface::RequestIntegration()
 	{
 		EvaluateFailedValidatorsTag();
 		EvaluateDisabledValidatorsTag();
-		UpdateSubmitToolTag(IsCLValid());
+		UpdateSubmitToolTag(true);
 		IntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
 			{
 				if (bSuccess)

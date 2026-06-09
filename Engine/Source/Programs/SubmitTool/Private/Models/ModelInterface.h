@@ -121,7 +121,9 @@ public:
 	void ValidateByArea(const ETaskArea InValidateArea) const;
 	void ToggleValidator(const FName& ValidatorId);
 	void ValidateCLDescription() const												{ ValidationService->StopTasksByArea(ETaskArea::Changelist); ValidationService->QueueByArea(ETaskArea::Changelist); }
-	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()); }
+	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(); }
+	// Integration requests are allowed to proceed without waiting on still-running optional validators (e.g. preflight). Submit must NOT use this - use IsCLValid().
+	bool IsCLValidForIntegration() const											{ return ValidationService->GetIsRunSuccessful(false); }
 	bool CanLaunchPreflight() const;
 	void EvaluateDisabledValidatorsTag();
 	void EvaluateFailedValidatorsTag();
