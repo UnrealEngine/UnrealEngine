@@ -194,12 +194,6 @@ public:
 	bool bDefaultToSkeletalMeshPhysicsAsset = true;
 
 private:
-	/** 
-	 * Get the physics asset candidate to be used while respecting the bDefaultToSkeletalMeshPhysicsAsset 
-	 * and the priority to the override physics asset. 
-	 */
-	UE_API UPhysicsAsset* GetPhysicsAssetToBeUsed(const UAnimInstance* InAnimInstance) const;
-
 	FTransform PreviousCompWorldSpaceTM;
 	FTransform CurrentTransform;
 	FTransform PreviousTransform;
@@ -506,6 +500,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bAllowCCD = false;
 
+	/** Enable if you want to ignore the p.RigidBodyWithControlLODThreshold CVAR and force the node to solely use the LOD threshold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (PinHiddenByDefault))
+	bool bUseLocalLODThresholdOnly = false;
+
 private:
 	uint8 bEnabled : 1;
 	uint8 bSimulationStarted : 1;
@@ -607,15 +605,6 @@ protected:
 
 	UE_API void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
-	// Calculate simulation space transform, velocity etc to pass into the solver
-	UE_API void CalculateSimulationSpaceMotion(
-		const float Dt,
-		const FSimSpaceSettings& Settings,
-		FVector& SpaceLinearVel,
-		FVector& SpaceAngularVel,
-		FVector& SpaceLinearAcc,
-		FVector& SpaceAngularAcc);
-
 	// Returns true if constraint transforms in the physics asset should be modified to match the current skeleton.
 	UE_API bool ShouldApplyPhysicsAssetConditioning() const;
 
@@ -630,9 +619,6 @@ protected:
 	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
 	// representing each one of them to the sim.
 	UE_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
-	
-	// Remove all cloth collider objects from the sim.
-	UE_API void RemoveClothColliderObjects();
 
 	// Update the sim-space transforms of all cloth collider objects.
 	UE_API void UpdateClothColliderObjects();
@@ -642,9 +628,6 @@ protected:
 
 	// Flag invalid world objects to be removed from the sim
 	UE_API void ExpireWorldObjects();
-
-	// Remove simulation objects that are flagged as expired
-	UE_API void PurgeExpiredWorldObjects();
 
 	// Update sim-space transforms of world objects
 	UE_API void UpdateWorldObjects(const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds);
@@ -690,36 +673,9 @@ private:
 	TMap<FName, int32> BodyNameToIndexMap;
 	ImmediatePhysics::FActorHandle* WorldSpaceControlActorHandle;
 
-	struct FBodyAnimData
-	{
-		FBodyAnimData()
-			: TransferedBoneAngularVelocity(ForceInit)
-			, TransferedBoneLinearVelocity(ForceInitToZero)
-			, bIsSimulated(false)
-			, bBodyTransformInitialized(false)
-		{}
-
-		FVector TransferedBoneAngularVelocity;
-		FVector TransferedBoneLinearVelocity;
-
-		bool bIsSimulated : 1;
-		bool bBodyTransformInitialized : 1;
-	};
-
-	struct FWorldObject
-	{
-		FWorldObject() : ActorHandle(nullptr), LastSeenTick(0), bExpired(false) {}
-		FWorldObject(
-			ImmediatePhysics::FActorHandle*     InActorHandle, 
-			int32                               InLastSeenTick, 
-			TWeakObjectPtr<UPrimitiveComponent> InComponent)
-			: Component(InComponent), ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick), bExpired(false){}
-
-		TWeakObjectPtr<UPrimitiveComponent> Component;
-		ImmediatePhysics::FActorHandle* ActorHandle;
-		int32 LastSeenTick;
-		bool bExpired;
-	};
+	// Working types shared with FAnimNode_RigidBody (see BoneControllers/RigidBodyNodeShared.h).
+	using FBodyAnimData = UE::Anim::RigidBody::FBodyAnimData;
+	using FWorldObject = UE::Anim::RigidBody::FWorldObject;
 
 	TArray<UE::PhysicsControl::FOutputBoneData> OutputBoneData;
 	// Note that the Bodies and Joints arrays will be the same size - i.e. there will be a
@@ -752,25 +708,11 @@ private:
 
 	FPerSolverFieldSystem PerSolverField;
 
-	// Information required to identify and update a kinematic object representing a cloth collision source in the sim.
-	struct FClothCollider
-	{
-		FClothCollider(
-			ImmediatePhysics::FActorHandle* const InActorHandle, 
-			const USkeletalMeshComponent* const   InSkeletalMeshComponent, 
-			const uint32                          InBoneIndex)
-			: ActorHandle(InActorHandle)
-			, SkeletalMeshComponent(InSkeletalMeshComponent)
-			, BoneIndex(InBoneIndex)
-		{}
-
-		ImmediatePhysics::FActorHandle* ActorHandle; // Identifies the physics actor in the sim.
-		TWeakObjectPtr<const USkeletalMeshComponent> SkeletalMeshComponent; // Parent skeleton.
-		uint32 BoneIndex; // Bone within parent skeleton that drives physics actors transform.
-	};
+	// Working type shared with FAnimNode_RigidBody (see BoneControllers/RigidBodyNodeShared.h).
+	using FClothCollider = UE::Anim::RigidBody::FClothCollider;
 
 	// List of cloth colliders in the sim that represent objects collected from other parts of this character.
-	TArray<FClothCollider> ClothColliders; 
+	TArray<FClothCollider> ClothColliders;
 	
 	// List of actors in the sim that represent objects collected from the world. Note that the key
 	// should never be dereferenced, as it is not a smart pointer, and might have been deleted.
@@ -808,8 +750,7 @@ private:
 
 	// Used by the world-space to simulation-space motion transfer system in Component- or Bone-Space sims
 	FTransform SimulationSpaceTransform;
-	FTransform PreviousSimulationSpaceTransform;
-	FTransform PreviousPreviousSimulationSpaceTransform;
+	UE::Anim::RigidBody::FSimSpaceMotionState SimSpaceMotionState;
 };
 
 #if WITH_EDITORONLY_DATA

@@ -8,6 +8,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsProxy/PerSolverFieldSystem.h"
 #include "Tasks/Task.h"
+#include "BoneControllers/RigidBodyNodeShared.h"
 #include "AnimNode_RigidBody.generated.h"
 
 struct FBodyInstance;
@@ -206,9 +207,6 @@ public:
 	bool bUseDefaultAsSimulated = false;
 
 private:
-	/** Get the physics asset candidate to be used while respecting the bDefaultToSkeletalMeshPhysicsAsset and the priority to the override physics asset. */
-	UPhysicsAsset* GetPhysicsAssetToBeUsed(const UAnimInstance* InAnimInstance) const;
-
 	FTransform PreviousCompWorldSpaceTM;
 	FTransform CurrentTransform;
 	FTransform PreviousTransform;
@@ -381,28 +379,9 @@ private:
 
 	ANIMGRAPHRUNTIME_API void InitializeNewBodyTransformsDuringSimulation(FComponentSpacePoseContext& Output, const FTransform& ComponentTransform, const FTransform& BaseBoneTM);
 
-	ANIMGRAPHRUNTIME_API void InitSimulationSpace(
-		const FTransform& ComponentToWorld,
-		const FTransform& BoneToComponent);
-
-	// Calculate simulation space transform, velocity etc to pass into the solver
-	ANIMGRAPHRUNTIME_API void CalculateSimulationSpaceMotion(
-		ESimulationSpace Space,
-		const FTransform& SpaceTransform,
-		const FTransform& ComponentToWorld,
-		const float Dt,
-		const FSimSpaceSettings& Settings,
-		FVector& SpaceLinearVel,
-		FVector& SpaceAngularVel,
-		FVector& SpaceLinearAcc,
-		FVector& SpaceAngularAcc);
-
 	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
 	// representing each one of them to the sim.
 	ANIMGRAPHRUNTIME_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
-	
-	// Remove all cloth collider objects from the sim.
-	ANIMGRAPHRUNTIME_API void RemoveClothColliderObjects();
 
 	// Update the sim-space transforms of all cloth collider objects.
 	ANIMGRAPHRUNTIME_API void UpdateClothColliderObjects(const FTransform& SpaceTransform);
@@ -412,9 +391,6 @@ private:
 
 	// Flag invalid world objects to be removed from the sim
 	ANIMGRAPHRUNTIME_API void ExpireWorldObjects();
-
-	// Remove simulation objects that are flagged as expired
-	ANIMGRAPHRUNTIME_API void PurgeExpiredWorldObjects();
 
 	// Update sim-space transforms of world objects
 	ANIMGRAPHRUNTIME_API void UpdateWorldObjects(const FTransform& SpaceTransform);
@@ -452,66 +428,11 @@ private:
 	friend class FRigidBodyNodeSimulationTask;
 	UE::Tasks::FTask SimulationTask;
 
-	struct FOutputBoneData
-	{
-		FOutputBoneData()
-			: CompactPoseBoneIndex(INDEX_NONE)
-		{}
-
-		TArray<FCompactPoseBoneIndex> BoneIndicesToParentBody;
-		FCompactPoseBoneIndex CompactPoseBoneIndex;
-		int32 BodyIndex;
-		int32 ParentBodyIndex;
-	};
-
-	struct FBodyAnimData
-	{
-		FBodyAnimData()
-			: TransferedBoneAngularVelocity(ForceInit)
-			, TransferedBoneLinearVelocity(ForceInitToZero)
-			, LinearXMotion(ELinearConstraintMotion::LCM_Locked)
-			, LinearYMotion(ELinearConstraintMotion::LCM_Locked)
-			, LinearZMotion(ELinearConstraintMotion::LCM_Locked)
-			, LinearLimit(0.0f)
-			, RefPoseLength (0.f)
-			, bIsSimulated(false)
-			, bBodyTransformInitialized(false)
-		{}
-
-		FQuat TransferedBoneAngularVelocity;
-		FVector TransferedBoneLinearVelocity;
-
-		ELinearConstraintMotion LinearXMotion;
-		ELinearConstraintMotion LinearYMotion;
-		ELinearConstraintMotion LinearZMotion;
-		float LinearLimit;
-		// we don't use linear limit but use default length to limit the bodies
-		// linear limits are defined per constraint - it can be any two joints that can limit
-		// this is just default length of the local space from parent, and we use that info to limit
-		// the translation
-		float RefPoseLength;
-
-		bool bIsSimulated : 1;
-		bool bBodyTransformInitialized : 1;
-	};
-
-	struct FWorldObject
-	{
-		FWorldObject() : ActorHandle(nullptr), LastSeenTick(0), bExpired(false), bNew(true) {}
-		FWorldObject(
-			ImmediatePhysics::FActorHandle*     InActorHandle, 
-			int32                               InLastSeenTick,
-			TWeakObjectPtr<UPrimitiveComponent> InComponent) 
-			: Component(InComponent), ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick)
-			, bExpired(false), bNew(true) {
-		}
-
-		TWeakObjectPtr<UPrimitiveComponent> Component;
-		ImmediatePhysics::FActorHandle* ActorHandle;
-		int32 LastSeenTick;
-		uint8 bExpired : 1;
-		uint8 bNew : 1;
-	};
+	// Working types shared with FAnimNode_RigidBodyWithControl (see BoneControllers/RigidBodyNodeShared.h).
+	using FOutputBoneData = UE::Anim::RigidBody::FOutputBoneData;
+	using FBodyAnimData = UE::Anim::RigidBody::FBodyAnimData;
+	using FWorldObject = UE::Anim::RigidBody::FWorldObject;
+	using FClothCollider = UE::Anim::RigidBody::FClothCollider;
 
 	TArray<FOutputBoneData> OutputBoneData;
 	TArray<ImmediatePhysics::FActorHandle*> Bodies;
@@ -523,22 +444,8 @@ private:
 
 	FPerSolverFieldSystem PerSolverField;
 
-	// Information required to identify and update a kinematic object representing a cloth collision source in the sim.
-	struct FClothCollider
-	{
-		FClothCollider(ImmediatePhysics::FActorHandle* const InActorHandle, const USkeletalMeshComponent* const InSkeletalMeshComponent, const uint32 InBoneIndex)
-			: ActorHandle(InActorHandle)
-			, SkeletalMeshComponent(InSkeletalMeshComponent)
-			, BoneIndex(InBoneIndex)
-		{}
-
-		ImmediatePhysics::FActorHandle* ActorHandle; // Identifies the physics actor in the sim.
-		const USkeletalMeshComponent* SkeletalMeshComponent; // Parent skeleton.
-		uint32 BoneIndex; // Bone within parent skeleton that drives physics actors transform.
-	};
-
 	// List of actors in the sim that represent objects collected from other parts of this character.
-	TArray<FClothCollider> ClothColliders; 
+	TArray<FClothCollider> ClothColliders;
 	
 	// List of actors in the sim that represent objects collected from the world. Note that the key
 	// should never be dereferenced, as it is not a smart pointer, and might have been deleted.
@@ -575,9 +482,7 @@ private:
 	FVector PreviousComponentLinearVelocity;
 
 	// Used by the world-space to simulation-space motion transfer system in Component- or Bone-Space sims
-	FTransform PreviousSimulationSpaceTransform;
-	FTransform PreviousPreviousSimulationSpaceTransform;
-	float PreviousDt;
+	UE::Anim::RigidBody::FSimSpaceMotionState SimSpaceMotionState;
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FName OwningAssetPackageName;

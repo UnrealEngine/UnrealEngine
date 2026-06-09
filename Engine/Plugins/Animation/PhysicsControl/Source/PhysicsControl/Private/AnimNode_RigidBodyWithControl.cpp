@@ -194,8 +194,6 @@ FAnimNode_RigidBodyWithControl::FAnimNode_RigidBodyWithControl()
 	, CapturedFrozenPose()
 	, CapturedFrozenCurves()
 	, PreviousComponentLinearVelocity(0.0f)
-	, PreviousSimulationSpaceTransform()
-	, PreviousPreviousSimulationSpaceTransform()
 {
 }
 
@@ -338,75 +336,8 @@ void FAnimNode_RigidBodyWithControl::InitSimulationSpace(
 	const FTransform& BoneToComponent)
 {
 	SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, ComponentToWorld, BoneToComponent);
-	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
-	PreviousPreviousSimulationSpaceTransform = SimulationSpaceTransform;
-}
-
-void FAnimNode_RigidBodyWithControl::CalculateSimulationSpaceMotion(
-	const float              Dt,
-	const FSimSpaceSettings& Settings,
-	FVector&                 SpaceLinearVel, 
-	FVector&                 SpaceAngularVel, 
-	FVector&                 SpaceLinearAcc, 
-	FVector&                 SpaceAngularAcc)
-{
-	SpaceLinearVel = FVector::ZeroVector;
-	SpaceAngularVel = FVector::ZeroVector;
-	SpaceLinearAcc = FVector::ZeroVector;
-	SpaceAngularAcc = FVector::ZeroVector;
-
-	// If the system is disabled, nothing else to do
-	if ((Settings.WorldAlpha == 0.0f) || (Dt < UE_SMALL_NUMBER))
-	{
-		return;
-	}
-
-	// If the simulation is in world space, the simulation space is stationary
-	if (SimulationSpace == ESimulationSpace::WorldSpace)
-	{
-		SpaceLinearVel = Settings.ExternalLinearVelocity;
-		SpaceAngularVel = Settings.ExternalAngularVelocity;
-		return;
-	}
-
-	// World-space component linear velocity and acceleration
-	FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(
-		PreviousPreviousSimulationSpaceTransform.GetTranslation(), PreviousSimulationSpaceTransform.GetTranslation(), Dt);
-	SpaceLinearVel = Chaos::FVec3::CalculateVelocity(
-		PreviousSimulationSpaceTransform.GetTranslation(), SimulationSpaceTransform.GetTranslation(), Dt);
-	SpaceLinearAcc = (SpaceLinearVel - PrevSpaceLinearVel) / Dt;
-
-	// World-space component angular velocity and acceleration
-	FVector PrevSpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(
-		PreviousPreviousSimulationSpaceTransform.GetRotation(), PreviousSimulationSpaceTransform.GetRotation(), Dt);
-	SpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(
-		PreviousSimulationSpaceTransform.GetRotation(), SimulationSpaceTransform.GetRotation(), Dt);
-	SpaceAngularAcc = (SpaceAngularVel - PrevSpaceAngularVel) / Dt;
-
-	// Apply Z scale
-	SpaceLinearVel.Z *= Settings.VelocityScaleZ;
-	SpaceLinearAcc.Z *= Settings.VelocityScaleZ;
-	
-	// Clamped world-space motion of the simulation space
-	SpaceLinearVel = SpaceLinearVel.GetClampedToMaxSize(Settings.MaxLinearVelocity) + Settings.ExternalLinearVelocity;
-	SpaceAngularVel = SpaceAngularVel.GetClampedToMaxSize(Settings.MaxAngularVelocity) + Settings.ExternalAngularVelocity;
-	SpaceLinearAcc = SpaceLinearAcc.GetClampedToMaxSize(Settings.MaxLinearAcceleration);
-	SpaceAngularAcc = SpaceAngularAcc.GetClampedToMaxSize(Settings.MaxAngularAcceleration);
-
-	// Transform world-space motion into simulation space
-	SpaceLinearVel = SimulationSpaceTransform.InverseTransformVector(SpaceLinearVel);
-	SpaceAngularVel = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularVel);
-	SpaceLinearAcc = SimulationSpaceTransform.InverseTransformVector(SpaceLinearAcc);
-	SpaceAngularAcc = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularAcc);
-
-	// Apply WorldAlpha to simulation space motion (usually to reduce it)
-	SpaceLinearVel *= Settings.WorldAlpha;
-	SpaceLinearAcc *= Settings.WorldAlpha;
-	SpaceAngularVel *= Settings.WorldAlpha;
-	SpaceAngularAcc *= Settings.WorldAlpha;
-
-	PreviousPreviousSimulationSpaceTransform = PreviousSimulationSpaceTransform;
-	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
+	UE::Anim::RigidBody::InitSimulationSpace(
+		SimSpaceMotionState, SimulationSpace, ComponentToWorld, BoneToComponent);
 }
 
 
@@ -587,21 +518,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 							const FTransform PrevSSTM = ConvertCSTransformToSimSpace(SimulationSpace, PrevCSTM, CompWorldSpaceTM, BaseBoneTM);
 							const FTransform NextSSTM = ConvertCSTransformToSimSpace(SimulationSpace, NextCSTM, CompWorldSpaceTM, BaseBoneTM);
 
-							if(DeltaSeconds > 0.0f)
-							{
-								// Linear Velocity
-								BodyData.TransferedBoneLinearVelocity = ((NextSSTM.GetLocation() - PrevSSTM.GetLocation()) / DeltaSeconds);
-								
-								// Angular Velocity
-								const FQuat DeltaRotation = (NextSSTM.GetRotation().Inverse() * PrevSSTM.GetRotation()).GetShortestArcWith(FQuat::Identity);
-								BodyData.TransferedBoneAngularVelocity = DeltaRotation.ToRotationVector() / DeltaSeconds;
-							}
-							else
-							{
-								BodyData.TransferedBoneLinearVelocity = FVector::ZeroVector;
-								BodyData.TransferedBoneAngularVelocity = FVector::ZeroVector;
-							}
-
+							UE::Anim::RigidBody::FillBodyVelocityFromPose(BodyData, PrevSSTM, NextSSTM, DeltaSeconds);
 						}
 					}
 				}
@@ -799,7 +716,10 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 			FVector SimulationSpaceAngularVelocity;
 			FVector SimulationSpaceLinearAcceleration;
 			FVector SimulationSpaceAngularAcceleration;
-			CalculateSimulationSpaceMotion(
+			UE::Anim::RigidBody::CalculateSimulationSpaceMotion(
+				SimSpaceMotionState,
+				SimulationSpace,
+				SimulationSpaceTransform,
 				DeltaSeconds,
 				*SimSpaceSettingsToUse,
 				SimulationSpaceLinearVelocity,
@@ -885,74 +805,6 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 	}
 }
 
-void ComputeBodyInsertionOrderWithControl(TArray<FBoneIndexType>& InsertionOrder, const USkeletalMeshComponent& SKC)
-{
-	//We want to ensure simulated bodies are sorted by LOD so that the first simulated bodies are at the highest LOD.
-	//Since LOD2 is a subset of LOD1 which is a subset of LOD0 we can change the number of simulated bodies without any reordering
-	//For this to work we must first insert all simulated bodies in the right order. We then insert all the kinematic bodies in the right order
-
-	InsertionOrder.Reset();
-
-	if (SKC.GetSkeletalMeshAsset() == nullptr)
-	{
-		return;
-	}
-
-	const int32 NumLODs = SKC.GetNumLODs();
-	if(NumLODs > 0)
-	{
-		TArray<FBoneIndexType> RequiredBones0;
-		TArray<FBoneIndexType> ComponentSpaceTMs0;
-		SKC.ComputeRequiredBones(RequiredBones0, ComponentSpaceTMs0, 0, /*bIgnorePhysicsAsset=*/ true);
-
-		TArray<bool> InSortedOrder;
-		InSortedOrder.AddZeroed(SKC.GetSkeletalMeshAsset()->GetRefSkeleton().GetNum());
-
-		auto MergeIndices = [&InsertionOrder, &InSortedOrder](const TArray<FBoneIndexType>& RequiredBones) -> void
-		{
-			for (FBoneIndexType BoneIdx : RequiredBones)
-			{
-				if (!InSortedOrder[BoneIdx])
-				{
-					InsertionOrder.Add(BoneIdx);
-				}
-
-				InSortedOrder[BoneIdx] = true;
-			}
-		};
-
-
-		for(int32 LodIdx = NumLODs - 1; LodIdx > 0; --LodIdx)
-		{
-			TArray<FBoneIndexType> RequiredBones;
-			TArray<FBoneIndexType> ComponentSpaceTMs;
-			SKC.ComputeRequiredBones(RequiredBones, ComponentSpaceTMs, LodIdx, /*bIgnorePhysicsAsset=*/ true);
-			MergeIndices(RequiredBones);
-		}
-
-		MergeIndices(RequiredBones0);
-	}
-}
-
-UPhysicsAsset* FAnimNode_RigidBodyWithControl::GetPhysicsAssetToBeUsed(const UAnimInstance* InAnimInstance) const
-{
-	if (IsValid(OverridePhysicsAsset))
-	{
-		return ToRawPtr(OverridePhysicsAsset);
-	}
-
-	if (bDefaultToSkeletalMeshPhysicsAsset && ensure(InAnimInstance))
-	{
-		const USkeletalMeshComponent* SkeletalMeshComp = InAnimInstance->GetSkelMeshComponent();
-		if (SkeletalMeshComp)
-		{
-			return SkeletalMeshComp->GetPhysicsAsset();
-		}
-	}
-
-	return nullptr;
-}
-
 void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInstance)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RigidBodyWithControlInitPhysicsTime);
@@ -979,7 +831,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 	SkeletalMeshAtLastPhysicsInit = SkeletalMeshAsset;
 
 	const FReferenceSkeleton& SkelMeshRefSkel = SkeletalMeshAsset->GetRefSkeleton();
-	PhysicsAssetToUse = GetPhysicsAssetToBeUsed(InAnimInstance);
+	PhysicsAssetToUse = UE::Anim::RigidBody::GetPhysicsAssetToBeUsed(InAnimInstance, ToRawPtr(OverridePhysicsAsset), bDefaultToSkeletalMeshPhysicsAsset);
 
 	ensure(SkeletonAsset == SkeletalMeshAsset->GetSkeleton());
 
@@ -1059,7 +911,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 		TMap<FName, ImmediatePhysics::FJointHandle*> NamesToJointHandles;
 
 		TArray<FBoneIndexType> InsertionOrder;
-		ComputeBodyInsertionOrderWithControl(InsertionOrder, *SkeletalMeshComp);
+		UE::Anim::RigidBody::ComputeBodyInsertionOrder(InsertionOrder, *SkeletalMeshComp);
 
 		// NOTE: NumBonesLOD0 may be less than NumBonesTotal, and it may be middle bones that are
 		// missing from LOD0. In this case, LOD0 bone indices may be >= NumBonesLOD0, but always <
@@ -1452,7 +1304,7 @@ void FAnimNode_RigidBodyWithControl::PreUpdate(const UAnimInstance* InAnimInstan
 	// Re-initialize physics if the physics asset to be used has changed (This can happen when 
 	// using the override physics asset feature) or if the Skeletal Mesh has changed and Physics
 	// Asset Conditioning is required.
-	UPhysicsAsset* PhysicsAssetToBeUsed = GetPhysicsAssetToBeUsed(InAnimInstance);
+	UPhysicsAsset* PhysicsAssetToBeUsed = UE::Anim::RigidBody::GetPhysicsAssetToBeUsed(InAnimInstance, ToRawPtr(OverridePhysicsAsset), bDefaultToSkeletalMeshPhysicsAsset);
 	const USkeletalMesh* const SkeletalMeshAsset = (SKC) ? SKC->GetSkeletalMeshAsset() : nullptr;
 
 	if ((GetPhysicsAsset() != PhysicsAssetToBeUsed) || ((SkeletalMeshAsset != SkeletalMeshAtLastPhysicsInit) && ShouldApplyPhysicsAssetConditioning()))
@@ -1500,7 +1352,7 @@ void FAnimNode_RigidBodyWithControl::PreUpdate(const UAnimInstance* InAnimInstan
 				UpdateWorldGeometry(*World, *SKC);
 
 				// Remove expired objects from the sim
-				PurgeExpiredWorldObjects();
+				UE::Anim::RigidBody::PurgeExpiredWorldObjects(Simulation, ComponentsInSim);
 
 				// Find nearby world objects to add to the sim (gated on UnsafeWorld - see UpdateWorldGeometry)
 				CollectWorldObjects();
@@ -1524,21 +1376,8 @@ void FAnimNode_RigidBodyWithControl::PreUpdate(const UAnimInstance* InAnimInstan
 
 int32 FAnimNode_RigidBodyWithControl::GetLODThreshold() const
 {
-	if(CVarRigidBodyNodeWithControlLODThreshold.GetValueOnAnyThread() != -1)
-	{
-		if(LODThreshold != -1)
-		{
-			return FMath::Min(LODThreshold, CVarRigidBodyNodeWithControlLODThreshold.GetValueOnAnyThread());
-		}
-		else
-		{
-			return CVarRigidBodyNodeWithControlLODThreshold.GetValueOnAnyThread();
-		}
-	}
-	else
-	{
-		return LODThreshold;
-	}
+	return UE::Anim::RigidBody::GetLODThreshold(
+		LODThreshold, CVarRigidBodyNodeWithControlLODThreshold.GetValueOnAnyThread(), bUseLocalLODThresholdOnly);
 }
 
 void FAnimNode_RigidBodyWithControl::UpdateInternal(const FAnimationUpdateContext& Context)
@@ -1608,16 +1447,6 @@ void FAnimNode_RigidBodyWithControl::CollectClothColliderObjects(const USkeletal
 			}
 		}
 	}
-}
-
-void FAnimNode_RigidBodyWithControl::RemoveClothColliderObjects()
-{
-	for (const FClothCollider& ClothCollider : ClothColliders)
-	{
-		Simulation->DestroyActor(ClothCollider.ActorHandle);
-	}
-	
-	ClothColliders.Reset();
 }
 
 void FAnimNode_RigidBodyWithControl::UpdateClothColliderObjects()
@@ -1732,46 +1561,14 @@ void FAnimNode_RigidBodyWithControl::CollectWorldObjects()
 // Flag invalid objects for purging
 void FAnimNode_RigidBodyWithControl::ExpireWorldObjects()
 {
-	// Invalidate deleted and expired world objects
-	TArray<const UPrimitiveComponent*> PrunedEntries;
-	for (auto& WorldEntry : ComponentsInSim)
-	{
-		FWorldObject& WorldObject = WorldEntry.Value;
-		const UPrimitiveComponent* WorldComp = WorldObject.Component.Get();
-
-		// Do we need to expire this object?
-		const int32 ExpireTickCount = RBANWithControl_WorldObjectExpiry;
-		if (((ComponentsInSimTick - WorldObject.LastSeenTick) > ExpireTickCount)	// Haven't seen this object for a while
-			|| !IsComponentDesiredInSim(this, WorldComp) )
+	UE::Anim::RigidBody::ExpireWorldObjects(
+		ComponentsInSim, ComponentsInSimTick, RBANWithControl_WorldObjectExpiry,
+		[this](const UPrimitiveComponent* WorldComp) -> bool
 		{
-			WorldObject.bExpired = true;
-		}
-	}
+			return IsComponentDesiredInSim(this, WorldComp);
+		});
 }
 
-void FAnimNode_RigidBodyWithControl::PurgeExpiredWorldObjects()
-{
-	// Destroy expired simulated objects
-	TArray<const UPrimitiveComponent*> PurgedEntries;
-	for (auto& WorldEntry : ComponentsInSim)
-	{
-		FWorldObject& WorldObject = WorldEntry.Value;
-
-		if (WorldObject.bExpired)
-		{
-			Simulation->DestroyActor(WorldObject.ActorHandle);
-			WorldObject.ActorHandle = nullptr;
-
-			PurgedEntries.Add(WorldEntry.Key);
-		}
-	}
-
-	// Remove purged map entries
-	for (const UPrimitiveComponent* PurgedEntry : PurgedEntries)
-	{
-		ComponentsInSim.Remove(PurgedEntry);
-	}
-}
 
 // Update the transforms of the world objects we added to the sim. This could be because we're a
 // component-based simulation and need to update stationary objects into our space, or simply
@@ -2002,15 +1799,7 @@ void FAnimNode_RigidBodyWithControl::InitializeBoneReferences(const FBoneContain
 
 void FAnimNode_RigidBodyWithControl::AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName)
 {
-	// Find the body. This is currently only used in the editor and will need optimizing if used in game
-	for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
-	{
-		ImmediatePhysics::FActorHandle* Body = Bodies[BodyIndex];
-		if (Body->GetName() == BoneName)
-		{
-			Body->AddImpulseAtLocation(Impulse, Location);
-		}
-	}
+	UE::Anim::RigidBody::AddImpulseAtLocation(Bodies, Impulse, Location, BoneName);
 }
 
 void FAnimNode_RigidBodyWithControl::OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance)

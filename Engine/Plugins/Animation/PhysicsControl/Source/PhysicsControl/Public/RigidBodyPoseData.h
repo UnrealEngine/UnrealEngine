@@ -14,21 +14,7 @@ namespace UE
 namespace PhysicsControl
 {
 
-//======================================================================================================================
-struct FOutputBoneData
-{
-	FOutputBoneData()
-		: CompactPoseBoneIndex(INDEX_NONE), CompactPoseParentBoneIndex(INDEX_NONE)
-		, BodyIndex(0), ParentBodyIndex(0)
-	{}
-
-	TArray<FCompactPoseBoneIndex> BoneIndicesToParentBody;
-	FCompactPoseBoneIndex CompactPoseBoneIndex;
-	FCompactPoseBoneIndex CompactPoseParentBoneIndex;
-	int32 BodyIndex; // Index into Bodies - will be the same index as into the joints
-	int32 ParentBodyIndex;
-};
-
+using FOutputBoneData = UE::Anim::RigidBody::FOutputBoneData;
 
 //======================================================================================================================
 // Caches the pose for RigidBodyWithControl

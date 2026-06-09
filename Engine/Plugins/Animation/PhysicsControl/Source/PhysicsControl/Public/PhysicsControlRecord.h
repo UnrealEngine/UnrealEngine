@@ -18,8 +18,8 @@ struct FPhysicsControlRecord
 	FPhysicsControlRecord(
 		const FPhysicsControl&       InControl,
 		const FPhysicsControlTarget& InControlTarget,
-		UPrimitiveComponent*              InParentComponent,
-		UPrimitiveComponent*              InChildComponent)
+		UPrimitiveComponent*         InParentComponent,
+		UPrimitiveComponent*         InChildComponent)
 		: PhysicsControl(InControl)
 		, ControlTarget(InControlTarget)
 		, ParentComponent(InParentComponent)
@@ -97,8 +97,8 @@ struct FPhysicsBodyModifierRecord
 {
 	FPhysicsBodyModifierRecord(
 		TWeakObjectPtr<UPrimitiveComponent>  InComponent, 
-		const FName&                    InBoneName, 
-		FPhysicsControlModifierData     InBodyModifierData)
+		const FName&                         InBoneName, 
+		const FPhysicsControlModifierData    InBodyModifierData)
 		: Component(InComponent)
 		, BodyModifier(InBoneName, InBodyModifierData)
 		, bResetToCachedTarget(false)
