@@ -1289,6 +1289,18 @@ bool FMaterial::MaterialUsesAnisotropy_RenderThread() const
 	return RenderingThreadShaderMap ? (RenderingThreadShaderMap->UsesAnisotropy() || EnumHasAnyFlags(RenderingThreadShaderMap->GetSubstrateMaterialBsdfFeatures(), ESubstrateBsdfFeature::Anisotropy)) : false;
 }
 
+bool FMaterial::MaterialUsesVertexInterpolator_GameThread() const
+{
+	return GameThreadShaderMap ? GameThreadShaderMap->UsesVertexInterpolator() : false;
+}
+
+bool FMaterial::MaterialUsesVertexInterpolator_RenderThread() const
+{
+	check(IsInParallelRenderingThread());
+	return RenderingThreadShaderMap ? RenderingThreadShaderMap->UsesVertexInterpolator() : false;
+}
+
+
 bool FMaterial::MaterialIsLightFunctionAtlasCompatible_GameThread() const
 {
 	return GameThreadShaderMap ? GameThreadShaderMap->IsLightFunctionAtlasCompatible() : false;
