@@ -12,3 +12,4 @@ enum class EResidence : uint8
 };
 
 CORE_API const TCHAR* EnumToString(EResidence InResidence);
+CORE_API bool EnumFromString(const TCHAR* InText, EResidence& OutEnum);

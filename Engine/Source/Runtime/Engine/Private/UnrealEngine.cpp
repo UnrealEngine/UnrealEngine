@@ -8998,6 +8998,16 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 				ServerId = FRemoteServerId::FromString(ServerIdText);
 			}
 		}
+		EResidence Residence = EResidence::Local;
+		bool bFilterByResidence = false;
+		{
+			FString ResidenceText;
+			if (FParse::Value(Cmd, TEXT("RESIDENCE="), ResidenceText))
+			{
+				bFilterByResidence = EnumFromString(*ResidenceText, Residence);
+				UE_CLOGF(!bFilterByResidence, LogEngine, Warning, "Unable to parse residence \'%ls\'", *ResidenceText);
+			}
+		}
 #endif
 
 		ParseObject<UPackage>(Cmd, TEXT("PACKAGE="), InsidePackage, nullptr);
@@ -9046,7 +9056,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		{
 			const bool bTrackDetailedObjectInfo = bAll || (CheckType != NULL && CheckType != UObject::StaticClass()) || CheckOuter != nullptr || InsideObject != nullptr || InsidePackage != nullptr || InsideClass != nullptr || !ObjectName.IsEmpty() 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				|| ServerId.IsValid()
+				|| ServerId.IsValid() || bFilterByResidence
 #endif
 				;
 			const bool bOnlyListGCObjects = FParse::Param(Cmd, TEXT("GCONLY"));
@@ -9173,6 +9183,13 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 				{
 					FRemoteObjectId ObjectId(*It);
 					if (ObjectId.GetServerId() != ServerId)
+					{
+						continue;
+					}
+				}
+				if (bFilterByResidence)
+				{
+					if (UE::RemoteObject::Handle::GetResidence(*It) != Residence)
 					{
 						continue;
 					}
