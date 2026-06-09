@@ -1368,6 +1368,9 @@ UEdGraphNode_Comment* UBlueprintGraphEditor::AddCommentNode(const FString& Comme
 	CommentNode->NodeWidth = static_cast<int32>(Size.X);
 	CommentNode->NodeHeight = static_cast<int32>(Size.Y);
 
+	// UEdGraphNode_Comment::PostPlacedNewNode only syncs display properties and does not
+	// assign a NodeGuid, so set one here or the node fails graph validation.
+	CommentNode->CreateNewGuid();
 	CommentNode->PostPlacedNewNode();
 	CommentNode->AllocateDefaultPins();
 
@@ -1444,6 +1447,11 @@ void UBlueprintGraphEditor::RemoveCommentNode(UEdGraphNode_Comment* CommentNode)
 	Graph->Modify();
 	Graph->RemoveNode(CommentNode);
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+}
+
+FGuid UBlueprintGraphEditor::GetNodeGuid(const UEdGraphNode* Node)
+{
+	return Node ? Node->NodeGuid : FGuid();
 }
 
 bool UBlueprintGraphEditor::AddNodePin(UEdGraphNode* Node)

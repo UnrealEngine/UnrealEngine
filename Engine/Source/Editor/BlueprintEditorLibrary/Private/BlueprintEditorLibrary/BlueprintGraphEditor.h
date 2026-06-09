@@ -428,6 +428,12 @@ public:
 	void RemoveCommentNode(UEdGraphNode_Comment* CommentNode);
 
 	/**
+	 * Returns a node's NodeGuid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static FGuid GetNodeGuid(const UEdGraphNode* Node);
+
+	/**
 	 * Adds a pin to a node that supports dynamic pin addition, such as a Switch node,
 	 * Sequence node, commutative binary operator (Add, Multiply), or Make Array node.
 	 * Returns true on success, false if the node type does not support adding pins.
