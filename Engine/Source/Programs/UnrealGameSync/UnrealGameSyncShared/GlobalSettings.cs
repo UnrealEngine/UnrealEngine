@@ -63,6 +63,7 @@ namespace UnrealGameSync
 		public bool AlwaysClobberFiles { get; set; } = false;
 		public bool AlwaysDeleteFiles { get; set; } = false;
 		public bool PreferSlnx { get; set; } = false;
+		public bool PreferSlnf { get; set; } = false;
 	}
 
 	public class GlobalSettingsFile

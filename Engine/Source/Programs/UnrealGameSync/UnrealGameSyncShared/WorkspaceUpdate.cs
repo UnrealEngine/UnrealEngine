@@ -48,6 +48,7 @@ namespace UnrealGameSync
 		SyncLocalProjects = 0x100000,
 		SyncBaseContent = 0x200000,
 		PreferSlnx = 0x400000,
+		PreferSlnf = 0x800000,
 	}
 
 	public enum WorkspaceUpdateResult
@@ -191,6 +192,10 @@ namespace UnrealGameSync
 			if (globalSettings.PreferSlnx)
 			{
 				options |= WorkspaceUpdateOptions.PreferSlnx;
+			}
+			if (globalSettings.PreferSlnf)
+			{
+				options |= WorkspaceUpdateOptions.PreferSlnf;
 			}
 			return options;
 		}
