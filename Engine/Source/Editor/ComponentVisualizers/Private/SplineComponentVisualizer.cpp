@@ -693,7 +693,14 @@ FSplineComponentVisualizer::~FSplineComponentVisualizer()
 	FCoreUObjectDelegates::OnObjectTransacted.Remove(OnObjectTransactedHandle);
 	OnObjectTransactedHandle.Reset();
 
-	GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().Remove(OnViewportSettingChangedHandle);
+	/**
+	 * During PurgeAllUObjectsOnExit the ULevelEditorViewportSettings CDO is freed in the same GC pass that destroys our owner, so its delegate may already be gone.
+	 * Skip the removal in that case; the CDO and its delegate are being torn down regardless.
+	 */
+	if (!GExitPurge)
+	{
+		GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().Remove(OnViewportSettingChangedHandle);
+	}
 	OnViewportSettingChangedHandle.Reset();
 
 	IModularFeatures::Get().UnregisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
