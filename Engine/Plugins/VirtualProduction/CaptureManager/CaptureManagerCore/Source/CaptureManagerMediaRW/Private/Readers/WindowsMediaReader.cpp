@@ -340,7 +340,7 @@ TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> FWindo
 
 	TUniquePtr<UE::CaptureManager::FMediaTextureSample> CurrentSample = MakeUnique<UE::CaptureManager::FMediaTextureSample>();
 	CurrentSample->Time = FTimespan(TimeStamp);
-	CurrentSample->Stride = Dimensions.X;
+	CurrentSample->Stride = Dimensions.X * UE::CaptureManager::GetNumberOfChannels(PixelFormat);
 	CurrentSample->Dimensions = Dimensions;
 	CurrentSample->DesiredFormat = UE::CaptureManager::EMediaTexturePixelFormat::Undefined;
 
@@ -389,11 +389,13 @@ TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> FWindo
 	}
 	else
 	{
-		// Check alignment and adjust the stride
-		static constexpr uint64 Alignment = 16;
-		if (IsAligned(BitmapData, Alignment))
+		UINT32 DefaultStride = 0;
+		TComPtr<IMFMediaType> OutType;
+		if (SUCCEEDED(VideoReader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &OutType)) &&
+			SUCCEEDED(OutType->GetUINT32(MF_MT_DEFAULT_STRIDE, &DefaultStride)) && 
+			DefaultStride != 0)
 		{
-			CurrentSample->Stride = Align(CurrentSample->Dimensions.X, Alignment);
+			CurrentSample->Stride = FMath::Abs(static_cast<int32>(DefaultStride)); // In Bytes
 		}
 
 		CurrentSample->CurrentFormat = PixelFormat;
