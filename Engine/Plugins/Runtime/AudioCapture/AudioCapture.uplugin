@@ -27,8 +27,7 @@
 			"Name": "AudioCaptureEditor",
 			"Type": "UncookedOnly",
 			"ProgramAllowList": [ "LiveLinkHub" ],
-			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "PostEngineInit"
 		}
 	]
 }
