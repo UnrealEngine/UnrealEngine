@@ -58,7 +58,7 @@ namespace UE::Physics
 
 	float FConvexGeometry::GetMargin() const
 	{
-		return (float)Implicit->GetMargin();
+		return Implicit->GetMarginf();
 	}
 
 	FString FConvexGeometry::ToString() const
