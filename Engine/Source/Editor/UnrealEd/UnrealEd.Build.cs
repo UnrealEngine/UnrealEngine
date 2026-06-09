@@ -100,6 +100,8 @@ public class UnrealEd : ModuleRules
 				"GameplayTasks",
 				"TargetPlatform",
 				"CommonMenuExtensions",
+				"InteractiveVisualizers",
+				"ModelessTools",
 			}
 		);
 
@@ -194,6 +196,7 @@ public class UnrealEd : ModuleRules
 				"UniversalObjectLocatorEditor",
 				"Renderer",
 				"AudioMixerCore",
+				"ViewportPanelStyle",
 			}
 		);
 

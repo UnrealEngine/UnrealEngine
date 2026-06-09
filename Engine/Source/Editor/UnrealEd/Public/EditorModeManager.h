@@ -691,5 +691,16 @@ private:
 
 	TMap<FName, FTypedElementSelectionSetState> StoredSelectionSets;
 
-	static TAutoConsoleVariable<int32> CVarEnableITFCursorOverrideSupport;
+	void OnActiveViewportChanged(TSharedPtr<IAssetViewport> OldViewport, TSharedPtr<IAssetViewport> NewViewport);
+
+	void InitializeModelessToolsContext();
+	void DeinitializeModelessToolsContext();
+	TObjectPtr<UEdModeInteractiveToolsContext> ModelessToolsContext;
+	TSharedPtr<SWidget> ModelessToolPalette = nullptr;
+	TSharedPtr<SWidget> ModelessQuickSettings = nullptr;
+	TSharedPtr<SWidget> ModelessPropertiesPanel = nullptr;
+
+	void InitializeVisualizer();
+	void DeinitializeVisualizer();
+	TObjectPtr<UEdModeInteractiveToolsContext> VisualizerToolsContext;
 };
