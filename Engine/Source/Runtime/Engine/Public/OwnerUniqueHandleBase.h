@@ -36,6 +36,13 @@ struct FOwnerUniqueHandleBase
 {
 	GENERATED_BODY()
 
+	/** Reset transient variables that are skipped in BP */
+	UE_REWRITE void PostScriptConstruct()
+	{
+		HandleValue = 0;
+		Owner.Reset();
+	}
+
 	/** Was a valid Handle ever assigned? Does not take into account Owner lifetime. */
 	UE_REWRITE bool IsValid() const { return HandleValue != 0; }
 
@@ -111,6 +118,18 @@ protected:
 		HandleValue = Next;
 	}
 };
+
+/**
+ * Enables PostScriptConstruct for a derived handle. Struct ops traits are specialized on the exact
+ * type and are NOT inherited, so each derived handle must declare its own or PostScriptConstruct
+ * never runs. Invoke at FILE scope (outside the struct body), unlike UE_DECLARE_OWNER_UNIQUE_HANDLE.
+ */
+#define UE_DECLARE_OWNER_UNIQUE_HANDLE_TRAITS(HandleType)                                         \
+	template<>                                                                                    \
+	struct TStructOpsTypeTraits<HandleType> : public TStructOpsTypeTraitsBase2<HandleType>        \
+	{                                                                                             \
+		enum { WithPostScriptConstruct = true };                                                  \
+	}
 
 /**
  * Emits UEOpEquals (strict same-type, so FDerivedA == FDerivedB is a compile error), Invalidate, and
