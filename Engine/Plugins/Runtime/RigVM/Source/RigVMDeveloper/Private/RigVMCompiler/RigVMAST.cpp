@@ -1936,7 +1936,31 @@ FRigVMExprAST* FRigVMParserAST::TraverseLink(int32 InLinkIndex, FRigVMExprAST* I
 
 			AssignExpr->ReplaceChild(NodeExpr, SourcePinExpr);
 			return AssignExpr;
-		}			
+		}
+		else if (NodeExpr->IsA(FRigVMExprAST::EType::Entry))
+		{
+			if (URigVMUnitNode* SourceUnitNode = Cast<URigVMUnitNode>(SourceRootPin->GetNode()))
+			{
+				if (SourceUnitNode->IsEvent())
+				{
+					// Search any trait source pins first by full pin path (Trait pins use TraitName.PinName)
+					FRigVMVarExprAST* SourcePinExpr = const_cast<FRigVMVarExprAST*>(NodeExpr->To<FRigVMNodeExprAST>()->FindVarWithPinName(FName(*SourcePin->GetPinPath())));
+
+					// Search for general out pins by name, do this second since our SourceRootPin search will find TraitName root pins.
+					if (SourcePinExpr == nullptr)
+					{
+						SourcePinExpr = const_cast<FRigVMVarExprAST*>(NodeExpr->To<FRigVMNodeExprAST>()->FindVarWithPinName(SourceRootPin->GetFName()));
+					}
+
+					if (SourcePinExpr)
+					{
+						// No clone, entry node doesn generate them & doesn't need to (No immediate get / set concerns). Simply update children to break AST pin cycles, like functions do above
+						AssignExpr->ReplaceChild(NodeExpr, SourcePinExpr);
+						return AssignExpr;
+					}
+				}
+			}
+		}
 	}
 
 	return AssignExpr;
@@ -2843,6 +2867,12 @@ bool FRigVMParserAST::CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FS
 
 	// If the source node is an entry of a function, no need to cycle check
 	if (SourceNode->IsA<URigVMFunctionEntryNode>() && SourceNode->GetTypedOuter<URigVMFunctionLibrary>() != nullptr)
+	{
+		return true;
+	}
+	
+	// Likewise don't cycle check for event nodes as they are entry roots
+	if (SourceNode->IsEvent())
 	{
 		return true;
 	}
