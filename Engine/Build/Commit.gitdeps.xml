@@ -109025,6 +109025,9 @@
     <File Name="Engine/Source/Developer/ZenPluggableTransport/winsock/xmake.lua" Hash="cc5769f5ae9849825775918e7612b7986afc2a94" />
     <File Name="Engine/Source/Developer/ZenPluggableTransport/xmake.lua" Hash="fb2a057e52978f8c25cdd17ed930377ee911c446" />
     <File Name="Engine/Source/Developer/ZenPluggableTransport/zenbase/xmake.lua" Hash="d27fd18394456af441428ecf092379864900744c" />
+    <File Name="Engine/Source/Editor/Experimental/ModelessTools/Resources/Icons/CheckDisabled_20.svg" Hash="67f4496ed1ebc6ca6b96fe2d5f220e80513b4a57" />
+    <File Name="Engine/Source/Editor/Experimental/ModelessTools/Resources/Icons/Check_20.svg" Hash="6efe0cab805e59e8812a19f03c55af3a7f54803c" />
+    <File Name="Engine/Source/Editor/Experimental/ModelessTools/Resources/Icons/Close_20.svg" Hash="43212e7311d5f964b8df45489975f5c8e6b0767d" />
     <File Name="Engine/Source/Editor/NNEEditor/Bin/Linux/libNNEEditorOnnxTools.so" Hash="3ba24a923847446fa1a60c89c0ccfad1d3f50149" />
     <File Name="Engine/Source/Editor/NNEEditor/Bin/Mac/libNNEEditorOnnxTools.dylib" Hash="6489cd296b6263be0889311710648f2a09feac34" IsExecutable="true" />
     <File Name="Engine/Source/Editor/NNEEditor/Bin/Win64/NNEEditorOnnxTools.dll" Hash="e84b34c8a1a44891c0a8bec7a90584eef00c2273" />

@@ -50,16 +50,79 @@
 #include "EditorGizmos/GizmoRotationUtil.h"
 #include "Toolkits/ToolkitManager.h"
 
+#include "BaseGizmos/TransformGizmoUtil.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "ToolGroup.h"
+#include "ToolGroupManager.h"
+#include "VisualizerTool.h"
+#include "InteractiveToolQueryInterfaces.h"
+#include "Overlay/SDraggableBoxOverlay.h"
+#include "ModelessToolsStyle.h"
+#include "Widgets/SModelessToolPalette.h"
+#include "Widgets/Images/SImage.h"
+#include "ModelessToolPaletteContextObject.h"
+#include "Widgets/SModelessToolQuickSettings.h"
+#include "Widgets/SModelessToolPropertiesPanel.h"
+#include "Widgets/ModelessToolCompletionButtons.h"
+#include "Tools/PropertySetTedsTypes.h"
+#include "Tools/PropertySetViews.h"
+#include "SPrimaryButton.h"
+#include "Widgets/Input/SButton.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
+
 /*------------------------------------------------------------------------------
 	FEditorModeTools.
 
 	The master class that handles tracking of the current mode.
 ------------------------------------------------------------------------------*/
 
-TAutoConsoleVariable<int32> FEditorModeTools::CVarEnableITFCursorOverrideSupport(
+namespace
+{
+TAutoConsoleVariable<int32> CVarEnableITFCursorOverrideSupport(
 	TEXT("Editor.EnableITFCursorOverrideSupport"),
 	0,
 	TEXT("Enable support for the EditorModeManager to query the InteractiveToolsContext for tool customized cursor overrides."));
+
+TAutoConsoleVariable<bool> CVarEnableModelessTools(
+	TEXT("Editor.EnableModelessTools"),
+	false,
+	TEXT("Enable the new modeless tools framework."),
+	ECVF_ReadOnly);
+
+TAutoConsoleVariable<bool> CVarEnableITFVisualizer(
+	TEXT("Editor.EnableITFVisualizer"),
+	false,
+	TEXT("Enable the new ITF visualizer framework."),
+	ECVF_ReadOnly);
+
+/**
+ * Register (or look up) the bare TEDS table used for modeless tool property-set
+ * rows. The table carries no columns up front; OnToolStarted populates each
+ * row via UE::ModelessTools::PopulatePropertySetRow, which writes
+ * FTypedElementUObjectColumn, FQuickSettingsPropertyListColumn,
+ * FPropertyOverrideMapColumn, and FPropertySetObjectTag synchronously.
+ */
+UE::Editor::DataStorage::TableHandle GetOrRegisterModelessPropertySetTable(
+	UE::Editor::DataStorage::ICoreProvider& Storage)
+{
+	using namespace UE::Editor::DataStorage;
+	static TableHandle Cached = InvalidTableHandle;
+	if (Cached == InvalidTableHandle)
+	{
+		Cached = Storage.RegisterTable(
+			TConstArrayView<const UScriptStruct*>(),
+			FName(TEXT("Editor_ModelessToolPropertySetTable")));
+	}
+	return Cached;
+}
+}
 
 FEditorModeTools::FEditorModeTools()
 	: PivotShown(false)
@@ -84,6 +147,16 @@ FEditorModeTools::FEditorModeTools()
 	InteractiveToolsContext = NewObject<UModeManagerInteractiveToolsContext>(GetTransientPackage(), UModeManagerInteractiveToolsContext::StaticClass(), NAME_None, RF_Transient);
 	InteractiveToolsContext->InitializeContextWithEditorModeManager(this);
 	InteractiveToolsContext->Activate();
+
+	if (CVarEnableModelessTools.GetValueOnAnyThread())
+	{
+		InitializeModelessToolsContext();
+	}
+
+	if (CVarEnableITFVisualizer.GetValueOnAnyThread())
+	{
+		InitializeVisualizer();
+	}
 
 	// Load the last used settings
 	LoadConfig();
@@ -113,10 +186,20 @@ FEditorModeTools::~FEditorModeTools()
 	ExitAllModesPendingDeactivate();
 	RecycledScriptableModes.Empty();
 
-	// We may be destroyed after the UObject system has already shutdown, 
+	// We may be destroyed after the UObject system has already shutdown,
 	// which would mean that this instances will be garbage
 	if (UObjectInitialized())
 	{
+		/**
+		 * Tear down child ITCs before the parent. The child contexts hold raw
+		 * back-pointers to this FEditorModeTools (set in OnChildEdModeActivated);
+		 * leaving them alive past our destruction left observers (TEDS rows in
+		 * particular) holding a still-IsValid UObject whose internals reference
+		 * freed memory, crashing later consumers on virtual dispatch.
+		 */
+		DeinitializeModelessToolsContext();
+		DeinitializeVisualizer();
+
 		UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
 		InteractiveToolsContext->Deactivate();
 		InteractiveToolsContext->ShutdownContext();
@@ -183,9 +266,15 @@ void FEditorModeTools::SetToolkitHost(TSharedRef<class IToolkitHost> InHost)
 
 	if (HasToolkitHost())
 	{
+		IToolkitHost* Host = GetToolkitHost().Get();
 		UAssetEditorContextObject* AssetEditorContextObject = NewObject<UAssetEditorContextObject>(InteractiveToolsContext->ToolManager);
-		AssetEditorContextObject->SetToolkitHost(GetToolkitHost().Get());
+		AssetEditorContextObject->SetToolkitHost(Host);
 		InteractiveToolsContext->ContextObjectStore->AddContextObject(AssetEditorContextObject);
+
+		if (CVarEnableModelessTools.GetValueOnAnyThread())
+		{
+			Host->OnActiveViewportChanged().AddRaw(this, &FEditorModeTools::OnActiveViewportChanged);
+		}
 	}
 }
 
@@ -329,6 +418,7 @@ bool FEditorModeTools::ProcessEditDuplicate()
 bool FEditorModeTools::ProcessEditDelete()
 {
 	bool bHandled = InteractiveToolsContext->ProcessEditDelete();
+
 	ForEachEdMode([&bHandled](UEdMode* Mode)
 		{
 			bHandled |= Mode->ProcessEditDelete();
@@ -801,6 +891,11 @@ void FEditorModeTools::RemoveAllDelegateHandlers()
 	}
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
+	if (CVarEnableModelessTools.GetValueOnAnyThread() && HasToolkitHost())
+	{
+		GetToolkitHost()->OnActiveViewportChanged().RemoveAll(this);
+	}
 
 	OnEditorModeIDChanged().Clear();
 	OnWidgetModeChanged().Clear();
@@ -1397,7 +1492,18 @@ void FEditorModeTools::Tick( FEditorViewportClient* ViewportClient, float DeltaT
 		ActivateDefaultMode();
 	}
 
+	// This particular tools context exists to house an always-on visualizer tool
+	// This tool can occasionally shut down when changing worlds, auto saving, entering PIE, etc.
+	// This is the most straightforward way to keep it running all the time while letting it shut down as
+	// expected in these scenarios. It is better to do this than to try to prevent these automatic shutdowns.
+	if (VisualizerToolsContext && !VisualizerToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+	{
+		VisualizerToolsContext->ToolManager->SelectActiveToolType(EToolSide::Mouse, UVisualizerToolBuilder::ToolName);
+		VisualizerToolsContext->ToolManager->ActivateTool(EToolSide::Mouse);
+	}
+
 	InteractiveToolsContext->Tick(ViewportClient, DeltaTime);
+
 	ForEachEdMode([ViewportClient, DeltaTime](UEdMode* Mode)
 		{
 			if (ILegacyEdModeViewportInterface* ViewportInterface = Cast<ILegacyEdModeViewportInterface>(Mode))
@@ -1505,6 +1611,18 @@ bool FEditorModeTools::InputKey(FEditorViewportClient* InViewportClient, FViewpo
 
 		return true;
 		});
+
+	// Modeless palette command bindings -- processed last so they have the lowest priority.
+	// Hotkey routing is scoped to the active tab's subtree on the
+	// UModelessToolPaletteContextObject; non-active tabs do not fire chords.
+	if (!bHandled && CVarEnableModelessTools.GetValueOnAnyThread() && ModelessToolsContext && Event != IE_Released)
+	{
+		if (UModelessToolPaletteContextObject* PaletteCtx =
+			ModelessToolsContext->ContextObjectStore->FindContext<UModelessToolPaletteContextObject>())
+		{
+			bHandled = PaletteCtx->ProcessCommandBindings(Key, FSlateApplication::Get().GetModifierKeys(), Event == IE_Repeat);
+		}
+	}
 
 	return bHandled;
 }
@@ -1895,6 +2013,28 @@ bool FEditorModeTools::GetShowWidget() const
 			bDrawModeSupportsWidgetDrawing |= LegacyMode->ShouldDrawWidget();
 			return !bDrawModeSupportsWidgetDrawing;
 		});
+
+	if (bDrawModeSupportsWidgetDrawing)
+	{
+		if (VisualizerToolsContext != nullptr && VisualizerToolsContext->ToolManager->HasAnyActiveTool())
+		{
+			IInteractiveToolEditorGizmoAPI* GizmoAPI = Cast<IInteractiveToolEditorGizmoAPI>(VisualizerToolsContext->ToolManager->GetActiveTool(EToolSide::Left));
+			if (!GizmoAPI || !GizmoAPI->GetAllowStandardEditorGizmos())
+			{
+				bDrawModeSupportsWidgetDrawing = false;
+			}
+		}
+
+		if (ModelessToolsContext != nullptr && ModelessToolsContext->ToolManager->HasAnyActiveTool())
+		{
+			IInteractiveToolEditorGizmoAPI* GizmoAPI = Cast<IInteractiveToolEditorGizmoAPI>(ModelessToolsContext->ToolManager->GetActiveTool(EToolSide::Left));
+			if (!GizmoAPI || !GizmoAPI->GetAllowStandardEditorGizmos())
+			{
+				bDrawModeSupportsWidgetDrawing = false;
+			}
+		}
+	}
+
 	return bDrawModeSupportsWidgetDrawing;
 }
 
@@ -2219,4 +2359,541 @@ bool FEditorModeTools::OnTransformCanceled(const FGizmoState& InState) const
 bool FEditorModeTools::HasOngoingTransform() const
 {
 	return bHasOngoingTransform;
+}
+
+void FEditorModeTools::OnActiveViewportChanged(TSharedPtr<IAssetViewport> OldViewport, TSharedPtr<IAssetViewport> NewViewport)
+{
+	TSharedPtr<class IToolkitHost> Host = GetToolkitHost();
+
+	if (OldViewport)
+	{
+		if (ModelessToolPalette.IsValid())
+		{
+			Host->RemoveViewportOverlayWidget(ModelessToolPalette.ToSharedRef(), OldViewport);
+		}
+		if (ModelessQuickSettings.IsValid())
+		{
+			Host->RemoveViewportOverlayWidget(ModelessQuickSettings.ToSharedRef(), OldViewport);
+		}
+		if (ModelessPropertiesPanel.IsValid())
+		{
+			Host->RemoveViewportOverlayWidget(ModelessPropertiesPanel.ToSharedRef(), OldViewport);
+		}
+	}
+
+	if (ModelessToolPalette.IsValid())
+	{
+		Host->AddViewportOverlayWidget(ModelessToolPalette.ToSharedRef(), NewViewport);
+	}
+	if (ModelessQuickSettings.IsValid())
+	{
+		Host->AddViewportOverlayWidget(ModelessQuickSettings.ToSharedRef(), NewViewport);
+	}
+	if (ModelessPropertiesPanel.IsValid())
+	{
+		Host->AddViewportOverlayWidget(ModelessPropertiesPanel.ToSharedRef(), NewViewport);
+	}
+}
+
+void FEditorModeTools::InitializeModelessToolsContext()
+{
+	ModelessToolsContext = InteractiveToolsContext->CreateNewChildEdModeToolsContext();
+
+	if (ModelessToolsContext)
+	{
+		// Activate context
+		InteractiveToolsContext->OnChildEdModeActivated(ModelessToolsContext);
+
+		// Make visible to TEDS
+		using namespace UE::Editor::DataStorage;
+		if (ICompatibilityProvider* Storage = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+		{
+			Storage->AddCompatibleObject(ModelessToolsContext);
+		}
+
+		/**
+		 * Create the palette context object. Owns the FModelessPaletteNode tree
+		 * and the active-tab back-channel for hotkey routing. Factories push
+		 * tabs onto it via SetTabs(); the SModelessToolPalette widget reads
+		 * GetTabs() to render and updates SetActiveTabIndex on tab pick.
+		 */
+		UModelessToolPaletteContextObject* PaletteCtx = NewObject<UModelessToolPaletteContextObject>(ModelessToolsContext->ToolManager);
+		ModelessToolsContext->ContextObjectStore->AddContextObject(PaletteCtx);
+
+		/**
+		 * Prepare extensible tool palette.
+		 *
+		 * The palette mirrors the mesh terrain submode palette shape: a vertical
+		 * tab column on the left and a scrollable tool list on the right. The
+		 * widget is hosted in a draggable overlay so the user can reposition it
+		 * within the viewport. There is no visible drag handle -- dragging is
+		 * picked up by the SDraggableBox edge hit-targets, matching the mesh
+		 * terrain palette which is also handle-less.
+		 */
+		TSharedRef<SModelessToolPalette> TabbedPalette =
+			SNew(SModelessToolPalette)
+			.ToolsContext(ModelessToolsContext);
+		TWeakPtr<SModelessToolPalette> TabbedPaletteWeak = TabbedPalette;
+
+		ModelessToolPalette = SNew(UE::ToolWidgets::SDraggableBoxOverlay)
+			.Visibility_Lambda([TabbedPaletteWeak]()
+			{
+				const TSharedPtr<SModelessToolPalette> Strong = TabbedPaletteWeak.Pin();
+				return (Strong.IsValid() && Strong->HasAnyTabs())
+					? EVisibility::Visible
+					: EVisibility::Collapsed;
+			})
+			[
+				TabbedPalette
+			];
+
+		/**
+		 * Combined quick-settings + completion bar -- fixed bottom-center anchor.
+		 *
+		 * Accept / Cancel / Complete buttons are built here and injected into
+		 * SModelessToolQuickSettings via the ToolShutdownButtons slate-arg so
+		 * the two visually separate bars are collapsed into one widget row.
+		 * The outer SOverlay slot pins the bar to the bottom center of the
+		 * viewport with a small bottom margin; no draggable wrapper is used.
+		 *
+		 * The full properties panel retains its SDraggableBoxOverlay so the user
+		 * can reposition it while inspecting tool properties.
+		 */
+
+		/** Gate visibility on whether a modeless tool is running. */
+		auto ToolActiveVisibility = [this]() -> EVisibility
+		{
+			if (ModelessToolsContext && ModelessToolsContext->ToolManager
+				&& ModelessToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+			{
+				return EVisibility::Visible;
+			}
+			return EVisibility::Collapsed;
+		};
+
+		/**
+		 * Build the Accept / Cancel / Complete button row up front. The same
+		 * cluster is reused inside the sectioned details view (when no QS rows
+		 * are present); the helper hands back a fresh SHorizontalBox each call
+		 * with all callbacks bound to the same tools-context.
+		 */
+		TWeakObjectPtr<UInteractiveToolsContext> WeakToolsContext = ModelessToolsContext.Get();
+		TSharedRef<SWidget> ShutdownButtonRow =
+			UE::ModelessTools::MakeToolCompletionButtons(WeakToolsContext);
+
+		TSharedRef<SModelessToolQuickSettings> QuickSettingsWidget =
+			SNew(SModelessToolQuickSettings)
+			.ToolShutdownButtons(ShutdownButtonRow);
+		TWeakPtr<SModelessToolQuickSettings> WeakQuickSettings = QuickSettingsWidget;
+
+		/**
+		 * Fixed bottom-center anchor: mirrors MeshTerrainModeToolkit::MakeToolShutdownOverlayWidget.
+		 * SHorizontalBox with SelfHitTestInvisible so the surrounding box does not block
+		 * viewport clicks; the slot HAlign/VAlign pins content to bottom-center.
+		 * SBorder uses EditorViewport.OverlayBrush for the rounded overlay look.
+		 */
+		ModelessQuickSettings = SNew(SHorizontalBox)
+			.Visibility_Lambda([this, WeakQuickSettings]() -> EVisibility
+			{
+				if (!ModelessToolsContext || !ModelessToolsContext->ToolManager
+					|| !ModelessToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+				{
+					return EVisibility::Collapsed;
+				}
+
+				/**
+				 * Truth table for the bottom-strip QS bar:
+				 *   cvar == Full                 -> visible (always; hosts buttons)
+				 *   cvar == Sectioned, QSCount>0 -> visible (hosts QS rows + buttons)
+				 *   cvar == Sectioned, QSCount=0 -> hidden (sectioned view hosts buttons)
+				 */
+				const bool bFullStyle =
+					SModelessToolPropertiesPanel::GetDetailsViewStyle() == EModelessDetailsViewStyle::Full;
+				int32 QSCount = 0;
+				if (const TSharedPtr<SModelessToolQuickSettings> QS = WeakQuickSettings.Pin())
+				{
+					QSCount = QS->GetQuickSettingsPropertyCount();
+				}
+				return (bFullStyle || QSCount > 0)
+					? EVisibility::SelfHitTestInvisible
+					: EVisibility::Collapsed;
+			})
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Bottom)
+			.Padding(FMargin(0.0f, 0.0f, 0.f, 15.f))
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("ProjectBrowser.ProjectTile.DropShadow"))
+				.Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SBorder)
+					.BorderImage(FModelessToolsStyle::Get()->GetBrush("Modeless.OpaqueOverlayBrush"))
+					.Padding(8.f)
+					[
+						QuickSettingsWidget
+					]
+				]
+			];
+
+		/**
+		 * Sectioned-view embedded completion buttons appear only when the QS
+		 * bar is hidden -- i.e. Sectioned mode with no QS rows. The QS bar is
+		 * the canonical button host whenever it is visible.
+		 */
+		TAttribute<EVisibility> EmbeddedCompletionButtonVisibility =
+			TAttribute<EVisibility>::CreateLambda([WeakQuickSettings]() -> EVisibility
+			{
+				int32 QSCount = 0;
+				if (const TSharedPtr<SModelessToolQuickSettings> QS = WeakQuickSettings.Pin())
+				{
+					QSCount = QS->GetQuickSettingsPropertyCount();
+				}
+				const bool bFullStyle =
+					SModelessToolPropertiesPanel::GetDetailsViewStyle() == EModelessDetailsViewStyle::Full;
+				return (bFullStyle || QSCount > 0) ? EVisibility::Collapsed : EVisibility::Visible;
+			});
+
+		TSharedRef<SModelessToolPropertiesPanel> PropertiesPanelWidget =
+			SNew(SModelessToolPropertiesPanel)
+			.ToolsContext(WeakToolsContext)
+			.CompletionButtonVisibility(EmbeddedCompletionButtonVisibility);
+		TWeakPtr<SModelessToolPropertiesPanel> WeakPropertiesPanel = PropertiesPanelWidget;
+
+		/**
+		 * The outer SDraggableBoxOverlay drives sizing of the panel. Mirrors
+		 * mesh terrain's MakeSectionedDetailsOverlayWidget at
+		 * MeshTerrainModeToolkit_Details.cpp:248-272 -- minimum 300x400, no
+		 * maximum bounds, no explicit Width/HeightOverride (initial size is
+		 * driven by the minimum). Persistence to user settings is deferred.
+		 */
+		ModelessPropertiesPanel = SNew(UE::ToolWidgets::SDraggableBoxOverlay)
+			.Cursor(EMouseCursor::Default)
+			.Resizable(UE::ToolWidgets::EResizeEdges::Right | UE::ToolWidgets::EResizeEdges::Bottom)
+			.ResizeHandleThickness(6.f)
+			.MinimumBoxWidth(300.f)
+			.MinimumBoxHeight(400.f)
+			.Visibility_Lambda([this, WeakQuickSettings]() -> EVisibility
+			{
+				if (!ModelessToolsContext || !ModelessToolsContext->ToolManager
+					|| !ModelessToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+				{
+					return EVisibility::Collapsed;
+				}
+
+				/**
+				 * The Properties toggle on the QS bar is the user-facing
+				 * "show / hide details panel" affordance. When the user has
+				 * toggled it off, collapse the panel; the QS bar stays up so
+				 * they can toggle back.
+				 */
+				if (const TSharedPtr<SModelessToolQuickSettings> QS = WeakQuickSettings.Pin())
+				{
+					if (!QS->ShowingDetailsView())
+					{
+						return EVisibility::Collapsed;
+					}
+				}
+
+				return EVisibility::SelfHitTestInvisible;
+			})
+			[ PropertiesPanelWidget ];
+
+		/**
+		 * Per-tool OnPropertySetsModified subscription. The handle is shared
+		 * between the start/end lambdas so OnToolEnded can detach the lambda
+		 * we attached in OnToolStarted; otherwise each tool restart leaks one
+		 * subscription on the tool's broadcast list.
+		 */
+		TSharedRef<FDelegateHandle> PropertySetsModifiedHandle = MakeShared<FDelegateHandle>();
+
+		/**
+		 * TEDS rows allocated for the active tool's property sets, keyed by
+		 * the property-set UObject so OnPropertySetsModified can diff cheaply
+		 * (newly-added property sets get a row; vanished ones have their row
+		 * removed). One entry per tool generation -- cleared on OnToolEnded.
+		 */
+		TSharedRef<TMap<TWeakObjectPtr<UObject>, UE::Editor::DataStorage::RowHandle>> ToolPropertySetRows =
+			MakeShared<TMap<TWeakObjectPtr<UObject>, UE::Editor::DataStorage::RowHandle>>();
+
+		/**
+		 * Diff the tool's current enabled property sets against the rows we
+		 * already have. Add a row for each new property set (UObject column
+		 * first, FPropertySetObjectTag last to satisfy the seeding observer's
+		 * All<Tag, UObjectColumn> gate); remove rows for property sets that
+		 * have disappeared. Safe to call repeatedly and on tools whose set is
+		 * static -- the second call is a no-op.
+		 */
+		auto ReconcilePropertySetRows = [ToolPropertySetRows](UInteractiveTool* Tool)
+		{
+			using namespace UE::Editor::DataStorage;
+			if (Tool == nullptr)
+			{
+				UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: null tool, skipping"));
+				return;
+			}
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			if (Storage == nullptr)
+			{
+				UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: no ICoreProvider, skipping"));
+				return;
+			}
+			const TableHandle Table = GetOrRegisterModelessPropertySetTable(*Storage);
+
+			TArray<UObject*> CurrentPropertySets = Tool->GetToolProperties(/*bEnabledOnly*/ true);
+			TSet<TWeakObjectPtr<UObject>> CurrentSet;
+			CurrentSet.Reserve(CurrentPropertySets.Num());
+			for (UObject* PropertySet : CurrentPropertySets)
+			{
+				if (PropertySet != nullptr)
+				{
+					CurrentSet.Add(PropertySet);
+				}
+			}
+
+			UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: tool=%s  current=%d  tracked=%d"),
+				*GetNameSafe(Tool), CurrentPropertySets.Num(), ToolPropertySetRows->Num());
+
+			/** Remove rows whose property set is no longer in the tool's enabled list. */
+			int32 NumRemoved = 0;
+			for (auto It = ToolPropertySetRows->CreateIterator(); It; ++It)
+			{
+				if (!CurrentSet.Contains(It->Key))
+				{
+					UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: -row  set=%s  row=%llu"),
+						*GetNameSafe(It->Key.Get()), (uint64)It->Value);
+					Storage->RemoveRow(It->Value);
+					It.RemoveCurrent();
+					++NumRemoved;
+				}
+			}
+
+			/** Add rows for newly-seen property sets. UObject column first, tag last. */
+			int32 NumAdded = 0;
+			for (UObject* PropertySet : CurrentPropertySets)
+			{
+				if (PropertySet == nullptr || ToolPropertySetRows->Contains(PropertySet))
+				{
+					continue;
+				}
+				const RowHandle Row = Storage->AddRow(Table);
+				if (Row == InvalidRowHandle)
+				{
+					UE_LOG(LogEditorModes, Warning, TEXT("ReconcilePropertySetRows: AddRow failed for set=%s class=%s"),
+						*GetNameSafe(PropertySet), *GetNameSafe(PropertySet->GetClass()));
+					continue;
+				}
+				/** Synchronous column population -- writes UObject column, QS list, override map, and tag (last). */
+				UE::ModelessTools::PopulatePropertySetRow(*Storage, Row, PropertySet, Tool);
+				ToolPropertySetRows->Add(PropertySet, Row);
+				UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: +row  set=%s  class=%s  row=%llu"),
+					*GetNameSafe(PropertySet), *GetNameSafe(PropertySet->GetClass()), (uint64)Row);
+				++NumAdded;
+			}
+
+			UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: tool=%s  added=%d  removed=%d  tracked_after=%d"),
+				*GetNameSafe(Tool), NumAdded, NumRemoved, ToolPropertySetRows->Num());
+		};
+
+		/** Subscribe to tool start/end to populate the widgets. */
+		ModelessToolsContext->ToolManager->OnToolStarted.AddLambda(
+			[this, WeakQuickSettings, WeakPropertiesPanel, PropertySetsModifiedHandle, ToolPropertySetRows, ReconcilePropertySetRows]
+			(UInteractiveToolManager* /*Manager*/, UInteractiveTool* Tool)
+			{
+				/**
+				 * Allocate TEDS rows for the tool's initial property-set list
+				 * BEFORE the surface SetActiveTool calls -- the surfaces query
+				 * the TEDS rows when rebuilding their bodies, so the rows must
+				 * exist by then.
+				 */
+				ReconcilePropertySetRows(Tool);
+
+				if (TSharedPtr<SModelessToolQuickSettings> QS = WeakQuickSettings.Pin())
+				{
+					QS->SetActiveTool(Tool);
+				}
+				if (TSharedPtr<SModelessToolPropertiesPanel> PP = WeakPropertiesPanel.Pin())
+				{
+					PP->SetActiveTool(Tool);
+				}
+
+				if (Tool != nullptr)
+				{
+					/**
+					 * Rebuild properties panel and reconcile TEDS rows when the
+					 * tool's property-set list changes (add, remove, or enabled
+					 * toggle). The reconcile is idempotent on the steady state.
+					 */
+					*PropertySetsModifiedHandle = Tool->OnPropertySetsModified.AddLambda(
+						[WeakPropertiesPanel, ReconcilePropertySetRows, WeakTool = TWeakObjectPtr<UInteractiveTool>(Tool)]()
+						{
+							if (TSharedPtr<SModelessToolPropertiesPanel> StrongPP = WeakPropertiesPanel.Pin())
+							{
+								StrongPP->RefreshProperties();
+							}
+							ReconcilePropertySetRows(WeakTool.Get());
+						});
+				}
+			});
+
+		ModelessToolsContext->ToolManager->OnToolEnded.AddLambda(
+			[WeakQuickSettings, WeakPropertiesPanel, PropertySetsModifiedHandle, ToolPropertySetRows]
+			(UInteractiveToolManager* /*Manager*/, UInteractiveTool* Tool)
+			{
+				if (Tool && PropertySetsModifiedHandle->IsValid())
+				{
+					Tool->OnPropertySetsModified.Remove(*PropertySetsModifiedHandle);
+					*PropertySetsModifiedHandle = FDelegateHandle();
+				}
+
+				/**
+				 * Tear down all TEDS rows we created for this tool's property
+				 * sets. The ICoreProvider may be unavailable during late
+				 * editor shutdown, in which case the map clear below is enough
+				 * since the storage is being torn down with us.
+				 */
+				if (!ToolPropertySetRows->IsEmpty())
+				{
+					using namespace UE::Editor::DataStorage;
+					if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+					{
+						for (const TPair<TWeakObjectPtr<UObject>, RowHandle>& Pair : *ToolPropertySetRows)
+						{
+							Storage->RemoveRow(Pair.Value);
+						}
+					}
+					ToolPropertySetRows->Reset();
+				}
+
+				if (TSharedPtr<SModelessToolPropertiesPanel> PP = WeakPropertiesPanel.Pin())
+				{
+					PP->ClearActiveTool();
+				}
+			});
+
+		/**
+		 * Rebuild the QS bar when a row's QS list changes. Coarse: any change
+		 * triggers a full QS surface rebuild against the current active tool.
+		 * Today only PopulatePropertySetRow broadcasts; future runtime mutators
+		 * of FQuickSettingsPropertyListColumn must broadcast through the same
+		 * accessor.
+		 */
+		UE::ModelessTools::OnQuickSettingsListChanged().AddLambda(
+			[WeakQuickSettings, ModelessCtxWeak = TWeakObjectPtr<UInteractiveToolsContext>(ModelessToolsContext.Get())]()
+			{
+				const TSharedPtr<SModelessToolQuickSettings> QS = WeakQuickSettings.Pin();
+				const UInteractiveToolsContext* Ctx = ModelessCtxWeak.Get();
+				if (!QS.IsValid() || Ctx == nullptr || Ctx->ToolManager == nullptr)
+				{
+					return;
+				}
+				QS->SetActiveTool(Ctx->ToolManager->GetActiveTool(EToolSide::Mouse));
+			});
+	}
+}
+
+/**
+ * Symmetric counterpart to InitializeModelessToolsContext. Drops the palette
+ * widgets, removes the child ITC from TEDS so observers stop reporting it as
+ * alive, deactivates it on the parent ITC, then shuts the child down. Must run
+ * while the parent InteractiveToolsContext is still valid.
+ */
+void FEditorModeTools::DeinitializeModelessToolsContext()
+{
+	if (!ModelessToolsContext)
+	{
+		return;
+	}
+
+	// Widgets hold weak refs back to ModelessToolsContext; drop them first.
+	ModelessQuickSettings.Reset();
+	ModelessPropertiesPanel.Reset();
+	ModelessToolPalette.Reset();
+
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Storage = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Storage->RemoveCompatibleObject(ModelessToolsContext);
+	}
+
+	if (InteractiveToolsContext)
+	{
+		InteractiveToolsContext->OnChildEdModeDeactivated(ModelessToolsContext);
+	}
+
+	ModelessToolsContext->Deactivate();
+	ModelessToolsContext->ShutdownContext();
+	ModelessToolsContext = nullptr;
+}
+
+void FEditorModeTools::InitializeVisualizer()
+{
+	VisualizerToolsContext = InteractiveToolsContext->CreateNewChildEdModeToolsContext();
+
+	if (VisualizerToolsContext)
+	{
+		// Activate context
+		InteractiveToolsContext->OnChildEdModeActivated(VisualizerToolsContext);
+
+		// The visualizer tool is an always-on default that Tick re-activates whenever no tool
+		// is active. Its ActivateTool path would otherwise emit a per-activation "Activate Tool"
+		// undo entry into whatever transaction window is open at that moment -- typically a
+		// stray entry one tick after any user action that nudged the tool inactive. Suppress
+		// at the source: this context's tool changes are not user-driven, do not belong in the
+		// undo buffer.
+		VisualizerToolsContext->ToolManager->ConfigureChangeTrackingMode(EToolChangeTrackingMode::NoChangeTracking);
+
+		// Prepare tool group
+		TSharedPtr<FToolGroup> ToolGroup = MakeShared<FToolGroup>();
+
+		ToolGroup->Tools = {
+			{ UVisualizerToolBuilder::ToolName, UVisualizerToolBuilder::StaticClass() }
+		};
+
+		ToolGroup->Features = {{
+			TEXT("TransformGizmoContextObject"),
+			[](UInteractiveToolsContext& InToolsContext)
+			{
+				UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(&InToolsContext);
+			},
+			[](UInteractiveToolsContext& InToolsContext)
+			{
+				UE::TransformGizmoUtil::DeregisterTransformGizmoContextObject(&InToolsContext);
+			}
+		}};
+
+		// Register and enable tool group
+		static const FName VisualizerGroupName = TEXT("VisualizerToolGroup");
+		VisualizerToolsContext->ToolGroupManager->RegisterToolGroup(VisualizerGroupName, ToolGroup);
+		VisualizerToolsContext->ToolGroupManager->EnableToolGroup(VisualizerGroupName);
+	}
+}
+
+/**
+ * Symmetric counterpart to InitializeVisualizer. The visualizer ITC isn't
+ * registered with TEDS, so cleanup is just disabling the tool group, notifying
+ * the parent ITC, and shutting the child down.
+ */
+void FEditorModeTools::DeinitializeVisualizer()
+{
+	if (!VisualizerToolsContext)
+	{
+		return;
+	}
+
+	if (VisualizerToolsContext->ToolGroupManager)
+	{
+		static const FName VisualizerGroupName = TEXT("VisualizerToolGroup");
+		VisualizerToolsContext->ToolGroupManager->DisableToolGroup(VisualizerGroupName);
+	}
+
+	if (InteractiveToolsContext)
+	{
+		InteractiveToolsContext->OnChildEdModeDeactivated(VisualizerToolsContext);
+	}
+
+	VisualizerToolsContext->Deactivate();
+	VisualizerToolsContext->ShutdownContext();
+	VisualizerToolsContext = nullptr;
 }
