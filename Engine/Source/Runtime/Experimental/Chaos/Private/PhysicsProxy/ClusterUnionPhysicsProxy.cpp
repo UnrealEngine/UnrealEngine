@@ -648,6 +648,8 @@ namespace Chaos
 					MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
 					MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
 				}
+
+				const bool bDistanceSnapDisabled = MaxErrorCorrection <= 0.0;
 				MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
 
 				auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
@@ -660,11 +662,14 @@ namespace Chaos
 					};
 
 				// Accumulate error if within interpolation limits
-				if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Particle_External->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
+				if (bDistanceSnapDisabled || ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Particle_External->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
 				{
-					const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+					if (FPBDRigidsSolver* RigidsSolver = static_cast<FPBDRigidsSolver*>(Solver))
+					{
+						const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
 
-					InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+						InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, RigidsSolver->GetMarshallingManager().GetInternalStep_External(), RenderInterpErrorCorrectionDurationTicks);
+					}
 				}
 			}
 		}
@@ -742,7 +747,10 @@ namespace Chaos
 
 			if (bHasInterpolationData)
 			{
-				InterpData->UpdateError(SolverSyncTimestamp, AsyncFixedTimeStep);
+				if (FPBDRigidsSolver* RigidsSolver = static_cast<FPBDRigidsSolver*>(Solver))
+				{
+					InterpData->UpdateError(RigidsSolver->GetMarshallingManager().GetInternalStep_External(), AsyncFixedTimeStep);
+				}
 			}
 			const bool bIsReplicationErrorSmoothing = bHasInterpolationData ? InterpData->IsErrorSmoothing() : false;
 			bool DirectionalDecayPerformed = false;
@@ -751,7 +759,12 @@ namespace Chaos
 			{
 				if (bHasInterpolationData)
 				{
-					DirectionalDecayPerformed = InterpData->DirectionalDecay(NextPullData->X - *Prev, RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier);
+					float DirectionalDecayMultiplier = RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier;
+					if (const FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+					{
+						DirectionalDecayMultiplier = ErrorSettings->ErrorDirectionalDecayMultiplier;
+					}
+					DirectionalDecayPerformed = InterpData->DirectionalDecay(NextPullData->X - *Prev, DirectionalDecayMultiplier);
 				}
 
 				const FVec3 NewX = bIsReplicationErrorSmoothing ?

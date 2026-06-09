@@ -4772,10 +4772,13 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 			}
 
 			// Accumulate error if within interpolation limits
-			if (Error->ErrorX.SizeSquared() < (MaxErrorCorrection * MaxErrorCorrection))
+			if (MaxErrorCorrection <= 0 || Error->ErrorX.SizeSquared() < (MaxErrorCorrection * MaxErrorCorrection))
 			{
-				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+				if (Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(Solver))
+				{
+					const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+					InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, RigidsSolver->GetMarshallingManager().GetInternalStep_External(), RenderInterpErrorCorrectionDurationTicks);
+				}
 			}
 		}
 	}
@@ -4809,11 +4812,19 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 
 			if (bHasInterpolationData)
 			{
-				InterpData->UpdateError(SolverSyncTimestamp, AsyncFixedTimeStep);
+				if (Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(Solver))
+				{
+					InterpData->UpdateError(RigidsSolver->GetMarshallingManager().GetInternalStep_External(), AsyncFixedTimeStep);
+				}
 
 				if (PrevResults.GetNumEntries() && NextResults.GetNumEntries())
 				{
-					InterpData->DirectionalDecay(NextResults.GetPositions(0).ParticleX - PrevResults.GetPositions(0).ParticleX, RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier);
+					float DirectionalDecayMultiplier = RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier;
+					if (const FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+					{
+						DirectionalDecayMultiplier = ErrorSettings->ErrorDirectionalDecayMultiplier;
+					}
+					InterpData->DirectionalDecay(NextResults.GetPositions(0).ParticleX - PrevResults.GetPositions(0).ParticleX, DirectionalDecayMultiplier);
 				}
 			}
 

@@ -87,12 +87,18 @@ const bool FProxyInterpolationError::IsErrorSmoothing() const
 
 void FProxyInterpolationError::AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration)
 {
-	LastSimTick = CurrentSimTick - 1; // Error is from the previous simulation tick, not the current
-	EndDecayTick = LastSimTick + ErrorSmoothDuration;
+	const bool bApplyExponentialDecay = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->bApplyExponentialDecay : RenderInterpolationCVars::bRenderInterpApplyExponentialDecay;
+
+	// Always update LastSimTick if we are currently not decaying an error, or if we are using linear decay
+	// Always update EndDecayTick when using linear decay (not used in exponential decay)
+	if (!bApplyExponentialDecay || !IsErrorSmoothing())
+	{
+		LastSimTick = CurrentSimTick - 1; // Error is from the previous simulation tick, not the current
+		EndDecayTick = LastSimTick + ErrorSmoothDuration;
+	}
 	SimTicks = 0;
 
-	const bool ApplyExponentialDecay = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->bApplyExponentialDecay : RenderInterpolationCVars::bRenderInterpApplyExponentialDecay;
-	if (ApplyExponentialDecay || IsErrorSmoothing())
+	if (bApplyExponentialDecay || IsErrorSmoothing())
 	{
 		ErrorX += X;
 		ErrorR = R * ErrorR;
