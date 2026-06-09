@@ -297,8 +297,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3692, Error,   ErrSemantic_MayNotSkipOutOfRush,               "`return` and `break` are disallowed in `rush`.") \
     v(3693, Error,   ErrSemantic_MayNotSkipOutOfSync,               "`return` and `break` are disallowed in `sync`.") \
     v(3694, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
-    v(3695, Error,   ErrSemantic_ExportMetadataFieldContainsDelimiter, "@export_metadata field must not contain the reserved '|' character.") \
-    v(3696, Error,   ErrSemantic_ExportMetadataMalformed,             "@export_metadata archetype instantiation is malformed.") \
     v(3695, Error,   ErrSemantic_UseOfDiscontinuedDefinition,        "") \
     v(3696, Error,   ErrSemantic_DiscontinuedAtFNVersionRequiresMessage, "@deprecated{DiscontinuedAtFNVersion := ...} requires a non-empty Message to be set as well.") \
     /* Assembler errors */ \
