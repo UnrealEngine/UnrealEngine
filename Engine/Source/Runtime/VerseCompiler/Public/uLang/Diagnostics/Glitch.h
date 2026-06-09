@@ -299,6 +299,8 @@ enum class EDiagnosticSeverity : uint8_t
     v(3694, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
     v(3695, Error,   ErrSemantic_UseOfDiscontinuedDefinition,        "") \
     v(3696, Error,   ErrSemantic_DiscontinuedAtFNVersionRequiresMessage, "@deprecated{DiscontinuedAtFNVersion := ...} requires a non-empty Message to be set as well.") \
+    v(3697, Error,   ErrSemantic_ExportMetadataFieldContainsDelimiter, "@export_metadata field must not contain the reserved '|' character.") \
+    v(3698, Error,   ErrSemantic_ExportMetadataMalformed,             "@export_metadata archetype instantiation is malformed.") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
