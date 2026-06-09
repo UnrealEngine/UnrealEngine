@@ -35,13 +35,14 @@ struct FRemoteObjectBytes
 */
 struct FPackedRemoteObjectHeader
 {
-	FRemoteObjectTables::FNameIndexType NameIndex = 0;
-	FRemoteObjectTables::FNameIndexType IdIndex = 0;
-	FRemoteObjectTables::FNameIndexType ClassIndex = 0;
+	FRemoteObjectTables::FNameIndexType NameIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType IdIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType OuterIdIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType ClassIndex = FRemoteObjectTables::InvalidIndex;
 
 	bool Compare(const FPackedRemoteObjectHeader& InOtherHeader) const
 	{
-		return NameIndex == InOtherHeader.NameIndex && IdIndex == InOtherHeader.IdIndex && ClassIndex == InOtherHeader.ClassIndex;
+		return NameIndex == InOtherHeader.NameIndex && IdIndex == InOtherHeader.IdIndex && OuterIdIndex == InOtherHeader.OuterIdIndex && ClassIndex == InOtherHeader.ClassIndex;
 	}
 };
 
@@ -135,6 +136,16 @@ struct FRemoteObjectData
 	inline FRemoteObjectId GetSerializedObjectId(int32 ObjectIndex) const
 	{
 		return GetRemoteObjectId(SerializedObjectHeaders[ObjectIndex].IdIndex);
+	}
+
+	/**
+	* Returns the outer remote object id for the serialized object (invalid id if it has no recorded outer)
+	* @param ObjectIndex Index of the serialized object
+	* @return Remote Object Id of the serialized object's outer
+	*/
+	inline FRemoteObjectId GetSerializedOuterId(int32 ObjectIndex) const
+	{
+		return GetRemoteObjectId(SerializedObjectHeaders[ObjectIndex].OuterIdIndex);
 	}
 
 	/**

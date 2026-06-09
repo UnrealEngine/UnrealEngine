@@ -73,6 +73,7 @@ FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectHeader& Header)
 {
 	Ar << Header.NameIndex;
 	Ar << Header.IdIndex;
+	Ar << Header.OuterIdIndex;
 	Ar << Header.ClassIndex;
 
 	return Ar;
@@ -606,6 +607,7 @@ public:
 			FPackedRemoteObjectHeader& PackedHeader = ObjectData.SerializedObjectHeaders.Emplace_GetRef();
 			PackedHeader.NameIndex = Header.Name;
 			PackedHeader.IdIndex = Header.RemoteId;
+			PackedHeader.OuterIdIndex = TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
 			PackedHeader.ClassIndex = AddPathNameToNameMap(Header.Class);
 		}
 	}

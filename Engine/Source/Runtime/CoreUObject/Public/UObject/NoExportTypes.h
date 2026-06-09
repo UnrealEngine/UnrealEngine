@@ -2857,6 +2857,9 @@ struct FPackedRemoteObjectHeader
 	uint16 IdIndex;
 
 	UPROPERTY()
+	uint16 OuterIdIndex;
+
+	UPROPERTY()
 	uint16 ClassIndex;
 };
 
