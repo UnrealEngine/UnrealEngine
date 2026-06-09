@@ -35,10 +35,11 @@ namespace UE::UAF
 		
 	private:
 		// Optional blend mask for per-bone application of the additive
-		UPROPERTY(Transient)
+		UPROPERTY(VisibleAnywhere, Category = Default)
 		TObjectPtr<UUAFBlendMask> OptionalBlendMask = nullptr;
 		
 		// The uniform weight to apply the additive with 
+		UPROPERTY(VisibleAnywhere, Category = Default)
 		float AdditiveWeight = 1.0f;
 	};
 }
