@@ -416,6 +416,20 @@ TArray<FSubLevelStatus> GetSubLevelsStatus( UWorld* World, bool SortByActorCount
 			LevelStatus.LevelLabel = WorldPartitionCell->GetDebugName();
 		}
 
+		for (const AActor* Actor : World->PersistentLevel->Actors)
+		{
+			if (Actor && !Actor->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
+			{
+				const UClass* ParentNativeClass = GetParentNativeClass(Actor->GetClass());
+				FName NativeClassName = ParentNativeClass ? ParentNativeClass->GetFName() : NAME_None;
+
+				FName ActorClassName = Actor->GetClass()->GetFName();
+				FSubLevelActorDetails& ActorDetails = LevelStatus.ActorMapToCount.FindOrAdd(ActorClassName);
+				ActorDetails.Count++;
+				ActorDetails.NativeClassName = NativeClassName;
+			}
+		}
+
 		Result.Add(LevelStatus);
 	}
 
