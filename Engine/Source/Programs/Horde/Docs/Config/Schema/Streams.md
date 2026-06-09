@@ -197,6 +197,8 @@ Name | Description
 `tempStorageDir` | `string`<br>Path to the temporary storage dir
 `environment` | `string` `->` `string`<br>Environment variables to be set when executing the job
 `tokens` | [TokenConfig](#tokenconfig)`[]`<br>Tokens to allocate for this agent type
+`condition` | `string`<br>Stream-tag condition for this agent type to be valid. If the condition evaluates to false against the stream's tags, the agent type is removed during config load.
+`overrides` | [AgentConfigOverride](#agentconfigoverride)`[]`<br>List of conditional overrides for this agent type, evaluated against stream tags. The first matching override is applied.
 
 ## TokenConfig
 
@@ -208,6 +210,18 @@ Name | Description
 `clientId` | `string`<br>Client id to use to request a new token
 `clientSecret` | `string`<br>Client secret to request a new access token
 `envVar` | `string`<br>Environment variable to set with the access token
+
+## AgentConfigOverride
+
+Configuration override for an agent type, applied when a stream-tag condition matches
+
+Name | Description
+---- | -----------
+`condition` | `string`<br>Stream-tag condition for this override to apply
+`pool` | `string`<br>Override pool value
+`workspace` | `string`<br>Override workspace value
+`tempStorageDir` | `string`<br>Override temp storage dir
+`environment` | `string` `->` `string`<br>Override environment variables (merged with base)
 
 ## WorkspaceConfig
 
