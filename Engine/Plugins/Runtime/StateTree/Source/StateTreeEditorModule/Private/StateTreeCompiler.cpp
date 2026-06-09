@@ -65,7 +65,7 @@ namespace UE::StateTree::Compiler
 	// Version used by AppendToClassSchema. Bump this version number when a recompile of all assets is needed.
 	//Only bump when only the compiler changes.
 	//You do not need to bump the version when the memory layout of UStateTree has changed.
-	static constexpr int32 ClassSchemaVersion = 8;
+	static constexpr int32 ClassSchemaVersion = 9;
 
 	FAutoConsoleVariable CVarLogEnableParameterDelegateDispatcherBinding(
 		TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"),
@@ -93,13 +93,6 @@ namespace UE::StateTree::Compiler
 		TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"),
 		bEnableUtilityConsiderationWithEvaluationScopeInstanceData,
 		TEXT("Use EvaluationScope data for utility considerations instead of SharedInstance data.")
-	);
-
-	bool bEnableValidationOfNestedInputProperpertiesInStructFields = false;
-	FAutoConsoleVariableRef CVarEnableValidationOfNestedInputProperpertiesInStructFields(
-		TEXT("StateTree.Compiler.EnableValidationOfNestedInputProperpertiesInStructFields"),
-		bEnableValidationOfNestedInputProperpertiesInStructFields,
-		TEXT("Support validation of nested Input / Context properties in struct fields properties nested within struct fields.")
 	);
 
 	bool bEnableCheckOutersOnCompilationSucceeded = false;
@@ -437,28 +430,6 @@ namespace UE::StateTree::Compiler
 			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset };
 		}
 	}
-
-	/** @return whether the property at the end of the property chain bound. */
-	bool IsPropertyBound(TConstArrayView<const FProperty*> Properties, TConstArrayView<FStateTreePropertyPathBinding> Bindings)
-	{
-		return Bindings.ContainsByPredicate([&Properties](const FStateTreePropertyPathBinding& Binding)
-			{
-				const TConstArrayView<FPropertyBindingPathSegment> Segments = Binding.GetTargetPath().GetSegments();
-				if (Segments.Num() != Properties.Num())
-				{
-					return false;
-				}
-
-				for (int32 Index = 0; Index < Properties.Num(); ++Index)
-				{
-					if (Segments[Index].GetName() != Properties[Index]->GetFName())
-					{
-						return false;
-					}
-				}
-				return true;
-			});
-	};
 
 }; // UE::StateTree::Compiler
 
@@ -3104,20 +3075,16 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 		return false;
 	}
 
-	if (!ValidateProperties(TargetStruct, TargetValue, OutValidatedBindings))
+	auto IsPropertyBound = [](const FName& PropertyName, TConstArrayView<FStateTreePropertyPathBinding> Bindings)
 	{
-		bSucceeded = false;
-	}
-
-	return bSucceeded;
-}
-
-bool FStateTreeCompiler::ValidateProperties(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatedPathBindings& OutValidatedBindings) const
-{
-	// We're looping over just the first level of properties on the struct, so we assume that the path is just one item
-	// (or two in case of AnyEnum, because we expand the path to Property.Value, see code above).
-
-	bool bSucceeded = true;
+		return Bindings.ContainsByPredicate([&PropertyName](const FStateTreePropertyPathBinding& Binding)
+			{
+				// We're looping over just the first level of properties on the struct, so we assume that the path is just one item
+				// (or two in case of AnyEnum, because we expand the path to Property.Value, see code above).
+				return Binding.GetTargetPath().GetSegments().Num() >= 1 && Binding.GetTargetPath().GetSegments()[0].GetName() == PropertyName;
+			});
+	};
+	
 	// Validate that Input and Context bindings
 	for (TFieldIterator<FProperty> It(TargetStruct.Struct); It; ++It)
 	{
@@ -3142,7 +3109,7 @@ bool FStateTreeCompiler::ValidateProperties(const FStateTreeBindableStructDesc& 
 				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
 				const bool bIsOptional = UE::StateTree::PropertyRefHelpers::IsPropertyRefMarkedAsOptional(*Property, PropertyRef);
 
-				if (bIsOptional == false && !UE::StateTree::Compiler::IsPropertyBound(MakeArrayView(&Property, 1), OutValidatedBindings.ReferenceBindings))
+				if (bIsOptional == false && !IsPropertyBound(PropertyName, OutValidatedBindings.ReferenceBindings))
 				{
 					Log.Reportf(EMessageSeverity::Error, TargetStruct,
 						TEXT("Property reference '%s' on % s is expected to have a binding."),
@@ -3154,106 +3121,70 @@ bool FStateTreeCompiler::ValidateProperties(const FStateTreeBindableStructDesc& 
 		}
 		else
 		{
-			FValidatePropertyContainer Properties;
-			Properties.Add(Property);
-			if (!ValidateProperties_InputOrContext(TargetStruct, TargetValue, Properties, OutValidatedBindings))
+			const bool bIsOptional = UE::StateTree::PropertyHelpers::HasOptionalMetadata(*Property);
+			const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(Property);
+			if (Usage == EStateTreePropertyUsage::Input)
 			{
-				bSucceeded = false;
-				continue;
+				// Make sure that an Input property is bound unless marked optional.
+				if (bIsOptional == false
+					&& !IsPropertyBound(PropertyName, OutValidatedBindings.CopyBindings)
+					&& !IsPropertyBound(PropertyName, OutValidatedBindings.DelegateListeners))
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("Input property '%s' on %s is expected to have a binding."),
+						*PropertyName.ToString(), *TargetStruct.ToString());
+					bSucceeded = false;
+					continue;
+				}
+			}
+			else if (Usage == EStateTreePropertyUsage::Context)
+			{
+				// Make sure a Context property is manually or automatically bound.
+				const UStruct* ContextObjectType = nullptr; 
+				if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+				{
+					ContextObjectType = StructProperty->Struct;
+				}		
+				else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+				{
+					ContextObjectType = ObjectProperty->PropertyClass;
+				}
+
+				if (ContextObjectType == nullptr)
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("The type of Context property '%s' on %s is expected to be Object Reference or Struct."),
+						*PropertyName.ToString(), *TargetStruct.ToString());
+					bSucceeded = false;
+					continue;
+				}
+
+				const bool bIsBound = IsPropertyBound(PropertyName, OutValidatedBindings.CopyBindings);
+
+				if (!bIsBound)
+				{
+					const FStateTreeBindableStructDesc Desc = EditorData->FindContextData(ContextObjectType, PropertyName.ToString());
+
+					if (Desc.IsValid())
+					{
+						// Add automatic binding to Context data.
+						constexpr bool bIsOutputBinding = false;
+						OutValidatedBindings.CopyBindings.Emplace(FPropertyBindingPath(Desc.ID), FPropertyBindingPath(TargetStruct.ID, PropertyName), bIsOutputBinding);
+					}
+					else
+					{
+						Log.Reportf(EMessageSeverity::Error, TargetStruct,
+							TEXT("Could not find matching Context object for Context property '%s' on '%s'. Property must have manual binding."),
+							*PropertyName.ToString(), *TargetStruct.ToString());
+						bSucceeded = false;
+						continue;
+					}
+				}
 			}
 		}
 	}
 
 	return bSucceeded;
-}
-
-bool FStateTreeCompiler::ValidateProperties_InputOrContext(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatePropertyContainer Properties, FValidatedPathBindings& OutValidatedBindings) const
-{
-	check(Properties.Num() > 0);
-	const FProperty* Property = Properties.Last();
-	const FName PropertyName = Property->GetFName();
-	const bool bIsOptional = UE::StateTree::PropertyHelpers::HasOptionalMetadata(*Property);
-	const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(Property);
-	if (Usage == EStateTreePropertyUsage::Input)
-	{
-		// Make sure that an Input property is bound unless marked optional.
-		if (bIsOptional == false
-			&& !UE::StateTree::Compiler::IsPropertyBound(Properties, OutValidatedBindings.CopyBindings)
-			&& !UE::StateTree::Compiler::IsPropertyBound(Properties, OutValidatedBindings.DelegateListeners))
-		{
-			Log.Reportf(EMessageSeverity::Error, TargetStruct,
-				TEXT("Input property '%s' on %s is expected to have a binding."),
-				*PropertyName.ToString(), *TargetStruct.ToString());
-			return false;
-		}
-	}
-	else if (Usage == EStateTreePropertyUsage::Context)
-	{
-		// Make sure a Context property is manually or automatically bound.
-		const UStruct* ContextObjectType = nullptr;
-		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			ContextObjectType = StructProperty->Struct;
-		}
-		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-		{
-			ContextObjectType = ObjectProperty->PropertyClass;
-		}
-
-		if (ContextObjectType == nullptr)
-		{
-			Log.Reportf(EMessageSeverity::Error, TargetStruct,
-				TEXT("The type of Context property '%s' on %s is expected to be Object Reference or Struct."),
-				*PropertyName.ToString(), *TargetStruct.ToString());
-			return false;
-		}
-
-		const bool bIsBound = UE::StateTree::Compiler::IsPropertyBound(Properties, OutValidatedBindings.CopyBindings);
-
-		if (!bIsBound)
-		{
-			const FStateTreeBindableStructDesc Desc = EditorData->FindContextData(ContextObjectType, PropertyName.ToString());
-
-			if (Desc.IsValid())
-			{
-				// Add automatic binding to Context data.
-				FPropertyBindingPath TargetPath = FPropertyBindingPath(TargetStruct.ID);
-				for (const FProperty* PropertyIt : Properties)
-				{
-					TargetPath.AddPathSegment(PropertyIt->GetFName());
-				}
-
-				constexpr bool bIsOutputBinding = false;
-				OutValidatedBindings.CopyBindings.Emplace(FPropertyBindingPath(Desc.ID), TargetPath, bIsOutputBinding);
-			}
-			else
-			{
-				Log.Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Could not find matching Context object for Context property '%s' on '%s'. Property must have manual binding."),
-					*PropertyName.ToString(), *TargetStruct.ToString());
-				return false;
-			}
-		}
-	}
-	else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
-	{
-		if (UE::StateTree::Compiler::bEnableValidationOfNestedInputProperpertiesInStructFields)
-		{
-			bool bSucceeded = true;
-			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
-			{
-				FValidatePropertyContainer NewProperties = Properties;
-				NewProperties.Add(*It);
-				if (!ValidateProperties_InputOrContext(TargetStruct, TargetValue, NewProperties, OutValidatedBindings))
-				{
-					// Mark it as a failure and process the other properties to gather all potential failures.
-					bSucceeded = false;
-				}
-			}
-			return bSucceeded;
-		}
-	}
-	return true;
 }
 
 void FStateTreeCompiler::InstantiateStructSubobjects(FStructView Struct)

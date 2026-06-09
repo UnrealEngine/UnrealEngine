@@ -10,7 +10,6 @@
 #include "StateTreeAnyEnum.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeEditorPropertyBindings.h"
-#include "StateTreeEditorStyle.h"
 #include "StateTreeGraphSchema.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeTaskBase.h"
@@ -32,7 +31,6 @@
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -187,7 +185,7 @@ static bool IsNodeStructProperty(const TSharedPtr<const IPropertyHandle>& InProp
 
 FOnStateTreePropertyBindingChanged STATETREEEDITORMODULE_API OnStateTreePropertyBindingChanged;
 
-struct FStateTreeCachedBindingData : public UE::PropertyBinding::FCachedBindingData, TSharedFromThis<FStateTreeCachedBindingData>
+struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TSharedFromThis<FStateTreeCachedBindingData>
 {
 	friend FStateTreeBindingExtension;
 
@@ -816,27 +814,6 @@ private:
 
 } // UE::StateTree::PropertyBinding
 
-bool FStateTreeBindingExtension::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
-{
-	// Always override to display In/Out/Context.
-	//FPropertyBindingExtension::IsPropertyExtendable is checked inside FStateTreeBindingExtension::ExtendWidgetRow
-	return true;
-}
-
-void FStateTreeBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle)
-{
-	if (Super::IsPropertyExtendable(InObjectClass, *(InPropertyHandle.Get())))
-	{
-		Super::ExtendWidgetRow(InWidgetRow, InDetailBuilder, InObjectClass, InPropertyHandle);
-	}
-	else if (CanModifyWidgetRow(InWidgetRow, InPropertyHandle))
-	{
-		// Display the In/Out/Context
-		TSharedPtr<UE::PropertyBinding::FCachedBindingData> CachedBindingData = FPropertyBindingExtension::CreateCachedBindingData(InPropertyHandle);
-		ModifyWidgetRow(InWidgetRow, CachedBindingData);
-	}
-}
-
 TSharedPtr<UE::PropertyBinding::FCachedBindingData> FStateTreeBindingExtension::CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const
 {
 	return MakeShared<UE::StateTree::PropertyBinding::FStateTreeCachedBindingData>(InBindingsOwner, InTargetPath, InPropertyHandle, InAccessibleStructs);
@@ -952,263 +929,6 @@ TNotNull<const UEdGraphSchema_K2*> FStateTreeBindingExtension::GetEdGraphSchema(
 	return GetDefault<UE::StateTree::Editor::UEdGraphSchema_StateTree>();
 }
 
-bool FStateTreeBindingExtension::CanModifyWidgetRow(const FDetailWidgetRow& WidgetRow, TSharedPtr<IPropertyHandle> PropertyHandle) const
-{
-	if (!WidgetRow.HasNameContent() || !WidgetRow.HasValueContent())
-	{
-		return false;
-	}
-
-	const FProperty* Property = PropertyHandle->GetProperty();
-
-	/** The usage types that are valid for the UI. Doesn't include parameter and invalid. */
-	auto IsValidUsageForUI = [](EStateTreePropertyUsage Usage)
-		{
-			return Usage == EStateTreePropertyUsage::Input
-				|| Usage == EStateTreePropertyUsage::Output
-				|| Usage == EStateTreePropertyUsage::Context;
-		};
-
-	const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(Property);
-	const bool bValidUsage = IsValidUsageForUI(Usage);
-	const bool bIsDelegateDispatcher = UE::StateTree::PropertyBinding::IsDelegateDispatcherProperty(Property);
-
-	if (!bValidUsage && !bIsDelegateDispatcher)
-	{
-		return false;
-	}
-
-	static IConsoleVariable* CVarEnableValidationOfNestedInputProperpertiesInStructFields = IConsoleManager::Get().FindConsoleVariable(TEXT("StateTree.Compiler.EnableValidationOfNestedInputProperpertiesInStructFields"));
-	ensure(CVarEnableValidationOfNestedInputProperpertiesInStructFields != nullptr);
-	const bool bEnableValidationOfNestedInputProperpertiesInStructFields = CVarEnableValidationOfNestedInputProperpertiesInStructFields ? CVarEnableValidationOfNestedInputProperpertiesInStructFields->GetBool() : false;
-
-	TSharedPtr<IPropertyHandle> ParentPropertyHandle = PropertyHandle->GetParentHandle();
-	if (bEnableValidationOfNestedInputProperpertiesInStructFields)
-	{
-		// Early return when a parent has a valid usage.
-		//struct FMyStruct { UPROPERTY(Category="Context") int Hello; };
-		//struct FMyInstanceData { UPROPERTY(Category="Output") FMyStruct Toto; };
-		//It doesn't make sense if Hello wants to be a context and Toto is an Output.
-		//The compiler will only use the first one in the chain of properties.
-		while (ParentPropertyHandle)
-		{
-			const FProperty* ParentProperty = ParentPropertyHandle->GetProperty();
-			const EStateTreePropertyUsage ParentUsage = UE::StateTree::GetUsageFromMetaData(ParentProperty);
-			if (IsValidUsageForUI(ParentUsage))
-			{
-				return false;
-			}
-			ParentPropertyHandle = ParentPropertyHandle->GetParentHandle();
-		}
-	}
-	else
-	{
-		// The compiler will not check for Input if you are nested.
-		while (ParentPropertyHandle)
-		{
-			const bool bIsParentHasID = ParentPropertyHandle != nullptr && ParentPropertyHandle->GetInstanceMetaData(UE::PropertyBinding::MetaDataStructIDName);
-			if (bIsParentHasID)
-			{
-				return false;
-			}
-			ParentPropertyHandle = ParentPropertyHandle->GetParentHandle();
-		}
-	}
-
-	return true;
-}
-
-void FStateTreeBindingExtension::ModifyWidgetRow(FDetailWidgetRow& WidgetRow, TSharedPtr<UE::PropertyBinding::FCachedBindingData> CachedBindingData) const
-{
-	const IPropertyHandle* PropertyHandle = CachedBindingData->GetPropertyHandle();
-	check(PropertyHandle);
-	const FProperty* Property = PropertyHandle->GetProperty();
-
-	/** The usage types that are valid for the UI. Doesn't include parameter and invalid. */
-	auto IsValidUsageForUI = [](EStateTreePropertyUsage Usage)
-		{
-			return Usage == EStateTreePropertyUsage::Input
-				|| Usage == EStateTreePropertyUsage::Output
-				|| Usage == EStateTreePropertyUsage::Context;
-		};
-
-	const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(Property);
-	const bool bValidUsage = IsValidUsageForUI(Usage);
-	const bool bIsDelegateDispatcher = UE::StateTree::PropertyBinding::IsDelegateDispatcherProperty(Property);
-
-	if (!bValidUsage && !bIsDelegateDispatcher)
-	{
-		return;
-	}
-
-	FPropertyBindingDataView TargetDataView;
-	TScriptInterface<IPropertyBindingBindingCollectionOwner> BindingOwner = CachedBindingData->GetOwner();
-	if (ensure(BindingOwner.GetInterface() != nullptr))
-	{
-		BindingOwner->GetBindingDataViewByID(CachedBindingData->GetTargetPath().GetStructID(), TargetDataView);
-	}
-	const UE::PropertyBinding::FCachedBindingData::FPinInfo PinInfo = CachedBindingData->GetPinInfoForProperty(Property, TargetDataView);
-
-	/** @return text describing the pin type, matches SPinTypeSelector. */
-	auto GetPinTypeText = [](const FEdGraphPinType& PinType) -> FText
-		{
-			using namespace UE::StateTree::Editor;
-
-			const FName PinSubCategory = PinType.PinSubCategory;
-			const UObject* PinSubCategoryObject = PinType.PinSubCategoryObject.Get();
-			if (PinSubCategory != UEdGraphSchema_K2::PSC_Bitmask && PinSubCategoryObject)
-			{
-				if (const UField* Field = Cast<const UField>(PinSubCategoryObject))
-				{
-					return Field->GetDisplayNameText();
-				}
-				return FText::FromString(PinSubCategoryObject->GetName());
-			}
-
-			return UEdGraphSchema_StateTree::GetCategoryText(PinType.PinCategory, NAME_None, true);
-		};
-
-	FText Text = GetPinTypeText(PinInfo.Type);
-	const FSlateBrush* Icon = PinInfo.IconBrush;
-	FLinearColor IconColor = PinInfo.IconColor;
-	FText ToolTip = CachedBindingData->GetTooltipText();
-
-	FText Label;
-	FText LabelToolTip;
-	FSlateColor TextColor = FSlateColor::UseForeground();
-
-	if (bIsDelegateDispatcher)
-	{
-		Label = LOCTEXT("LabelDelegate", "DELEGATE");
-		LabelToolTip = LOCTEXT("DelegateToolTip", "This is Delegate Dispatcher. You can bind to it from listeners.");
-	}
-	else if (Usage == EStateTreePropertyUsage::Input)
-	{
-		Label = LOCTEXT("LabelInput", "IN");
-		LabelToolTip = LOCTEXT("InputToolTip", "This is Input property. It is always expected to be bound to some other property.");
-	}
-	else if (Usage == EStateTreePropertyUsage::Output)
-	{
-		Label = LOCTEXT("LabelOutput", "OUT");
-		LabelToolTip = LOCTEXT("OutputToolTip", "This is Output property. The node will always set it's value. It can bind to another property to push the value. Other nodes can also bind to it to fetch the value.");
-	}
-	else if (Usage == EStateTreePropertyUsage::Context)
-	{
-		Label = LOCTEXT("LabelContext", "CONTEXT");
-		LabelToolTip = LOCTEXT("ContextObjectToolTip", "This is Context property. It is automatically connected to one of the Contex objects, or can be overridden with property binding.");
-
-
-		/** @return UClass or UScriptStruct of class or struct property, nullptr for others. */
-		auto GetPropertyStruct = [](const FProperty* Property) -> const UStruct*
-			{
-				if (Property == nullptr)
-				{
-					return nullptr;
-				}
-
-				if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-				{
-					return StructProperty->Struct;
-				}
-
-				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-				{
-					return ObjectProperty->PropertyClass;
-				}
-
-				return nullptr;
-			};
-
-		if (const UStruct* Struct = GetPropertyStruct(Property))
-		{
-			if (IStateTreeEditorPropertyBindingsOwner* BindingsOwner = Cast<IStateTreeEditorPropertyBindingsOwner>(CachedBindingData->GetOwner()))
-			{
-				const FStateTreeBindableStructDesc Desc = BindingsOwner->FindContextData(Struct, Property->GetName());
-				if (Desc.IsValid())
-				{
-					// Show as connected.
-					Icon = FCoreStyle::Get().GetBrush("Icons.Link");
-					Text = FText::FromName(Desc.Name);
-
-					ToolTip = FText::Format(LOCTEXT("ToolTipConnected", "Connected to Context {0}."), FText::FromName(Desc.Name));
-				}
-				else
-				{
-					// Show as unconnected.
-					Icon = FCoreStyle::Get().GetBrush("Icons.Warning");
-					ToolTip = LOCTEXT("ToolTipNotConnected", "Could not connect Context property automatically.");
-				}
-			}
-		}
-		else
-		{
-			// Mismatching type.
-			Text = LOCTEXT("ContextObjectInvalidType", "Invalid type");
-			ToolTip = LOCTEXT("ContextObjectInvalidTypeTooltip", "Context properties must be Object references or Structs.");
-			Icon = FCoreStyle::Get().GetBrush("Icons.ErrorWithColor");
-			IconColor = FLinearColor::White;
-		}
-	}
-
-	TSharedRef<SWidget> NameWidget = WidgetRow.NameWidget.Widget;
-	TSharedRef<SWidget> ValueWidget = WidgetRow.ValueWidget.Widget;
-		
-	WidgetRow.NameWidget.Widget = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			NameWidget
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(4.0f, 0.0f)
-		[
-			SNew(SBorder)
-			.Padding(FMargin(6.0f, 1.0f))
-			.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Param.Background"))
-			.Visibility(Label.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-			[
-				SNew(STextBlock)
-				.TextStyle(FStateTreeEditorStyle::Get(), "StateTree.Param.Label")
-				.ColorAndOpacity(FStyleColors::Foreground)
-				.Text(Label)
-				.ToolTipText(LabelToolTip)
-			]
-		];
-
-	auto IsValueVisible = TAttribute<EVisibility>::Create([CachedBindingData]() -> EVisibility
-		{
-			return CachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
-		});
-	WidgetRow.ValueWidget.Widget = SNew(SHorizontalBox)
-		.Visibility(IsValueVisible)
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(4.0f, 0.0f)
-		[
-			SNew(SImage)
-			.Image(Icon)
-			.ColorAndOpacity(IconColor)
-			.ToolTipText(ToolTip)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(STextBlock)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.ColorAndOpacity(TextColor)
-			.Text(Text)
-			.ToolTipText(ToolTip)
-		];
-}
-
 void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, IPropertyBindingBindingCollectionOwner* InBindingsOwner,
 	TSharedPtr<IPropertyHandle> InPropertyHandle, const FPropertyBindingPath& InTargetPath,
 	TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData) const
@@ -1266,10 +986,6 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 		};
 
 	FPropertyBindingExtension::CustomizeDetailWidgetRow(InWidgetRow, InDetailBuilder, InBindingsOwner, InPropertyHandle, InTargetPath, InCachedBindingData);
-	if (CanModifyWidgetRow(InWidgetRow, InPropertyHandle))
-	{
-		ModifyWidgetRow(InWidgetRow, InCachedBindingData);
-	}
 
 	// We will refresh the details view when any binding changed, so we can cache the value here
 	constexpr FPropertyBindingBindingCollection::ESearchMode SearchMode = FPropertyBindingBindingCollection::ESearchMode::Exact;
