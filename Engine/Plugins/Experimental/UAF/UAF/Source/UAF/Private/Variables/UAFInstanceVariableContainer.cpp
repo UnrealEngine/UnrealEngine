@@ -462,6 +462,49 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	
 }
 
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+	: HostInstance(&InHostInstance)
+{
+	// @TODO: Possibly remove the above ctors, just move the body into here.
+	if (const UUAFRigVMAsset* AsAsset = Cast<const UUAFRigVMAsset>(InAsset))
+	{
+		AssetOrStructData.Set<FAssetType>(AsAsset);
+		NumVariables = AsAsset->GetVariableDefaults().GetNumPropertiesInBag();
+		VariablesContainer.Set<FInstancedPropertyBag>(AsAsset->GetVariableDefaults());
+	}
+	else if (const UScriptStruct* AsStruct = Cast<const UScriptStruct>(InAsset))
+	{
+		AssetOrStructData.Set<FStructType>(AsStruct);
+		StructDataCache = UE::UAF::FStructDataCache::GetStructInfo(AsStruct);
+		NumVariables = StructDataCache->GetProperties().Num();
+		VariablesContainer.Set<FInstancedStruct>(FInstancedStruct());
+		VariablesContainer.Get<FInstancedStruct>().InitializeAs(AsStruct);
+	}
+	else if (const IRigVMRuntimeAssetInterface* AsRigVMAsset = Cast<const IRigVMRuntimeAssetInterface>(InAsset))
+	{
+		TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(AsRigVMAsset)->GetExternalVariables();
+		FInstancedPropertyBag DefaultProperties;
+		for (const FRigVMExternalVariable& Variable : ExternalVariables)
+		{
+			DefaultProperties.AddProperty(Variable.GetName(), Variable.GetProperty());
+			DefaultProperties.SetValue(Variable.GetName(), Variable.GetProperty(), AsRigVMAsset->GetVariablesMemory());
+		}
+		NumVariables = DefaultProperties.GetNumPropertiesInBag();
+		VariablesContainer.Set<FInstancedPropertyBag>(MoveTemp(DefaultProperties));
+
+		TScriptInterface<const IRigVMRuntimeAssetInterface> Interface = InAsset;
+		AssetOrStructData.Set<FRigVMAssetType>(Interface);
+	}
+	else
+	{
+		// Null or unsupported source — leave fields default-constructed (NumVariables == 0).
+		return;
+	}
+
+	Overrides = InOverrides;
+	OverridesIndex = InOverridesIndex;
+	ResolveOverrides();
+}
 
 EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
 {

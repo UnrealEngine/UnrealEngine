@@ -20,25 +20,17 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 	Reset();
 
 	// Add the primary asset's variables
-	AddVariablesContainerForAsset(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides);
+	AddVariablesContainer(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides);
 
-	// Add referenced asset variables
-	for (const UUAFRigVMAsset* ReferencedAsset : InInstance.GetAsset<UUAFRigVMAsset>()->GetReferencedVariableAssets())
+	auto AddVariablesVisitor = [&](const UObject* InReferencedVariableSource)
 	{
-		AddVariablesContainerForAsset(ReferencedAsset, InInstance, InOverrides);
-	}
+		AddVariablesContainer(InReferencedVariableSource, InInstance, InOverrides);
 
-	// Add referenced struct variables
-	for (const UScriptStruct* Struct : InInstance.GetAsset<UUAFRigVMAsset>()->GetReferencedVariableStructs())
-	{
-		AddVariablesContainerForStruct(Struct, InInstance, InOverrides);
-	}
+		// Always continue
+		return true;
+	};
 
-	// Add referenced rig VM asset variables
-	for (TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset : InInstance.GetAsset<UUAFRigVMAsset>()->GetReferencedVariableRigVMAssets())
-	{
-		AddVariablesContainerForRigVMAsset(RigVMAsset, InInstance, InOverrides);
-	}
+	InInstance.GetAsset<UUAFRigVMAsset>()->VisitReferencedVariableSources(AddVariablesVisitor);
 
 	// Now any overrides we havent already added
 	if (InOverrides.IsValid())
@@ -108,7 +100,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 #endif
 }
 
-void FUAFInstanceVariableData::AddVariablesContainerForAsset(const UUAFRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	using namespace UE::UAF;
 
@@ -154,109 +146,6 @@ void FUAFInstanceVariableData::AddVariablesContainerForAsset(const UUAFRigVMAsse
 	const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
 	InternalSharedVariableContainers.Add(NewVariables);
 	AllSharedVariableContainersMap.Add(InAsset, ReferencedAssetIndex);
-	NumAllVariables += NewVariables->NumVariables;
-	NumInternalVariables += NewVariables->NumVariables;
-}
-
-void FUAFInstanceVariableData::AddVariablesContainerForStruct(const UScriptStruct* InStruct, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
-{
-	using namespace UE::UAF;
-
-	TSharedPtr<FUAFInstanceVariableContainer> NewVariables;
-
-	// First check to see we have an override
-	if(InOverrides.IsValid())
-	{
-		for (int32 OverrideIndex = 0; OverrideIndex < InOverrides->Collection.Num(); ++OverrideIndex)
-		{
-			const FVariableOverrides& Override = InOverrides->Collection[OverrideIndex];
-			if (Override.IsOverrideFor(InStruct))
-			{
-				NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InStruct, InOverrides, OverrideIndex);
-				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
-				break;
-			}
-		}
-	}
-
-	// Check to see if this asset exists in our host chain. If so, we take a reference.
-	if (!NewVariables.IsValid())
-	{
-		const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
-		while (CurrentHostInstance)
-		{
-			if (const int32* SetIndexPtr = CurrentHostInstance->Variables.AllSharedVariableContainersMap.Find(InStruct))
-			{
-				NewVariables = CurrentHostInstance->Variables.AllSharedVariableContainers[*SetIndexPtr].Pin();
-				break;
-			}
-			CurrentHostInstance = CurrentHostInstance->GetHost();
-		}
-	}
-
-	// Otherwise, create a new instance
-	if (!NewVariables.IsValid())
-	{
-		NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InStruct);
-		OwnedVariableContainers.Add(NewVariables.ToSharedRef());
-	}
-
-	const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
-	InternalSharedVariableContainers.Add(NewVariables);
-	AllSharedVariableContainersMap.Add(InStruct, ReferencedAssetIndex);
-	NumAllVariables += NewVariables->NumVariables;
-	NumInternalVariables += NewVariables->NumVariables;
-}
-
-void FUAFInstanceVariableData::AddVariablesContainerForRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& InRigVMAsset,
-	const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
-{
-	using namespace UE::UAF;
-
-	check(InRigVMAsset.GetInterface() != nullptr);
-
-	TSharedPtr<FUAFInstanceVariableContainer> NewVariables;
-
-	// First check to see we have an override
-	if(InOverrides.IsValid())
-	{
-		for (int32 OverrideIndex = 0; OverrideIndex < InOverrides->Collection.Num(); ++OverrideIndex)
-		{
-			const FVariableOverrides& Override = InOverrides->Collection[OverrideIndex];
-			if (Override.IsOverrideFor(InRigVMAsset.GetInterface()))
-			{
-				NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InRigVMAsset.GetInterface(), InOverrides, OverrideIndex);
-				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
-				break;
-			}
-		}
-	}
-
-	// Check to see if this asset exists in our host chain. If so, we take a reference.
-	if (!NewVariables.IsValid())
-	{
-		const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
-		while (CurrentHostInstance)
-		{
-			if (const int32* SetIndexPtr = CurrentHostInstance->Variables.AllSharedVariableContainersMap.Find(InRigVMAsset.GetObject()))
-			{
-				NewVariables = CurrentHostInstance->Variables.AllSharedVariableContainers[*SetIndexPtr].Pin();
-				break;
-			}
-			CurrentHostInstance = CurrentHostInstance->GetHost();
-		}
-	}
-
-	// Otherwise, create a new instance that we own
-	if (!NewVariables.IsValid())
-	{
-		NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InRigVMAsset.GetInterface());
-		OwnedVariableContainers.Add(NewVariables.ToSharedRef());
-	}
-
-	const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
-	InternalSharedVariableContainers.Add(NewVariables);
-	AllSharedVariableContainersMap.Add(InRigVMAsset.GetObject(), ReferencedAssetIndex);
 	NumAllVariables += NewVariables->NumVariables;
 	NumInternalVariables += NewVariables->NumVariables;
 }
@@ -367,6 +256,7 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 	const bool bMissingContainers = NumExpectedContainers > NumExistingContainers;
 	const bool bOutOfDataContainers = NumExistingContainers > NumExpectedContainers;
 
+	// @TODO: Also remove manual iteration below
 	if (bMissingContainers)
 	{
 		// Referenced asset variables
@@ -383,7 +273,7 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 		
 			if (!bHasVariableContainerForAsset)
 			{
-				AddVariablesContainerForAsset(ReferencedAsset, InInstance, nullptr);
+				AddVariablesContainer(ReferencedAsset, InInstance, nullptr);
 			}
 		}
 
@@ -401,7 +291,7 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 
 			if (!bHasVariableContainerForStruct)
 			{
-				AddVariablesContainerForStruct(Struct, InInstance, nullptr);
+				AddVariablesContainer(Struct, InInstance, nullptr);
 			}
 		}
 
@@ -419,7 +309,7 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 		
 			if (!bHasVariableContainerForAsset)
 			{
-				AddVariablesContainerForRigVMAsset(ReferencedRigVMAsset, InInstance, nullptr);
+				AddVariablesContainer(ReferencedRigVMAsset.GetObject(), InInstance, nullptr);
 			}
 		}
 	}

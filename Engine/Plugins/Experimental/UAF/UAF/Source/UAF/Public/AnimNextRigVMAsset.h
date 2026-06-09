@@ -105,14 +105,17 @@ public:
 	// Delegate called in editor when an asset's compilation has finished (and instances can be re-allocated)
 	static UE_API FOnCompileJobEvent& OnCompileJobFinished();
 #endif
+
+	// Helper to ensure consistent ordered visiting of referenced assets, use when populating variable containers
+	UE_API void VisitReferencedVariableSources(TFunctionRef<bool(const UObject* InReferencedVariableSource)> VistorFunc) const;
 	
-	// Get all the assets whose variables we will reference/instance at runtime
+	// Get all the assets whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
 	
-	// Get all the native structs whose variables we will reference/instance at runtime
+	// Get all the native structs whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
 
-	// Get all the IRigVMRuntimeAssetInterfaces whose variables we will reference/instance at runtime
+	// Get all the IRigVMRuntimeAssetInterfaces whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TScriptInterface<const IRigVMRuntimeAssetInterface>> GetReferencedVariableRigVMAssets() const { return ReferencedVariableRigVMAssets; }
 	
 private:

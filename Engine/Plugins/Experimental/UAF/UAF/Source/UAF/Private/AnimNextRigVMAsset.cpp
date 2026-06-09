@@ -213,4 +213,36 @@ UUAFRigVMAsset::FOnCompileJobEvent& UUAFRigVMAsset::OnCompileJobFinished()
 	return UE::UAF::Private::GOnCompileJobFinished;
 }
 
-#endif
+#endif // WITH_EDITOR
+
+void UUAFRigVMAsset::VisitReferencedVariableSources(TFunctionRef<bool(const UObject* InReferencedVariableSource)> VistorFunc) const
+{
+	bool bContinue = false;
+	for (const UUAFRigVMAsset* ReferencedAsset : GetReferencedVariableAssets())
+	{
+		bContinue = VistorFunc(ReferencedAsset);
+		if (!bContinue)
+		{
+			return;
+		}
+	}
+
+	for (const UScriptStruct* Struct : GetReferencedVariableStructs())
+	{
+		bContinue = VistorFunc(Struct);
+		if (!bContinue)
+		{
+			return;
+		}
+	}
+
+	for (TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset : GetReferencedVariableRigVMAssets())
+	{
+		bContinue = VistorFunc(RigVMAsset.GetObject());
+		if (!bContinue)
+		{
+			return;
+		}
+	}
+}
+

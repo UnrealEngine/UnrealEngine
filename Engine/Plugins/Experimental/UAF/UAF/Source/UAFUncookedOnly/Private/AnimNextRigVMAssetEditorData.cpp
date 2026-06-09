@@ -3259,77 +3259,76 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 		}
 	};
 
-	// NOTE: Order of external variables is important here!
-	// It must match that of the variables FUAFInstanceVariableData::Initialize
-
 	// First add internal variables
 	FInstancedPropertyBag& AssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(this, InCompileContext));
 	AddInstancedPropertyBag(AssetBag, Asset, false);
 
-	// Next add shared variables
-	for (const UUAFRigVMAsset* ReferencedVariableAsset : Asset->ReferencedVariableAssets)
-	{
-		if (ReferencedVariableAsset == nullptr)
-		{
-			continue;
-		}
-
-		const UUAFRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ReferencedVariableAsset);
-
-		FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
-		FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext)));
-		AddInstancedPropertyBag(ReferencedVariableAssetBag, ReferencedVariableAsset, true);
-	}
-
-	// add shared variables from Rig VM assets
-	for (TScriptInterface ReferencedRigVMAsset : Asset->ReferencedVariableRigVMAssets)
-	{
-		if (ReferencedRigVMAsset == nullptr)
-		{
-			continue;
-		}
-
-		TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(ReferencedRigVMAsset.GetInterface())->GetExternalVariables();
-		for (FRigVMExternalVariable& ExternalVariable : ExternalVariables)
-		{
-			FPropertyBagPropertyDesc PropertyDesc(ExternalVariable.GetName(), ExternalVariable.GetProperty());
-
-			if (!HasOverlappingPropertyName(ExternalVariable.GetName(), ReferencedRigVMAsset.GetObject()))
-			{
-				PropertyDescriptions.Add(PropertyDesc);
-				TConstArrayView<uint8> DefaultValueMemory(ExternalVariable.GetMemory(), ExternalVariable.GetProperty()->GetSize());
-				PropertyDefaultValues.Add(DefaultValueMemory);	
-			}
-		}
-	}
-
 	// Required to keep default struct property values from being freed
 	TArray<FInstancedStruct> InstancedReferenceStructs;
-	// Next add native structs
-	for (const UScriptStruct* ReferencedStruct : Asset->ReferencedVariableStructs)
+	
+	auto AddVariablesVisitor = [&](const UObject* InReferencedVariableSource)
 	{
-		// Allocate default values for populating property bag entries with
-		FInstancedStruct& StructInstance = InstancedReferenceStructs.AddDefaulted_GetRef();
-		StructInstance.InitializeAs(ReferencedStruct);
-
-		TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct);
-		for (const UE::UAF::FStructDataCache::FPropertyInfo& PropertyInfo : StructData->GetProperties())
+		if (InReferencedVariableSource == nullptr)
 		{
-			const FAnimNextParamType ParamType =  FAnimNextParamType::FromProperty(PropertyInfo.Property);
-			const FRigVMTemplateArgumentType RigVMArgumentType = ParamType.ToRigVMTemplateArgument();
-			if (!RigVMArgumentType.IsValid() || RigVMArgumentType.IsUnknownType())
-			{
-				InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidNativeVariableType", "@@ Variable '{0}' from '{1}' has unsupported variable type '{2}'"), FText::FromName(PropertyInfo.Property->GetFName()),  FText::FromName(ReferencedStruct->GetFName()), FText::FromString(ParamType.ToString()));
-				continue;
-			}
+			return true;
+		}
+		
+		// Next add shared variables
+		if (const UUAFRigVMAsset* ReferencedVariableAsset = Cast<UUAFRigVMAsset>(InReferencedVariableSource))
+		{
+			const UUAFRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ReferencedVariableAsset);
 
-			if (!HasOverlappingPropertyName(PropertyInfo.Property->GetFName(), ReferencedStruct))
+			FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
+			FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext)));
+			AddInstancedPropertyBag(ReferencedVariableAssetBag, ReferencedVariableAsset, true);
+		}
+		else if (const UScriptStruct* ReferencedStruct = Cast<UScriptStruct>(InReferencedVariableSource))
+		{
+			// Allocate default values for populating property bag entries with
+			FInstancedStruct& StructInstance = InstancedReferenceStructs.AddDefaulted_GetRef();
+			StructInstance.InitializeAs(ReferencedStruct);
+
+			TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct);
+			for (const UE::UAF::FStructDataCache::FPropertyInfo& PropertyInfo : StructData->GetProperties())
 			{
-				PropertyDescriptions.Add(FPropertyBagPropertyDesc(PropertyInfo.Property->GetFName(), PropertyInfo.Property));
-				PropertyDefaultValues.Add(TConstArrayView<uint8>(StructInstance.GetMemory() + PropertyInfo.Property->GetOffset_ForInternal(), PropertyInfo.Property->GetSize()));
+				const FAnimNextParamType ParamType =  FAnimNextParamType::FromProperty(PropertyInfo.Property);
+				const FRigVMTemplateArgumentType RigVMArgumentType = ParamType.ToRigVMTemplateArgument();
+				if (!RigVMArgumentType.IsValid() || RigVMArgumentType.IsUnknownType())
+				{
+					InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidNativeVariableType", "@@ Variable '{0}' from '{1}' has unsupported variable type '{2}'"), FText::FromName(PropertyInfo.Property->GetFName()),  FText::FromName(ReferencedStruct->GetFName()), FText::FromString(ParamType.ToString()));
+					continue;
+				}
+
+				if (!HasOverlappingPropertyName(PropertyInfo.Property->GetFName(), ReferencedStruct))
+				{
+					PropertyDescriptions.Add(FPropertyBagPropertyDesc(PropertyInfo.Property->GetFName(), PropertyInfo.Property));
+					PropertyDefaultValues.Add(TConstArrayView<uint8>(StructInstance.GetMemory() + PropertyInfo.Property->GetOffset_ForInternal(), PropertyInfo.Property->GetSize()));
+				}
 			}
 		}
-	}
+		else if (const IRigVMRuntimeAssetInterface* ReferencedRigVMAsset = Cast<IRigVMRuntimeAssetInterface>(InReferencedVariableSource))
+		{
+			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(ReferencedRigVMAsset)->GetExternalVariables();
+			for (FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+			{
+				FPropertyBagPropertyDesc PropertyDesc(ExternalVariable.GetName(), ExternalVariable.GetProperty());
+
+				if (!HasOverlappingPropertyName(ExternalVariable.GetName(), InReferencedVariableSource))
+				{
+					PropertyDescriptions.Add(PropertyDesc);
+					TConstArrayView<uint8> DefaultValueMemory(ExternalVariable.GetMemory(), ExternalVariable.GetProperty()->GetSize());
+					PropertyDefaultValues.Add(DefaultValueMemory);
+				}
+			}
+		}
+
+		// Always continue
+		return true;
+	};
+
+
+	// Always use vistor for correct ordering when populating variables
+	Asset->VisitReferencedVariableSources(AddVariablesVisitor);
 
 	FInstancedPropertyBag CombinedPropertyBag;
 	if (!bHasOverlappingProperties)
