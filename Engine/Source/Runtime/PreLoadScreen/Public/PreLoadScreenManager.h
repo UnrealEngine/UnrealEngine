@@ -61,6 +61,12 @@ public:
 
     static PRELOADSCREEN_API void EnableRendering(bool bEnabled);
     static PRELOADSCREEN_API bool ArePreLoadScreensEnabled();
+
+    /** Disable preload-screen rendering and block until the slate loading thread is quiescent. Returns the prior bRenderingEnabled value, which must be passed to ResumeRenderingAfterViewportResize. Game thread only. */
+    static PRELOADSCREEN_API bool SuspendRenderingForViewportResize();
+
+    /** Restore bRenderingEnabled to the value returned by SuspendRenderingForViewportResize. */
+    static PRELOADSCREEN_API void ResumeRenderingAfterViewportResize(bool bPreviousRenderingEnabled);
     
     // Callback for handling cleaning up any resources you would like to remove after the PreLoadScreenManager cleans up
     // Not needed for PreLoadScreens as those have a separate CleanUp method called.

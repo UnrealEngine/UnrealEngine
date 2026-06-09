@@ -531,6 +531,38 @@ void FPreLoadScreenManager::EnableRendering(bool bEnabled)
     bRenderingEnabled = bEnabled;
 }
 
+bool FPreLoadScreenManager::SuspendRenderingForViewportResize()
+{
+	check(IsInGameThread());
+
+	FPreLoadScreenManager* LocalInstance = Instance.Get();
+	if (LocalInstance == nullptr)
+	{
+		return true;
+	}
+
+	const bool bPreviousRenderingEnabled = bRenderingEnabled.exchange(false);
+
+	if (LocalInstance->SyncMechanism != nullptr)
+	{
+		LocalInstance->SyncMechanism->WaitForRenderCycleQuiescence();
+	}
+
+	return bPreviousRenderingEnabled;
+}
+
+void FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bool bPreviousRenderingEnabled)
+{
+	check(IsInGameThread());
+
+	if (Instance.Get() == nullptr)
+	{
+		return;
+	}
+
+	bRenderingEnabled = bPreviousRenderingEnabled;
+}
+
 void FPreLoadScreenManager::EarlyPlayRenderFrameTick()
 {
 	if (!bRenderingEnabled || !FSlateApplication::IsInitialized())

@@ -93,6 +93,9 @@ public:
     /** Handles the counter to determine if the slate thread should keep running */
     PRELOADSCREEN_API bool IsSlateMainLoopRunning_AnyThread() const;
 
+	/** Block until the slate loading thread is outside its draw/enqueue/wait region. Game thread only. */
+	PRELOADSCREEN_API void WaitForRenderCycleQuiescence();
+
 private:
 	/** Notified when a SWindow is being destroyed */
 	PRELOADSCREEN_API void HandleWindowBeingDestroyed(const SWindow& WindowBeingDestroyed);
@@ -110,6 +113,9 @@ private:
     FRunnableThread* SlateLoadingThread;
     FRunnable* SlateRunnableTask;
 	FEvent* SleepEvent;
+
+	/** Held by the slate loading thread across its draw/enqueue/wait region; see WaitForRenderCycleQuiescence. */
+	FCriticalSection RenderCycleCS;
 
     TSharedPtr<FPreLoadSlateWidgetRenderer, ESPMode::ThreadSafe> WidgetRenderer;
 
