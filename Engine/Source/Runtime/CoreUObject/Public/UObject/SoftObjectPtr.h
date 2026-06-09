@@ -15,15 +15,6 @@
 
 #include <type_traits>
 
-#ifndef UE_DEPRECATE_SOFTOBJECTPTR_CONVERSIONS
-	#define UE_DEPRECATE_SOFTOBJECTPTR_CONVERSIONS 1
-#endif
-#if UE_DEPRECATE_SOFTOBJECTPTR_CONVERSIONS
-	#define UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(Version, Message) UE_DEPRECATED(Version, Message)
-#else
-	#define UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(Version, Message)
-#endif
-
 /**
  * TIsSoftObjectPointerType
  * Trait for recognizing 'soft' (path-based) object pointer types
@@ -195,18 +186,6 @@ public:
 	{
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		class U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Constructing TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	[[nodiscard]] UE_FORCEINLINE_HINT TSoftObjectPtr(const TSoftObjectPtr<U>& Other)
-		: SoftObjectPtr(Other.SoftObjectPtr)
-	{
-	}
-#endif
-
 	/** Construct from a moveable soft pointer */
 	template <
 		class U
@@ -216,18 +195,6 @@ public:
 		: SoftObjectPtr(MoveTemp(Other.SoftObjectPtr))
 	{
 	}
-
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		class U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Constructing TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	[[nodiscard]] UE_FORCEINLINE_HINT TSoftObjectPtr(TSoftObjectPtr<U>&& Other)
-		: SoftObjectPtr(MoveTemp(Other.SoftObjectPtr))
-	{
-	}
-#endif
 
 	/** Construct from an object already in memory */
 	template <
@@ -239,17 +206,6 @@ public:
 	{
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		typename U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Constructing TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	[[nodiscard]] UE_FORCEINLINE_HINT TSoftObjectPtr(U* Object)
-		: SoftObjectPtr(Object)
-	{
-	}
-#endif
 #if UE_ENABLE_NOTNULL_WRAPPER
 	/** Construct from an object already in memory. Convenience function for implicit initialization from TNotNull pointers. */
 	template <
@@ -281,18 +237,6 @@ public:
 	{
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		typename U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Constructing TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	[[nodiscard]] UE_FORCEINLINE_HINT TSoftObjectPtr(const TObjectPtr<U> Object)
-		: SoftObjectPtr(Object.Get())
-	{
-	}
-#endif
-
 	/** Construct from a nullptr */
 	[[nodiscard]] UE_FORCEINLINE_HINT TSoftObjectPtr(TYPE_OF_NULLPTR)
 		: SoftObjectPtr(nullptr)
@@ -314,14 +258,6 @@ public:
 		//
 		// The real fix is to make the FSoftObjectPath(const UObject*) constructor explicit, but that will involve substantially more changes.
 	}
-
-#if !defined(PLATFORM_COMPILER_IWYU)
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Constructing TSoftObjectPtr from an FString has been deprecated - instead, explicitly construct a FSoftObjectPath.")
-	[[nodiscard]] explicit TSoftObjectPtr(const FString& Path)
-		: SoftObjectPtr(FSoftObjectPath(Path))
-	{
-	}
-#endif
 
 	/** Reset the soft pointer back to the null state */
 	UE_FORCEINLINE_HINT void Reset()
@@ -345,19 +281,6 @@ public:
 		SoftObjectPtr = Object;
 		return *this;
 	}
-
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		typename U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	inline TSoftObjectPtr& operator=(U* Object)
-	{
-		SoftObjectPtr = Object;
-		return *this;
-	}
-#endif
 
 #if UE_ENABLE_NOTNULL_WRAPPER
 	/** Copy from an object already in memory. Convenience function for implicit assignment from TNotNull pointers. */
@@ -393,19 +316,6 @@ public:
 		return *this;
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		typename U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	inline TSoftObjectPtr& operator=(const TObjectPtr<U> Object)
-	{
-		SoftObjectPtr = Object.Get();
-		return *this;
-	}
-#endif
-
 	/** Assign from a nullptr */
 	inline TSoftObjectPtr& operator=(TYPE_OF_NULLPTR)
 	{
@@ -431,19 +341,6 @@ public:
 		return *this;
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		class U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	inline TSoftObjectPtr& operator=(const TWeakObjectPtr<U>& Other)
-	{
-		SoftObjectPtr = Other;
-		return *this;
-	}
-#endif
-
 	/** Copy from another soft pointer */
 	template <
 		class U
@@ -455,18 +352,6 @@ public:
 		return *this;
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		class U
-		UE_REQUIRES(!std::is_convertible_v<U*, T*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Assigning TSoftObjectPtr from an incompatible pointer type has been deprecated.")
-	inline TSoftObjectPtr& operator=(TSoftObjectPtr<U> Other)
-	{
-		SoftObjectPtr = MoveTemp(Other.SoftObjectPtr);
-		return *this;
-	}
-#endif
 	/**
 	 * Compare soft pointers for equality
 	 * Caution: Two soft pointers might not be equal to each other, but they both might return nullptr
@@ -486,18 +371,6 @@ public:
 		return SoftObjectPtr == Rhs.SoftObjectPtr;
 	}
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		typename U
-		UE_REQUIRES(!TModels_V<CEqualityComparableWith, T*, U*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Comparing TSoftObjectPtrs of incompatible pointer types has been deprecated.")
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TSoftObjectPtr<U>& Rhs) const
-	{
-		return SoftObjectPtr == Rhs.SoftObjectPtr;
-	}
-#endif
-
 	template <
 		typename U
 		UE_REQUIRES(TModels_V<CEqualityComparableWith, T*, U*>)
@@ -506,18 +379,6 @@ public:
 	{
 		return SoftObjectPtr == TSoftObjectPtr<U>(Rhs).SoftObjectPtr;
 	}
-
-#if !defined(PLATFORM_COMPILER_IWYU)
-	template <
-		typename U
-		UE_REQUIRES(!TModels_V<CEqualityComparableWith, T*, U*>)
-	>
-	UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Comparing TSoftObjectPtrs of incompatible pointer types has been deprecated.")
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(U* Rhs) const
-	{
-		return SoftObjectPtr == TSoftObjectPtr<U>(Rhs).SoftObjectPtr;
-	}
-#endif
 
 	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
 	{
@@ -664,16 +525,6 @@ template <
 {
 	return Rhs == Lhs;
 }
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(!TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Comparing TSoftObjectPtrs of incompatible pointer types has been deprecated.")
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(LhsType* Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return Rhs == Lhs;
-}
 template <typename RhsType>
 [[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR Lhs, const TSoftObjectPtr<RhsType>& Rhs)
 {
@@ -691,28 +542,8 @@ template <
 template <
 	typename LhsType,
 	typename RhsType
-	UE_REQUIRES(!TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Comparing TSoftObjectPtrs of incompatible pointer types has been deprecated.")
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftObjectPtr<LhsType>& Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <
-	typename LhsType,
-	typename RhsType
 	UE_REQUIRES(TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
 >
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftObjectPtr<LhsType>& Lhs, RhsType* Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(!TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Comparing TSoftObjectPtrs of incompatible pointer types has been deprecated.")
 [[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftObjectPtr<LhsType>& Lhs, RhsType* Rhs)
 {
 	return !(Lhs == Rhs);
@@ -727,16 +558,6 @@ template <
 	typename RhsType
 	UE_REQUIRES(TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
 >
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(LhsType* Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(!TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-UE_SOFTOBJECTPTR_CONVERSION_DEPRECATED(5.5, "Comparing TSoftObjectPtrs of incompatible pointer types has been deprecated.")
 [[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(LhsType* Lhs, const TSoftObjectPtr<RhsType>& Rhs)
 {
 	return !(Lhs == Rhs);
