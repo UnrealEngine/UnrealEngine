@@ -55,8 +55,8 @@
 // These numbers define the banner UE version, and are the most significant numbers when ordering two engine versions (that is, a 5.12.* version is always 
 // newer than a 5.11.* version, regardless of the changelist that it was built with)
 // When updating these, also update the static_assert below
-#define ENGINE_MAJOR_VERSION	5
-#define ENGINE_MINOR_VERSION	9
+#define ENGINE_MAJOR_VERSION	6
+#define ENGINE_MINOR_VERSION	0
 #define ENGINE_PATCH_VERSION	0
 
 // If this static_assert fires then Version.h has been updated without updating this code.
@@ -64,7 +64,7 @@
 // the minor version while another updates the patch, you do not get a silently combined version that
 // was unintended.
 #ifdef __cplusplus
-static_assert(ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION == 9 && ENGINE_PATCH_VERSION == 0); //-V501
+static_assert(ENGINE_MAJOR_VERSION == 6 && ENGINE_MINOR_VERSION == 0 && ENGINE_PATCH_VERSION == 0); //-V501
 #endif // __cplusplus
 
 // Macros for encoding strings
