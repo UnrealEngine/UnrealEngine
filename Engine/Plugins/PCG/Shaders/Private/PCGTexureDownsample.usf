@@ -5,6 +5,9 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 
+// Generates a dest mip by rendering into it as a render target, reading the source mip from the full texture SRV via an explicit LOD. Used instead of a compute shader
+// that image-stores each mip via a UAV, because binding an individual non-zero mip level as a UAV image is unreliable on OpenGL ES 3.1 (Adreno) and leaves the coarse mips unwritten.
+
 #define PCG_DOWNSAMPLE_MODE_AVERAGE		0
 #define PCG_DOWNSAMPLE_MODE_MIN			1
 #define PCG_DOWNSAMPLE_MODE_MAX			2
@@ -13,6 +16,8 @@
 SamplerState MipSampler;
 uint2 MipOutSize;
 float2 TexelSize;
+uint SrcMip;
+uint SrcSliceIndex;
 
 #if PCG_DOWNSAMPLE_SRGB
 #define PCG_DATA_TYPE half4
@@ -22,42 +27,33 @@ float2 TexelSize;
 
 #if PCG_DOWNSAMPLE_TEXTUREARRAY
 Texture2DArray MipArrayInSRV;
-RWTexture2DArray<PCG_DATA_TYPE> MipArrayOutUAV;
-#define PCG_TEXTURE_SAMPLE() MipArrayInSRV.SampleLevel(MipSampler, float3(UV, InThreadID.z), 0)
-#define PCG_TEXTURE_LOAD(Coords) MipArrayInSRV[uint3(Coords, InThreadID.z)]
-#define PCG_STORE_RESULT() MipArrayOutUAV[InThreadID] = OutColor
+#define PCG_TEXTURE_SAMPLE(TexCoord) MipArrayInSRV.SampleLevel(MipSampler, float3(TexCoord, SrcSliceIndex), SrcMip)
+#define PCG_TEXTURE_LOAD(Coords) MipArrayInSRV.Load(int4(Coords, SrcSliceIndex, SrcMip))
 #else
 Texture2D MipInSRV;
-RWTexture2D<PCG_DATA_TYPE> MipOutUAV;
-#define PCG_TEXTURE_SAMPLE() MipInSRV.SampleLevel(MipSampler, UV, 0)
-#define PCG_TEXTURE_LOAD(Coords) MipInSRV[Coords]
-#define PCG_STORE_RESULT() MipOutUAV[InThreadID.xy] = OutColor
+#define PCG_TEXTURE_SAMPLE(TexCoord) MipInSRV.SampleLevel(MipSampler, TexCoord, SrcMip)
+#define PCG_TEXTURE_LOAD(Coords) MipInSRV.Load(int3(Coords, SrcMip))
 #endif
 
-[numthreads(8, 8, 1)]
-void TextureDownsampleCS(const uint3 InThreadID : SV_DispatchThreadID)
+void TextureDownsamplePS(float4 SvPosition : SV_POSITION, out PCG_DATA_TYPE OutTarget : SV_Target0)
 {
-	if (any(InThreadID.xy >= MipOutSize))
-	{
-		return;
-	}
+	const uint2 DstCoord = (uint2)SvPosition.xy;
 
 #if PCG_DOWNSAMPLE_MODE == PCG_DOWNSAMPLE_MODE_AVERAGE
 
-	const float2 UV = TexelSize * (InThreadID.xy + 0.5f);
-
-    PCG_DATA_TYPE OutColor = PCG_TEXTURE_SAMPLE();
+	const float2 UV = TexelSize * (DstCoord + 0.5f);
+	PCG_DATA_TYPE OutColor = PCG_TEXTURE_SAMPLE(UV);
 #if PCG_DOWNSAMPLE_SRGB
-    // Sample operation already did sRGB->linear conversion, so just need to convert back.
-    OutColor = PCG_DATA_TYPE(LinearToSrgb(OutColor.xyz), OutColor.w);
+	// Sample operation already did sRGB->linear conversion, so just need to convert back.
+	OutColor = PCG_DATA_TYPE(LinearToSrgb(OutColor.xyz), OutColor.w);
 #endif
 
 #else // PCG_DOWNSAMPLE_MODE == PCG_DOWNSAMPLE_MODE_AVERAGE
 
-	PCG_DATA_TYPE InColor00 = PCG_TEXTURE_LOAD(InThreadID.xy * 2);
-	PCG_DATA_TYPE InColor01 = PCG_TEXTURE_LOAD(InThreadID.xy * 2 + uint2(0, 1));
-	PCG_DATA_TYPE InColor10 = PCG_TEXTURE_LOAD(InThreadID.xy * 2 + uint2(1, 0));
-	PCG_DATA_TYPE InColor11 = PCG_TEXTURE_LOAD(InThreadID.xy * 2 + uint2(1, 1));
+	PCG_DATA_TYPE InColor00 = PCG_TEXTURE_LOAD(DstCoord * 2);
+	PCG_DATA_TYPE InColor01 = PCG_TEXTURE_LOAD(DstCoord * 2 + uint2(0, 1));
+	PCG_DATA_TYPE InColor10 = PCG_TEXTURE_LOAD(DstCoord * 2 + uint2(1, 0));
+	PCG_DATA_TYPE InColor11 = PCG_TEXTURE_LOAD(DstCoord * 2 + uint2(1, 1));
 
 #if PCG_DOWNSAMPLE_MODE == PCG_DOWNSAMPLE_MODE_MIN
 
@@ -77,7 +73,7 @@ void TextureDownsampleCS(const uint3 InThreadID : SV_DispatchThreadID)
 	InColor01.xyz = sRGBToLinear(InColor01.xyz);
 	InColor10.xyz = sRGBToLinear(InColor10.xyz);
 	InColor11.xyz = sRGBToLinear(InColor11.xyz);
-    const PCG_DATA_TYPE OutColor = PCG_DATA_TYPE(LinearToSrgb(InColor00.xyz + InColor01.xyz + InColor10.xyz + InColor11.xyz), InColor00.w + InColor01.w + InColor10.w + InColor11.w);
+	const PCG_DATA_TYPE OutColor = PCG_DATA_TYPE(LinearToSrgb(InColor00.xyz + InColor01.xyz + InColor10.xyz + InColor11.xyz), InColor00.w + InColor01.w + InColor10.w + InColor11.w);
 #else // PCG_DOWNSAMPLE_SRGB
 	const PCG_DATA_TYPE OutColor = InColor00 + InColor01 + InColor10 + InColor11;
 #endif // PCG_DOWNSAMPLE_SRGB
@@ -85,8 +81,8 @@ void TextureDownsampleCS(const uint3 InThreadID : SV_DispatchThreadID)
 #endif // PCG_DOWNSAMPLE_MODE == PCG_DOWNSAMPLE_MODE_SUM
 
 #endif // PCG_DOWNSAMPLE_MODE == PCG_DOWNSAMPLE_MODE_AVERAGE
-	
-	PCG_STORE_RESULT();
+
+	OutTarget = OutColor;
 }
 
 #undef PCG_DOWNSAMPLE_MODE_AVERAGE
@@ -96,4 +92,3 @@ void TextureDownsampleCS(const uint3 InThreadID : SV_DispatchThreadID)
 #undef PCG_DATA_TYPE
 #undef PCG_TEXTURE_SAMPLE
 #undef PCG_TEXTURE_LOAD
-#undef PCG_STORE_RESULT

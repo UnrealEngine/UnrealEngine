@@ -28,6 +28,7 @@
 
 #include "DynamicRHI.h"
 #include "PixelFormat.h"
+#include "RHI.h"
 #include "RHIStats.h"
 #include "RenderResource.h"
 
@@ -376,6 +377,17 @@ namespace PCGComputeHelpers
 
 		// Default to FloatRGBA as it is a safe value that won't crash the renderer.
 		return PF_FloatRGBA;
+	}
+
+	EPixelFormat GetUAVCompatibleOutputFormat(EPixelFormat InFormat)
+	{
+		if (InFormat == PF_Unknown || RHIIsTypedUAVStoreSupported(InFormat))
+		{
+			return InFormat;
+		}
+
+		// Some platforms (notably OpenGL ES 3.1 / Adreno) do not support image store to single- or two-channel 8-bit formats (R8/RG8), so promote those to RGBA8 which is a supported format on all platforms.
+		return PF_B8G8R8A8;
 	}
 
 	EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat)

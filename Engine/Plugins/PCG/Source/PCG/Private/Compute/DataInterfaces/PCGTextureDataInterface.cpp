@@ -497,7 +497,7 @@ void FPCGTextureDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuilder)
 			Texture = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(
 					BindingInfos[BindingIndex].Size,
-					BindingInfos[BindingIndex].Format,
+					PCGComputeHelpers::GetUAVCompatibleOutputFormat(BindingInfos[BindingIndex].Format),
 					FClearValueBinding::Black,
 					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV),
 				TEXT("PCGTextureDI_UAV"));

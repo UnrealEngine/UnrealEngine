@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Similar to the shader used for the AddDrawTexturePass engine function, except it binds the input as a Texture2DArray so that
+// it works on platforms where GRHISupportsTextureViews is false.
+
+#include "/Engine/Private/Common.ush"
+
+Texture2DArray InputTexture;
+uint InputSlice;
+uint InputMip;
+uint2 InputOffset;
+
+float4 CopyTextureWithSamplingPS(float4 SvPosition : SV_POSITION) : SV_Target0
+{
+	return InputTexture.Load(int4((int2)((uint2)SvPosition.xy + InputOffset), (int)InputSlice, (int)InputMip));
+}

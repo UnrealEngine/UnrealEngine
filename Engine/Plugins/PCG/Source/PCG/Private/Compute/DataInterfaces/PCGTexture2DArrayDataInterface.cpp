@@ -356,7 +356,7 @@ void FPCGTexture2DArrayDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuild
 		Texture = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2DArray(
 				Data.BindingInfo.Size,
-				Data.BindingInfo.Format,
+				PCGComputeHelpers::GetUAVCompatibleOutputFormat(Data.BindingInfo.Format),
 				FClearValueBinding::Black,
 				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV,
 				Data.BindingInfo.ArraySize),

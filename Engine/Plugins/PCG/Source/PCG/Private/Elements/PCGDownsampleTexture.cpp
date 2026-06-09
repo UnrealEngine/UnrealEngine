@@ -120,11 +120,12 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 				Resolution.X = Resolution.Y = MaxDim;
 			}
 
+			// RenderTargetable + TargetArraySlicesIndependently allow the mip generation pass to bind individual mip/slice subresources as render targets (PCGTextureDownsample::DownsampleTexture).
 			FRDGTextureDesc OutputTextureDesc = FRDGTextureDesc::Create2DArray(
 				Resolution,
 				InputTexture2D->GetFormat(),
 				FClearValueBinding(),
-				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV,
+				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::TargetArraySlicesIndependently,
 				InputTexture2D->GetArraySize()
 			);
 

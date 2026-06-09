@@ -2,6 +2,7 @@
 
 #include "Elements/PCGGetMeshTerrainSectionChannelTextures.h"
 
+#include "PCGTextureCopy.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Data/PCGTexture2DArrayData.h"
@@ -108,10 +109,14 @@ namespace PCGGetMeshTerrainSectionChannelTexturesHelpers
 
 	bool IsTextureFullyStreamedIn(UTexture* InTexture)
 	{
+		const FTextureResource* Resource = InTexture ? InTexture->GetResource() : nullptr;
+
 		return InTexture
 #if WITH_EDITOR
 			&& !InTexture->IsDefaultTexture()
 #endif
+			&& Resource
+			&& !Resource->IsProxy()
 			&& !InTexture->HasPendingInitOrStreaming()
 			&& InTexture->IsFullyStreamedIn();
 	}
@@ -444,7 +449,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 							DrawInfo.SourceSliceIndex = static_cast<uint32>(SrcSlice);
 							DrawInfo.DestSliceIndex = static_cast<uint32>(DstSlice);
 							DrawInfo.NumSlices = 1;
-							AddDrawTexturePass(GraphBuilder, ShaderMap, SrcRDG, DstRDG, DrawInfo);
+							PCGTextureCopy::AddCopyTextureArraySlicePass(GraphBuilder, ShaderMap, SrcRDG, DstRDG, DrawInfo);
 						}
 						else
 						{
