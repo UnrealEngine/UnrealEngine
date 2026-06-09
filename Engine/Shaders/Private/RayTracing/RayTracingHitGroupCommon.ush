@@ -24,6 +24,9 @@
 #	include "/Platform/Private/RayTracingHitGroupCommon.ush"
 #endif
 
+// TODO: Need to include ForwardLightStruct in FRaytracingShaderBindingLayout
+#include "/Engine/Private/BasePassCommonFunctions.ush"
+
 uint3 LoadIndices16Bit(ByteAddressBuffer SourceBuffer, uint OffsetInBytes)
 {
 	uint3 Result;
