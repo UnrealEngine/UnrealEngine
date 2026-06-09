@@ -109,11 +109,23 @@ private:
 
     			Spline = FSplineTypeRegistry::CreateSpline(TypeId);
 
-    			ensureAlways(Spline);	// if this failed, most likely the spline type has not been registered.
+    			if (!Spline)
+    			{
+    				/**
+    				 * A null child spline means the serialized type id did not resolve to a registered
+    				 * factory, which only happens with corrupt or version-skewed data. The child payload
+    				 * has no length prefix, so the stream cannot be skipped to recover -- mark the archive
+    				 * errored and bail instead of dereferencing null, letting the async loader fail the
+    				 * package gracefully rather than crashing.
+    				 */
+    				UE_LOGF(LogSpline, Error, "TMultiSpline child spline failed to load: serialized type id 0x%08X did not resolve to a registered spline type (corrupt or version-skewed data). Marking archive errored.", TypeId);
+    				Ar.SetError();
+    				return false;
+    			}
 		    }
-		    
+
 		    Ar << *Spline;
-		    
+
 		    return true;
 		}
     	
