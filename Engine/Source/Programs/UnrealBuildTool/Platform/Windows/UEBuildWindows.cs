@@ -1534,24 +1534,6 @@ namespace UnrealBuildTool
 		static bool _toolchainWarningLogged = false;
 		void ValidateToolchainVersion(TargetRules Target)
 		{
-			// Modular targets must match the installed engine's compiler type
-			if (Unreal.IsEngineInstalled() && Target.LinkType != TargetLinkType.Monolithic && !ProjectFileGenerator.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
-			{
-				UnrealTargetConfiguration EngineConfiguration = Target.Configuration == UnrealTargetConfiguration.DebugGame ? UnrealTargetConfiguration.Development : Target.Configuration;
-				FileReference EngineModulesFile = FileReference.Combine(Unreal.EngineDirectory, "Binaries", Target.Platform.ToString(),
-					ModuleManifest.GetStandardFileName(UEBuildTarget.GetAppName(Target), Target.Platform, EngineConfiguration, Target.Architectures, false));
-
-				if (ModuleManifest.TryRead(EngineModulesFile, out ModuleManifest? EngineManifest) && EngineManifest.Compiler != null
-					&& EngineManifest.Compiler.Value.IsMSVC() != Target.WindowsPlatform.Compiler.IsMSVC())
-				{
-					throw new BuildLogEventException(
-						"The {Compiler} compiler cannot be used with this installed (Launcher/binary) engine, which was built with {EngineCompiler}. " +
-						"The precompiled engine binaries are not binary-compatible with it, so project and editor modules must be built with a matching compiler. " +
-						"Select a matching compiler under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
-						WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), WindowsPlatform.GetCompilerName(EngineManifest.Compiler.Value));
-				}
-			}
-
 			if (_toolchainWarningLogged || Target.WindowsPlatform.Environment == null)
 			{
 				return;

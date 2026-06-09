@@ -24,12 +24,6 @@ namespace UnrealBuildTool
 		public VersionNumber? ToolChainVersion = null;
 
 		/// <summary>
-		/// The compiler used to compile the precompiled objects.
-		/// Null for manifests produced before this field was added.
-		/// </summary>
-		public WindowsCompiler? Compiler = null;
-
-		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public PrecompiledManifest()
@@ -56,11 +50,6 @@ namespace UnrealBuildTool
 			if (RawObject.TryGetStringField("ToolChainVersion", out string? ToolChainVersionStr))
 			{
 				_ = VersionNumber.TryParse(ToolChainVersionStr, out Manifest.ToolChainVersion);
-			}
-
-			if (RawObject.TryGetStringField("Compiler", out string? CompilerStr) && Enum.TryParse(CompilerStr, out WindowsCompiler ParsedCompiler) && Enum.IsDefined(ParsedCompiler))
-			{
-				Manifest.Compiler = ParsedCompiler;
 			}
 
 			return Manifest;
@@ -115,11 +104,6 @@ namespace UnrealBuildTool
 				if (ToolChainVersion != null)
 				{
 					Writer.WriteValue("ToolChainVersion", ToolChainVersion.ToString());
-				}
-
-				if (Compiler != null)
-				{
-					Writer.WriteValue("Compiler", Compiler.ToString());
 				}
 
 				Writer.WriteObjectEnd();

@@ -26,11 +26,6 @@ namespace UnrealBuildTool
 		public required string BuildId;
 
 		/// <summary>
-		/// The compiler used to build these modules. Null on non-Microsoft platforms or if not recorded.
-		/// </summary>
-		public WindowsCompiler? Compiler;
-
-		/// <summary>
 		/// Map of module name to file name.
 		/// </summary>
 		public Dictionary<string, string> ModuleNameToFileName = new Dictionary<string, string>();
@@ -104,11 +99,6 @@ namespace UnrealBuildTool
 
 			ModuleManifest Receipt = new ModuleManifest(Object.GetStringField("BuildId"));
 
-			if (Object.TryGetStringField("Compiler", out string? CompilerName) && Enum.TryParse(CompilerName, out WindowsCompiler Compiler) && Enum.IsDefined(Compiler))
-			{
-				Receipt.Compiler = Compiler;
-			}
-
 			JsonObject Modules = Object.GetObjectField("Modules");
 			foreach (string ModuleName in Modules.KeyNames)
 			{
@@ -165,11 +155,6 @@ namespace UnrealBuildTool
 			{
 				OutputWriter.WriteObjectStart();
 				OutputWriter.WriteValue("BuildId", BuildId);
-
-				if (Compiler != null)
-				{
-					OutputWriter.WriteValue("Compiler", Compiler.ToString());
-				}
 
 				OutputWriter.WriteObjectStart("Modules");
 				foreach (KeyValuePair<string, string> ModuleNameToFileNamePair in ModuleNameToFileName.OrderBy(x => x.Key))
