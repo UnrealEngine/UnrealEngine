@@ -16,7 +16,6 @@ public:
 
 private:
 	TArray<FConfigLayer> ConfigHierarchy;
-	TArray<FString> ProjectNames;
 private:
 	FGeneralParameters BuildGeneralParameters(const FConfigFile& InConfigFile);
 	FJiraParameters BuildJiraParameters(const FConfigFile& InConfigFile);

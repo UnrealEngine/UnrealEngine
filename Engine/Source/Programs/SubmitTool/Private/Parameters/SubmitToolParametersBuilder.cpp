@@ -53,27 +53,16 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 				if(bIsDir)
 				{
 					FString Dir = { FileOrDir };
-					if(Dir != TEXT("SubmitTool") && !Dir.Contains(TEXT("Engine"), ESearchCase::IgnoreCase))
+					if(!Dir.StartsWith(".") && Dir != TEXT("SubmitTool") && !Dir.Contains(TEXT("Engine"), ESearchCase::IgnoreCase))
 					{
-						const FString Extension = TEXT(".uproject");
-						TArray<FString> UProjects;
-						IFileManager::Get().FindFiles(UProjects, FileOrDir, *Extension);
+						// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
+						FString* ProjectIni = new FString(FPaths::Combine(Dir, TEXT("/Config/{TYPE}.ini")));
+						FString* Name = new FString(Dir);
+						ConfigHierarchy.Add( { **Name, **ProjectIni, EConfigLayerFlags::NoExpand } );
 
-						if(UProjects.Num() != 0)
-						{
-							// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
-							FString* ProjectIni = new FString(FPaths::Combine(Dir, TEXT("/Config/{TYPE}.ini")));
-							ConfigHierarchy.Add( { TEXT("Project"), **ProjectIni, EConfigLayerFlags::NoExpand } );
-
-							FString* ProjectPlatform = new FString(FPaths::Combine(Dir, TEXT("/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
-							ConfigHierarchy.Add({ TEXT("ProjectPlatform"), **ProjectPlatform });
-
-							// Let's hold on to this info for the preflight parameters
-							for (const FString& UProjectName : UProjects)
-							{
-								ProjectNames.Add(UProjectName.LeftChop(Extension.Len()));
-							}
-						}
+						FString* ProjectPlatform = new FString(FPaths::Combine(Dir, TEXT("/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
+						FString* PlatformName= new FString(Dir+TEXT("Platform"));
+						ConfigHierarchy.Add({ **PlatformName, **ProjectPlatform });
 					}
 				}
 
