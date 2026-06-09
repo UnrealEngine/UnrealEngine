@@ -1293,6 +1293,9 @@ DECLARE_LLM_MEMORY_STAT(TEXT("MMIO"), STAT_PlatformMMIOLLM, STATGROUP_LLMPlatfor
 DECLARE_LLM_MEMORY_STAT(TEXT("VirtualMemory"), STAT_PlatformVMLLM, STATGROUP_LLMPlatform);
 DECLARE_LLM_MEMORY_STAT(TEXT("CustomName"), STAT_CustomName, STATGROUP_LLMFULL);
 
+LLM_DEFINE_BOOTSTRAP_TAG(ProgramSizeStatic, "Static", "ProgramSize");
+LLM_DEFINE_BOOTSTRAP_TAG(ProgramSizeDynamic, "Dynamic", "ProgramSize");
+
 namespace UE::LLMPrivate
 {
 
@@ -1523,6 +1526,15 @@ void FLowLevelMemTracker::SetProgramSize(uint64 InProgramSize)
 		return;
 	}
 	GetGlobals()->SetProgramSizeInner(InProgramSize);
+}
+
+void FLowLevelMemTracker::SetDynamicProgramSize(uint64 InDynamicProgramSize)
+{
+	if (!IsEnabled())
+	{
+		return;
+	}
+	GetGlobals()->SetDynamicProgramSizeInner(InDynamicProgramSize);
 }
 
 void FLowLevelMemTracker::ProcessCommandLine(const TCHAR* CmdLine)
@@ -1860,6 +1872,7 @@ FLLMGlobals::FLLMGlobals()
 	, TagDataEnumMap(nullptr)
 	, TraceTagFilter(nullptr)
 	, ProgramSize(0)
+	, DynamicProgramSize(0)
 	, MemoryUsageCurrentOverhead(0)
 	, MemoryUsagePlatformTotalUntracked(0)
 	, bFirstTimeUpdating(true)
@@ -1940,10 +1953,6 @@ void FLLMGlobals::BootstrapInitializeInner()
 		FindOrAddTagData(ELLMTag::PlatformTrackedTotal));
 	GetTracker(ELLMTracker::Default)->SetTotalTags(FindOrAddTagData(ELLMTag::UntaggedTotal),
 		FindOrAddTagData(ELLMTag::TrackedTotal));
-
-
-	// calculate program size early on... the platform can call SetProgramSize later if it sees fit
-	InitializeProgramSize();
 
 	FPlatformMisc::MemoryBarrier();
 
@@ -2282,10 +2291,15 @@ void FLLMGlobals::InitializeProgramSize()
 	if (!ProgramSize)
 	{
 		FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-		ProgramSize = Stats.TotalPhysical - Stats.AvailablePhysical;
 
-		GetTracker(ELLMTracker::Platform)->TrackMemory(ELLMTag::ProgramSizePlatform, ProgramSize, ELLMAllocType::System);
-		GetTracker(ELLMTracker::Default)->TrackMemory(ELLMTag::ProgramSize, ProgramSize, ELLMAllocType::System);
+		uint64 NewProgramSize = Stats.TotalPhysical - Stats.AvailablePhysical;
+		{
+			UE::TUniqueLock UpdateLock(UpdateMutex);
+			ProgramSize = NewProgramSize;
+		}
+
+		GetTracker(ELLMTracker::Platform)->TrackMemory(ELLMTag::ProgramSizePlatform, NewProgramSize, ELLMAllocType::System);
+		GetTracker(ELLMTracker::Default)->TrackMemory(LLM_BOOTSTRAP_TAG_NAME(ProgramSizeStatic), ELLMTagSet::None, ProgramSize, ELLMAllocType::System);
 	}
 #endif
 }
@@ -2296,14 +2310,36 @@ void FLLMGlobals::SetProgramSizeInner(uint64 InProgramSize)
 	{
 		return;
 	}
-	BootstrapInitialise();
+	FinishInitialise();
 
-	int64 ProgramSizeDiff = static_cast<int64>(InProgramSize) - ProgramSize;
+	int64 ProgramSizeDiff;
 
-	ProgramSize = static_cast<int64>(InProgramSize);
+	{
+		UE::TUniqueLock UpdateLock(UpdateMutex);
+		ProgramSizeDiff = static_cast<int64>(InProgramSize) - ProgramSize;
+		ProgramSize = InProgramSize;
+	}
 
 	GetTracker(ELLMTracker::Platform)->TrackMemory(ELLMTag::ProgramSizePlatform, ProgramSizeDiff, ELLMAllocType::System);
-	GetTracker(ELLMTracker::Default)->TrackMemory(ELLMTag::ProgramSize, ProgramSizeDiff, ELLMAllocType::System);
+	GetTracker(ELLMTracker::Default)->TrackMemory(LLM_BOOTSTRAP_TAG_NAME(ProgramSizeStatic), ELLMTagSet::None, ProgramSizeDiff, ELLMAllocType::System);
+}
+
+void FLLMGlobals::SetDynamicProgramSizeInner(uint64 InDynamicProgramSize)
+{
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	int64 DynamicProgramSizeDiff;
+
+	{
+		UE::TUniqueLock UpdateLock(UpdateMutex);
+		DynamicProgramSizeDiff = static_cast<int64>(InDynamicProgramSize) - DynamicProgramSize;
+		DynamicProgramSize = static_cast<int64>(InDynamicProgramSize);
+	}
+
+	GetTracker(ELLMTracker::Default)->TrackMemory(LLM_BOOTSTRAP_TAG_NAME(ProgramSizeDynamic), ELLMTagSet::None, DynamicProgramSizeDiff, ELLMAllocType::System);
 }
 
 void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
@@ -2880,6 +2916,12 @@ void FLLMGlobals::FinishInitializeInner()
 		Callback.Key(Callback.Value);
 	}
 	Callbacks.Empty();
+
+	// calculate program size early on... the platform can call SetProgramSize later if it sees fit
+	if (IsEnabled())
+	{
+		InitializeProgramSize();
+	}
 }
 
 void FLLMGlobals::InitializeTagDatas_SetLLMTagNames()

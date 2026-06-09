@@ -465,6 +465,9 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
 /** Get the unique Name of a Tag. It can be passed to functions such as OnLowLevelAlloc that take a Tag UniqueName. */
 #define LLM_TAG_NAME(UniqueNameWithUnderscores) (UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores).GetUniqueName())
 
+/** Get the unique Name of a bootstrap Tag. It can be passed to functions such as OnLowLevelAlloc that take a Tag UniqueName. */
+#define LLM_BOOTSTRAP_TAG_NAME(UniqueNameWithUnderscores) (UE_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)().GetUniqueName())
+
 /**
  * The BootStrap versions of LLM_DEFINE_TAG, LLM_SCOPE_BYTAG, and LLM_DECLARE_TAG support use in scopes during global
  * c++ constructors, before Main. These tags are slightly more expensive (even when LLM is disabled) in all
@@ -614,6 +617,9 @@ public:
 
 	/** Optionally set the amount of memory taken up before the game starts for executable and data segments .*/
 	CORE_API void SetProgramSize(uint64 InProgramSize);
+
+	/** Optionally set the amount of memory taken up by currently-loaded dynamic modules .*/
+	CORE_API void SetDynamicProgramSize(uint64 InDynamicProgramSize);
 
 	/** console command handler */
 	CORE_API bool Exec(const TCHAR* Cmd, FOutputDevice& Ar);
@@ -936,6 +942,9 @@ inline bool FLowLevelMemTracker::IsEnabled()
 {
 	return EnabledState != UE::LLMPrivate::EEnabled::Disabled;
 }
+
+LLM_DECLARE_BOOTSTRAP_TAG_API(ProgramSizeStatic, CORE_API);
+LLM_DECLARE_BOOTSTRAP_TAG_API(ProgramSizeDynamic, CORE_API);
 
 #else
 
