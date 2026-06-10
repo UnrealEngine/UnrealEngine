@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
 using EpicGames.Core;
 using Newtonsoft.Json;
 using System;
@@ -212,23 +213,59 @@ namespace Gauntlet
 				}
 			}
 		}
-		public void ListenLoopThread()
+		/// <summary>
+		/// Binds the HTTP listener. Run synchronously on the caller (main) thread so a bind failure surfaces
+		/// as a normal AutomationException through UAT, rather than being thrown on the background accept thread
+		/// (which would either be swallowed or abruptly terminate the process).
+		/// </summary>
+		protected void BindListener()
 		{
-
 			RequestListener = new HttpListener();
 
+			// FORT-1112770: the wildcard-bind + fail-loud path below is for LOCAL runs only, where the listener
+			// must bind a routable interface (so a cloud DS can reach it) and a non-admin user typically only holds
+			// the wildcard URL ACL. On Horde the original concrete-IP bind already works, so keep it unchanged there.
+			if (Gauntlet.Horde.IsHordeJob)
+			{
+				try
+				{
+					RequestListener.Prefixes.Add(String.Format("http://{0}/", GetListenAddressAndPort()));
+					Log.Info("Base URL is: " + String.Format("http://{0}/", GetListenAddressAndPort()));
+					RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage, true);
+					RequestListener.Start();
+				}
+				catch (Exception ex)
+				{
+					Log.Warning("Not able to open listener on external port unless running as admin. Error Message:" + ex.Message);
+				}
+				return;
+			}
+
+			// Bind the strong-wildcard prefix ("http://+:<port>/"), not a specific IP: it listens on every
+			// interface, and HTTP.sys matches URL ACL reservations by exact prefix. A non-admin user typically
+			// only has the wildcard reservation, so binding the concrete (DHCP/VPN, run-variable) IP would fail
+			// "Access is denied". Targets still POST to the concrete address via GetListenAddressAndPort().
+			string BindPrefix = String.Format("http://+:{0}/", GauntletRPCListenPort);
 			try
 			{
-				RequestListener.Prefixes.Add(String.Format("http://{0}/", GetListenAddressAndPort()));
-				Log.Info("Base URL is: " + String.Format("http://{0}/", GetListenAddressAndPort()));
+				RequestListener.Prefixes.Add(BindPrefix);
+				Log.Info(KnownLogEvents.Gauntlet_TestEvent, "RPC listener bound to {BindPrefix} (targets POST to http://{AddressAndPort}/)",
+					BindPrefix, GetListenAddressAndPort());
 				RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage, true);
 				RequestListener.Start();
 			}
 			catch (Exception ex)
 			{
-				Log.Warning("Not able to open listener on external port unless running as admin. Error Message:" + ex.Message);
-				return;
+				// Bind failure means targets can't reach Gauntlet, so RPC-driven flows hang. Fail loudly.
+				string ErrorMsg = $"Gauntlet RPC listener failed to bind {BindPrefix} : {ex.Message}\n"
+					+ $"Reserve the URL ACL ('netsh http add urlacl url={BindPrefix} user=<DOMAIN>\\<user>') or run elevated.";
+				Log.Error(KnownLogEvents.Gauntlet_TestEvent, ErrorMsg);
+				throw new AutomationException(ErrorMsg);
 			}
+		}
+
+		public void ListenLoopThread()
+		{
 			Console.WriteLine(String.Format("Listening on port {0}...", GauntletRPCListenPort));
 
 			// We always want to be listening for requests on this thread until we kill the loop.
@@ -840,16 +877,18 @@ namespace Gauntlet
 		{
 			if (HttpListenThread == null)
 			{
+				BindListener();
 				HttpListenThread = new Thread(ListenLoopThread);
 				HttpListenThread.Start();
 			}
 			else
 			{
 				Gauntlet.Log.Warning(KnownLogEvents.Gauntlet, "RPC Executor tried to start a new listening thread but there's already an active one in the \"{RPCListeningThreadState}\" state", HttpListenThread.ThreadState);
-				if (HttpListenThread.ThreadState != ThreadState.Running && !RequestListener.IsListening)
+				if (HttpListenThread.ThreadState != ThreadState.Running && (RequestListener is null || !RequestListener.IsListening))
 				{
 					Gauntlet.Log.Info("Trying to force start RPC listen thread");
 					bHasReceivedTerminationCall = false;
+					BindListener();
 					HttpListenThread = new Thread(ListenLoopThread);
 					HttpListenThread.Start();
 				}
