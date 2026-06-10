@@ -10,10 +10,14 @@
 
 // TraceInsights
 #include "Insights/ITimingViewExtender.h"
+#include "Insights/ITimingViewSession.h"
+
+class FMenuBuilder;
 
 namespace TraceServices
 {
 	struct FLoadTimeProfilerCpuEvent;
+	class IAnalysisSession;
 }
 
 namespace UE::Insights::TimingProfiler
