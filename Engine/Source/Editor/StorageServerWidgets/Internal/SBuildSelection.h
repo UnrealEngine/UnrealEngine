@@ -4,6 +4,7 @@
 
 #include "BuildSelectionInternal.h"
 #include "Experimental/BuildServerInterface.h"
+#include "Framework/Text/SlateHyperlinkRun.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Internationalization/Regex.h"
 #include "HAL/CriticalSection.h"
@@ -26,8 +27,7 @@ class SBuildArtifactSelection;
 class SMultiSelectComboBox;
 
 namespace UE::Zen::Build
-{ 
-	struct FListBuildsState;
+{
 	struct FBuildReference;
 }
 
@@ -53,6 +53,12 @@ class SBuildSelection : public SCompoundWidget
 	SLATE_EVENT(FPreBuildTransfer, PreBuildTransfer)
 	SLATE_EVENT(FPreOplogBuildTransfer, PreOplogBuildTransfer)
 	SLATE_EVENT(FOnBuildTransferStarted, OnBuildTransferStarted)
+
+	// Optional Slate rich-text markup shown beneath the build list when a
+	// namespace/bucket refresh or build-list retrieval fails. May contain an
+	// <a id="browser" href="...">...</> hyperlink to a support channel. Empty
+	// disables the support line entirely.
+	SLATE_ARGUMENT(FText, FailureSupportMessage)
 	SLATE_END_ARGS()
 
 	struct FBuildGroup : public TSharedFromThis<FBuildGroup, ESPMode::ThreadSafe>
@@ -118,7 +124,7 @@ private:
 	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering = 0);
 	EBuildType GetSelectedBuildType() const;
 	void RebuildLists();
-	void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
+	void RegenerateBuildGroups(TArrayView<UE::BuildSelection::Internal::FBuildStateWithStatus> QueryStates);
 	void RefreshPresentedBuildGroups();
 	void RegenerateActivePlatformFilters();
 	void ValidateBuildGroupSelection();
@@ -181,6 +187,10 @@ private:
 	static FString SanitizeBucket(const FString& InString);
 
 	static const TCHAR* LexToString(EBuildType BuildType);
+
+	// HyperlinkDecorator click handler for the config-driven support message; launches
+	// the href URL from the rich-text <a> run's metadata.
+	static void OnSupportLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata);
 
 	FReply ExploreDestination_OnClicked();
 	void DownloadSelectedArtifactsInSelectedBuildGroup();
@@ -249,6 +259,17 @@ private:
 	// callback we pass to RefreshNamespacesAndBuckets. Atomic for the same
 	// reason as the flag above.
 	std::atomic<bool> bUserRefreshInFlight = false;
+
+	// Current failure messages shown in the build-list footer. Empty when there is
+	// no current failure. Written only on the game thread (inside ExecuteOnGameThread
+	// blocks of the refresh / list completions) and read only by footer attribute
+	// lambdas (also game thread), so plain FText is sufficient — no atomics needed.
+	FText NamespacesRefreshFailureMessage;
+	FText BuildListFailureMessage;
+	// Optional config-driven support message (rich-text markup, may contain a
+	// hyperlink). Set once from the FailureSupportMessage Slate arg in Construct.
+	FText FailureSupportMessage;
+
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> BuildGroups;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> PresentedBuildGroups;
 

@@ -81,7 +81,7 @@ public:
 	static UE_API bool GetBucketInfo( const FString& BucketId, FBucketInfo& OutBucketInfo );
 
 private:
-	void OnNamespacesAndBucketsRefreshed();
+	void OnNamespacesAndBucketsRefreshed(const FIoStatus& Status);
 	void IssueBuildQueries(bool bIsGroupQuery);
 	void ExtractBuildsFromQueryResult(FListBuildsState& ListBuildsState);
 	TArray<TSharedRef<FBuildGroup>> ExtractBuildGroupsFromQueryResult(FListBuildsState& ListBuildsState);

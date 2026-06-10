@@ -384,7 +384,8 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 	}
 	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
 	{
-		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
+		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete),
+			FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot refresh namespaces and buckets: build service is not connected.")));
 		return;
 	}
 
@@ -404,7 +405,8 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 			if (!Ar)
 			{
 				UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
-				CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
+				CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete),
+					FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when gathering build data: '%ls'"), *OutputFilePath)));
 				return;
 			}
 
@@ -421,7 +423,8 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 				}
 			}
 		}
-		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
+		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete),
+			bSuccessful ? FIoStatus::Ok : FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while gathering build data.")));
 	});
 }
 
@@ -432,7 +435,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 	{
 		if (InOnListBuildsComplete)
 		{
-			InOnListBuildsComplete({});
+			InOnListBuildsComplete(FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot list builds: build service is not connected.")));
 		}
 		return;
 	}
@@ -477,7 +480,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 		{
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while gathering build data.")));
 			}
 			return;
 		}
@@ -488,7 +491,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when gathering build data: '%ls'"), *OutputFilePath)));
 			}
 			return;
 		}
@@ -505,7 +508,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 					BuildRecords.Emplace(MoveTemp(BuildRecord));
 				}
 			}
-			InOnListBuildsComplete(MoveTemp(BuildRecords));
+			InOnListBuildsComplete(FListBuildsResult{ MoveTemp(BuildRecords) });
 		}
 	});
 }
@@ -517,7 +520,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 	{
 		if (InOnListBuildsComplete)
 		{
-			InOnListBuildsComplete({});
+			InOnListBuildsComplete(FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot list builds: build service is not connected.")));
 		}
 		return;
 	}
@@ -561,7 +564,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 		{
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while gathering build data.")));
 			}
 			return;
 		}
@@ -572,7 +575,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when gathering build data: '%ls'"), *OutputFilePath)));
 			}
 			return;
 		}
@@ -589,7 +592,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 					BuildRecords.Emplace(MoveTemp(BuildRecord));
 				}
 			}
-			InOnListBuildsComplete(MoveTemp(BuildRecords));
+			InOnListBuildsComplete(FListBuildsResult{ MoveTemp(BuildRecords) });
 		}
 	});
 }
@@ -601,7 +604,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 	{
 		if (InOnListBuildContentsComplete)
 		{
-			InOnListBuildContentsComplete({});
+			InOnListBuildContentsComplete(FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot list build contents: build service is not connected.")));
 		}
 		return;
 	}
@@ -630,7 +633,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 		{
 			if (InOnListBuildContentsComplete)
 			{
-				InOnListBuildContentsComplete({});
+				InOnListBuildContentsComplete(FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while listing build contents.")));
 			}
 			return;
 		}
@@ -641,7 +644,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when listing build contents: '%ls'", *OutputFilePath);
 			if (InOnListBuildContentsComplete)
 			{
-				InOnListBuildContentsComplete({});
+				InOnListBuildContentsComplete(FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when listing build contents: '%ls'"), *OutputFilePath)));
 			}
 			return;
 		}
@@ -668,7 +671,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 
 				BuildContents.Add(MoveTemp(PartName), MoveTemp(Part));
 			}
-			InOnListBuildContentsComplete(MoveTemp(BuildContents));
+			InOnListBuildContentsComplete(FListBuildContentsResult{ MoveTemp(BuildContents) });
 		}
 	});
 }
@@ -1266,14 +1269,14 @@ FBuildServiceInstance::InvokeZenUtility(FStringView InCommandLineArgs, FPreZenUt
 }
 
 void
-FBuildServiceInstance::CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete)
+FBuildServiceInstance::CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete, const FIoStatus& Status)
 {
 	if (InOnRefreshNamespacesAndBucketsComplete)
 	{
-		InOnRefreshNamespacesAndBucketsComplete();
+		InOnRefreshNamespacesAndBucketsComplete(Status);
 	}
 
-	RefreshNamespacesAndBucketsComplete.Broadcast();
+	RefreshNamespacesAndBucketsComplete.Broadcast(Status);
 }
 
 void

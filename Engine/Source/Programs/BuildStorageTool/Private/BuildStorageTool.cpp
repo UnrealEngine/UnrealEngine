@@ -758,6 +758,7 @@ public:
 						SAssignNew(BuildSelection, SBuildSelection)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
 						.PreBuildTransfer_Lambda([this]
 							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 							{
