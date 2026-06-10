@@ -919,6 +919,12 @@ void ModifyBasePassCSPSCompilationEnvironment(const FMeshMaterialShaderPermutati
 	const bool bSingleLayerWaterUsesLightFunctionAtlas = bMaterialIsSingleLayerWater && GetSingleLayerWaterUsesLightFunctionAtlas();
 	const bool bTranslucentUsesLightFunctionAtlas = bMaterialIsTranslucent && GetTranslucentUsesLightFunctionAtlas();
 	OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), (bSingleLayerWaterUsesLightFunctionAtlas || bTranslucentUsesLightFunctionAtlas) ? TEXT("1") : TEXT("0"));
+
+	// When the project settings "Hair Complex Transmittance" (r.Material.HairComplexTransmittance) is enabled, all hair pixels use complex transmittance
+	if (Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_Hair) && IsHairComplexTransmittanceEnabled(Parameters.Platform))
+	{
+		OutEnvironment.SetDefine(TEXT("USE_HAIR_COMPLEX_TRANSMITTANCE"), 1);
+	}
 }
 
 void FDeferredShadingSceneRenderer::RenderBasePass(

@@ -1527,7 +1527,9 @@ void FMegaLightsViewContext::SetupStageOne(
 	bVolumeGuideByHistory = CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bTranslucencyVolumeGuideByHistory = CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bSubPixelShading = CVarMegaLightsHairStrandsSubPixelShading.GetValueOnRenderThread() > 0;
-	bUseHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands || (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
+	bUseHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands
+		|| (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()))
+		|| (IsHairComplexTransmittanceEnabled(View.GetShaderPlatform()) && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
 
 	if (View.ViewState)
 	{

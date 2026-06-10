@@ -1230,6 +1230,13 @@ RENDERCORE_API bool ExcludeNonPipelinedShaderTypes(EShaderPlatform ShaderPlatfor
 	return false;
 }
 
+RENDERCORE_API bool IsHairComplexTransmittanceEnabled(EShaderPlatform Platform)
+{
+	// "Hair Complex Transmittance" project settings
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Material.HairComplexTransmittance"));
+	return PerPlatformCVar.Get(Platform) != 0;
+}
+
 RENDERCORE_API bool PlatformSupportsVelocityRendering(const FStaticShaderPlatform Platform)
 {
 	if (IsMobilePlatform(Platform))
@@ -2098,6 +2105,13 @@ static TAutoConsoleVariable<int32> CVarMaterialRoughDiffuse(
 	0,
 	TEXT("Enable rough diffuse material."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
+
+static TAutoConsoleVariable<int32> CVarMaterialHairComplexTransmittance(
+	TEXT("r.Material.HairComplexTransmittance"),
+	0,
+	TEXT("Enable hair complex transmittance (e.g,dual scattering) to all hair surfaces/pixel. When disabled, only groom geometries use hair complex transmittance.")
+	TEXT("Disabled by default. Toggling this setting invalidates shaders and requires an editor restart."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSubstrateRoughDiffuse(
 	TEXT("r.Substrate.RoughDiffuse"),

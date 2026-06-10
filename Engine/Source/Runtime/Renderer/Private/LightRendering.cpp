@@ -977,7 +977,7 @@ class FDeferredLightPS : public FGlobalShader
 
 	static bool SupportsHairComplexTransmittance(EShaderPlatform InPlatform)
 	{
-		return IsHairStrandsSupported(EHairStrandsShaderType::All, InPlatform);
+		return IsHairStrandsSupported(EHairStrandsShaderType::All, InPlatform) || IsHairComplexTransmittanceEnabled(InPlatform);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -3153,7 +3153,7 @@ static void RenderLight(
 	const ELightComponentType LightType = (ELightComponentType)LightProxy->GetLightType();
 	const bool bIsRadial = LightType != LightType_Directional;
 	const bool bUseVirtualShadowMapMask = VirtualShadowMapId != INDEX_NONE && ShadowMaskBits;
-	const bool bNeedComplexTransmittanceSupport = View.HairCardsMeshElements.Num() && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
+	const bool bNeedComplexTransmittanceSupport = (View.HairCardsMeshElements.Num() > 0 || IsHairComplexTransmittanceEnabled(View.GetShaderPlatform())) && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
 
 	const bool bSupportAnisotropyPermutation = ShouldRenderAnisotropicLighting(View);
 
@@ -3761,7 +3761,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 		SortedLightSet.SimpleLights.InstanceData[0], // Use a dummy light to create the PassParameter buffer. The light data will be
 		FVector(0, 0, 0));		  // update dynamically with the pass light loop for efficiency purpose
 
-	const bool bNeedComplexTransmittanceSupport = View.HairCardsMeshElements.Num() && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
+	const bool bNeedComplexTransmittanceSupport = (View.HairCardsMeshElements.Num() > 0 || IsHairComplexTransmittanceEnabled(View.GetShaderPlatform())) && FDeferredLightPS::SupportsHairComplexTransmittance(View.GetShaderPlatform());
 
 	FDeferredLightPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(ELightSourceShape::Capsule);
