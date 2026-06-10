@@ -3288,6 +3288,9 @@ public:
 	/** Call this function to change the feature level and to override the material quality platform of the editor and PIE worlds */
 	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders = true);
 
+	/** Recreates the preview platform state from a device Json by matching it through the platform's preview device profile selector. Returns false if the Json could not produce a valid preview. */
+	UNREALED_API bool SetPreviewPlatformFromDeviceJson(FName PlatformName, FString JsonFile, bool bSaveSettings, bool bPreviewShaderPlatformActive = true);
+
 	/** Toggle the preview platform */
 	UNREALED_API void TogglePreviewPlatform();
 

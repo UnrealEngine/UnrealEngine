@@ -276,6 +276,7 @@
 
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "IDeviceProfileSelectorModule.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "LevelEditorDragDropHandler.h"
 #include "IProjectExternalContentInterface.h"
@@ -6762,6 +6763,8 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
 
+	FString PreviewDeviceJsonPath = Settings->PreviewDeviceJsonPath;
+
 	Settings->PreviewFeatureLevel = 0;
 	Settings->PreviewPlatformName = NAME_None;
 	Settings->PreviewShaderFormatName = NAME_None;
@@ -6770,6 +6773,9 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewDeviceProfileName = NAME_None;
 	Settings->PreviewShaderPlatformName = NAME_None;
 	Settings->PreviewShaderPlatformFriendlyName = FText();
+	Settings->PreviewConstrainedAspectRatio = 0.0f;
+	Settings->PreviewSafeZones = FVector4f::Zero();
+	Settings->PreviewDeviceJsonPath.Reset();
 
 	Settings->SaveConfig();
 
@@ -6781,6 +6787,9 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewDeviceProfileName = PreviewPlatform.DeviceProfileName;
 	Settings->PreviewShaderPlatformName = PreviewPlatform.PreviewShaderPlatformName;
 	Settings->PreviewShaderPlatformFriendlyName = PreviewPlatform.GetFriendlyName();
+	Settings->PreviewConstrainedAspectRatio = PreviewPlatform.GetConstrainedAspectRatio();
+	Settings->PreviewSafeZones = PreviewPlatform.GetSafeZones();
+	Settings->PreviewDeviceJsonPath = PreviewDeviceJsonPath;
 }
 
 static void PreviewPlatformChangePre()
@@ -7089,9 +7098,87 @@ void UEditorEngine::LoadEditorFeatureLevel()
 	LoadEditorShaderPlatformPreview();
 }
 
+bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString JsonFile, bool bSaveSettings, bool bPreviewShaderPlatformActive)
+{
+	FConfigCacheIni* PlatformEngineIni = FConfigCacheIni::ForPlatform(*PlatformName.ToString());
+	FString DeviceProfileSelectionModule;
+	if (PlatformEngineIni && PlatformEngineIni->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
+	{
+		if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
+		{
+			if (DPSelectorModule->IsJsonCompatible(JsonFile))
+			{
+				TMap<FString, FString> DeviceParameters;
+				DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
+				DPSelectorModule->SetSelectorProperties(DeviceParameters);
+				float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
+
+				FString DeviceProfileName = DPSelectorModule->GetDeviceProfileName();
+				EShaderPlatform PreviewShaderPlatform = DPSelectorModule->GetPreviewShaderPlatform();
+
+				// Apply the PreviewPlatform returned by the DPSelectorModule.
+				if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))
+				{
+					FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
+
+					FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" DeviceProfile: ") + DeviceProfileName);
+
+					UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, false);
+					if (DeviceProfile)
+					{
+						const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewShaderPlatform);
+						FPreviewPlatformInfo PreviewFeatureLevelInfo(
+							FeatureLevel,
+							PreviewShaderPlatform, PlatformName,
+							FDataDrivenShaderPlatformInfo::GetShaderFormat(PreviewShaderPlatform),
+							DeviceProfile->GetFName(),
+							bPreviewShaderPlatformActive,
+							PreviewShaderPlatformName,
+							FText::FromName(FriendlyDeviceProfilePreviewName),
+							ConstrainedAspectRatio,
+							DPSelectorModule->GetSafeZones());
+
+						// Store the Json path before SetPreviewPlatform saves the settings, so the preview can be recreated on restart.
+						UEditorPerProjectUserSettings* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+						Settings->PreviewDeviceJsonPath = JsonFile;
+
+						// Json previews always start from the saved viewport toggle state (reset to defaults whenever a non-Json preview is entered).
+						bAllowConstrainedAspectRatioInPreview = Settings->bPreviewAllowConstrainedAspectRatio;
+						bFlipConstrainedAspectRatioInPreview = Settings->bPreviewFlipConstrainedAspectRatio;
+
+						SetPreviewPlatform(PreviewFeatureLevelInfo, bSaveSettings);
+						return true;
+					}
+					else
+					{
+						UE_LOGF(LogEditor, Warning, "JsonFile %ls did not match any MatchProfile", *JsonFile);
+					}
+				}
+				else
+				{
+					UE_LOGF(LogEditor, Warning, "JsonFile %ls did not return a valid Preview Platform", *JsonFile);
+				}
+			}
+		}
+	}
+	return false;
+}
+
 void UEditorEngine::LoadEditorShaderPlatformPreview()
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+
+	// A preview created from a device Json is recreated entirely from that Json; the saved settings only provide the active state.
+	if (!Settings->PreviewDeviceJsonPath.IsEmpty())
+	{
+		const bool bSetPreviewPlatformFromDeviceJsonSuccess = FPaths::FileExists(Settings->PreviewDeviceJsonPath) && SetPreviewPlatformFromDeviceJson(Settings->PreviewPlatformName, Settings->PreviewDeviceJsonPath, true, Settings->bPreviewShaderPlatformActive);
+		if (!bSetPreviewPlatformFromDeviceJsonSuccess)
+		{
+			UE_LOGF(LogEditor, Warning, "LoadEditorShaderPlatformPreview: preview Json %ls is missing or incompatible, skipping preview restore", *Settings->PreviewDeviceJsonPath);
+			Settings->PreviewDeviceJsonPath.Reset();
+		}
+		return;
+	}
 
 	EShaderPlatform ShaderPlatformToPreview = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Settings->PreviewShaderPlatformName);
 

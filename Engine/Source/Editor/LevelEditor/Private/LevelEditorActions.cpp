@@ -677,67 +677,9 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FStrin
 
 	if (!JsonFile.IsEmpty())
 	{
-		FConfigCacheIni* PlatformEngineIni = FConfigCacheIni::ForPlatform(*PlatformName.ToString());
-		FString DeviceProfileSelectionModule;
-		if (PlatformEngineIni && PlatformEngineIni->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
+		if (!GEditor->SetPreviewPlatformFromDeviceJson(PlatformName, JsonFile, true))
 		{
-			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
-			{
-				if(DPSelectorModule->IsJsonCompatible(JsonFile))
-				{
-					FString DevileProfileName;
-
-					TMap<FString, FString> DeviceParameters;
-					DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
-					DPSelectorModule->SetSelectorProperties(DeviceParameters);
-					float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
-
-					DevileProfileName = DPSelectorModule->GetDeviceProfileName();
-					EShaderPlatform PreviewShaderPlatform = DPSelectorModule->GetPreviewShaderPlatform();
-
-					// Apply the PreviewPlatform returned by the DPSelectorModule.
-					if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))
-					{
-						FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
-
-						FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" DeviceProfile: ") + DevileProfileName);
-
-						UDeviceProfile* DevileProfile = UDeviceProfileManager::Get().FindProfile(DevileProfileName, false);
-						if (DevileProfile)
-						{
-							auto GetPreviewFeatureLevelInfo = [&]()
-								{
-									const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewShaderPlatform);
-									return FPreviewPlatformInfo(
-										FeatureLevel,
-										PreviewShaderPlatform, PlatformName,
-										FDataDrivenShaderPlatformInfo::GetShaderFormat(PreviewShaderPlatform),
-										DevileProfile->GetFName(),
-										true,
-										PreviewShaderPlatformName,
-										FText::FromName(FriendlyDeviceProfilePreviewName),
-										ConstrainedAspectRatio,
-										DPSelectorModule->GetSafeZones());
-								};
-
-							FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
-							GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
-						}
-						else
-						{
-							UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not match any MatchProfile", *JsonFile);
-						}
-					}
-					else
-					{
-						UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not return a valid Preview Platform", *JsonFile);
-					}
-				}
-				else
-				{
-					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PreviewJsonError_NoFiles", "The Json is not compatible with this Engine Version. Please see log for details."), LOCTEXT("PreviewJsonError_Title", "Preview Json"));
-				}
-			}
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PreviewJsonError_NoFiles", "The Json is not compatible with this Engine Version. Please see log for details."), LOCTEXT("PreviewJsonError_Title", "Preview Json"));
 		}
 	}
 }
@@ -940,6 +882,11 @@ void FLevelEditorActionCallbacks::SetPreviewPlatform(FPreviewPlatformInfo NewPre
 	// the dismissal here.
 	FSlateApplication::Get().DismissAllMenus();
 
+	// This preview does not come from a Json; clear the stored path and reset the Json-preview viewport toggles so the next Json preview starts from defaults.
+	UEditorPerProjectUserSettings* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+	Settings->PreviewDeviceJsonPath.Reset();
+	Settings->bPreviewAllowConstrainedAspectRatio = true;
+	Settings->bPreviewFlipConstrainedAspectRatio = false;
 	GEditor->SetPreviewPlatform(NewPreviewPlatform, true);
 }
 

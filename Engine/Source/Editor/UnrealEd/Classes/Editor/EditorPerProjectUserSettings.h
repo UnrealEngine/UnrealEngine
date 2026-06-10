@@ -216,6 +216,18 @@ public:
 	UPROPERTY(config)
 	FVector4f PreviewSafeZones;
 
+	/** Whether the constrained aspect ratio is applied to viewports while in preview */
+	UPROPERTY(config)
+	bool bPreviewAllowConstrainedAspectRatio = true;
+
+	/** Whether the constrained aspect ratio is flipped (portrait/landscape) while in preview */
+	UPROPERTY(config)
+	bool bPreviewFlipConstrainedAspectRatio = false;
+
+	/** Path of the device Json the preview was created from, or empty if the preview did not come from a Json. Used to restore the device profile selector state on restart. */
+	UPROPERTY(config)
+	FString PreviewDeviceJsonPath;
+
 	/** Is shader platform preview currently active */
 	UPROPERTY(config)
 	bool bPreviewShaderPlatformActive;
