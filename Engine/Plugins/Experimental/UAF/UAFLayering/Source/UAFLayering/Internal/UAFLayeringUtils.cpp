@@ -59,11 +59,8 @@ namespace UE::UAF::Layering
 			if (InstanceData.AlphaBlend.IsComplete())
 			{
 				// If we are fully blended in with no active blend, set the weight directly 
-				if (InstanceData.AlphaBlend.GetDesiredValue() > 0.0f)
-				{
-					InstanceData.AlphaBlend.SetDesiredValue(InstanceData.TargetLayerWeight);
-					InstanceData.AlphaBlend.SetAlpha(1.0f);
-				}
+				InstanceData.AlphaBlend.SetDesiredValue(InstanceData.TargetLayerWeight);
+				InstanceData.AlphaBlend.SetAlpha(1.0f);
 			}
 			else
 			{
