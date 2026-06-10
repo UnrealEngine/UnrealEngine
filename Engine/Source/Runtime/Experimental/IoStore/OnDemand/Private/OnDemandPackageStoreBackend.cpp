@@ -156,6 +156,11 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 		return EPackageStoreEntryStatus::Ok;
 	}
 
+	// An on-demand package is found but not referenced -> NotInstalled (surfaces as
+	// StreamableManager::AsyncLoadNotInstalled). This gates on the pin, not on whether
+	// the bytes are resident in the install cache. For why a resident/just-installed
+	// package can still land here, and how this relates to a request's download context,
+	// see OnDemandReferenceModel.md in this directory.
 	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::NotInstalled;
 #if !UE_BUILD_SHIPPING
 	if (TSharedPtr<FOnDemandIoStore> Pinned = OnDemandIoStore.Pin(); Pinned.IsValid())
