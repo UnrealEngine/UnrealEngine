@@ -11,15 +11,21 @@ class FUAFLayeringTestsModule : public IModuleInterface
 };
 IMPLEMENT_MODULE(FUAFLayeringTestsModule, UAFLayeringTests)
 
+// When not combined, each module has its own entry point
+#ifndef UAF_COMBINED_TARGET
 namespace
 {
 	void SetupUAFTests()
 	{
 		InitAll(/*bAllowLogging=*/false, /*bMultithreaded=*/false);
+
+		FModuleManager::Get().LoadModule("UAFLayeringTests");
 	}
 	
 	void TeardownUAFTests()
 	{
+		FModuleManager::Get().UnloadModule("UAFLayeringTests");
+
 		CleanupAll();
 	}
 	
@@ -32,3 +38,4 @@ namespace
 		}
 	} GUAFLayeringTestsGlobalSetup;
 }
+#endif
