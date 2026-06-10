@@ -12,11 +12,13 @@
 #include "IO/IoChunkId.h"
 
 class ITableRow;
+class SMultiLineEditableText;
 class STableViewBase;
 class STextBlock;
 class SSearchBox;
 class SCheckBox;
 class SDependencyGraphPanel;
+class SSearchSummaryPanel;
 class FContainerLoadingProgress;
 template <typename OptionType> class SComboBox;
 
@@ -145,11 +147,12 @@ private:
 
 	// UI state
 	TSharedPtr<SListView<TSharedPtr<FIoStoreAssetInfo>>> AssetListView;
+	TSharedPtr<SSearchSummaryPanel> SearchSummaryPanel;
 	TSharedPtr<SListView<TSharedPtr<FAssetDependency>>> HardDependenciesListView;
 	TSharedPtr<SListView<TSharedPtr<FAssetDependency>>> SoftDependenciesListView;
 	TSharedPtr<SListView<TSharedPtr<FAssetDependency>>> ReferencersListView;
 	TSharedPtr<STextBlock> StatusText;
-	TSharedPtr<STextBlock> AssetInfoText;
+	TSharedPtr<SMultiLineEditableText> AssetInfoText;
 	TSharedPtr<SDependencyGraphPanel> GraphPanel;
 	TSharedPtr<SSearchBox> SearchBox;
 	// Opt-in toggle so a query like "BR" doesn't accidentally pick up every
