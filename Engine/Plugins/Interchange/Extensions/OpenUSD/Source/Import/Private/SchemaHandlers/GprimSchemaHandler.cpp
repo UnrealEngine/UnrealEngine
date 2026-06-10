@@ -165,7 +165,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 	void ConvertMeshNode(
 		const UE::FUsdPrim& MeshPrim,
-		bool bIsSkinnedMesh,
+		bool bAllowSkinning,
 		bool bIsPrimitiveShape,
 		bool bIsAnimated,
 		UInterchangeMeshNode* MeshNode,
@@ -184,6 +184,8 @@ namespace UE::GeomGprimSchemaHandler::Private
 		const FString PrimPath = MeshPrim.GetPrimPath().GetString();
 		const FString NodeName{MeshPrim.GetName().ToString()};
 
+		const bool bPrimHasBoundSkeleton = Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty();
+
 		FString PayloadKey = PrimPath;
 		if (Info.bInsideLODVariant)
 		{
@@ -195,7 +197,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			// In theory a Skinned Mesh needs Joint influences and weights information provided,
 			// However, there does not seem to be a ruleset against a Primitive Shape having SkelBindingAPI set.
 			// Which means, that on a theoretical level there could be such a scenario.
-			ensureMsgf(!bIsSkinnedMesh, TEXT("Unexpected scenario: Primitive Shape is skinned."));
+			ensureMsgf(!bAllowSkinning || !bPrimHasBoundSkeleton, TEXT("Unexpected scenario: Primitive Shape is skinned."));
 
 			// For Primitive Shapes we add PrimitiveShapePrefix for the PayLoadKey,
 			// in order to be able to identify the PrimitiveShape in the PayloadData acquisition phase,
@@ -203,34 +205,43 @@ namespace UE::GeomGprimSchemaHandler::Private
 			PayloadKey = PrimitiveShapePrefix + PayloadKey;
 		}
 
-		if (bIsSkinnedMesh && !bIsPrimitiveShape)
+		// Create morph target nodes
+		// 
+		// On legacy we only supported MorphTargets on fully skinned meshes, but Interchange can handle
+		// "morph targets on static meshes" by converting them to skeletals, so we may as well try to check
+		// blend shapes on meshes without a skeleton bound also
+		//
+		// We won't do that for animated meshes though, letting them fall back to geometry caches instead
+		// (realistically we shouldn't really expect blend shapes on animated mesh data anyway)
+		bool bAddedTraversalInfo = false;
+		if (bAllowSkinning && !bIsPrimitiveShape && !bIsAnimated)
 		{
-			if (Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty() && !MeshNode->IsSkinned())
-			{
-				MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
-			}
-
-			if (MeshNode->IsSkinned())
-			{
-				MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
-			}
-			else
-			{
-				// bIsSkinnedMesh is true when we have a parent SkelRoot and the SkelBindingAPI, but the prim may just not have a valid skel relationship
-				//	In that case we fall back to having the given mesh as Static.
-				MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
-			}
-
 			CreateMorphTargetNodes(MeshPrim, *MeshNode, Info, AccumulatedInfo, UsdContext);
+
+			// We need the traversal info to retrieve skeletal payload data, which is what we'll call
+			// for the morph target payloads
+			{
+				FWriteScopeLock ScopedInfoWriteLock{UsdContext.NodeUidToCachedTraversalInfoLock};
+				UsdContext.NodeUidToCachedTraversalInfo.Add(MeshNode->GetUniqueID(), Info);
+				bAddedTraversalInfo = true;
+			}
+		}
+
+		// This is a skinned mesh
+		if (bAllowSkinning && !bIsPrimitiveShape && bPrimHasBoundSkeleton)
+		{
+			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
+			MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
 
 			// When returning the payload data later, we'll need at the very least our SkeletonQuery,
 			// and possibly Nanite assembly info, so here we store the Info object into the Impl
+			if (!bAddedTraversalInfo)
 			{
 				FWriteScopeLock ScopedInfoWriteLock{UsdContext.NodeUidToCachedTraversalInfoLock};
 				UsdContext.NodeUidToCachedTraversalInfo.Add(MeshNode->GetUniqueID(), Info);
 			}
 		}
-		// Don't setup as a static mesh if we're animated, and expect a geometry cache handler to deal with this
+		// This is just a static mesh (animated meshes will be dealt with by the geometry cache handler)
 		else if (!bIsAnimated)
 		{
 			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
@@ -682,7 +693,7 @@ namespace UE::Interchange::USD
 
 		using namespace UE::GeomGprimSchemaHandler::Private;
 
-		const bool bIsSkinned = static_cast<bool>(TraversalInfo.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
+		const bool bAllowSkinning = static_cast<bool>(TraversalInfo.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
 		const bool bIsPrimitiveShape = !Prim.IsA(TEXT("Mesh")); // See CanHandlePrim()
 		const bool bIsAnimated = UsdUtils::IsAnimatedMesh(Prim);
 
@@ -719,7 +730,7 @@ namespace UE::Interchange::USD
 		}
 		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
-		ConvertMeshNode(Prim, bIsSkinned, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		ConvertMeshNode(Prim, bAllowSkinning, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
