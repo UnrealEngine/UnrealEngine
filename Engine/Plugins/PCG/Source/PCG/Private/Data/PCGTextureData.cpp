@@ -3,6 +3,7 @@
 #include "Data/PCGTextureData.h"
 
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "PCGTextureReadback.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
@@ -15,6 +16,7 @@
 #include "TextureResource.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureData)
 
@@ -429,6 +431,120 @@ bool UPCGTexture2DSingleBaseData::SamplePointLocal(const FVector2D& LocalPositio
 	
 	return OutDensity > 0.0 || bKeepZeroDensityPoints;
 }
+
+#if !NO_LOGGING
+bool UPCGTexture2DSingleBaseData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	// Describes render-resource state (RHI, GPU readback) so it must run on the game thread.
+	check(IsInGameThread());
+
+	// The thumbnail (deep mode) needs the pixels on the CPU: synchronous for CPU-accessible textures (and in editor), async over
+	// subsequent frames for GPU-only render targets. Kick the (idempotent) readback and report not-ready until it lands so the
+	// poller calls us again. Non-deep needs no readback.
+	if (Params.bDeepDescription)
+	{
+		RequestCPUReadback();
+	}
+
+	const bool bReady = !Params.bDeepDescription || IsReadbackComplete();
+
+	// Cheap readiness probe: do no (potentially expensive) string building, just report whether we are ready to describe.
+	if (!OutDescription)
+	{
+		return bReady;
+	}
+
+	const FIntPoint Resolution = GetResolution();
+
+	// Resolve the underlying source so we can spot stale/non-resident textures (mirrors the texture-array description).
+	const EPCGTextureResourceType ResType = GetTextureResourceType();
+	FString SourceName;
+	if (ResType == EPCGTextureResourceType::TextureObject)
+	{
+		const UTexture* Tex = GetTexture();
+		SourceName = Tex ? Tex->GetPathName() : TEXT("<null texture (stale/unresident)>");
+	}
+	else
+	{
+		SourceName = TEXT("<exported render target>");
+	}
+
+	const TCHAR* ResTypeStr =
+		ResType == EPCGTextureResourceType::TextureObject ? TEXT("TextureObject") :
+		ResType == EPCGTextureResourceType::ExportedTexture ? TEXT("ExportedTexture") : TEXT("Invalid");
+
+	const FTextureRHIRef RHI = GetTextureRHI();
+
+	TStringBuilder<2048> Description;
+	Description.Appendf(
+		TEXT("%s (Type: %s)  (Resolution: %dx%d, Mips: %u, Format: %s, Resource: %s, RHI: %s, Source: %s)"),
+		*GetName(),
+		*GetClass()->GetName(),
+		Resolution.X, Resolution.Y,
+		static_cast<uint32>(GetNumMips()),
+		GetPixelFormatString(GetFormat()),
+		ResTypeStr,
+		RHI.IsValid() ? TEXT("valid") : TEXT("NULL (not resident)"),
+		*SourceName);
+
+	// Textures are spatial data and may carry metadata - include the standard domain description.
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, Params));
+
+	if (!Params.bDeepDescription)
+	{
+		*OutDescription = Description.ToString();
+		return true;
+	}
+
+	const bool bHaveCPUData = Resolution.X > 0 && Resolution.Y > 0 && IsReadbackComplete() && !ColorData.IsEmpty();
+	if (!bHaveCPUData)
+	{
+		if (!IsReadbackComplete())
+		{
+			Description.Append(TEXT("\n  (CPU readback pending - thumbnail will be logged once the texture has been read back)"));
+			*OutDescription = Description.ToString();
+			return false; // Not ready - poll again.
+		}
+
+		// Readback concluded but produced no usable CPU data: this is final, do not poll.
+		Description.Append(TEXT("\n  (no CPU pixel data available - thumbnail unavailable)"));
+		*OutDescription = Description.ToString();
+		return true;
+	}
+
+	// Sample a fixed 16x16 luminance grid in normalized UV space (independent of the texture's actual resolution), then hand
+	// it to the shared renderer. Single-channel formats use the scalar value directly; multi-channel uses Rec.601 luma.
+	// Non-UNORM (float) formats also get a min/max-normalized view, since their raw values may not sit in [0,1].
+	constexpr int32 ThumbnailCols = 16;
+	constexpr int32 ThumbnailRows = 16;
+	const bool bSingleChannel = GPixelFormats[GetFormat()].NumComponents == 1;
+
+	TArray<float> Luminances;
+	Luminances.SetNumUninitialized(ThumbnailCols * ThumbnailRows);
+	for (int32 Row = 0; Row < ThumbnailRows; ++Row)
+	{
+		const double V = (static_cast<double>(Row) + 0.5) / ThumbnailRows;
+		for (int32 Col = 0; Col < ThumbnailCols; ++Col)
+		{
+			const double U = (static_cast<double>(Col) + 0.5) / ThumbnailCols;
+
+			FVector4 Color(ForceInitToZero);
+			float Density = 0.0f;
+			SamplePointLocal(FVector2D(U, V), Color, Density);
+
+			Luminances[Row * ThumbnailCols + Col] = bSingleChannel
+				? static_cast<float>(Color.X)
+				: static_cast<float>(Color.X * 0.299 + Color.Y * 0.587 + Color.Z * 0.114);
+		}
+	}
+
+	Description.Appendf(TEXT("\n  %dx%d thumbnail:\n"), ThumbnailCols, ThumbnailRows);
+	Description.Append(PCGDataLog::RenderTextureThumbnail(Luminances, ThumbnailCols, ThumbnailRows, IsFloatFormat(GetFormat()), FString(), TEXT("    ")));
+
+	*OutDescription = Description.ToString();
+	return true;
+}
+#endif // !NO_LOGGING
 
 void UPCGTexture2DSingleBaseData::CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const
 {

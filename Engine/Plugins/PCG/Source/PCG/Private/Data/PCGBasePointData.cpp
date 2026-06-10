@@ -3,6 +3,7 @@
 #include "Data/PCGBasePointData.h"
 
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGConvertToAttributeSet.h"
@@ -16,6 +17,7 @@
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
 #include "GameFramework/Actor.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBasePointData)
@@ -1079,6 +1081,35 @@ void UPCGBasePointData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSiz
 
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(OctreeSize + sizeof(Bounds));
 }
+
+#if !NO_LOGGING
+bool UPCGBasePointData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	TStringBuilder<2048> Description;
+
+	Description.Appendf(TEXT("%s (Type: %s)  (Num Points: %d)"), *GetName(), *GetClass()->GetName(), GetNumPoints());
+
+	// List the metadata domains/attributes (names + types). Force the shallow form because the per-point values are rendered by the combined table below in deep mode - the generic domain table would key by local entry index, which is wrong for points.
+	FPCGDescriptionParams ShallowParams = Params;
+	ShallowParams.bDeepDescription = false;
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, ShallowParams));
+
+	if (Params.bDeepDescription && GetNumPoints() > 0)
+	{
+		Description.Append(TEXT("\n"));
+		Description.Append(PCGDataLog::BuildPointDataTable(*this, Params.MaxElementCount, TEXT("  ")));
+	}
+
+	*OutDescription = Description.ToString();
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 void UPCGBasePointData::InitializeFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName)
 {

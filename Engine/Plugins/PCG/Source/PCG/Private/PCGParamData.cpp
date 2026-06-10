@@ -2,6 +2,7 @@
 
 #include "PCGParamData.h"
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "Elements/PCGCollapseElement.h"
 #include "Elements/PCGExecuteBlueprint.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -9,6 +10,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "Misc/StringBuilder.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGParamData)
@@ -101,6 +103,24 @@ void UPCGParamData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 		Metadata->AddToCrc(Ar, bFullDataCrc);
 	}
 }
+
+#if !NO_LOGGING
+bool UPCGParamData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	TStringBuilder<2048> Description;
+	Description.Appendf(TEXT("%s (Type: %s)"), *GetName(), *GetClass()->GetName());
+
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, Params));
+
+	*OutDescription = Description.ToString();
+	return true;
+}
+#endif // !NO_LOGGING
 
 int64 UPCGParamData::FindMetadataKey(const FName& InName) const
 {

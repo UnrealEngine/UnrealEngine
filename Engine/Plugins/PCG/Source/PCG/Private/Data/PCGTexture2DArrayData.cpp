@@ -3,6 +3,8 @@
 #include "Data/PCGTexture2DArrayData.h"
 
 #include "PCGContext.h"
+#include "PCGData.h"
+#include "PCGDataLog.h"
 #include "PCGModule.h"
 #include "PCGTextureReadback.h"
 #include "Data/PCGBasePointData.h"
@@ -15,6 +17,7 @@
 #include "RHIStaticStates.h"
 #include "TextureResource.h"
 #include "Engine/Texture.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTexture2DArrayData)
 
@@ -32,6 +35,125 @@ void UPCGTexture2DArrayData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) cons
 	// This data does not have a bespoke CRC implementation so just use a global unique data CRC.
 	AddUIDToCrc(Ar);
 }
+
+#if !NO_LOGGING
+bool UPCGTexture2DArrayData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	check(IsInGameThread());
+
+	if (Params.bDeepDescription)
+	{
+		const_cast<UPCGTexture2DArrayData*>(this)->RequestCPUReadback();
+	}
+
+	const bool bReady = !Params.bDeepDescription || IsReadbackComplete();
+
+	if (!OutDescription)
+	{
+		return bReady;
+	}
+
+	const FIntPoint Res = GetResolution();
+	const uint16 NumSlices = GetArraySize();
+
+	// Resolve the underlying source so we can spot empty/placeholder arrays (e.g. /MeshPartition/Textures/Void2DArray).
+	FString SourceName;
+	if (ResourceType == EPCGTextureResourceType::TextureObject)
+	{
+		const UTexture* Tex = Texture.Get();
+		SourceName = Tex ? Tex->GetPathName() : TEXT("<null texture (stale/unresident)>");
+	}
+	else
+	{
+		SourceName = TextureHandle.IsValid() ? TEXT("<exported render target>") : TEXT("<null render target handle>");
+	}
+
+	TStringBuilder<2048> Description;
+	Description.Appendf(TEXT("%s (Type: %s)  (Resolution: %dx%d, Slices: %u, Mips: %u, Format: %s, Resource: %s, RHI: %s, Source: %s)"),
+		*GetName(),
+		*GetClass()->GetName(),
+		Res.X, Res.Y,
+		static_cast<uint32>(NumSlices),
+		static_cast<uint32>(GetNumMips()),
+		GetPixelFormatString(GetFormat()),
+		(ResourceType == EPCGTextureResourceType::TextureObject ? TEXT("TextureObject") : TEXT("ExportedTexture")),
+		GetRHI().IsValid() ? TEXT("valid") : TEXT("NULL (not resident)"),
+		*SourceName);
+
+	// Arrays are spatial data and may carry metadata - include the standard domain description (mirrors PCGTextureData.cpp).
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, Params));
+
+	if (!Params.bDeepDescription)
+	{
+		*OutDescription = Description.ToString();
+		return true;
+	}
+
+	const int32 Width = Res.X;
+	const int32 Height = Res.Y;
+	const int32 SliceCount = FMath::Max<int32>(0, NumSlices);
+	const bool bHaveCPUData = Width > 0 && Height > 0 && SliceCount > 0 && IsReadbackComplete() && ColorData.Num() >= Width * Height * SliceCount;
+	if (!bHaveCPUData)
+	{
+		if (!IsReadbackComplete())
+		{
+			Description.Append(TEXT("\n  (CPU readback pending - per-slice thumbnails will be logged once the array has been read back)"));
+			*OutDescription = Description.ToString();
+			return false; // Not ready - poll again.
+		}
+
+		// Readback concluded but produced no usable CPU data: this is final, do not poll.
+		Description.Append(TEXT("\n  (no CPU pixel data available - thumbnails unavailable)"));
+		*OutDescription = Description.ToString();
+		return true;
+	}
+
+	constexpr int32 ThumbnailCols = 16;
+	constexpr int32 ThumbnailRows = 16;
+
+	// Single-channel formats store a scalar value; use it directly. Multi-channel uses Rec.601 luma. Non-UNORM (float) arrays
+	// also get a min/max-normalized view. (Slice-major ColorData is nearest-sampled - fine for a coarse thumbnail.)
+	const bool bSingleChannel = GPixelFormats[GetFormat()].NumComponents == 1;
+	const bool bShowNormalized = IsFloatFormat(GetFormat());
+
+	// Cap the number of rendered slices so a large array does not flood the log. MaxElementCount doubles as the slice cap.
+	const int32 MaxSlicesToShow = FMath::Min<int32>(SliceCount, static_cast<int32>(FMath::Max<uint32>(1u, Params.MaxElementCount)));
+
+	Description.Appendf(TEXT("\n  %dx%d thumbnails:"), ThumbnailCols, ThumbnailRows);
+
+	TArray<float> Luminances;
+	Luminances.SetNumUninitialized(ThumbnailCols * ThumbnailRows);
+	for (int32 Slice = 0; Slice < MaxSlicesToShow; ++Slice)
+	{
+		const int32 SliceOffset = Slice * Width * Height;
+		for (int32 Row = 0; Row < ThumbnailRows; ++Row)
+		{
+			const double V = (static_cast<double>(Row) + 0.5) / ThumbnailRows;
+			const int32 Y = FMath::Clamp(static_cast<int32>(V * Height), 0, Height - 1);
+			for (int32 Col = 0; Col < ThumbnailCols; ++Col)
+			{
+				const double U = (static_cast<double>(Col) + 0.5) / ThumbnailCols;
+				const int32 X = FMath::Clamp(static_cast<int32>(U * Width), 0, Width - 1);
+
+				const FLinearColor& Texel = ColorData[SliceOffset + Y * Width + X];
+				Luminances[Row * ThumbnailCols + Col] = bSingleChannel ? static_cast<float>(Texel.R) : static_cast<float>(Texel.R * 0.299 + Texel.G * 0.587 + Texel.B * 0.114);
+			}
+		}
+
+		Description.Append(TEXT("\n"));
+		Description.Append(PCGDataLog::RenderTextureThumbnail(Luminances, ThumbnailCols, ThumbnailRows, bShowNormalized, FString::Printf(TEXT("Slice %d"), Slice), TEXT("    ")));
+	}
+
+	if (MaxSlicesToShow < SliceCount)
+	{
+		Description.Appendf(TEXT("\n  ... %d more slice(s) not shown (pcg.GraphExecution.LogOutputDataMaxElements=%u)"), SliceCount - MaxSlicesToShow, Params.MaxElementCount);
+	}
+
+	*OutDescription = Description.ToString();
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 UPCGSpatialData* UPCGTexture2DArrayData::CopyInternal(FPCGContext* Context) const
 {
@@ -89,7 +211,8 @@ bool UPCGTexture2DArrayData::RequestCPUReadback()
 		if (!Texture.IsValid())
 		{
 			// Nothing to read back. Mark complete so we don't retry forever.
-			UE_LOGF(LogPCG, Verbose, "PCGTexture2DArrayData '%ls': source texture handle is invalid (TextureObject) - marking readback complete with no CPU data.", *GetName());
+			// [READBACK] Diagnostic: log this otherwise-silent complete-with-empty path so a blank/absent thumbnail here is explained.
+			UE_LOGF(LogPCG, Warning, "[READBACK] PCGTexture2DArrayData '%ls': source texture handle is invalid (TextureObject) - marking readback complete with no CPU data.", *GetName());
 			bIsReadbackComplete = true;
 			return true;
 		}
@@ -125,7 +248,7 @@ bool UPCGTexture2DArrayData::RequestCPUReadback()
 	Params.NumSlices = SliceCount;
 
 	// Float (non-UNORM) source formats carry values outside [0,1]. A PF_B8G8R8A8 staging texture would clamp them and destroy the real range, so read float formats back to a full-precision float staging texture and copy FLinearColor through
-	// unchanged. UNORM formats keep the cheaper 8-bit path.
+	// unchanged. UNORM formats keep the cheaper 8-bit path. (Matches UPCGTextureData::DispatchReadbackFromGPU.)
 	const bool bFloatReadback = IsFloatFormat(GetFormat());
 	Params.OutputFormat = bFloatReadback ? PF_A32B32G32R32F : PF_B8G8R8A8;
 
@@ -318,6 +441,7 @@ const UPCGBasePointData* UPCGTexture2DArrayData::CreateBasePointData(FPCGContext
 
 void UPCGTexture2DArrayData::CopyTexture2DArrayData(UPCGTexture2DArrayData* NewTextureData) const
 {
+	// Copies Format, NumMips, Filter, TextureHandle, Bounds, ColorData and resets readback state.
 	CopyTexture2DBaseData(NewTextureData);
 
 	NewTextureData->Texture = Texture;

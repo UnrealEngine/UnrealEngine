@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 
 #include "GameFramework/Actor.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/ArchiveCrc32.h"
 
 namespace UE::MeshPartition
@@ -36,5 +37,30 @@ UPCGData* UPCGMeshTerrainSectionData::DuplicateData(FPCGContext* Context, bool b
 	NewData->SectionActor = SectionActor;
 	return NewData;
 }
+
+#if !NO_LOGGING
+bool UPCGMeshTerrainSectionData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	TStringBuilder<512> Description;
+	Description.Appendf(TEXT("%s (Type: %s)"), *GetName(), *GetClass()->GetName());
+
+	if (const AActor* Actor = GetSectionActor())
+	{
+		Description.Appendf(TEXT("\n  Section Actor: %s  (%s)"), *Actor->GetActorNameOrLabel(), *Actor->GetPathName());
+	}
+	else
+	{
+		Description.Append(TEXT("\n  Section Actor: None"));
+	}
+
+	*OutDescription = Description.ToString();
+	return true;
+}
+#endif // !NO_LOGGING
 
 } // namespace UE::MeshPartition

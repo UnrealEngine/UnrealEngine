@@ -33,6 +33,9 @@ public:
 	PCG_ASSIGN_TYPE_INFO(FPCGDataTypeInfoMeshTerrainSection)
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual UPCGData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const override;
+#if !NO_LOGGING
+	virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+#endif // !NO_LOGGING
 	//~ End UPCGData interface
 
 	PCGMESHPARTITIONINTEROP_API AActor* GetSectionActor() const;

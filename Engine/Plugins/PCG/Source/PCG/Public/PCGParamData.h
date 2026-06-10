@@ -45,6 +45,9 @@ public:
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoParam)
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+#if !NO_LOGGING
+	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+#endif // !NO_LOGGING
 
 	UE_API virtual bool HasCachedLastSelector() const override;
 	UE_API virtual FPCGAttributePropertyInputSelector GetCachedLastSelector() const override;
