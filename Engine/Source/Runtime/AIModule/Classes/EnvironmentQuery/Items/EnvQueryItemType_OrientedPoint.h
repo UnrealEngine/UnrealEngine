@@ -6,6 +6,8 @@
 
 #include "EnvQueryItemType_OrientedPoint.generated.h"
 
+#define UE_API AIMODULE_API
+
 // property layout is important!
 // make sure that both UEnvQueryItemType_OrientedPoint and UEnvQueryItemType_Point can safely read/write from the same memory
 struct FEnvQueryItemOrientedPointData
@@ -25,15 +27,20 @@ struct FEnvQueryItemOrientedPointData
 UCLASS(MinimalAPI)
 class UEnvQueryItemType_OrientedPoint : public UEnvQueryItemType_Point
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+public:
 	typedef FEnvQueryItemOrientedPointData FValueType;
 
-	static AIMODULE_API void SetValue(uint8* RawData, const FTransform& Transform);
-	static AIMODULE_API void SetValue(uint8* RawData, const FEnvQueryItemOrientedPointData& Value);
-	static AIMODULE_API FEnvQueryItemOrientedPointData GetValue(const uint8* RawData);
+	UEnvQueryItemType_OrientedPoint(const FObjectInitializer& ObjectInitializer);
+
+	static UE_API void SetValue(uint8* RawData, const FTransform& Transform);
+	static UE_API void SetValue(uint8* RawData, const FEnvQueryItemOrientedPointData& Value);
+	static UE_API FEnvQueryItemOrientedPointData GetValue(const uint8* RawData);
 
 	virtual FVector GetItemLocation(const uint8* RawData) const override;
 	virtual FRotator GetItemRotation(const uint8* RawData) const override;
 	virtual FString GetDescription(const uint8* RawData) const override;
 };
+
+#undef UE_API
