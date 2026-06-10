@@ -131,6 +131,8 @@ Name | Description
 
 Name | Description
 ---- | -----------
+`analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
+`build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
@@ -138,8 +140,188 @@ Name | Description
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
-`analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
-`build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
+
+## AnalyticsServerConfig
+
+Server configuration for the analytics system
+
+Name | Description
+---- | -----------
+`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>Settings for the various telemetry sinks
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## TelemetrySinkConfig
+
+Telemetry sinks
+
+Name | Description
+---- | -----------
+`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>Settings for the Epic telemetry sink
+`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>Settings for the MongoDB telemetry sink
+
+## EpicTelemetryConfig
+
+Configuration for the telemetry sink
+
+Name | Description
+---- | -----------
+`url` | `string`<br>Base URL for the telemetry server
+`appId` | `string`<br>Application name to send in the event messages
+`enabled` | `boolean`<br>Whether to enable this sink
+
+## MongoTelemetryConfig
+
+Configuration for the telemetry sink
+
+Name | Description
+---- | -----------
+`retainDays` | `number`<br>Number of days worth of telmetry events to keep
+`enabled` | `boolean`<br>Whether to enable this sink
+
+## BuildServerConfig
+
+Static configuration for the build plugin
+
+Name | Description
+---- | -----------
+`perforce` | [PerforceConnectionSettings](#perforceconnectionsettings)`[]`<br>Perforce connections for use by the Horde server (not agents)
+`useLocalPerforceEnv` | `boolean`<br>Whether to use the local Perforce environment
+`perforceConnectionPoolSize` | `integer`<br>Number of pooled perforce connections to keep
+`enableConformTasks` | `boolean`<br>Whether to enable the conform task source.
+`p4SwarmUrl` | `string`<br>Url of P4 Swarm installation
+`robomergeUrl` | `string`<br>Url of Robomerge installation
+`commitsViewerUrl` | `string`<br>Url of Commits Viewer
+`jiraUsername` | `string`<br>The Jira service account user name
+`jiraApiToken` | `string`<br>The Jira service account API token
+`jiraUrl` | `string`<br>The Uri for the Jira installation
+`sharedDeviceCheckoutDays` | `integer`<br>The number of days shared device checkouts are held
+`deviceProblemCooldownMinutes` | `integer`<br>The number of cooldown minutes for device problems
+`deviceReportChannel` | `string`<br>Channel to send device reports to
+`disableBisection` | `boolean`<br>Whether to disable bisection tasks
+`disableSchedules` | `boolean`<br>Whether to run scheduled jobs.
+`slackToken` | `string`<br>Bot token for interacting with Slack (xoxb-*)
+`slackSocketToken` | `string`<br>Token for opening a socket to slack (xapp-*)
+`slackAdminToken` | `string`<br>Admin user token for Slack (xoxp-*). This is only required when using the admin endpoints to invite users.
+`slackUsers` | `string`<br>Filtered list of slack users to send notifications to. Should be Slack user ids, separated by commas.
+`slackErrorPrefix` | `string`<br>Prefix to use when reporting errors
+`slackWarningPrefix` | `string`<br>Prefix to use when reporting warnings
+`configNotificationChannel` | `string`<br>Channel for sending messages related to config update failures
+`updateStreamsNotificationChannel` | `string`<br>Channel to send stream notification update failures to
+`jobNotificationChannel` | `string`<br>Slack channel to send job related notifications to. Multiple channels can be specified, separated by ;
+`agentNotificationChannel` | `string`<br>Slack channel to send agent related notifications to.
+`testDataRetainMonths` | `integer`<br>The number of months to retain test data
+`testHealthHistoryEvaluationDays` | `integer`<br>The number of days to go back in historical data to evaluate test health
+`testHealthReportRemindDays` | `integer`<br>The number of days after which a test health report remind for improvement
+`blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
+`blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
+`blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
+`commits` | [CommitSettings](#commitsettings)<br>Options for the commit service
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## PerforceConnectionSettings
+
+Perforce connection information for use by the Horde server (for reading config files, etc...)
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Identifier for this server
+`serverAndPort` | `string`<br>Server and port
+`credentials` | [PerforceCredentials](#perforcecredentials)<br>Credentials for the server
+
+## PerforceCredentials
+
+Credentials for a Perforce user
+
+Name | Description
+---- | -----------
+`userName` | `string`<br>The username
+`password` | `string`<br>Password for the user
+`ticket` | `string`<br>Login ticket for the user (will be used instead of password if set)
+
+## CommitSettings
+
+Options for the commit service
+
+Name | Description
+---- | -----------
+`replicateMetadata` | `boolean`<br>Whether to mirror commit metadata to the database
+`replicateContent` | `boolean`<br>Whether to mirror commit data to storage
+`bundle` | [BundleOptions](#bundleoptions)<br>Options for how objects are packed together
+`chunking` | [ChunkingOptions](#chunkingoptions)<br>Options for how objects are sliced
+
+## BundleOptions
+
+Options for configuring a bundle serializer
+
+Name | Description
+---- | -----------
+`maxVersion` | [BundleVersion](#bundleversion-enum)<br>Maximum version number of bundles to write
+`maxBlobSize` | `integer`<br>Maximum payload size fo a blob
+`compressionFormat` | [BundleCompressionFormat](#bundlecompressionformat-enum)<br>Compression format to use
+`minCompressionPacketSize` | `integer`<br>Minimum size of a block to be compressed
+`maxWriteQueueLength` | `integer`<br>Maximum amount of data to store in memory. This includes any background writes as well as bundles being built.
+
+## BundleVersion (Enum)
+
+Bundle version number
+
+Name | Description
+---- | -----------
+`Initial` | Initial version number
+`ExportAliases` | Added the BundleExport.Alias property
+`RemoveAliases` | Back out change to include aliases. Will likely do this through an API rather than baked into the data.
+`InPlace` | Use data structures which support in-place reading and writing.
+`ImportHashes` | Add import hashes to imported nodes
+`LatestV1` | Last version using the V1 pipeline
+`PacketSequence` | Structure bundles as a sequence of self-contained packets (uses V2 code)
+`Latest` | The current version number
+`LatestV2` | Last version using the V2 pipeline
+`LatestPlusOne` | Last item in the enum. Used for
+
+## BundleCompressionFormat (Enum)
+
+Indicates the compression format in the bundle
+
+Name | Description
+---- | -----------
+`None` | Packets are uncompressed
+`LZ4` | LZ4 compression
+`Gzip` | Gzip compression
+`Oodle` | Oodle compression (Selkie)
+`Brotli` | Brotli compression
+`Zstd` | ZStandard compression
+
+## ChunkingOptions
+
+Options for creating file nodes
+
+Name | Description
+---- | -----------
+`leafOptions` | [LeafChunkedDataNodeOptions](#leafchunkeddatanodeoptions)<br>Options for creating leaf nodes
+`interiorOptions` | [InteriorChunkedDataNodeOptions](#interiorchunkeddatanodeoptions)<br>Options for creating interior nodes
+
+## LeafChunkedDataNodeOptions
+
+Options for creating a specific type of file nodes
+
+Name | Description
+---- | -----------
+`minSize` | `integer`<br>Minimum chunk size
+`maxSize` | `integer`<br>Maximum chunk size. Chunks will be split on this boundary if another match is not found.
+`targetSize` | `integer`<br>Target chunk size for content-slicing
+`windowSize` | `integer`<br>Window size to use when scanning for split points
+`threshold` | `integer`<br>Accessor for the BuzHash chunking threshold
+
+## InteriorChunkedDataNodeOptions
+
+Options for creating interior nodes
+
+Name | Description
+---- | -----------
+`minChildCount` | `integer`<br>Minimum number of children in each node
+`targetChildCount` | `integer`<br>Target number of children in each node
+`maxChildCount` | `integer`<br>Maximum number of children in each node
+`sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
 
 ## ComputeServerConfig
 
@@ -351,185 +533,3 @@ Name | Description
 `actions` | `string[]`<br>Actions to include
 `excludeActions` | `string[]`<br>Actions to exclude from the inherited actions
 `extends` | `string[]`<br>Other profiles to extend from
-
-## AnalyticsServerConfig
-
-Server configuration for the analytics system
-
-Name | Description
----- | -----------
-`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>Settings for the various telemetry sinks
-`enabled` | `boolean`<br>Whether the plugin should be enabled or not
-
-## TelemetrySinkConfig
-
-Telemetry sinks
-
-Name | Description
----- | -----------
-`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>Settings for the Epic telemetry sink
-`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>Settings for the MongoDB telemetry sink
-
-## EpicTelemetryConfig
-
-Configuration for the telemetry sink
-
-Name | Description
----- | -----------
-`url` | `string`<br>Base URL for the telemetry server
-`appId` | `string`<br>Application name to send in the event messages
-`enabled` | `boolean`<br>Whether to enable this sink
-
-## MongoTelemetryConfig
-
-Configuration for the telemetry sink
-
-Name | Description
----- | -----------
-`retainDays` | `number`<br>Number of days worth of telmetry events to keep
-`enabled` | `boolean`<br>Whether to enable this sink
-
-## BuildServerConfig
-
-Static configuration for the build plugin
-
-Name | Description
----- | -----------
-`perforce` | [PerforceConnectionSettings](#perforceconnectionsettings)`[]`<br>Perforce connections for use by the Horde server (not agents)
-`useLocalPerforceEnv` | `boolean`<br>Whether to use the local Perforce environment
-`perforceConnectionPoolSize` | `integer`<br>Number of pooled perforce connections to keep
-`enableConformTasks` | `boolean`<br>Whether to enable the conform task source.
-`p4SwarmUrl` | `string`<br>Url of P4 Swarm installation
-`robomergeUrl` | `string`<br>Url of Robomerge installation
-`commitsViewerUrl` | `string`<br>Url of Commits Viewer
-`jiraUsername` | `string`<br>The Jira service account user name
-`jiraApiToken` | `string`<br>The Jira service account API token
-`jiraUrl` | `string`<br>The Uri for the Jira installation
-`sharedDeviceCheckoutDays` | `integer`<br>The number of days shared device checkouts are held
-`deviceProblemCooldownMinutes` | `integer`<br>The number of cooldown minutes for device problems
-`deviceReportChannel` | `string`<br>Channel to send device reports to
-`disableBisection` | `boolean`<br>Whether to disable bisection tasks
-`disableSchedules` | `boolean`<br>Whether to run scheduled jobs.
-`slackToken` | `string`<br>Bot token for interacting with Slack (xoxb-*)
-`slackSocketToken` | `string`<br>Token for opening a socket to slack (xapp-*)
-`slackAdminToken` | `string`<br>Admin user token for Slack (xoxp-*). This is only required when using the admin endpoints to invite users.
-`slackUsers` | `string`<br>Filtered list of slack users to send notifications to. Should be Slack user ids, separated by commas.
-`slackErrorPrefix` | `string`<br>Prefix to use when reporting errors
-`slackWarningPrefix` | `string`<br>Prefix to use when reporting warnings
-`configNotificationChannel` | `string`<br>Channel for sending messages related to config update failures
-`updateStreamsNotificationChannel` | `string`<br>Channel to send stream notification update failures to
-`jobNotificationChannel` | `string`<br>Slack channel to send job related notifications to. Multiple channels can be specified, separated by ;
-`agentNotificationChannel` | `string`<br>Slack channel to send agent related notifications to.
-`testDataRetainMonths` | `integer`<br>The number of months to retain test data
-`testHealthHistoryEvaluationDays` | `integer`<br>The number of days to go back in historical data to evaluate test health
-`testHealthReportRemindDays` | `integer`<br>The number of days after which a test health report remind for improvement
-`blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
-`blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
-`blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
-`commits` | [CommitSettings](#commitsettings)<br>Options for the commit service
-`enabled` | `boolean`<br>Whether the plugin should be enabled or not
-
-## PerforceConnectionSettings
-
-Perforce connection information for use by the Horde server (for reading config files, etc...)
-
-Name | Description
----- | -----------
-`id` | `string`<br>Identifier for this server
-`serverAndPort` | `string`<br>Server and port
-`credentials` | [PerforceCredentials](#perforcecredentials)<br>Credentials for the server
-
-## PerforceCredentials
-
-Credentials for a Perforce user
-
-Name | Description
----- | -----------
-`userName` | `string`<br>The username
-`password` | `string`<br>Password for the user
-`ticket` | `string`<br>Login ticket for the user (will be used instead of password if set)
-
-## CommitSettings
-
-Options for the commit service
-
-Name | Description
----- | -----------
-`replicateMetadata` | `boolean`<br>Whether to mirror commit metadata to the database
-`replicateContent` | `boolean`<br>Whether to mirror commit data to storage
-`bundle` | [BundleOptions](#bundleoptions)<br>Options for how objects are packed together
-`chunking` | [ChunkingOptions](#chunkingoptions)<br>Options for how objects are sliced
-
-## BundleOptions
-
-Options for configuring a bundle serializer
-
-Name | Description
----- | -----------
-`maxVersion` | [BundleVersion](#bundleversion-enum)<br>Maximum version number of bundles to write
-`maxBlobSize` | `integer`<br>Maximum payload size fo a blob
-`compressionFormat` | [BundleCompressionFormat](#bundlecompressionformat-enum)<br>Compression format to use
-`minCompressionPacketSize` | `integer`<br>Minimum size of a block to be compressed
-`maxWriteQueueLength` | `integer`<br>Maximum amount of data to store in memory. This includes any background writes as well as bundles being built.
-
-## BundleVersion (Enum)
-
-Bundle version number
-
-Name | Description
----- | -----------
-`Initial` | Initial version number
-`ExportAliases` | Added the BundleExport.Alias property
-`RemoveAliases` | Back out change to include aliases. Will likely do this through an API rather than baked into the data.
-`InPlace` | Use data structures which support in-place reading and writing.
-`ImportHashes` | Add import hashes to imported nodes
-`LatestV1` | Last version using the V1 pipeline
-`PacketSequence` | Structure bundles as a sequence of self-contained packets (uses V2 code)
-`Latest` | The current version number
-`LatestV2` | Last version using the V2 pipeline
-`LatestPlusOne` | Last item in the enum. Used for
-
-## BundleCompressionFormat (Enum)
-
-Indicates the compression format in the bundle
-
-Name | Description
----- | -----------
-`None` | Packets are uncompressed
-`LZ4` | LZ4 compression
-`Gzip` | Gzip compression
-`Oodle` | Oodle compression (Selkie)
-`Brotli` | Brotli compression
-`Zstd` | ZStandard compression
-
-## ChunkingOptions
-
-Options for creating file nodes
-
-Name | Description
----- | -----------
-`leafOptions` | [LeafChunkedDataNodeOptions](#leafchunkeddatanodeoptions)<br>Options for creating leaf nodes
-`interiorOptions` | [InteriorChunkedDataNodeOptions](#interiorchunkeddatanodeoptions)<br>Options for creating interior nodes
-
-## LeafChunkedDataNodeOptions
-
-Options for creating a specific type of file nodes
-
-Name | Description
----- | -----------
-`minSize` | `integer`<br>Minimum chunk size
-`maxSize` | `integer`<br>Maximum chunk size. Chunks will be split on this boundary if another match is not found.
-`targetSize` | `integer`<br>Target chunk size for content-slicing
-`windowSize` | `integer`<br>Window size to use when scanning for split points
-`threshold` | `integer`<br>Accessor for the BuzHash chunking threshold
-
-## InteriorChunkedDataNodeOptions
-
-Options for creating interior nodes
-
-Name | Description
----- | -----------
-`minChildCount` | `integer`<br>Minimum number of children in each node
-`targetChildCount` | `integer`<br>Target number of children in each node
-`maxChildCount` | `integer`<br>Maximum number of children in each node
-`sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
