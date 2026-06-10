@@ -22,7 +22,7 @@
 // reenter the HTTP connection state machine mid-write.
 // ---------------------------------------------------------------------------
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerScheduleToolsListChangedBroadcastTests, "AI.ModelContextProtocol.Server.ScheduleToolsListChangedBroadcast", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerScheduleToolsListChangedBroadcastTests, "AIAssistant.ModelContextProtocol.Server.ScheduleToolsListChangedBroadcast", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolServerScheduleToolsListChangedBroadcastTests)
 
 void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
@@ -78,7 +78,7 @@ void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
 // `HttpPath.IsValidPath()` assertion.
 // ---------------------------------------------------------------------------
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests, "AI.ModelContextProtocol.Server.UrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests, "AIAssistant.ModelContextProtocol.Server.UrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TUniquePtr<FModelContextProtocolServer> Server;
 	// Arbitrary value: every case in this spec calls StartServer with an invalid path and bails
 	// before FHttpServerModule::GetHttpRouter is touched, so no listener is ever bound.
@@ -149,7 +149,7 @@ void FModelContextProtocolServerUrlPathTests::Define()
 // guard. Tests the logic without going through the UObject property machinery.
 // ---------------------------------------------------------------------------
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolSettingsEnforceValidServerUrlPathTests, "AI.ModelContextProtocol.Settings.EnforceValidServerUrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolSettingsEnforceValidServerUrlPathTests, "AIAssistant.ModelContextProtocol.Settings.EnforceValidServerUrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolSettingsEnforceValidServerUrlPathTests)
 
 void FModelContextProtocolSettingsEnforceValidServerUrlPathTests::Define()
@@ -227,7 +227,7 @@ void FModelContextProtocolSettingsEnforceValidServerUrlPathTests::Define()
 // having to survive a real HTTP/1.1 client round-trip.
 // ---------------------------------------------------------------------------
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerToolCallFramingTests, "AI.ModelContextProtocol.Server.ToolCallFraming", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerToolCallFramingTests, "AIAssistant.ModelContextProtocol.Server.ToolCallFraming", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolServerToolCallFramingTests)
 
 void FModelContextProtocolServerToolCallFramingTests::Define()

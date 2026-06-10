@@ -6,7 +6,7 @@
 // RewindDebuggerToolset
 #include "RewindDebuggerToolset.h"
 
-TEST_CLASS(RewindDebuggerToolsetTest, "AI.Toolsets.RewindDebuggerToolset")
+TEST_CLASS(RewindDebuggerToolsetTest, "AIAssistant.Toolsets.RewindDebuggerToolset")
 {
 	// -- GetSessionInfo --
 

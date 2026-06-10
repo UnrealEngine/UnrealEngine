@@ -13,7 +13,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolClientConfigTests, "AI.ModelContextProtocol.ClientConfig", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolClientConfigTests, "AIAssistant.ModelContextProtocol.ClientConfig", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString TestDirectory;
 
 	TSharedPtr<FJsonObject> ReadJsonFile(const FString& FilePath)

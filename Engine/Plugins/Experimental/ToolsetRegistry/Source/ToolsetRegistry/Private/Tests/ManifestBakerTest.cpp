@@ -105,7 +105,7 @@ namespace
 	}
 }
 
-BEGIN_DEFINE_SPEC(FManifestBakerSpec, "AI.ToolsetRegistry.ManifestBaker",
+BEGIN_DEFINE_SPEC(FManifestBakerSpec, "AIAssistant.ToolsetRegistry.ManifestBaker",
 	ToolsetRegistryTest::Flags)
 	TUniquePtr<FScopedRegistration> Registration;
 	TStrongObjectPtr<UToolsetRegistryManifest> Manifest;

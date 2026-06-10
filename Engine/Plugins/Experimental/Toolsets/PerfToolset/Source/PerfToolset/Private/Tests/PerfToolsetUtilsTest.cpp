@@ -7,7 +7,7 @@
 #include "PerfToolsetUtils.h"
 
 BEGIN_DEFINE_SPEC(FMakeMsValueSpec,
-	"AI.Toolsets.PerfToolset.MakeMsValue",
+	"AIAssistant.Toolsets.PerfToolset.MakeMsValue",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	FString StoredString(float Ms)

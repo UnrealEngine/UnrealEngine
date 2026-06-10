@@ -19,7 +19,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TArray<TSharedPtr<FMockModelContextProtocolTool>> AdditionalMockTools;

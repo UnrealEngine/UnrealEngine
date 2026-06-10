@@ -74,7 +74,7 @@ namespace UserDefinedEnumToolsetTest
 	};
 }
 
-BEGIN_DEFINE_SPEC(FUserDefinedEnumToolsetSpec, "AI.Toolsets.EditorToolset.UserDefinedEnumToolset",
+BEGIN_DEFINE_SPEC(FUserDefinedEnumToolsetSpec, "AIAssistant.Toolsets.EditorToolset.UserDefinedEnumToolset",
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)

@@ -7,7 +7,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolAssetDefinitionsTests, "AI.ModelContextProtocol.Editor.AssetDefinitions", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolAssetDefinitionsTests, "AIAssistant.ModelContextProtocol.Editor.AssetDefinitions", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolAssetDefinitionsTests)
 
 void FModelContextProtocolAssetDefinitionsTests::Define()

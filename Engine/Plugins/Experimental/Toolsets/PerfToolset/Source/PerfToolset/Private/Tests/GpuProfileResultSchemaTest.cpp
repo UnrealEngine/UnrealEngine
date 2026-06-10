@@ -7,7 +7,7 @@
 #include "Misc/AutomationTest.h"
 
 BEGIN_DEFINE_SPEC(FGpuProfileResultSchemaSpec,
-	"AI.Toolsets.PerfToolset.GpuProfileResultSchema",
+	"AIAssistant.Toolsets.PerfToolset.GpuProfileResultSchema",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	TSharedPtr<FJsonObject> SubObject(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)

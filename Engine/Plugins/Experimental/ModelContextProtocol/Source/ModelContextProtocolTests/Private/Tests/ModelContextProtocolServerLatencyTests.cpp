@@ -41,7 +41,7 @@
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
-	"AI.ModelContextProtocol.Server.Latency",
+	"AIAssistant.ModelContextProtocol.Server.Latency",
 	EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
 	FString SessionId;
