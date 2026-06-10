@@ -2,22 +2,31 @@
 
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
 	partial class AboutPage : UserControl
 	{
+		readonly ToolboxDiagnosticsInfoProvider? _diagnosticsInfoProvider;
+		readonly ILogger<AboutPage>? _logger;
+
 		public AboutPage()
 			: this(SettingsContext.Default)
 		{
 		}
 
-		public AboutPage(SettingsContext _)
+		public AboutPage(SettingsContext context)
 		{
 			InitializeComponent();
+			_diagnosticsInfoProvider = context.ServiceProvider.GetService<ToolboxDiagnosticsInfoProvider>();
+			_logger = context.ServiceProvider.GetService<ILogger<AboutPage>>();
 
-			string version = Program.Update?.CurrentVersionString ?? "No version information present.";
-			_versionText.Text = version;
+			_versionText.Text = App.GetAppVersion();
+			_telemetrySessionText.Text = _diagnosticsInfoProvider?.TelemetrySessionId ?? "Unavailable";
+			_copyDiagnosticsInfoButton.Click += async (sender, args) => await CopyDiagnosticsInfoAsync();
 
 			string settingsDir = Program.DataDir.FullName;
 			_settingsDirButton.Click += (sender, args) => OpenFolder(settingsDir);
@@ -28,6 +37,27 @@ namespace UnrealToolbox
 				string logFile = Program.LogFile.FullName;
 				_logFileButton.Click += (sender, args) => OpenFile(logFile);
 				_logFileButton.Content = logFile;
+			}
+		}
+
+		async Task CopyDiagnosticsInfoAsync()
+		{
+			if (_diagnosticsInfoProvider == null)
+			{
+				return;
+			}
+
+			TopLevel? topLevel = TopLevel.GetTopLevel(this);
+			if (topLevel?.Clipboard != null)
+			{
+				try
+				{
+					await topLevel.Clipboard.SetTextAsync(_diagnosticsInfoProvider.GetCopyText());
+				}
+				catch (Exception ex)
+				{
+					_logger?.LogWarning(ex, "Failed to copy diagnostics info to clipboard: {Message}", ex.Message);
+				}
 			}
 		}
 

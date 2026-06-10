@@ -25,17 +25,23 @@
 					<RowDefinition Height="Auto" />
 					<RowDefinition Height="Auto" />
 					<RowDefinition Height="Auto" />
+					<RowDefinition Height="Auto" />
+					<RowDefinition Height="Auto" />
 				</Grid.RowDefinitions>
 
 				<!-- Labels column -->
 				<TextBlock Grid.Row="0" Grid.Column="0" Text="Version:" VerticalAlignment="Center" />
 				<TextBlock Grid.Row="1" Grid.Column="0" Text="Settings and data directory:" VerticalAlignment="Center" />
 				<TextBlock Grid.Row="2" Grid.Column="0" Text="Log file:" VerticalAlignment="Center" />
+				<TextBlock Grid.Row="3" Grid.Column="0" Text="Telemetry session:" VerticalAlignment="Center" />
+				<TextBlock Grid.Row="4" Grid.Column="0" Text="Diagnostics info:" VerticalAlignment="Center" />
 
 				<!-- Values column -->
 				<TextBlock Grid.Row="0" Grid.Column="1" Name="_versionText" VerticalAlignment="Center" Padding="11,5,11,6" />
 				<HyperlinkButton Grid.Column="1" Grid.Row="1" FontSize="14" VerticalAlignment="Center" Name="_settingsDirButton"/>
 				<HyperlinkButton Grid.Column="1" Grid.Row="2" FontSize="14" VerticalAlignment="Center" Name="_logFileButton"/>
+				<TextBlock Grid.Row="3" Grid.Column="1" Name="_telemetrySessionText" VerticalAlignment="Center" Padding="11,5,11,6" />
+				<Button Grid.Row="4" Grid.Column="1" Name="_copyDiagnosticsInfoButton" HorizontalAlignment="Left" Content="Copy diagnostics info" />
 			</Grid>
 		</StackPanel>
 	</ScrollViewer>

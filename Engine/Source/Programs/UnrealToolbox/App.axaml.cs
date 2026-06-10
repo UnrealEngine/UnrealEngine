@@ -28,6 +28,8 @@ namespace UnrealToolbox
 		readonly ServiceProvider _serviceProvider;
 		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
+		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
+		readonly DateTimeOffset _startTimeUtc = DateTimeOffset.UtcNow;
 		readonly bool _ugsMarketplaceEnabled;
 
 		WindowIcon? _normalIcon;
@@ -40,6 +42,7 @@ namespace UnrealToolbox
 
 		Thread? _settingsThread;
 		ManualResetEvent? _settingsThreadStop;
+		int _appClosedTelemetryRecorded;
 
 		/// <summary>
 		/// Constructor
@@ -62,6 +65,9 @@ namespace UnrealToolbox
 
 			ServiceCollection serviceCollection = new ServiceCollection();
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
+			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
+			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
+			serviceCollection.AddSingleton<ToolboxDiagnosticsInfoProvider>();
 			serviceCollection.AddSingleton<IHordeClientProvider, HordeClientProvider>();
 			if (deployConfig.Current.HordeMarketplace.Enabled)
 			{
@@ -112,7 +118,15 @@ namespace UnrealToolbox
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
+			_telemetryEventBuilder = _serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
+
+			_logger.LogInformation("Telemetry session id: {TelemetrySessionId}", telemetry.SessionId);
+			RecordAppProcessStarted();
 		}
+
+		internal static string GetAppVersion()
+			=> Program.Update?.CurrentVersionString ?? "unknown";
 
 		internal static void ApplyTheme(AppTheme theme)
 		{
@@ -143,6 +157,8 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
 		{
+			await RecordAppClosedAsync();
+
 			if (_settingsThreadStop != null)
 			{
 				_settingsThreadStop.Set();
@@ -171,6 +187,12 @@ namespace UnrealToolbox
 			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			toolCatalog.OnItemsChanged += UpdateMenu;
 			toolCatalog.Start();
+			bool startupCompletionObserved = false;
+			ObserveStartupCompletion(toolCatalog, ref startupCompletionObserved);
+			if (!startupCompletionObserved)
+			{
+				RecordAppStartupCompleted();
+			}
 
 			SelfUpdateService selfUpdateService = _serviceProvider.GetRequiredService<SelfUpdateService>();
 			selfUpdateService.OnUpdateReady += UpdateReady;
@@ -184,6 +206,75 @@ namespace UnrealToolbox
 			_settingsThread.Start();
 
 			RegisterProtocolHandlers();
+		}
+
+		void RecordAppProcessStarted()
+		{
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["os"] = GetOsName(),
+				["platformRid"] = PlatformRidHelper.HostPlatformRids.FirstOrDefault(x => x != "any") ?? "any",
+				["isSelfUpdatedLaunch"] = Program.Update?.LatestVersion != null,
+			};
+
+			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
+			telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.AppProcessStarted, properties));
+		}
+
+		static string GetOsName()
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				return "windows";
+			}
+			if (OperatingSystem.IsMacOS())
+			{
+				return "macos";
+			}
+			if (OperatingSystem.IsLinux())
+			{
+				return "linux";
+			}
+
+			return "unknown";
+		}
+
+		partial void ObserveStartupCompletion(ToolCatalog toolCatalog, ref bool observed);
+
+		void RecordAppStartupCompleted()
+		{
+			if (Volatile.Read(ref _appClosedTelemetryRecorded) != 0)
+			{
+				return;
+			}
+
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["durationMs"] = Math.Max(0, (long)(DateTimeOffset.UtcNow - _startTimeUtc).TotalMilliseconds),
+				["enabledPlugins"] = _serviceProvider.GetServices<IToolboxPlugin>().Select(plugin => plugin.GetType().Name).ToArray(),
+			};
+
+			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
+			telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.AppStartupCompleted, properties));
+		}
+
+		async Task RecordAppClosedAsync()
+		{
+			if (Interlocked.Exchange(ref _appClosedTelemetryRecorded, 1) != 0)
+			{
+				return;
+			}
+
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["uptimeSeconds"] = Math.Max(0, (long)(DateTimeOffset.UtcNow - _startTimeUtc).TotalSeconds),
+				["shutdownReason"] = "normal",
+				["pendingUpdateOnClose"] = Program.Update?.IsUpdatePending() ?? false,
+			};
+
+			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
+			telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.AppClosed, properties));
+			await telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 		}
 
 		void RegisterProtocolHandlers()
