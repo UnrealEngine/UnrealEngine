@@ -18,6 +18,7 @@ namespace UE::Audio::Insights
 	{
 		extern const FName Loaded;
 		extern const FName IsAlivePing;
+		extern const FName HasInputActivity;
 		extern const FName HasActivity;
 		extern const FName EnvelopeFollowerEnabled;
 		extern const FName EnvelopeValues;
@@ -60,6 +61,18 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::IsAlivePing; }
 		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
+	};
+
+	struct FSubmixHasInputActivityMessage : public FSubmixMessageBase
+	{
+		FSubmixHasInputActivityMessage() = default;
+		FSubmixHasInputActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixHasInputActivityMessage); };
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::HasInputActivity; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
+
+		bool bHasInputActivity = false;
 	};
 
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
@@ -112,6 +125,7 @@ namespace UE::Audio::Insights
 	{
 		TAnalyzerMessageQueue<FSubmixLoadedMessage> LoadedMessages;
 		TAnalyzerMessageQueue<FSubmixAlivePingMessage> AlivePingMessages;
+		TAnalyzerMessageQueue<FSubmixHasInputActivityMessage> HasInputActivityMessages;
 		TAnalyzerMessageQueue<FSubmixHasActivityMessage> HasActivityMessages;
 		TAnalyzerMessageQueue<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages;
 		TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessages;
@@ -143,6 +157,7 @@ namespace UE::Audio::Insights
 		TSharedRef<FAudioMeterInfo> AudioMeterInfo;
 
 		FString Name;
+		bool bHasInputActivity = false;
 		bool bHasActivity = false;
 		bool bEnvelopeFollowerEnabled = false;
 		bool bIsMainSubmix = false;

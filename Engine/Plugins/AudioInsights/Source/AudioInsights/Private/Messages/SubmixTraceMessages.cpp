@@ -10,6 +10,7 @@ namespace UE::Audio::Insights
 	{
 		const FName Loaded = "SubmixLoaded";
 		const FName IsAlivePing = "SubmixAlivePing";
+		const FName HasInputActivity = "SubmixHasInputActivity";
 		const FName HasActivity = "SubmixHasActivity";
 		const FName EnvelopeFollowerEnabled = "SubmixEnvelopeFollowerEnabled";
 		const FName EnvelopeValues = "SubmixEnvelopeValues";
@@ -103,6 +104,41 @@ namespace UE::Audio::Insights
 					.Field("Name",         FStringView(Msg.Name))
 					.Field("NumChannels",  Msg.NumChannels)
 					.Field("IsMainSubmix", Msg.bIsMainSubmix)
+					.End();
+			}
+		};
+	}
+
+	// FSubmixHasInputActivityMessage
+	FSubmixHasInputActivityMessage::FSubmixHasInputActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+		: FSubmixMessageBase(InContext)
+	{
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+
+		bHasInputActivity = EventData.GetValue<bool>("HasInputActivity");
+	}
+
+	FCacheWriteHandler FSubmixHasInputActivityMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixHasInputActivity"))
+					.Field(ANSITEXTVIEW("DeviceId"),         UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),         UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),        UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("HasInputActivity"), UE::Trace::ETraceWriterFieldType::Bool)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixHasInputActivityMessage& Msg = static_cast<const FSubmixHasInputActivityMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",         Msg.DeviceId)
+					.Field("SubmixId",         Msg.SubmixId)
+					.Field("Timestamp",        TimestampCycles)
+					.Field("HasInputActivity", Msg.bHasInputActivity)
 					.End();
 			}
 		};
@@ -274,6 +310,7 @@ namespace UE::Audio::Insights
 		, Timestamp(Other.Timestamp)
 		, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
 		, Name(Other.Name)
+		, bHasInputActivity(Other.bHasInputActivity)
 		, bHasActivity(Other.bHasActivity)
 		, bEnvelopeFollowerEnabled(Other.bEnvelopeFollowerEnabled)
 		, bIsMainSubmix(Other.bIsMainSubmix)
@@ -291,6 +328,7 @@ namespace UE::Audio::Insights
 		Timestamp = Other.Timestamp;
 		AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
 		Name = Other.Name;
+		bHasInputActivity = Other.bHasInputActivity;
 		bHasActivity = Other.bHasActivity;
 		bEnvelopeFollowerEnabled = Other.bEnvelopeFollowerEnabled;
 		bIsMainSubmix = Other.bIsMainSubmix;

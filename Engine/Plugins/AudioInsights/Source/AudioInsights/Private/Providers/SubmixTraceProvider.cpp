@@ -87,6 +87,7 @@ namespace UE::Audio::Insights
 
 				Builder.RouteEvent(RouteId_Loaded,                  "Audio", "SubmixLoaded");
 				Builder.RouteEvent(RouteId_AlivePing,               "Audio", "SubmixAlivePing");
+				Builder.RouteEvent(RouteId_HasInputActivity,        "Audio", "SubmixHasInputActivity");
 				Builder.RouteEvent(RouteId_HasActivity,             "Audio", "SubmixHasActivity");
 				Builder.RouteEvent(RouteId_EnvelopeFollowerEnabled, "Audio", "SubmixEnvelopeFollowerEnabled");
 				Builder.RouteEvent(RouteId_EnvelopeValues,          "Audio", "SubmixEnvelopeValues");
@@ -110,6 +111,12 @@ namespace UE::Audio::Insights
 					case RouteId_AlivePing:
 					{
 						CacheMessage<FSubmixAlivePingMessage>(Context, Messages.AlivePingMessages);
+						break;
+					}
+
+					case RouteId_HasInputActivity:
+					{
+						CacheMessage<FSubmixHasInputActivityMessage>(Context, Messages.HasInputActivityMessages);
 						break;
 					}
 
@@ -158,6 +165,7 @@ namespace UE::Audio::Insights
 			{
 				RouteId_Loaded,
 				RouteId_AlivePing,
+				RouteId_HasInputActivity,
 				RouteId_HasActivity,
 				RouteId_EnvelopeFollowerEnabled,
 				RouteId_EnvelopeValues,
@@ -236,6 +244,17 @@ namespace UE::Audio::Insights
 			}
 		});
 
+		ProcessMessageQueue<FSubmixHasInputActivityMessage>(TraceMessages.HasInputActivityMessages, GetEntry,
+		[this](const FSubmixHasInputActivityMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.bHasInputActivity = Msg.bHasInputActivity;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
 		ProcessMessageQueue<FSubmixHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
 		[this](const FSubmixHasActivityMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
 		{
@@ -280,6 +299,7 @@ namespace UE::Audio::Insights
 				// We keep in the dashboard all registered submix assets from Content Browser
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
 
+				EntryRef.bHasInputActivity = false;
 				EntryRef.bHasActivity = false;
 
 				TArray<float>& EnvelopeValues = EntryRef.AudioMeterInfo->EnvelopeValues;
@@ -495,6 +515,7 @@ namespace UE::Audio::Insights
 			// Collect has activity messages from submixes (based on active submixes SubmixId)
 			struct CachedEntryInfo
 			{
+				TOptional<FSubmixHasInputActivityMessage> HasInputActivityMessage;
 				TOptional<FSubmixHasActivityMessage> HasActivityMessage;
 				TOptional<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessage;
 				TOptional<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessage;
@@ -509,6 +530,13 @@ namespace UE::Audio::Insights
 			ParallelFor(SubmixIdArray.Num(), [&SubmixIdArray, &CachedEntryInfos, &CacheManager, TimeMarker, this](const int32 Index)
 			{
 				const uint32 SubmixId = SubmixIdArray[Index];
+
+				// HasInputActivity
+				const FSubmixHasInputActivityMessage* FoundHasInputActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasInputActivityMessage>(SubmixMessageNames::HasInputActivity, TimeMarker, SubmixId);
+				if (FoundHasInputActivityCachedMessage)
+				{
+					CachedEntryInfos[Index].HasInputActivityMessage = *FoundHasInputActivityCachedMessage;
+				}
 
 				// HasActivity
 				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasActivityMessage>(SubmixMessageNames::HasActivity, TimeMarker, SubmixId);
@@ -535,6 +563,24 @@ namespace UE::Audio::Insights
 			// Update the device entries with the collected info
 			for (const CachedEntryInfo& CachedEntryInfo : CachedEntryInfos)
 			{
+				if (CachedEntryInfo.HasInputActivityMessage.IsSet())
+				{
+					const FSubmixHasInputActivityMessage& HasInputActivityMessage = CachedEntryInfo.HasInputActivityMessage.GetValue();
+
+					UpdateDeviceEntry(HasInputActivityMessage.DeviceId, HasInputActivityMessage.SubmixId, [&HasInputActivityMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FSubmixDashboardEntry>();
+							Entry->SubmixId = HasInputActivityMessage.SubmixId;
+						}
+
+						Entry->Timestamp = HasInputActivityMessage.Timestamp;
+
+						Entry->bHasInputActivity = HasInputActivityMessage.bHasInputActivity;
+					});
+				}
+
 				if (CachedEntryInfo.HasActivityMessage.IsSet())
 				{
 					const FSubmixHasActivityMessage& HasActivityMessage = CachedEntryInfo.HasActivityMessage.GetValue();
