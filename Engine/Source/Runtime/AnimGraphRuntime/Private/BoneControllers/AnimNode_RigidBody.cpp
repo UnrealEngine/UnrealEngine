@@ -1445,22 +1445,7 @@ void FAnimNode_RigidBody::CollectClothColliderObjects(const USkeletalMeshCompone
 
 void FAnimNode_RigidBody::UpdateClothColliderObjects(const FTransform& SpaceTransform)
 {
-	for (FClothCollider& ClothCollider : ClothColliders)
-	{
-		const USkeletalMeshComponent* const ClothSkeletalMeshComponent = ClothCollider.SkeletalMeshComponent.Get();
-		if (ClothCollider.ActorHandle && ClothSkeletalMeshComponent)
-		{
-			// Calculate the sim-space transform of this object
-			const FTransform CompWorldTransform = ClothSkeletalMeshComponent->GetBoneTransform(ClothCollider.BoneIndex);
-			FTransform CompSpaceTransform;
-			CompSpaceTransform.SetTranslation(SpaceTransform.InverseTransformPosition(CompWorldTransform.GetLocation()));
-			CompSpaceTransform.SetRotation(SpaceTransform.InverseTransformRotation(CompWorldTransform.GetRotation()));
-			CompSpaceTransform.SetScale3D(FVector::OneVector);	// TODO - sort out scale for world objects in local sim
-
-			// Update the sim's copy of the world object
-			ClothCollider.ActorHandle->SetKinematicTarget(CompSpaceTransform);
-		}
-	}
+	UE::Anim::RigidBody::UpdateClothColliderObjects(ClothColliders, SpaceTransform);
 }
 
 void FAnimNode_RigidBody::CollectWorldObjects()
