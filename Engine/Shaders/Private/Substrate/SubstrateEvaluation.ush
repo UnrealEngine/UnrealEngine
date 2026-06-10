@@ -963,21 +963,19 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			#if SUBSTRATE_SSS_TRANSMISSION
 			if (bIsSubsurfaceDiffusionProfile || bIsSubsurfaceDiffusionMFP)
 			{
-				const float ShadowOpticalDepth = DecodeOpticalDepthFromShadowMask(ShadowTerms.TransmittanceOrOpticalThickness);
-
-				// TODO: we end up with optical depth here but it seems SSS GetTransmissionProfile or GetBurleyTransmission expect Thickness in centimeters. A bad naming case?
-				float ThicknessInCm = ShadowOpticalDepth;
+				float ShadowOpticalDepth = DecodeOpticalDepthFromShadowMask(ShadowTerms.TransmittanceOrOpticalThickness);
 
 				float3 TransmissionThroughput = 1.0f;
 				float PhaseFunction = 0.0f;
 				BRANCH
 				if (bIsSubsurfaceDiffusionProfile)
 				{
-					ThicknessInCm = BSDF_GETISTHIN(BSDFContext.BSDF) ? SLAB_SSSPROFILETHICKNESSCM(BSDFContext.BSDF) : ThicknessInCm;
+					// The SSS profile thickness in cm is converted directly into an optical depth here, assuming Extinction = 1.
+					ShadowOpticalDepth = BSDF_GETISTHIN(BSDFContext.BSDF) ? SLAB_SSSPROFILETHICKNESSCM(BSDFContext.BSDF) : ShadowOpticalDepth;
 
 					const uint ProfileId = SLAB_SSSPROFILEID(BSDFContext.BSDF);
 					const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ProfileId);
-					TransmissionThroughput	= GetTransmissionProfile(ProfileId, ThicknessInCm).rgb;
+					TransmissionThroughput	= GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb;
 
 					const float PhaseFunctionAnisotropy = TransmissionParams.ScatteringDistribution;
 					const float OneOverIOR				= TransmissionParams.OneOverIOR;
@@ -990,11 +988,11 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				{
 					// When the surface 'IsThin' MFP is rescaled to SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM
 					const bool bIsThin = BSDF_GETISTHIN(BSDFContext.BSDF);
-					ThicknessInCm = bIsThin ? SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM : ThicknessInCm;
+					ShadowOpticalDepth = bIsThin ? SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM : ShadowOpticalDepth;
 
 					const float3 MeanFreePathInCm = SLAB_SSSMFP(BSDFContext.BSDF);
 					const float3 SubsurfaceAlebdo = SLAB_DIFFUSEALBEDO(BSDFContext.BSDF);
-					TransmissionThroughput = GetBurleyTransmission(SubsurfaceAlebdo, max(SUBSTRATE_EPSILON, MeanFreePathInCm), ThicknessInCm).xyz;
+					TransmissionThroughput = GetBurleyTransmission(SubsurfaceAlebdo, max(SUBSTRATE_EPSILON, MeanFreePathInCm), ShadowOpticalDepth).xyz;
 
 					const float PhaseFunctionAnisotropy = SLAB_SSSPHASEANISOTROPY(BSDFContext.BSDF);
 					const float OneOverIOR				= 1.f / DielectricF0ToIor(F0.y);

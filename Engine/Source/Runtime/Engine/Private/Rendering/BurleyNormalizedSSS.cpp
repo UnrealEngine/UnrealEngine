@@ -189,7 +189,7 @@ void ComputeTransmissionProfileBurley(FLinearColor* TargetBuffer, uint32 TargetB
 	const float UnitScale = WorldUnitScale / SubsurfaceScatteringUnitInCm;
 	float InvUnitScale = 1.0 / UnitScale; // Scaling the unit is equivalent to inverse scaling of the profile.
 
-	static float MaxTransmissionProfileDistance = 5.0f; // See SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE in TransmissionCommon.ush
+	static float MaxTransmissionProfileDistance = 5.0f; // See SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH in TransmissionCommon.ush
 	static float CmToMm = 10.0f;
 	//assuming that the volume albedo is the same to the surface albedo for transmission.
 	FVector ScalingFactor = SubsurfaceScattering::BurleyNormalized::GetSearchLightDiffuseScalingFactor(SurfaceAlbedo);

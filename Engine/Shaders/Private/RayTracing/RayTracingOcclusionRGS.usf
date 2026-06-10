@@ -609,7 +609,7 @@ FOcclusionResult ComputeOcclusion(
 		const float ExtinctionScale = TransmissionProfileParams.ExtinctionScale;
 		
 		// Decrease ExtinctionScale should increase the max transmission distance. Keep rasterizer and raytracing shadow behave similar for transmission.
-		const float MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE / ExtinctionScale; 
+		const float MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH / ExtinctionScale; 
 		const float Eta = TransmissionProfileParams.OneOverIOR;
 		const uint RejectionRetryMax = LocalSamplesPerPixel - 1;
 		Out.TransmissionDistance = ComputeDiffuseTransmission(V, TranslatedWorldPosition, WorldNormal, SubsurfaceSamplingMeanFreePath,
@@ -625,7 +625,7 @@ FOcclusionResult ComputeOcclusion(
 		const float NormalScale = TransmissionProfileParams.NormalScale * 0.5;
 		Out.TransmissionDistance += NormalScale;
 
-		// Conversion to raster model: 1.0 - (distance / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE).
+		// Conversion to raster model: 1.0 - (distance / SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH).
 		Out.TransmissionDistance = saturate(EncodeOpticalDepthToShadowMask(Out.TransmissionDistance * ExtinctionScale));
 	}
 	else if (ShadingDesc.bIsSubsurface || ShadingDesc.bIsHair)
