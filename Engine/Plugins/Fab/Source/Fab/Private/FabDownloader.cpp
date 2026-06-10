@@ -16,7 +16,7 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "Utilities/FabAssetsCache.h"
 
@@ -157,7 +157,7 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 		}
 	}));
 
-#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 	DownloadRequest->OnRequestProgress().BindLambda(
 		[this](FHttpRequestPtr Request, uint32 UploadedBytes, uint32 DownloadedBytes)
 #else

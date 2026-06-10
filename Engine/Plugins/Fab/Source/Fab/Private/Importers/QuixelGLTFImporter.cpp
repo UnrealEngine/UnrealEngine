@@ -7,9 +7,9 @@
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeManager.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
-#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 #include "InterchangeglTFPipeline.h"
 #endif
 
@@ -97,7 +97,7 @@ void FQuixelGltfImporter::GeneratePipelines(const TArray<FSoftObjectPath>& Origi
 			GeneratedPipeline->TransferAdjustSettings(DefaultPipeline);
 			GeneratedPipeline->AddToRoot();
 			GeneratedPipelines.Add(GeneratedPipeline);
-			#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+			#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 			{
 				if (UInterchangeGLTFPipeline* const GLTFGeneratedPipeline = Cast<UInterchangeGLTFPipeline>(GeneratedPipeline))
 				{
@@ -307,7 +307,7 @@ void FQuixelGltfImporter::ImportGltfPlantAsset(const FString& SourcePath, const 
 		AssetPipeline->MaterialPipeline->MaterialImport                              = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
 		AssetPipeline->MaterialPipeline->TexturePipeline->bFlipNormalMapGreenChannel = true;
 
-		#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION >= 5)
+		#if (UE_VERSION_NEWER_THAN_OR_EQUAL(5, 5, 0))
 		AssetPipeline->MeshPipeline->bCollision = false;
 		#else
 		AssetPipeline->MeshPipeline->bImportCollision = false;

@@ -3,11 +3,11 @@
 #pragma once
 
 
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
 /** Helpers to ease portability across unreal engine versions */
 
-#if ENGINE_MAJOR_VERSION==5 && ENGINE_MINOR_VERSION<3
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 0, 0) && UE_VERSION_OLDER_THAN(5, 3, 0)
 
 #define ObjectPtrWrap(X)	X
 #define ObjectPtrDecay(X)	X
@@ -15,7 +15,7 @@
 #endif
 
 
-#if ENGINE_MAJOR_VERSION==5 && ENGINE_MINOR_VERSION>=1
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 1, 0)
 
 #include "Engine/SkinnedAssetCommon.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
@@ -31,7 +31,7 @@
 #define UE_MUTABLE_SETSKINNEDASSET(X,Y)			X->SetSkinnedAsset(Y)
 #define UE_MUTABLE_GETSKELETALMESHASSET(X)		X->GetSkeletalMeshAsset()
 
-#elif ENGINE_MAJOR_VERSION==5 && ENGINE_MINOR_VERSION==0
+#elif UE_VERSION_NEWER_THAN_OR_EQUAL(5, 0, 0) && UE_VERSION_OLDER_THAN(5, 1, 0)
 
 #define USkinnedAsset USkeletalMesh
 

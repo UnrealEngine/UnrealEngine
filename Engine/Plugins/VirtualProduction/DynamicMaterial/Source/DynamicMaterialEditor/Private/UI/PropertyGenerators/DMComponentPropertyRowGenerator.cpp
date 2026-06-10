@@ -5,7 +5,7 @@
 #include "Components/DMMaterialComponent.h"
 #include "DynamicMaterialEditorModule.h"
 #include "Model/DynamicMaterialModelDynamic.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 #include "UI/Utils/DMWidgetLibrary.h"
 
 const TSharedRef<FDMComponentPropertyRowGenerator>& FDMComponentPropertyRowGenerator::Get()
@@ -68,7 +68,7 @@ void FDMComponentPropertyRowGenerator::AddPropertyEditRows(FDMComponentPropertyR
 
 		for (int32 Idx = 0; Idx < ArrayHelper.Num(); ++Idx)
 		{
-#if ENGINE_MAJOR_VERSION < 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION <= 2)
+#if UE_VERSION_OLDER_THAN(5, 3, 0)
 			void* ElemPtr = ArrayHelper.GetRawPtr(Idx);
 #else
 			void* ElemPtr = ArrayHelper.GetElementPtr(Idx);

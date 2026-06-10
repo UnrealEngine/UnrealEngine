@@ -18,9 +18,9 @@
 
 #include "Pipelines/Factories/InterchangeInstancedFoliageTypeFactory.h"
 
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
-#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 
 #include "Settings/EditorExperimentalSettings.h"
 
@@ -39,7 +39,7 @@ public:
 			RendererSettings->bEnableVirtualTextureOpacityMask = true;
 			RendererSettings->PostEditChange();
 
-#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 			{
 				UEditorExperimentalSettings* EditorSettings    = GetMutableDefault<UEditorExperimentalSettings>();
 				EditorSettings->bEnableAsyncTextureCompilation = false;

@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeMegascansPipeline.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "FoliageType.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
@@ -64,7 +65,7 @@ UInterchangeMegascansPipeline::UInterchangeMegascansPipeline()
 void UInterchangeMegascansPipeline::ExecutePipeline(
 	UInterchangeBaseNodeContainer* NodeContainer,
 	const TArray<UInterchangeSourceData*>& SourceDatas
-	#if ENGINE_MAJOR_VERSION== 5 && ENGINE_MINOR_VERSION > 3
+	#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 4, 0)
 	,
 	const FString& ContentBasePath
 	#endif
@@ -73,7 +74,7 @@ void UInterchangeMegascansPipeline::ExecutePipeline(
 	Super::ExecutePipeline(
 		NodeContainer,
 		SourceDatas
-		#if ENGINE_MAJOR_VERSION== 5 && ENGINE_MINOR_VERSION > 3
+		#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 4, 0)
 		,
 		ContentBasePath
 		#endif
@@ -405,7 +406,7 @@ void UInterchangeMegascansPipeline::SetupMeshLod(UInterchangeStaticMeshFactoryNo
 			*StaticMeshFactoryNode,
 			SlotMaterialDependencies,
 			*BaseNodeContainer
-			#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION > 3
+			#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 4, 0)
 			,
 			nullptr
 			#endif

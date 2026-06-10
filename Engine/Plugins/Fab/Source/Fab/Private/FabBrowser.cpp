@@ -28,9 +28,9 @@
 
 #include "Math/Vector2D.h"
 
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
-#if PLATFORM_WINDOWS && (ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7))
+#if PLATFORM_WINDOWS && (UE_VERSION_NEWER_THAN_OR_EQUAL(5, 7, 0))
 #include "Windows/WindowsApplication.h"
 #endif
 
@@ -73,7 +73,7 @@ static const FName HostTabId(TEXT("FabBrowser.Host"));
 // UE 5.7 upgraded CEF, which changed how native-rendered browser windows track
 // their viewport when the parent editor window is moved or resized. This message
 // handler intercepts WM_EXITSIZEMOVE to refresh the viewport and reparent tabs.
-#if PLATFORM_WINDOWS && (ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7))
+#if PLATFORM_WINDOWS && (UE_VERSION_NEWER_THAN_OR_EQUAL(5, 7, 0))
 class FFabWindowMoveMessageHandler final : public IWindowsMessageHandler
 {
 public:
@@ -456,7 +456,7 @@ void FFabBrowser::CreateNativeFabTab(const FString& Url)
 
 void FFabBrowser::CreateOsrFabTab(const FString& Url)
 {
-#if (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION <= 6)
+#if (UE_VERSION_NEWER_THAN_OR_EQUAL(5, 0, 0) && UE_VERSION_OLDER_THAN(5, 7, 0))
 	// Limit the number of OSR tabs that can be opened
 	// due to the problem of browser freezing on earlier
 	// engine versions (5.3-5.6)
@@ -664,7 +664,7 @@ void FFabBrowser::SetupTabWindowMoveListenerForNativeRendering(const TSharedRef<
 		return;
 	}
 
-#if PLATFORM_WINDOWS && (ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7))
+#if PLATFORM_WINDOWS && (UE_VERSION_NEWER_THAN_OR_EQUAL(5, 7, 0))
 	FWindowsApplication* WindowsApp = static_cast<FWindowsApplication*>(FSlateApplication::Get().GetPlatformApplication().Get());
 	if (!WindowsApp)
 	{
@@ -987,7 +987,7 @@ void FFabBrowser::Shutdown()
 {
 	bIsShuttingDown = true;
 
-#if PLATFORM_WINDOWS && (ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7))
+#if PLATFORM_WINDOWS && (UE_VERSION_NEWER_THAN_OR_EQUAL(5, 7, 0))
 	if (WindowMoveMessageHandler.IsValid())
 	{
 		if (FSlateApplication::IsInitialized())

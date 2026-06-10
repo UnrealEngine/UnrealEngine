@@ -10,9 +10,9 @@
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeProjectSettings.h"
 
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
-#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 #include "InterchangeglTFPipeline.h"
 #endif
 
@@ -80,7 +80,7 @@ UObject* FFabGenericImporter::GetImportOptions(const FString& SourceFile, UObjec
 						GenericTexturePipeline->bAllowNonPowerOfTwo     = true;
 						GenericTexturePipeline->bDetectNormalMapTexture = true;
 					}
-					#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
+					#if (UE_VERSION_OLDER_THAN(5, 4, 0))
 					{
 						if (UInterchangeGLTFPipeline* const GLTFGeneratedPipeline = Cast<UInterchangeGLTFPipeline>(GeneratedPipeline))
 						{

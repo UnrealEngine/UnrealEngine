@@ -12,7 +12,7 @@
 #include "Runtime/Engine/Classes/Animation/AnimCompress_RemoveLinearKeys.h"
 #include "Runtime/Engine/Classes/Animation/Skeleton.h"
 #include "Runtime/Engine/Public/AnimationCompression.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Editor/UnrealEd/Public/PackageHelperFunctions.h"
 #include "Misc/CoreMisc.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -1422,7 +1422,7 @@ int32 UACLStatsDumpCommandlet::Main(const FString& Params)
 		// Use source directory
 		ACLRawDir = ParamsMap[TEXT("input")];
 
-#if (ENGINE_MAJOR_VERSION == 4 && ENGINE_MINOR_VERSION >= 26) || ENGINE_MAJOR_VERSION >= 5
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(4, 26, 0)
 		UPackage* TempPackage = CreatePackage(TEXT("/Temp/ACL"));
 #else
 		UPackage* TempPackage = CreatePackage(nullptr, TEXT("/Temp/ACL"));
