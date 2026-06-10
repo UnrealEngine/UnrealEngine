@@ -205,7 +205,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		if (bVisible)
 		{
 #if USE_REFERENCE_INSTANCES
-			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
+			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK]);
 			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
 			StreamingPriorityCategory = 2; // TODO
 #else
@@ -448,14 +448,15 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 
 	const uint ErrorUint = asuint(Error);
 	
-	uint Current = RWReferenceErrors[PrimitiveData.NaniteResourceID];
+	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	uint Current = RWReferenceErrors[RootPageIndex];
 	
 	// Branch trying to avoid unnecessary atomic operations
 	// TODO: verify whether this is safe
 	if (ErrorUint < Current)
 	{
 		// TODO: Reduce using wave ops first when all threads are processing the same primitive
-		InterlockedMin(RWReferenceErrors[PrimitiveData.NaniteResourceID], ErrorUint);
+		InterlockedMin(RWReferenceErrors[RootPageIndex], ErrorUint);
 	}
 }
 
