@@ -18,7 +18,6 @@
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/ObjectHandle.h"
-#include "UObject/LinkerPlaceholderClass.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -240,40 +239,6 @@ public:
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
 
-#if UE_WITH_IMMUTABLE_CDO
-static FDelegateHandle OnPackageLoadCompletedHandle;
-
-static void OnPackageLoadCompletedCallback(UPackage* LoadedPackage)
-{
-	if (!LoadedPackage)
-	{
-		return;
-	}
-
-	// Gather all UClass objects loaded with the package. Most of the time there will only be one BP class but other scripting systems may store more.
-	TArray<UClass*, TInlineAllocator<8>> LoadedClasses;
-	ForEachObjectWithPackage(LoadedPackage,
-		[&LoadedClasses](UObject* Object)
-		{
-			if (UClass* LoadedClass = Cast<UClass>(Object))
-			{
-				LoadedClasses.Add(LoadedClass);				
-			}
-			return true;
-		},
-		EGetObjectsFlags::None);
-
-	// Construct immutable CDOs for the loaded classes
-	for (UClass* LoadedClass : LoadedClasses)
-	{
-		if (!Cast<ULinkerPlaceholderClass>(LoadedClass))
-		{
-			LoadedClass->GetImmutableDefaultObject();
-		}
-	}
-}
-#endif
-
 void InitServerId()
 {
 	FRemoteServerId GlobalServerId;
@@ -363,22 +328,10 @@ void InitRemoteObjects()
 	}
 #endif
 
-#if UE_WITH_IMMUTABLE_CDO
-	// Construct the immutable CDO once a package has finished async loading, so the source CDO no longer has any async loading flags set
-	OnPackageLoadCompletedHandle = FCoreUObjectDelegates::OnPackageLoadCompleted.AddStatic(&OnPackageLoadCompletedCallback);
-#endif
 }
 
 void ShutdownRemoteObjects()
 {
-#if UE_WITH_IMMUTABLE_CDO
-	if (OnPackageLoadCompletedHandle.IsValid())
-	{
-		FCoreUObjectDelegates::OnPackageLoadCompleted.Remove(OnPackageLoadCompletedHandle);
-		OnPackageLoadCompletedHandle.Reset();
-	}
-#endif
-
 	delete ObjectMaps;
 	ObjectMaps = nullptr;
 }
