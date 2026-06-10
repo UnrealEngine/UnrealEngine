@@ -3,6 +3,7 @@
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
 #include "StateTreeTaskBase.h"
+#include "VisualLogger/VisualLogger.h"
 
 namespace UE::StateTree::Async
 {
@@ -83,14 +84,28 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStat
 	{
 		FStateTreeTransitionRequest Request;
 		Request.SourceFrameID = FrameID;
-		Request.SourceStateID = StateID;
 		Request.TargetState = TargetState;
 		Request.Priority = Priority;
 		Request.Fallback = Fallback;
 
+		if (StateID.IsValid())
+		{
+			Request.SourceStateID = StateID;
+		}
+		else
+		{
+			if (ActivePath.Frame->ActiveStates.Num() == 0)
+			{
+				UE_VLOG_UELOG(Owner.Get(), LogStateTree, Warning, TEXT("Async RequestTransition called on %s using StateTree %s without an active state. Start() must be called before requesting a transition."),
+					*GetNameSafe(Owner.Get()), *GetFullNameSafe(StateTree.Get()));
+				return false;
+			}
+
+			Request.SourceStateID = ActivePath.Frame->ActiveStates.StateIDs[0];
+		}
+
 		Storage->AddTransitionRequest(Owner.Get(), Request);
 		ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::TransitionRequest);
-
 		return true;
 	}
 
