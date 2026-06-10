@@ -340,18 +340,50 @@ static bool ProcessReflection(T* ShaderReflection,
 					if (VariableDesc.uFlags & D3D_SVF_USED)
 					{
 						const FString VariableName(VariableDesc.Name);
+		
+						// Bug in DXC reflection, collapses an array-of-matrices to a single matrix in one specific
+						// case: when the array length equals the matrix component count (Rows*Cols), e.g.
+						// float4x4[16].
+						uint32 VariableSize = VariableDesc.Size;
+						{
+							D3D12_SHADER_TYPE_DESC TypeDesc{};
+							if (ID3D12ShaderReflectionType* VarType = Variable->GetType())
+							{
+								VarType->GetDesc(&TypeDesc);
+							}
 
-						CCHeaderWriter.WritePackedUBField(*VariableName, VariableDesc.StartOffset, VariableDesc.Size);
-						
+							if (TypeDesc.Class == D3D_SVC_MATRIX_ROWS || TypeDesc.Class == D3D_SVC_MATRIX_COLUMNS)
+							{
+								if (const FShaderParameterParser::FParsedShaderParameter* Parsed = ShaderParameterParser.FindParameterInfosUnsafe(VariableName))
+								{
+									if (!Parsed->ParsedArraySize.IsEmpty())
+									{
+										const int32 ArrayCount = FCString::Atoi(*FString(Parsed->ParsedArraySize));
+										const uint32 MatrixComponentCount = TypeDesc.Rows * TypeDesc.Columns;
+
+										// Only fires for the DXC misreport: parsed array length == Rows*Cols.
+										if (ArrayCount > 1 && (uint32)ArrayCount == MatrixComponentCount)
+										{
+											const uint32 StorageRows = (TypeDesc.Class == D3D_SVC_MATRIX_ROWS) ? TypeDesc.Rows : TypeDesc.Columns;
+											const uint32 ElementStride = StorageRows * 16u;
+											VariableSize = FMath::Max<uint32>(VariableDesc.Size, ElementStride * (uint32)ArrayCount);
+										}
+									}
+								}
+							}
+						}
+
+						CCHeaderWriter.WritePackedUBField(*VariableName, VariableDesc.StartOffset, VariableSize);
+
 						const uint32 MbrOffset = VariableDesc.StartOffset / sizeof(float);
-						const uint32 MbrSize = VariableDesc.Size / sizeof(float);
+						const uint32 MbrSize = VariableSize / sizeof(float);
 						unsigned DestCBPrecision = TEXT('h');
 						unsigned SourceOffset = MbrOffset;
 						unsigned DestOffset = MbrOffset;
 						unsigned DestSize = MbrSize;
 						unsigned DestCBIndex = 0;
 						InsertRange(CBRanges, BindIndex, SourceOffset, DestSize, DestCBIndex, DestCBPrecision, DestOffset);
-						
+
 						if(bIsRootCB)
 						{
 							HandleReflectedRootConstantBufferMember(
@@ -359,7 +391,7 @@ static bool ProcessReflection(T* ShaderReflection,
 								ShaderParameterParser,
 								FString(VariableDesc.Name),
 								VariableDesc.StartOffset,
-								VariableDesc.Size,
+								VariableSize,
 								Output);
 						}
 						else
@@ -370,11 +402,11 @@ static bool ProcessReflection(T* ShaderReflection,
 								VariableName,
 								BindIndex,
 								VariableDesc.StartOffset,
-								VariableDesc.Size,
+								VariableSize,
 								Output);
 						}
-						
-						ConstantBufferSize = FMath::Max<int32>(ConstantBufferSize, VariableDesc.StartOffset + VariableDesc.Size);
+
+						ConstantBufferSize = FMath::Max<int32>(ConstantBufferSize, VariableDesc.StartOffset + VariableSize);
 					}
 				}
 				
