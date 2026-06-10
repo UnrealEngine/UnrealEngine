@@ -1,0 +1,147 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreMinimal.h"
+#include "TestHarness.h"
+
+#include "Animation/BuiltInAttributeTypes.h"
+#include "TestStructs.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
+#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
+#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/Package.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+namespace UE::UAF::Tests
+{
+	TEST_CASE("UAF.ValueRuntime.DynamicBoundValueMap", "[UAF][unit][MustPass]")
+	{
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
+
+		// FUAFTestAttribute is intentionally not registered with the runtime registry, which forces
+		// ConstructBoundValueMap to fall back to the dynamic value map path.
+
+		FAttributeBindingDataPtr BindingData;
+		{
+			UAbstractSkeletonSetBinding* Binding = NewObject<UAbstractSkeletonSetBinding>(GetTransientPackage(), UAbstractSkeletonSetBinding::StaticClass(), TEXT("TestBindingAsset"), RF_Transient);
+			REQUIRE_MESSAGE("Failed to create binding asset", Binding != nullptr);
+			Binding->AddDefaultAttributes();
+
+			USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), USkeleton::StaticClass(), TEXT("TestSkeletonAsset"), RF_Transient);
+			REQUIRE_MESSAGE("Failed to create skeleton asset", Skeleton != nullptr);
+
+			{
+				// Not terribly clean, we cast away the 'const' to modify the skeleton
+				FReferenceSkeleton& RefSkeleton = const_cast<FReferenceSkeleton&>(Skeleton->GetReferenceSkeleton());
+				FReferenceSkeletonModifier SkeletonModifier(RefSkeleton, Skeleton);
+
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("Root"), TEXT("Root"), INDEX_NONE), FTransform::Identity);
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("Pelvis"), TEXT("Root"), 0), FTransform::Identity);
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("Spine_01"), TEXT("Spine_01"), 1), FTransform::Identity);
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("Spine_02"), TEXT("Spine_02"), 2), FTransform::Identity);
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("Head"), TEXT("Head"), 3), FTransform::Identity);
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("LeftArm"), TEXT("LeftArm"), 3), FTransform::Identity);
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("RightArm"), TEXT("RightArm"), 3), FTransform::Identity);
+
+				// When our modifier is destroyed here, it will rebuild the skeleton
+			}
+
+			REQUIRE_MESSAGE("Failed to build skeleton asset", Skeleton->GetReferenceSkeleton().GetNum() == 7);
+
+			bool bSuccess = Binding->SetSkeleton(Skeleton);
+			REQUIRE_MESSAGE("Failed to set skeleton on our binding", bSuccess);
+
+			UAbstractSkeletonSetCollection* SetCollection = NewObject<UAbstractSkeletonSetCollection>(GetTransientPackage(), UAbstractSkeletonSetCollection::StaticClass(), TEXT("TestSetCollectionAsset"), RF_Transient);
+			REQUIRE_MESSAGE("Failed to create set collection asset", SetCollection != nullptr);
+
+			FUAFSetGuid FullBodySetGuid = SetCollection->AddSet(TEXT("FullBody"), FUAFSetGuid());
+			FUAFSetGuid UpperBodySetGuid = SetCollection->AddSet(TEXT("UpperBody"), FullBodySetGuid);
+
+			bSuccess = Binding->SetSetCollection(SetCollection);
+			REQUIRE_MESSAGE("Failed to set set collection on our binding", bSuccess);
+
+			Binding->AddBoneToSet(TEXT("Root"), FullBodySetGuid);
+			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodySetGuid);
+			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodySetGuid);
+			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodySetGuid);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("Attr0"), INDEX_NONE, NAME_None, FUAFTestAttribute::StaticStruct()), FullBodySetGuid);
+
+			Binding->AddBoneToSet(TEXT("Head"), UpperBodySetGuid);
+			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodySetGuid);
+			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
+			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("Attr1"), INDEX_NONE, NAME_None, FUAFTestAttribute::StaticStruct()), UpperBodySetGuid);
+
+			BindingData = MakeAttributeBindingData(Binding, nullptr);
+			REQUIRE_MESSAGE("Attribute binding data should be valid", BindingData.IsValid());
+		}
+
+		{
+			FReallocFun Allocator = &FAllocatorTypeTrait<FDefaultAllocator>::Realloc;
+
+			FAttributeNamedSetPtr FullBodySet = BindingData->FindNamedSet(TEXT("FullBody"));
+			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
+
+			FAttributeTypedSetPtr FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
+			REQUIRE_MESSAGE("FullBody bone typed set should be valid", FullBodyBoneSet.IsValid());
+
+			// Bone transform -> Attr value
+			{
+				FBoundValueMap* BoneToAttrMap = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+
+				CHECK_MESSAGE("Attribute set map should not be empty", !BoneToAttrMap->IsEmpty());
+				CHECK_MESSAGE("Unexpected set map size", BoneToAttrMap->Num() == FullBodyBoneSet->Num());
+				CHECK_MESSAGE("Unexpected set map value type", BoneToAttrMap->GetValueType() == FUAFTestAttribute::StaticStruct());
+
+				FUAFTestAttribute Value0{ 10 };
+				FUAFTestAttribute Value1{ 20 };
+				BoneToAttrMap->SetValue(FAttributeSetIndex(0), Value0);
+				BoneToAttrMap->SetValue(FAttributeSetIndex(1), Value1);
+
+				CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMap->GetValue<FUAFTestAttribute>(FAttributeSetIndex(0)).Value == Value0.Value);
+				CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMap->GetValue<FUAFTestAttribute>(FAttributeSetIndex(1)).Value == Value1.Value);
+
+				FUAFTestAttribute Value2{ true };
+				BoneToAttrMap->SetValue(FAttributeSetIndex(2), Value2);
+
+				CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMap->GetValue<FUAFTestAttribute>(FAttributeSetIndex(2)).Value == Value2.Value);
+
+				// Copy
+				{
+					FBoundValueMap* BoneToAttrMapCopy = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+					BoneToAttrMap->CopyTo(*BoneToAttrMapCopy);
+
+					CHECK_MESSAGE("Attribute set map should not be empty", !BoneToAttrMapCopy->IsEmpty());
+					CHECK_MESSAGE("Unexpected set map size", BoneToAttrMapCopy->Num() == BoneToAttrMap->Num());
+					CHECK_MESSAGE("Unexpected set map value type", BoneToAttrMapCopy->GetValueType() == BoneToAttrMap->GetValueType());
+
+					CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMapCopy->GetValue<FUAFTestAttribute>(FAttributeSetIndex(0)).Value == Value0.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMapCopy->GetValue<FUAFTestAttribute>(FAttributeSetIndex(1)).Value == Value1.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMapCopy->GetValue<FUAFTestAttribute>(FAttributeSetIndex(2)).Value == Value2.Value);
+
+					ReleaseBoundValueMap(BoneToAttrMapCopy);
+				}
+
+				// Duplicate
+				{
+					FBoundValueMap* BoneToAttrMapCopy = BoneToAttrMap->Duplicate(Allocator);
+
+					CHECK_MESSAGE("Attribute set map should not be empty", !BoneToAttrMapCopy->IsEmpty());
+					CHECK_MESSAGE("Unexpected set map size", BoneToAttrMapCopy->Num() == BoneToAttrMap->Num());
+					CHECK_MESSAGE("Unexpected set map value type", BoneToAttrMapCopy->GetValueType() == BoneToAttrMap->GetValueType());
+
+					CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMapCopy->GetValue<FUAFTestAttribute>(FAttributeSetIndex(0)).Value == Value0.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMapCopy->GetValue<FUAFTestAttribute>(FAttributeSetIndex(1)).Value == Value1.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToAttrMapCopy->GetValue<FUAFTestAttribute>(FAttributeSetIndex(2)).Value == Value2.Value);
+
+					ReleaseBoundValueMap(BoneToAttrMapCopy);
+				}
+
+				ReleaseBoundValueMap(BoneToAttrMap);
+			}
+		}
+	}
+}

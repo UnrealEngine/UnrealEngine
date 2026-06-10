@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "Misc/AutomationTest.h"
+#include "TestHarness.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
-
-#include "AnimNextTest.h"
 #include "Animation/BuiltInAttributeTypes.h"
+#include "TransformerTestUtil.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
@@ -14,25 +12,19 @@
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
-#include "UAF/ValueRuntime/Transformers/TransformerTestUtil.h"
 #include "UObject/Package.h"
+
+#include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransformerTests_FloatAttribute, "Animation.UAF.ValueRuntime.Transformers.FloatAttribute", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-	bool FTransformerTests_FloatAttribute::RunTest(const FString& InParameters)
+	TEST_CASE("UAF.ValueRuntime.Transformers.FloatAttribute", "[UAF][unit][MustPass]")
 	{
-		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
+		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		if (SetBindingResult.HasError())
-		{
-			AddError(SetBindingResult.GetError());
-			return false;
-		}
-		
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
@@ -43,15 +35,15 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrA"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrB"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetBGuid);
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetCGuid);
-		
+
 		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
 		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet("SetA");
 		FAttributeNamedSetPtr SetB = BindingData->FindNamedSet("SetB");
 		FAttributeNamedSetPtr SetC = BindingData->FindNamedSet("SetC");
 
 		// Overwrite
-		AddInfo("Overwrite");
 		{
+			INFO("Overwrite");
 			// 0.25 weight
 			{
 				FTransformerUnaryTest<FFloatAnimationAttribute, false> FloatTest;
@@ -77,12 +69,14 @@ namespace UE::UAF::Tests
 
 						return TOptional<FString>();
 					};
+
+				FloatTest.Run(SetA);
 			}
 		}
-		
+
 		// Accumulate
-		AddInfo("Accumulate");
 		{
+			INFO("Accumulate");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FAccumulate, FFloatAnimationAttribute, EInplaceTransformationSupport::Allow> FloatTest;
@@ -108,13 +102,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				FloatTest.Run(*this, SetA);
+				FloatTest.Run(SetA);
 			}
 		}
 
 		// Interpolate
-		AddInfo("Interpolate");
 		{
+			INFO("Interpolate");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FInterpolate, FFloatAnimationAttribute, EInplaceTransformationSupport::Allow> FloatTest;
@@ -140,13 +134,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				FloatTest.Run(*this, SetA);
+				FloatTest.Run(SetA);
 			}
 		}
 
 		// Layer
-		AddInfo("Layer");
 		{
+			INFO("Layer");
 			// Value in base but not in layer
 			{
 				// Weight 0.25
@@ -162,17 +156,17 @@ namespace UE::UAF::Tests
 							{
 								return FString("Layer - 0.25 weight, case 1 - expected to produce a value but received none");
 							}
-							
+
 							constexpr float ExpectedValue = 5.0f;
 							if (!FMath::IsNearlyEqual(Result->Value, ExpectedValue))
 							{
 								return FString::Format(TEXT("Layer - 0.25 weight, case 1 - expected {0}, received {1}"), { ExpectedValue, Result->Value });
 							}
-							
+
 							return TOptional<FString>();
 						};
 
-					FloatTest.Run(*this, SetA, SetB);
+					FloatTest.Run(SetA, SetB);
 				}
 			}
 
@@ -191,14 +185,14 @@ namespace UE::UAF::Tests
 							{
 								return FString("Layer - 0.25 weight, case 2 - expected to not produce a value but received one");
 							}
-														
+
 							return TOptional<FString>();
 						};
 
-					FloatTest.Run(*this, SetB, SetC);
+					FloatTest.Run(SetB, SetC);
 				}
 			}
-			
+
 			// Value in both base and layer
 			{
 				// Weight 0.25
@@ -214,24 +208,24 @@ namespace UE::UAF::Tests
 							{
 								return FString("Layer - 0.25 weight, case 3 - expected to produce a value but received none");
 							}
-							
+
 							constexpr float ExpectedValue = (0.75f * 5.0f) + (0.25F * 8.0f);
 							if (!FMath::IsNearlyEqual(Result->Value, ExpectedValue))
 							{
 								return FString::Format(TEXT("Layer - 0.25 weight, case 3 - expected {0}, received {1}"), { ExpectedValue, Result->Value });
 							}
-							
+
 							return TOptional<FString>();
 						};
 
-					FloatTest.Run(*this, SetA, SetB);
+					FloatTest.Run(SetA, SetB);
 				}
 			}
 		}
 
 		// Make Additive Space
-		AddInfo("MakeAdditiveSpace");
 		{
+			INFO("MakeAdditiveSpace");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FFloatAnimationAttribute, EInplaceTransformationSupport::Disallow> FloatTest;
@@ -257,13 +251,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				FloatTest.Run(*this, SetA);
+				FloatTest.Run(SetA);
 			}
 		}
 
 		// Apply Additive Space
-		AddInfo("ApplyAdditiveSpace");
 		{
+			INFO("ApplyAdditiveSpace");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FFloatAnimationAttribute, EInplaceTransformationSupport::Allow> FloatTest;
@@ -273,7 +267,7 @@ namespace UE::UAF::Tests
 				FloatTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
 					{
 						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
-						
+
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 0.25f, OutputValues);
 					};
@@ -291,15 +285,11 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				FloatTest.Run(*this, SetA);
+				FloatTest.Run(SetA);
 			}
 		}
-		
+
 		// Sanitize
 		// Nothing to do
-		
-		return true;
 	}
 }
-
-#endif // WITH_DEV_AUTOMATION_TESTS

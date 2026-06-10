@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "Misc/AutomationTest.h"
+#include "TestHarness.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
-
-#include "AnimNextTest.h"
 #include "Animation/BuiltInAttributeTypes.h"
+#include "TransformerTestUtil.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
@@ -14,28 +12,22 @@
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
-#include "UAF/ValueRuntime/Transformers/TransformerTestUtil.h"
 #include "UObject/Package.h"
+
+#include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransformerTests_VectorAttribute, "Animation.UAF.ValueRuntime.Transformers.VectorAttribute", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-	bool FTransformerTests_VectorAttribute::RunTest(const FString& InParameters)
+	TEST_CASE("UAF.ValueRuntime.Transformers.VectorAttribute", "[UAF][unit][MustPass]")
 	{
-		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
+		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		if (SetBindingResult.HasError())
-		{
-			AddError(SetBindingResult.GetError());
-			return false;
-		}
-		
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
-		
+
 		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid("SetA");
 		FUAFSetGuid SetBGuid = SetCollection->FindSetGuid("SetB");
 		FUAFSetGuid SetCGuid = SetCollection->FindSetGuid("SetC");
@@ -43,15 +35,15 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrA"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrB"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetBGuid);
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetCGuid);
-		
+
 		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
 		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet("SetA");
 		FAttributeNamedSetPtr SetB = BindingData->FindNamedSet("SetB");
 		FAttributeNamedSetPtr SetC = BindingData->FindNamedSet("SetC");
 
 		// Overwrite
-		AddInfo("Overwrite");
 		{
+			INFO("Overwrite");
 			// 0.25 weight
 			{
 				FTransformerUnaryTest<FVectorAnimationAttribute, false> VectorTest;
@@ -77,12 +69,14 @@ namespace UE::UAF::Tests
 
 						return TOptional<FString>();
 					};
+
+				VectorTest.Run(SetA);
 			}
 		}
-		
+
 		// Accumulate
-		AddInfo("Accumulate");
 		{
+			INFO("Accumulate");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FAccumulate, FVectorAnimationAttribute, EInplaceTransformationSupport::Allow> VectorTest;
@@ -108,13 +102,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				VectorTest.Run(*this, SetA);
+				VectorTest.Run(SetA);
 			}
 		}
 
 		// Interpolate
-		AddInfo("Interpolate");
 		{
+			INFO("Interpolate");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FInterpolate, FVectorAnimationAttribute, EInplaceTransformationSupport::Allow> VectorTest;
@@ -132,23 +126,23 @@ namespace UE::UAF::Tests
 						{
 							return FString("Interpolate - 0.25 weight -expected to produce a value but received none");
 						}
-						
+
 						const FVector ExpectedValue = 0.75f * FVector(1.0f, 2.0f, 3.0f) + 0.25f * FVector(4.0f, 5.0f, 6.0f);
 						if (!ExpectedValue.Equals(Result->Value))
 						{
 							return FString::Format(TEXT("Interpolate - 0.25 weight - expected {0}, received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 						}
-						
+
 						return TOptional<FString>();
 					};
 
-				VectorTest.Run(*this, SetA);
+				VectorTest.Run(SetA);
 			}
 		}
 
 		// Layer
-		AddInfo("Layer");
 		{
+			INFO("Layer");
 			// Value in base but not in layer
 			{
 				// Weight 0.25
@@ -164,17 +158,17 @@ namespace UE::UAF::Tests
 							{
 								return FString("Layer - 0.25 weight, case 1 - expected to produce a value but received none");
 							}
-							
+
 							const FVector ExpectedValue = FVector(1.0f, 2.0f, 3.0f);
 							if (!ExpectedValue.Equals(Result->Value))
 							{
 								return FString::Format(TEXT("Layer - 0.25 weight, case 1 - expected {0}, received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 							}
-							
+
 							return TOptional<FString>();
 						};
 
-					VectorTest.Run(*this, SetA, SetB);
+					VectorTest.Run(SetA, SetB);
 				}
 			}
 
@@ -193,14 +187,14 @@ namespace UE::UAF::Tests
 							{
 								return FString("Layer - 0.25 weight, case 2 - expected to not produce a value but received one");
 							}
-														
+
 							return TOptional<FString>();
 						};
 
-					VectorTest.Run(*this, SetB, SetC);
+					VectorTest.Run(SetB, SetC);
 				}
 			}
-			
+
 			// Value in both base and layer
 			{
 				// Weight 0.25
@@ -216,24 +210,24 @@ namespace UE::UAF::Tests
 							{
 								return FString("Layer - 0.25 weight, case 3 - expected to produce a value but received none");
 							}
-							
+
 							const FVector ExpectedValue = 0.75f * FVector(1.0f, 2.0f, 3.0f) + 0.25f * FVector(4.0f, 5.0f, 6.0f);
 							if (!ExpectedValue.Equals(Result->Value))
 							{
 								return FString::Format(TEXT("Layer - 0.25 weight, case 3 - expected {0}, received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 							}
-							
+
 							return TOptional<FString>();
 						};
 
-					VectorTest.Run(*this, SetA, SetB);
+					VectorTest.Run(SetA, SetB);
 				}
 			}
 		}
 
 		// Make Additive Space
-		AddInfo("MakeAdditiveSpace");
 		{
+			INFO("MakeAdditiveSpace");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FVectorAnimationAttribute, EInplaceTransformationSupport::Disallow> VectorTest;
@@ -251,23 +245,23 @@ namespace UE::UAF::Tests
 						{
 							return FString("MakeAdditiveSpace - expected to produce a value but received none");
 						}
-						
+
 						const FVector ExpectedValue = FVector(4.0f, 5.0f, 6.0f) - FVector(1.0f, 2.0f, 3.0f);
 						if (!ExpectedValue.Equals(Result->Value))
 						{
 							return FString::Format(TEXT("MakeAdditiveSpace - expected {0}, received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 						}
-						
+
 						return TOptional<FString>();
 					};
 
-				VectorTest.Run(*this, SetA);
+				VectorTest.Run(SetA);
 			}
 		}
 
 		// Apply Additive Space
-		AddInfo("ApplyAdditiveSpace");
 		{
+			INFO("ApplyAdditiveSpace");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FVectorAnimationAttribute, EInplaceTransformationSupport::Allow> VectorTest;
@@ -277,7 +271,7 @@ namespace UE::UAF::Tests
 				VectorTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
 					{
 						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
-						
+
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 0.25f, OutputValues);
 					};
@@ -287,22 +281,18 @@ namespace UE::UAF::Tests
 						{
 							return FString("ApplyAdditiveSpace - 0.25 weight - expected to produce a value but received none");
 						}
-						
+
 						const FVector ExpectedValue = FVector(1.0f, 2.0f, 3.0f) + 0.25f * FVector(4.0f, 5.0f, 6.0f);
 						if (!ExpectedValue.Equals(Result->Value))
 						{
 							return FString::Format(TEXT("ApplyAdditiveSpace - 0.25 weight - expected {0}, received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 						}
-						
+
 						return TOptional<FString>();
 					};
 
-				VectorTest.Run(*this, SetA);
+				VectorTest.Run(SetA);
 			}
 		}
-		
-		return true;
 	}
 }
-
-#endif // WITH_DEV_AUTOMATION_TESTS
