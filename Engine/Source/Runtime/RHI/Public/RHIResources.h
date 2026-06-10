@@ -4998,10 +4998,11 @@ public:
 
 	friend uint32 GetTypeHash(const FWorkGraphPipelineStateSignature& Initializer)
 	{
-		return GetTypeHash(Initializer.NameHash) ^ 
-			GetTypeHash(Initializer.NameTableHash) ^ 
-			GetTypeHash(Initializer.ShaderTableHash) ^
-			GetTypeHash(Initializer.GraphicsPSOTableHash);
+		uint32 Hash = GetTypeHash(Initializer.NameHash);
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.NameTableHash));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.ShaderTableHash));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GraphicsPSOTableHash));
+		return Hash;
 	}
 
 	uint64 GetNameHash() const { return NameHash; }
@@ -5090,7 +5091,7 @@ public:
 	uint32 MaxAttributeSizeInBytes = 8; // sizeof FRayTracingIntersectionAttributes declared in RayTracingCommon.ush
 	uint32 MaxPayloadSizeInBytes = 24; // sizeof FDefaultPayload declared in RayTracingCommon.ush
 
-	// NOTE: GetTypeHash(const FRayTracingPipelineStateInitializer& Initializer) should also be updated when changing this function
+	// NOTE: GetTypeHash(const FRayTracingPipelineStateSignature& Initializer) should also be updated when changing this function
 	bool operator==(const FRayTracingPipelineStateSignature& rhs) const
 	{
 		return MaxAttributeSizeInBytes == rhs.MaxAttributeSizeInBytes
@@ -5101,14 +5102,16 @@ public:
 			&& CallableHash == rhs.CallableHash;
 	}
 
+	// NOTE: operator==(const FRayTracingPipelineStateSignature& rhs) should also be updated when changing this function
 	friend uint32 GetTypeHash(const FRayTracingPipelineStateSignature& Initializer)
 	{
-		return GetTypeHash(Initializer.MaxAttributeSizeInBytes) ^
-			GetTypeHash(Initializer.MaxPayloadSizeInBytes) ^
-			GetTypeHash(Initializer.GetRayGenHash()) ^
-			GetTypeHash(Initializer.GetRayMissHash()) ^
-			GetTypeHash(Initializer.GetHitGroupHash()) ^
-			GetTypeHash(Initializer.GetCallableHash());
+		uint32 Hash = GetTypeHash(Initializer.MaxAttributeSizeInBytes);
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.MaxPayloadSizeInBytes));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetRayGenHash()));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetRayMissHash()));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetHitGroupHash()));
+		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetCallableHash()));
+		return Hash;
 	}
 
 	uint64 GetHitGroupHash() const { return HitGroupHash; }
