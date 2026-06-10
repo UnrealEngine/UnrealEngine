@@ -3,6 +3,8 @@
 #include "MeshPartitionAttributePaintTool.h"
 
 #include "InteractiveToolManager.h" // for NewObject parent
+#include "MeshPartitionDefinition.h"
+#include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierComponent.h"
 #include "ModelingToolTargetUtil.h"
 #include "Modifiers/MeshPartitionProjectSculptLayersModifier.h"
@@ -355,6 +357,14 @@ TArray<FName> UAttributePaintTool::GetChannelOptions()
 	if (Modifier)
 	{
 		return Modifier->GetMegaMeshDefinitionChannels();
+	}
+	// The full mesh partition target case; get the definition directly from the component
+	if (MeshPartition::UMeshPartitionEditorComponent* EditorComponent = Cast<MeshPartition::UMeshPartitionEditorComponent>(Component))
+	{
+		if (MeshPartition::UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition())
+		{
+			return Definition->GetChannelMap().GetChannels();
+		}
 	}
 	return {};
 }
