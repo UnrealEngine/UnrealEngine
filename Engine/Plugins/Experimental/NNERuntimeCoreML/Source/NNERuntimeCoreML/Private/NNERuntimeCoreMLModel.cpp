@@ -31,6 +31,10 @@
 @end
 
 @implementation CoreMLInputWrapper
+- (void)dealloc {
+	[_featureByNames release];
+	[super dealloc];
+}
 - (NSSet<NSString*>*) featureNames {
 	NSSet* set = [NSSet setWithArray:_featureByNames.allKeys];
 	return set;
