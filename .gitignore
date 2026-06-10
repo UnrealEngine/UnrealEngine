@@ -146,6 +146,8 @@
 /UE4CodeLitePreProcessor.txt
 /UE5CodeCompletionFolders.txt
 /UE5CodeLitePreProcessor.txt
+/UE6CodeCompletionFolders.txt
+/UE6CodeLitePreProcessor.txt
 
 # Exception for VirtualProduction projects.
 !/Engine/Extras/**/*.dart
