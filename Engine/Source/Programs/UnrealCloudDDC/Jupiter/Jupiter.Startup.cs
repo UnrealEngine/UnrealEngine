@@ -598,7 +598,7 @@ namespace Jupiter
 			MemoryCacheReferencesSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheReferencesSettings>>()!.CurrentValue;
 
 			// Memory cache can not be enabled when using data store as it in turn has an in memory cache
-			bool useMemoryCache = settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore && settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo;
+			bool useMemoryCache = settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore;
 			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedReferencesStore>(provider, store);
