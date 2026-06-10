@@ -796,11 +796,6 @@ private:
 			UMovieSceneSkeletalAnimationSection::FRootMotionParams RootMotionParams;
 			AnimSection->GetRootMotion(SkeletalAnimation.EvalFrameTime.RoundToFrame(), RootMotionParams);
 			//set up root motion/bone transform delegates
-			UE_LOG(LogMovieScene, Warning,
-				TEXT("SetAnimPosition section=%s SwapRootBone=%d RootMotionHasTransform=%s"),
-				*GetNameSafe(AnimSection),
-				(int32)AnimSection->Params.SwapRootBone,
-				RootMotionParams.Transform.IsSet() ? TEXT("true") : TEXT("false"));
 			if (AnimSection->Params.SwapRootBone != ESwapRootBone::SwapRootBone_None)
 			{
 				FTransform Transform = RootMotionParams.Transform.IsSet() ? RootMotionParams.Transform.GetValue() : FTransform::Identity;
