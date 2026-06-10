@@ -92,7 +92,6 @@ namespace EpicGames.UHT.Tables
 	public class UhtSpecifierContext
 	{
 		private UhtType? _type = null;
-		private IUhtTokenReader? _tokenReader = null;
 		private IUhtMessageSite? _messageSite = null;
 		private UhtMetaData? _metaData = null;
 
@@ -101,11 +100,6 @@ namespace EpicGames.UHT.Tables
 		/// not the property itself.
 		/// </summary>
 		public UhtType Type { get => _type!; set => _type = value; }
-
-		/// <summary>
-		/// Return the currently active token reader
-		/// </summary>
-		public IUhtTokenReader TokenReader { get => _tokenReader!; set => _tokenReader = value; }
 
 		/// <summary>
 		/// Current access specifier
@@ -137,7 +131,6 @@ namespace EpicGames.UHT.Tables
 		public UhtSpecifierContext(UhtParsingScope scope, IUhtMessageSite messageSite, UhtMetaData metaData, int metaNameIndex = UhtMetaData.IndexNone)
 		{
 			Type = scope.ScopeType;
-			TokenReader = scope.TokenReader;
 			AccessSpecifier = scope.AccessSpecifier;
 			MessageSite = messageSite;
 			MetaData = metaData;
@@ -149,6 +142,22 @@ namespace EpicGames.UHT.Tables
 		/// </summary>
 		public UhtSpecifierContext()
 		{
+		}
+
+		/// <summary>
+		/// Utilized by the cached property specifiers, this method resets the specifier
+		/// </summary>
+		/// <param name="type">Get the type containing the specifiers</param>
+		/// <param name="messageSite">Message site used to generate errors</param>
+		/// <param name="accessSpecifier">Access specifier</param>
+		/// <param name="metaData">Destination for any metadata additions</param>
+		public void Reset(UhtType type, IUhtMessageSite messageSite, UhtAccessSpecifier accessSpecifier, UhtMetaData metaData)
+		{
+			Type = type;
+			AccessSpecifier = accessSpecifier;
+			MessageSite = messageSite;
+			MetaData = metaData;
+			MetaNameIndex = UhtMetaData.IndexNone;
 		}
 	}
 
@@ -423,7 +432,7 @@ namespace EpicGames.UHT.Tables
 		{
 			if (value != null)
 			{
-				specifierContext.TokenReader.LogDeprecation($"Specifier '{Name}' has a value which is unused, future versions of UnrealHeaderTool will flag this as an error.");
+				specifierContext.MessageSite.LogDeprecation($"Specifier '{Name}' has a value which is unused, future versions of UnrealHeaderTool will flag this as an error.");
 			}
 			_delegate(specifierContext);
 			return UhtSpecifierDispatchResults.Known;

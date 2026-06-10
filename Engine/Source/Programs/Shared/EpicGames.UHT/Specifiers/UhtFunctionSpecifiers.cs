@@ -469,7 +469,6 @@ namespace EpicGames.UHT.Parsers
 
 		private static void ParseNetServiceIdentifiers(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> identifiers)
 		{
-			IUhtTokenReader tokenReader = specifierContext.TokenReader;
 			UhtFunction function = (UhtFunction)specifierContext.Type;
 
 			foreach (KeyValuePair<StringView, StringView> kvp in identifiers)
@@ -480,7 +479,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						if (!Int32.TryParse(kvp.Value.Span, out int id) || id <= 0 || id > UInt16.MaxValue)
 						{
-							tokenReader.LogError($"Invalid network identifier {kvp.Key} for function");
+							specifierContext.MessageSite.LogError($"Invalid network identifier {kvp.Key} for function");
 						}
 						else
 						{
@@ -491,7 +490,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						if (!Int32.TryParse(kvp.Value.Span, out int id) || id <= 0 || id > UInt16.MaxValue)
 						{
-							tokenReader.LogError($"Invalid network identifier {kvp.Key} for function");
+							specifierContext.MessageSite.LogError($"Invalid network identifier {kvp.Key} for function");
 						}
 						else
 						{
@@ -509,7 +508,7 @@ namespace EpicGames.UHT.Parsers
 				{
 					if (!String.IsNullOrEmpty(function.EndpointName))
 					{
-						tokenReader.LogError($"Function should not specify multiple endpoints - '{kvp.Key}' found but already using '{function.EndpointName}'");
+						specifierContext.MessageSite.LogError($"Function should not specify multiple endpoints - '{kvp.Key}' found but already using '{function.EndpointName}'");
 					}
 					else
 					{

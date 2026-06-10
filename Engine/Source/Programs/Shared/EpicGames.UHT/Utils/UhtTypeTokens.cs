@@ -120,19 +120,34 @@ namespace EpicGames.UHT.Utils
 		/// <exception cref="UhtException"></exception>
 		public UhtToken ExtractTrailingIdentifier(IUhtMessageSite messageSite, UhtPropertySettings propertySettings)
 		{
+			if (ExtractTrailingIdentifier(out UhtToken nameToken))
+			{
+				return nameToken;
+			}
+			throw new UhtException(messageSite, $"{propertySettings.PropertyCategory.GetHintText()}: Expected name");
+		}
+
+		/// <summary>
+		/// Extract an optional trailing identifier from the token list
+		/// </summary>
+		/// <param name="nameToken">Extracted name token</param>
+		/// <returns>True if an identifier was extracted.</returns>
+		public bool ExtractTrailingIdentifier(out UhtToken nameToken)
+		{
 			// Extract the property name from the types
 			if (AllTokens.Length < 2 || !AllTokens.Span[^1].IsIdentifier())
 			{
-				throw new UhtException(messageSite, $"{propertySettings.PropertyCategory.GetHintText()}: Expected name");
+				nameToken = new();
+				return false;
 			}
 
 			Debug.Assert(_segments.Span[0].End == AllTokens.Length);
-			UhtToken nameToken = AllTokens.Span[^1];
+			nameToken = AllTokens.Span[^1];
 			AllTokens = AllTokens[..^1];
 			ref UhtTypeSegment segment = ref _segments.Span[0];
 			segment.End = AllTokens.Length;
 			segment.TypeEnd = Math.Min(segment.TypeEnd, segment.End);
-			return nameToken;
+			return true;
 		}
 
 		/// <inheritdoc/>

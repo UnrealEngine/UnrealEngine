@@ -61,6 +61,15 @@ namespace EpicGames.UHT.Utils
 	/// <param name="TokenReader">The token reader containing the type</param>
 	public record struct UhtPropertyResolveArgs(UhtPropertyResolvePhase ResolvePhase, UhtPropertySettings PropertySettings, IUhtTokenReader TokenReader)
 	{
+		/// <summary>
+		/// Returns the settings for root most property type being parsed
+		/// </summary>
+		public readonly UhtPropertySettings RootSettings => PropertySettings.RootSettings;
+
+		/// <summary>
+		/// Return the containing UhtObject
+		/// </summary>
+		public readonly UhtObject RootOuter => (UhtObject)RootSettings.Outer;
 
 		/// <summary>
 		/// Currently running UHT session
@@ -133,26 +142,19 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Parsed property</returns>
 		public readonly UhtProperty? ParseTemplateParam(StringView paramName)
 		{
-			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
-			UhtPropertySpecifierContext specifierContext = borrower.Instance;
-			specifierContext.Type = PropertySettings.Outer;
-			specifierContext.TokenReader = TokenReader;
-			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
-			specifierContext.MessageSite = TokenReader;
-			specifierContext.PropertySettings.Reset(PropertySettings, paramName.ToString(), TokenReader);
-			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
-			specifierContext.MetaData = specifierContext.PropertySettings.MetaData;
-			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
-			specifierContext.SeenEditSpecifier = false;
-			specifierContext.SeenBlueprintWriteSpecifier = false;
-			specifierContext.SeenBlueprintReadOnlySpecifier = false;
-			specifierContext.SeenBlueprintGetterSpecifier = false;
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
+			propertySettings.Reset(PropertySettings, paramName.ToString(), TokenReader);
+			propertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
+
+			// Setup the context
+			using UhtRentedInstance<UhtPropertySpecifierContext> rentedContext = UhtPropertySpecifierContext.Rent(PropertySettings.Outer, TokenReader, UhtAccessSpecifier.None, propertySettings);
 
 			// Pre-parse any UPARAM 
-			UhtPropertyParser.PreParseType(specifierContext, true);
+			UhtPropertyParser.PreParseType(TokenReader, rentedContext.Instance, true);
 
 			// Parse the type
-			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, specifierContext.PropertySettings, TokenReader);
+			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, propertySettings, TokenReader);
 			return templateArgs.ResolveProperty();
 		}
 
@@ -162,26 +164,19 @@ namespace EpicGames.UHT.Utils
 		/// <returns></returns>
 		public readonly UhtProperty? ParseWrappedType()
 		{
-			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
-			UhtPropertySpecifierContext specifierContext = borrower.Instance;
-			specifierContext.Type = PropertySettings.Outer;
-			specifierContext.TokenReader = TokenReader;
-			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
-			specifierContext.MessageSite = TokenReader;
-			specifierContext.PropertySettings.Copy(PropertySettings);
-			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment(), TypeTokens.FullDeclarationSegmentIndex);
-			specifierContext.MetaData = PropertySettings.MetaData;
-			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
-			specifierContext.SeenEditSpecifier = false;
-			specifierContext.SeenBlueprintWriteSpecifier = false;
-			specifierContext.SeenBlueprintReadOnlySpecifier = false;
-			specifierContext.SeenBlueprintGetterSpecifier = false;
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
+			propertySettings.Copy(PropertySettings);
+			propertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment(), TypeTokens.FullDeclarationSegmentIndex);
+
+			// Setup the context
+			using UhtRentedInstance<UhtPropertySpecifierContext> rentedContext = UhtPropertySpecifierContext.Rent(PropertySettings.Outer, TokenReader, UhtAccessSpecifier.None, propertySettings);
 
 			// Pre-parse any UPARAM 
-			UhtPropertyParser.PreParseType(specifierContext, true);
+			UhtPropertyParser.PreParseType(TokenReader, rentedContext.Instance, true);
 
 			// Parse the type
-			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, specifierContext.PropertySettings, TokenReader);
+			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, propertySettings, TokenReader);
 			return templateArgs.ResolveProperty();
 		}
 

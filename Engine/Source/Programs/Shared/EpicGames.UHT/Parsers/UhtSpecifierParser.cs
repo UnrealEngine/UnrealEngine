@@ -51,19 +51,20 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Get the cached specifier parser
 		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
 		/// <param name="specifierContext">Specifier context</param>
 		/// <param name="context">User facing context</param>
 		/// <param name="table">Specifier table</param>
 		/// <returns>Specifier parser</returns>
-		public static UhtSpecifierParser GetThreadInstance(UhtSpecifierContext specifierContext, StringView context, UhtSpecifierTable table)
+		public static UhtSpecifierParser GetThreadInstance(IUhtTokenReader tokenReader, UhtSpecifierContext specifierContext, StringView context, UhtSpecifierTable table)
 		{
 			if (s_tls.Value == null)
 			{
-				s_tls.Value = new UhtSpecifierParser(specifierContext, context, table);
+				s_tls.Value = new UhtSpecifierParser(tokenReader, specifierContext, context, table);
 			}
 			else
 			{
-				s_tls.Value.Reset(specifierContext, context, table);
+				s_tls.Value.Reset(tokenReader, specifierContext, context, table);
 			}
 			return s_tls.Value;
 		}
@@ -71,13 +72,14 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Construct a new specifier parser
 		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
 		/// <param name="specifierContext">Specifier context</param>
 		/// <param name="context">User facing context added to messages</param>
 		/// <param name="table">Specifier table</param>
-		public UhtSpecifierParser(UhtSpecifierContext specifierContext, StringView context, UhtSpecifierTable table)
+		public UhtSpecifierParser(IUhtTokenReader tokenReader, UhtSpecifierContext specifierContext, StringView context, UhtSpecifierTable table)
 		{
 			_specifierContext = specifierContext;
-			_tokenReader = specifierContext.TokenReader;
+			_tokenReader = tokenReader;
 			_context = context;
 			_table = table;
 
@@ -90,13 +92,14 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Reset an existing parser to parse a new specifier block
 		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
 		/// <param name="specifierContext">Specifier context</param>
 		/// <param name="context">User facing context added to messages</param>
 		/// <param name="table">Specifier table</param>
-		public void Reset(UhtSpecifierContext specifierContext, StringView context, UhtSpecifierTable table)
+		public void Reset(IUhtTokenReader tokenReader, UhtSpecifierContext specifierContext, StringView context, UhtSpecifierTable table)
 		{
 			_specifierContext = specifierContext;
-			_tokenReader = specifierContext.TokenReader;
+			_tokenReader = tokenReader;
 			_context = context;
 			_table = table;
 			_deferredSpecifiers.Clear();
@@ -122,7 +125,6 @@ namespace EpicGames.UHT.Parsers
 		/// <returns>Specifier parser</returns>
 		public UhtSpecifierParser ParseFieldMetaData()
 		{
-			_tokenReader = _specifierContext.TokenReader;
 			_isParsingFieldMetaData = true;
 
 			using UhtMessageContext tokenContext = new(this);

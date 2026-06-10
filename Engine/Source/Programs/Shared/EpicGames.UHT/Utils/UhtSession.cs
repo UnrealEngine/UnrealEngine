@@ -2159,7 +2159,6 @@ namespace EpicGames.UHT.Utils
 					{
 						try
 						{
-							//using MemoryStream stream = new MemoryStream();
 							using UhtInputCacheWriter writer = new(headerFile);
 							headerFile.InputCacheEntry = writer.WriteHeader(headerFile.InputCacheEntry.LastWriteTimeUtc);
 						}

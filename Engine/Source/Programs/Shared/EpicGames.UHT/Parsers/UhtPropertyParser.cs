@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
@@ -17,6 +16,8 @@ namespace EpicGames.UHT.Parsers
 {
 	/// <summary>
 	/// Options that customize the parsing of properties.
+	/// If OptionalName, FunctionNameIncluded, NameIncluded, CommaSeparatedName, or NameList isn't specified, 
+	/// then a single property type is parsed without a name.
 	/// </summary>
 	[Flags]
 	public enum UhtPropertyParseOptions
@@ -38,34 +39,35 @@ namespace EpicGames.UHT.Parsers
 		ParseMacros = 1 << 1,
 
 		/// <summary>
-		/// If set, then the name of the property will be parsed with the type
+		/// If set, then the name of the function will be parsed with the type.  For example "void FunctionName..."
 		/// </summary>
 		FunctionNameIncluded = 1 << 2,
 
 		/// <summary>
-		/// If set, then the name of the property will be parsed with the type
+		/// If set, then the name of the property will be parsed with the type.  For example "void ArgumentName..."
 		/// </summary>
 		NameIncluded = 1 << 3,
 
 		/// <summary>
-		/// When parsing delegates, the name is separated by commas
+		/// When parsing delegates, the name is separated by commas.  For example "int, ArgumentName..."
 		/// </summary>
 		CommaSeparatedName = 1 << 4,
 
 		/// <summary>
-		/// Multiple properties can be defined separated by commas
+		/// Multiple properties can be defined separated by commas.  This is use when parsing members but will generate
+		/// an error if multiple names are found.  For example "UPROPERTY() int Name1, Name2..."
 		/// </summary>
-		List = 1 << 5,
-
-		/// <summary>
-		/// Don't add a return type to the property list (return values go at the end)
-		/// </summary>
-		DontAddReturn = 1 << 6,
+		NameList = 1 << 5,
 
 		/// <summary>
 		/// If set, add the module relative path to the parameter's meta data
 		/// </summary>
-		AddModuleRelativePath = 1 << 7,
+		AddModuleRelativePath = 1 << 6,
+
+		/// <summary>
+		/// Used when parsing function type declarations
+		/// </summary>
+		OptionalName = 1 << 7,
 	}
 
 	/// <summary>
@@ -262,24 +264,114 @@ namespace EpicGames.UHT.Parsers
 			new(propertyMacroType.MacroName(), propertyMacroType);
 	}
 
+
+	/// <summary>
+	/// Collection of arguments passed to the property delegate
+	/// </summary>
+	public readonly struct UhtPropertyParseArgs
+	{
+
+		/// <summary>
+		/// Outer object requesting the parse
+		/// </summary>
+		public UhtType Outer { get; }
+
+		/// <summary>
+		/// Token reader
+		/// </summary>
+		public IUhtTokenReader TokenReader { get; }
+
+		/// <summary>
+		/// Header file being parsed
+		/// </summary>
+		public UhtHeaderFile HeaderFile { get; }
+
+		/// <summary>
+		/// Currently enabled compiler directives
+		/// </summary>
+		public UhtCompilerDirective CurrentCompositeCompilerDirective { get; }
+
+		/// <summary>
+		/// Current access specifier during parsing
+		/// </summary>
+		public UhtAccessSpecifier AccessSpecifier { get; }
+
+		/// <summary>
+		/// Module owning the header file
+		/// </summary>
+		public readonly UhtModule Module => HeaderFile.Module;
+
+		/// <summary>
+		/// Initialize instance from the top parsing scope
+		/// </summary>
+		/// <param name="topScope"></param>
+		public UhtPropertyParseArgs(UhtParsingScope topScope)
+		{
+			Outer = topScope.ScopeType;
+			TokenReader = topScope.TokenReader;
+			HeaderFile = topScope.HeaderParser.HeaderFile;
+			CurrentCompositeCompilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+			AccessSpecifier = topScope.AccessSpecifier;
+		}
+
+		/// <summary>
+		/// Initialize instance from the given settings.  Used for parsing function signatures in property types
+		/// </summary>
+		/// <param name="outer">Outer object</param>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="accessSpecifier">Access specifier</param>
+		public UhtPropertyParseArgs(UhtType outer, IUhtTokenReader tokenReader, UhtAccessSpecifier accessSpecifier)
+		{
+			Outer = outer;
+			TokenReader = tokenReader;
+			HeaderFile = outer.HeaderFile;
+			CurrentCompositeCompilerDirective = UhtCompilerDirective.None;
+			AccessSpecifier = accessSpecifier;
+		}
+	}
+
+
 	/// <summary>
 	/// Delegate invoked to handle a parsed property 
 	/// </summary>
-	/// <param name="topScope">Scope being parsed</param>
+	/// <param name="args">Collection of property parsing arguments</param>
 	/// <param name="property">Property just parsed</param>
 	/// <param name="nameToken">Name of the property</param>
-	/// <param name="propertyMacroType">Property macro type</param>
-	public delegate void UhtPropertyDelegate(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType);
+	public delegate void UhtPropertyDelegate(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken);
 
 	/// <summary>
 	/// Context for property specifier parsing
 	/// </summary>
 	public class UhtPropertySpecifierContext : UhtSpecifierContext
 	{
+		private static readonly UhtInstanceCache<UhtPropertySpecifierContext> s_cache = new();
+		private UhtPropertySettings? _propertySettings = null;
+
+		/// <summary>
+		/// Rent an instance of the context and prepare it with the given values
+		/// </summary>
+		/// <param name="type">Get the type containing the specifiers</param>
+		/// <param name="messageSite">Message site used to generate errors</param>
+		/// <param name="accessSpecifier">Access specifier</param>
+		/// <param name="propertySettings">Property settings to associate with the context</param>
+		/// <returns>Rented instance</returns>
+		public static UhtRentedInstance<UhtPropertySpecifierContext> Rent(UhtType type, IUhtMessageSite messageSite, UhtAccessSpecifier accessSpecifier, UhtPropertySettings propertySettings)
+		{
+			UhtRentedInstance<UhtPropertySpecifierContext> renter = new(s_cache);
+			UhtPropertySpecifierContext context = renter.Instance;
+			context.Reset(type, messageSite, accessSpecifier, propertySettings.MetaData);
+			context._propertySettings = propertySettings;
+			context.SeenEditSpecifier = false;
+			context.SeenBlueprintWriteSpecifier = false;
+			context.SeenBlueprintReadOnlySpecifier = false;
+			context.SeenBlueprintGetterSpecifier = false;
+			return renter;
+		}
+
 		/// <summary>
 		/// The property settings being parsed
 		/// </summary>
-		public UhtPropertySettings PropertySettings { get; } = new UhtPropertySettings();
+		public UhtPropertySettings PropertySettings { get => _propertySettings!; set => _propertySettings = value; }
 
 		/// <summary>
 		/// If true, editor specifier seen
@@ -300,45 +392,6 @@ namespace EpicGames.UHT.Parsers
 		/// If true, blueprint getter specifier seen
 		/// </summary>
 		public bool SeenBlueprintGetterSpecifier { get; set; } = false;
-	}
-
-	/// <summary>
-	/// Helper class thread specified object cache
-	/// </summary>
-	public readonly struct UhtThreadBorrower<T> : IDisposable where T : new()
-	{
-		private static readonly ThreadLocal<List<T>> s_tls = new(() => []);
-		private readonly T _instance;
-
-		/// <summary>
-		/// The borrowed instance
-		/// </summary>
-		public T Instance => _instance;
-
-		/// <summary>
-		/// Request a context
-		/// </summary>
-		public UhtThreadBorrower(bool _) // argument needed for vs2019
-		{
-			List<T> cache = s_tls.Value!;
-			if (cache.Count == 0)
-			{
-				_instance = new();
-			}
-			else
-			{
-				_instance = cache[^1];
-				cache.RemoveAt(cache.Count - 1);
-			}
-		}
-
-		/// <summary>
-		/// Return the borrowed buffer to the cache
-		/// </summary>
-		public void Dispose()
-		{
-			s_tls.Value!.Add(_instance);
-		}
 	}
 
 	/// <summary>
@@ -449,32 +502,25 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Parse the property
 		/// </summary>
-		/// <param name="topScope">Current parsing scope</param>
+		/// <param name="args">Collection of arguments for the parsing process</param>
 		/// <param name="disallowPropertyFlags">Flags to be disallowed</param>
 		/// <param name="options">Parsing options</param>
 		/// <param name="category">Property category</param>
 		/// <param name="propertyDelegate">Delegate to be invoked after property has been parsed</param>
 		/// <returns>The property parser</returns>
-		public static void Parse(UhtParsingScope topScope, EPropertyFlags disallowPropertyFlags, UhtPropertyParseOptions options, UhtPropertyCategory category, UhtPropertyDelegate propertyDelegate)
+		public static void ParseTopLevel(UhtPropertyParseArgs args, EPropertyFlags disallowPropertyFlags, UhtPropertyParseOptions options, UhtPropertyCategory category, UhtPropertyDelegate propertyDelegate)
 		{
-			// Initialize the property context
-			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
-			UhtPropertySpecifierContext specifierContext = borrower.Instance;
-			specifierContext.Type = topScope.ScopeType;
-			specifierContext.TokenReader = topScope.TokenReader;
-			specifierContext.AccessSpecifier = topScope.AccessSpecifier;
-			specifierContext.MessageSite = topScope.TokenReader;
-			specifierContext.PropertySettings.Reset(specifierContext.Type, 0, category, disallowPropertyFlags);
-			specifierContext.MetaData = specifierContext.PropertySettings.MetaData;
-			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
-			specifierContext.SeenEditSpecifier = false;
-			specifierContext.SeenBlueprintWriteSpecifier = false;
-			specifierContext.SeenBlueprintReadOnlySpecifier = false;
-			specifierContext.SeenBlueprintGetterSpecifier = false;
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
+			propertySettings.Reset(args.Outer, 0, category, disallowPropertyFlags);
 
+			// Setup the context
+			using UhtRentedInstance<UhtPropertySpecifierContext> rentedContext = UhtPropertySpecifierContext.Rent(args.Outer, args.TokenReader, args.AccessSpecifier, propertySettings);
+
+			// Perform the parse
 			UhtPropertyCategoryExtraContext extraContext = new(category);
 			using UhtMessageContext tokenContext = new(extraContext);
-			ParseInternal(topScope, options, specifierContext, propertyDelegate);
+			ParseInternal(args, options, rentedContext.Instance, propertyDelegate);
 		}
 
 		/// <summary>
@@ -492,8 +538,6 @@ namespace EpicGames.UHT.Parsers
 			return args.ResolveProperty();
 		}
 
-		private static readonly ThreadLocal<UhtPropertySettings> s_tlsPropertySettings = new(() => { return new UhtPropertySettings(); });
-
 		/// <summary>
 		/// Given a type with children, resolve any children that couldn't be resolved during the parsing phase.
 		/// </summary>
@@ -508,11 +552,8 @@ namespace EpicGames.UHT.Parsers
 			}
 			bool inSymbolTable = type.EngineType.AddChildrenToSymbolTable();
 
-			UhtPropertySettings? propertySettings = s_tlsPropertySettings.Value;
-			if (propertySettings == null)
-			{
-				throw new UhtIceException("Unable to acquire threaded property settings");
-			}
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
 
 			for (int index = 0; index < type.Children.Count; ++index)
 			{
@@ -637,16 +678,16 @@ namespace EpicGames.UHT.Parsers
 			return outProperty;
 		}
 
-		private static void ParseInternal(UhtParsingScope topScope, UhtPropertyParseOptions options, UhtPropertySpecifierContext specifierContext, UhtPropertyDelegate propertyDelegate)
+		private static void ParseInternal(UhtPropertyParseArgs args, UhtPropertyParseOptions options, UhtPropertySpecifierContext specifierContext, UhtPropertyDelegate propertyDelegate)
 		{
 			UhtPropertySettings propertySettings = specifierContext.PropertySettings;
-			IUhtTokenReader tokenReader = topScope.TokenReader;
+			IUhtTokenReader tokenReader = args.TokenReader;
 
 			propertySettings.LineNumber = tokenReader.InputLine;
 
 			if (propertySettings.PropertyCategory == UhtPropertyCategory.Member)
 			{
-				UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+				UhtCompilerDirective compilerDirective = args.CurrentCompositeCompilerDirective;
 				if (compilerDirective.HasAnyFlags(UhtCompilerDirective.WithEditorOnlyData))
 				{
 					propertySettings.PropertyFlags |= EPropertyFlags.EditorOnly;
@@ -657,7 +698,7 @@ namespace EpicGames.UHT.Parsers
 					// Checking for this error is a bit tricky given legacy code.  
 					// 1) If already wrapped in WITH_EDITORONLY_DATA (see above), then we ignore the error via the else 
 					// 2) Ignore any module that is an editor module
-					UHTManifest.Module module = topScope.Module.Module;
+					UHTManifest.Module module = args.Module.Module;
 					bool isEditorModule =
 						module.ModuleType == UHTModuleType.EngineEditor ||
 						module.ModuleType == UHTModuleType.GameEditor ||
@@ -672,7 +713,7 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			// Parse type information including UPARAM that might appear in template arguments
-			PreParseType(specifierContext, false);
+			PreParseType(tokenReader, specifierContext, false);
 
 			// Swallow inline keywords
 			if (propertySettings.PropertyCategory == UhtPropertyCategory.Return)
@@ -741,7 +782,7 @@ namespace EpicGames.UHT.Parsers
 
 			if (options.HasAnyFlags(UhtPropertyParseOptions.AddModuleRelativePath))
 			{
-				UhtParsingScope.AddModuleRelativePathToMetaData(propertySettings.MetaData, topScope.HeaderFile);
+				UhtParsingScope.AddModuleRelativePathToMetaData(propertySettings.MetaData, args.HeaderFile);
 			}
 
 			// Fetch the name of the property, bit field and array size
@@ -771,14 +812,14 @@ namespace EpicGames.UHT.Parsers
 					tokenReader.Require(')');
 				}
 
-				Finalize(topScope, options, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
-			else if (options.HasAnyFlags(UhtPropertyParseOptions.List))
+			else if (options.HasAnyFlags(UhtPropertyParseOptions.NameList))
 			{
 				UhtToken nameToken = typeTokens.ExtractTrailingIdentifier(tokenReader, propertySettings);
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
 
-				Finalize(topScope, options, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 
 				// Check for unsupported comma delimited properties
 				if (tokenReader.TryOptional(','))
@@ -791,7 +832,7 @@ namespace EpicGames.UHT.Parsers
 				tokenReader.Require(',');
 				UhtToken nameToken = tokenReader.GetIdentifier();
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(topScope, options, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else if (options.HasAnyFlags(UhtPropertyParseOptions.FunctionNameIncluded))
 			{
@@ -805,33 +846,39 @@ namespace EpicGames.UHT.Parsers
 				{
 					nameToken = typeTokens.ExtractTrailingIdentifier(tokenReader, propertySettings);
 				}
-				Finalize(topScope, options, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else if (options.HasAnyFlags(UhtPropertyParseOptions.NameIncluded))
 			{
 				UhtToken nameToken = typeTokens.ExtractTrailingIdentifier(tokenReader, propertySettings);
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(topScope, options, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+			}
+			else if (options.HasAnyFlags(UhtPropertyParseOptions.OptionalName))
+			{
+				typeTokens.ExtractTrailingIdentifier(out UhtToken nameToken);
+				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else
 			{
-				UhtToken nameToken = new();
+				UhtToken nameToken = new(); // no name
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(topScope, options, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 		}
 
 		/// <summary>
 		/// Parse the type elements excluding the type itself.
 		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
 		/// <param name="specifierContext">Context of what is being parsed</param>
 		/// <param name="isTemplateArgument">If true, this is part of a template argument</param>
 		/// <exception cref="UhtIceException"></exception>
 		/// <exception cref="UhtException"></exception>
-		public static void PreParseType(UhtPropertySpecifierContext specifierContext, bool isTemplateArgument)
+		public static void PreParseType(IUhtTokenReader tokenReader, UhtPropertySpecifierContext specifierContext, bool isTemplateArgument)
 		{
 			UhtPropertySettings propertySettings = specifierContext.PropertySettings;
-			IUhtTokenReader tokenReader = specifierContext.TokenReader;
 			UhtSession session = specifierContext.Type.Session;
 
 			// We parse specifiers when:
@@ -841,7 +888,7 @@ namespace EpicGames.UHT.Parsers
 			bool isMember = propertySettings.PropertyCategory == UhtPropertyCategory.Member;
 			bool parseSpecifiers = (isMember && !isTemplateArgument) || tokenReader.TryOptional("UPARAM");
 
-			UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, "Variable",
+			UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(tokenReader, specifierContext, "Variable",
 				isMember ? session.GetSpecifierTable(UhtTableNames.PropertyMember) : session.GetSpecifierTable(UhtTableNames.PropertyArgument));
 			if (parseSpecifiers)
 			{
@@ -916,20 +963,19 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Finish creating the property
 		/// </summary>
-		/// <param name="topScope">Top most scope being parsed</param>
-		/// <param name="options">Parsing options</param>
+		/// <param name="args">Container for assorted arguments used during parsing</param>
 		/// <param name="specifierContext">Context of the property being parsed</param>
 		/// <param name="nameToken">The name of the property</param>
 		/// <param name="typeTokens">Series of tokens that represent the type</param>
 		/// <param name="propertyMacroType">Optional property macro type being parsed</param>
 		/// <param name="propertyDelegate">Delegate to invoke when processing has been completed</param>
 		/// <returns>The newly created property.  During the parsing phase, this will often be a temporary property if the type references engine types.</returns>
-		private static UhtProperty Finalize(UhtParsingScope topScope, UhtPropertyParseOptions options, UhtPropertySpecifierContext specifierContext, ref UhtToken nameToken,
+		private static UhtProperty Finalize(UhtPropertyParseArgs args, UhtPropertySpecifierContext specifierContext, ref UhtToken nameToken,
 			UhtTypeTokens typeTokens, UhtPropertyMacroType propertyMacroType, UhtPropertyDelegate propertyDelegate)
 		{
 			UhtPropertySettings propertySettings = specifierContext.PropertySettings;
 			propertySettings.TypeTokens = new(typeTokens, 0);
-			IUhtTokenReader tokenReader = specifierContext.TokenReader;
+			IUhtTokenReader tokenReader = args.TokenReader;
 
 			propertySettings.SourceName = propertySettings.PropertyCategory == UhtPropertyCategory.Return ? "ReturnValue" : nameToken.Value.ToString();
 
@@ -990,12 +1036,12 @@ namespace EpicGames.UHT.Parsers
 			// Try gathering metadata for member fields
 			if (newProperty.PropertyCategory == UhtPropertyCategory.Member)
 			{
-				UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, newProperty.SourceName,
+				UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(tokenReader, specifierContext, newProperty.SourceName,
 					specifierContext.Type.Session.GetSpecifierTable(UhtTableNames.PropertyMember));
 				specifiers.ParseFieldMetaData();
 				tokenReader.SkipWhitespaceAndComments(); //TODO - old UHT compatibility.  Commented out initializers can cause comment/tooltip to be used as meta data.
 				tokenReader.CommitPendingComments(); //TODO - old UHT compatibility.  Commented out initializers can cause comment/tooltip to be used as meta data.
-				topScope.AddFormattedCommentsAsTooltipMetaData(newProperty);
+				tokenReader.AddFormattedCommentsAsTooltipMetaData(newProperty);
 			}
 
 			// Adjust property settings for property macros.
@@ -1015,13 +1061,7 @@ namespace EpicGames.UHT.Parsers
 				newProperty.EngineName = result;
 			}
 
-			propertyDelegate(topScope, newProperty, ref nameToken, propertyMacroType);
-
-			// Void properties don't get added when they are the return value
-			if (newProperty.PropertyCategory != UhtPropertyCategory.Return || !options.HasAnyFlags(UhtPropertyParseOptions.DontAddReturn))
-			{
-				topScope.ScopeType.AddChild(newProperty);
-			}
+			propertyDelegate(args, newProperty, ref nameToken);
 			return newProperty;
 		}
 
@@ -1075,8 +1115,8 @@ namespace EpicGames.UHT.Parsers
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtParseResult UPROPERTYKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
 		{
-			UhtPropertyParseOptions options = UhtPropertyParseOptions.ParseMacros | UhtPropertyParseOptions.List | UhtPropertyParseOptions.AddModuleRelativePath;
-			UhtPropertyParser.Parse(topScope, EPropertyFlags.ParmFlags, options, UhtPropertyCategory.Member, s_propertyDelegate);
+			UhtPropertyParseOptions options = UhtPropertyParseOptions.ParseMacros | UhtPropertyParseOptions.NameList | UhtPropertyParseOptions.AddModuleRelativePath;
+			UhtPropertyParser.ParseTopLevel(new(topScope), EPropertyFlags.ParmFlags, options, UhtPropertyCategory.Member, s_propertyDelegate);
 			topScope.TokenReader.Require(';');
 
 			// C++ UHT TODO - Skip any extra ';'.  This can be removed if we remove UhtHeaderfileParser.ParserStatement generating errors
@@ -1096,9 +1136,11 @@ namespace EpicGames.UHT.Parsers
 
 		private static readonly UhtPropertyDelegate s_propertyDelegate = PropertyParsed;
 
-		private static void PropertyParsed(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType)
+		private static void PropertyParsed(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken)
 		{
-			IUhtTokenReader tokenReader = topScope.TokenReader;
+			property.Outer!.AddChild(property);
+
+			IUhtTokenReader tokenReader = args.TokenReader;
 
 			// Skip any initialization
 			if (tokenReader.TryOptional('='))
