@@ -506,6 +506,9 @@ void FEditorAppToolsetSpec::Define()
 		{
 			return;
 		}
+		// A DataTable in a real (non-transient) package logs an error at EmptyTable/GC time if it has
+		// no RowStruct; set one so this throwaway asset stays quiet when it's later collected.
+		Asset->RowStruct = FTableRowBase::StaticStruct();
 		FAssetRegistryModule::AssetCreated(Asset);
 		ON_SCOPE_EXIT
 		{
