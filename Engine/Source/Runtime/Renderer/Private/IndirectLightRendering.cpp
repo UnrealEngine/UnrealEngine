@@ -1609,8 +1609,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			PermutationVector.Set<FDiffuseIndirectCompositePS::FEnableDualSrcBlending>(!bEnableCopyPass);
 			PermutationVector.Set<FDiffuseIndirectCompositePS::FScreenSpaceReflectionTiledComposition>(bRunSSRTiledComposite);
 			
-			const bool bHasHairCardsOrMeshes = View.HairCardsMeshElements.Num() > 0;
-			PermutationVector.Set<FDiffuseIndirectCompositePS::FHairComplexTransmittance>(bHasHairCardsOrMeshes);
+			const bool bNeedHairComplexTransmittance = View.HairCardsMeshElements.Num() > 0 || IsHairComplexTransmittanceEnabled(View.GetShaderPlatform());
+			PermutationVector.Set<FDiffuseIndirectCompositePS::FHairComplexTransmittance>(bNeedHairComplexTransmittance);
 
 			TShaderMapRef<FDiffuseIndirectCompositePS> PixelShader(View.ShaderMap, PermutationVector);
 
@@ -2064,12 +2064,12 @@ static void AddSkyReflectionPass(
 
 	// Bind hair data
 	const bool bCheckerboardSubsurfaceRendering = IsSubsurfaceCheckerboardFormat(SceneColorTexture.Target->Desc.Format, View);
-	const bool bHasHairCardsOrMeshes = View.HairCardsMeshElements.Num() > 0;
+	const bool bNeedHairComplexTransmittance = View.HairCardsMeshElements.Num() > 0	|| IsHairComplexTransmittanceEnabled(View.GetShaderPlatform());
 
 	auto PermutationVector = FReflectionEnvironmentSkyLightingPS::BuildPermutationVector(
 		View, bHasBoxCaptures, bHasSphereCaptures, DynamicBentNormalAO != 0.0f,
 		bSkyLight, bDynamicSkyLight, bApplySkyShadowing,
-		bLumenStandaloneReflections, bIsTiledSSR, bHasHairCardsOrMeshes,
+		bLumenStandaloneReflections, bIsTiledSSR, bNeedHairComplexTransmittance,
 		SubstrateTileMaterialType);
 
 	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();

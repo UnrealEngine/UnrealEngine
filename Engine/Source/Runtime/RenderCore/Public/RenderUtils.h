@@ -531,6 +531,11 @@ RENDERCORE_API bool UseNaniteLandscapeMesh(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool ExcludeNonPipelinedShaderTypes(EShaderPlatform ShaderPlatform);
 
 /**
+ *  Returns true if Hair Complex Transmittance is enabled for all hair surfaces/pixels
+ */
+RENDERCORE_API bool IsHairComplexTransmittanceEnabled(EShaderPlatform Platform);
+
+/**
  *  Checks if shader pipelines is enable for a specific platform.
  */
 RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);

@@ -1063,7 +1063,12 @@ void FMegaLightsViewContext::Resolve(
 				(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 		}
 
-		const bool bHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands || (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
+		// "Hair Complex Transmittance" project setting (r.Material.HairComplexTransmittance) extends
+		// complex transmittance to all hair pixels; the per-pixel ShouldUseHairComplexTransmittance
+		// check still gates evaluation in the shader.
+		const bool bHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands
+			|| (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()))
+			|| (IsHairComplexTransmittanceEnabled(View.GetShaderPlatform()) && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
 
 		for (const int32 ShadingTileType : ShadingTileTypes)
 		{

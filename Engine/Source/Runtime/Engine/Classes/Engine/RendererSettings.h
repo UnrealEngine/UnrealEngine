@@ -1362,6 +1362,15 @@ class URendererSettings : public UDeveloperSettings
 		uint32 bMaterialEnergyConservation : 1;
 
 	/**
+	"Apply hair complex transmittance (dual scattering) to all hair pixels."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
+		ConsoleVariable = "r.Material.HairComplexTransmittance", DisplayName = "Hair Complex Transmittance",
+		ToolTip = "Apply hair complex transmittance (dual scattering) to all hair pixels, including non-groom geometry rendered with a Hair shading-model material. By default, only groom (strands/cards/meshes) geometry uses complex transmittance. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+		uint32 bMaterialHairComplexTransmittance : 1;
+
+	/**
 	"Automatically set Material usage flags in editor default."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
