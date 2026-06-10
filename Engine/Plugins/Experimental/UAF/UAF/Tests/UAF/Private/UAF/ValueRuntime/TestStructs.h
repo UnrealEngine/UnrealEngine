@@ -10,7 +10,7 @@ USTRUCT()
 struct FUAFTestAttribute
 {
 	GENERATED_BODY()
-	
+
 	UPROPERTY()
 	int32 Value = 42;
 };

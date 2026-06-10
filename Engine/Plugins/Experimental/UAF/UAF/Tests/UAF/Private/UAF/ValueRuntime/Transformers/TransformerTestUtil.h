@@ -2,15 +2,17 @@
 
 #pragma once
 
-#include "Factories/Factory.h"
-#include "Misc/AutomationTest.h"
+#include "TestHarness.h"
+
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/AbstractSkeleton/SetBindingFactory.h"
-#include "UAF/AbstractSkeleton/SetCollectionFactory.h"
+#include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "UAF/ValueRuntime/Transformers/Layer.h"
+#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "UObject/Package.h"
+
+#include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests
 {
@@ -23,25 +25,14 @@ namespace UE::UAF::Tests
 	//    \_ SetC
 	inline TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> BuildSetBinding(TFunction<void(TNonNullPtr<USkeleton>)> SkeletonModifier)
 	{
-		UFactory* BindingFactory = NewObject<UFactory>(GetTransientPackage(), UAbstractSkeletonSetBindingFactory::StaticClass());
-		if (!BindingFactory)
-		{
-			return MakeError("Failed to create factory");
-		}
-
-		UAbstractSkeletonSetBinding* SetBinding = CastChecked<UAbstractSkeletonSetBinding>(BindingFactory->FactoryCreateNew(UAbstractSkeletonSetBinding::StaticClass(), GetTransientPackage(), TEXT("TestBindingAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+		UAbstractSkeletonSetBinding* SetBinding = NewObject<UAbstractSkeletonSetBinding>(GetTransientPackage(), UAbstractSkeletonSetBinding::StaticClass(), TEXT("TestBindingAsset"), RF_Transient);
 		if (!SetBinding)
 		{
 			return MakeError("Failed to create binding asset");
 		}
+		SetBinding->AddDefaultAttributes();
 
-		UFactory* SetCollectionFactory = NewObject<UFactory>(GetTransientPackage(), UAbstractSkeletonSetCollectionFactory::StaticClass());
-		if (!SetCollectionFactory)
-		{
-			return MakeError("Failed to create factory");
-		}
-
-		UAbstractSkeletonSetCollection* SetCollection = CastChecked<UAbstractSkeletonSetCollection>(SetCollectionFactory->FactoryCreateNew(UAbstractSkeletonSetCollection::StaticClass(), GetTransientPackage(), TEXT("TestSetCollectionAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+		UAbstractSkeletonSetCollection* SetCollection = NewObject<UAbstractSkeletonSetCollection>(GetTransientPackage(), UAbstractSkeletonSetCollection::StaticClass(), TEXT("TestSetCollectionAsset"), RF_Transient);
 		if (!SetCollection)
 		{
 			return MakeError("Failed to create set collection asset");
@@ -50,7 +41,7 @@ namespace UE::UAF::Tests
 		FUAFSetGuid SetAGuid = SetCollection->AddSet("SetA");
 		SetCollection->AddSet("SetB", SetAGuid);
 		SetCollection->AddSet("SetC", SetAGuid);
-		
+
 		bool bSuccess = SetBinding->SetSetCollection(SetCollection);
 		if (!bSuccess)
 		{
@@ -67,7 +58,7 @@ namespace UE::UAF::Tests
 		{
 			SkeletonModifier(Skeleton);
 		}
-		
+
 		bSuccess = SetBinding->SetSkeleton(Skeleton);
 		if (!bSuccess)
 		{
@@ -76,7 +67,7 @@ namespace UE::UAF::Tests
 
 		return MakeValue(SetBinding);
 	}
-	
+
 	// Util struct to perform a transformer on an attribute of a particular value and to validate its result.
 	// FTransformUnaryTests is for transformers taking a single input.
 	// The same operation is performed on a bound value and unbound value.
@@ -93,11 +84,11 @@ namespace UE::UAF::Tests
 		using ApplyTransformerFunctionType = std::conditional_t<SingleBuffer,
 		TFunction<void(FValueBundleHeap& InputOutputValues)>,
 		TFunction<void(const FValueBundleHeap& InputValues, FValueBundleHeap& OutputValues)>>;
-		
+
 		ApplyTransformerFunctionType ApplyTransformer;
 		TFunction<TOptional<FString>(TOptional<AttributeType> Result)> IsExpectedResult;
 
-		void Run(FAutomationTestBase& Test, const FAttributeNamedSetPtr& NamedSet)
+		void Run(const FAttributeNamedSetPtr& NamedSet)
 		{
 			FValueBundleHeap InputValueBundle(NamedSet);
 
@@ -114,7 +105,7 @@ namespace UE::UAF::Tests
 			if constexpr (SingleBuffer)
 			{
 				ApplyTransformer(InputValueBundle);
-				ValidateResult(Test, NamedSet, "OutOfPlace", InputValueBundle);
+				ValidateResult(NamedSet, "OutOfPlace", InputValueBundle);
 			}
 			else
 			{
@@ -122,7 +113,7 @@ namespace UE::UAF::Tests
 				{
 					FValueBundleHeap OutputValueBundle(NamedSet);
 					ApplyTransformer(InputValueBundle, OutputValueBundle);
-					ValidateResult(Test, NamedSet, "OutOfPlace", OutputValueBundle);
+					ValidateResult(NamedSet, "OutOfPlace", OutputValueBundle);
 				}
 
 				// Transform input inplace
@@ -130,17 +121,17 @@ namespace UE::UAF::Tests
 					FValueBundleHeap InputCopyValueBundle(NamedSet);
 					InputCopyValueBundle = InputValueBundle;
 					ApplyTransformer(InputCopyValueBundle, InputCopyValueBundle);
-					ValidateResult(Test, NamedSet, "InplaceA", InputCopyValueBundle);
+					ValidateResult(NamedSet, "InplaceA", InputCopyValueBundle);
 				}
 			}
 		};
 
-		void ValidateResult(FAutomationTestBase& Test, const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
+		void ValidateResult(const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
 		{
 			// Validate bound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
-				
+
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 				if (const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>())
 				{
@@ -154,17 +145,10 @@ namespace UE::UAF::Tests
 				}
 
 				TOptional<FString> MaybeError = IsExpectedResult(ResultAttribute);
-
-				if (MaybeError.IsSet())
-				{
-					Test.AddError(FString::Format(TEXT("{0} Bound: {1}"), { ErrorPrefix, *MaybeError }), 1);
-				}
-				else
-				{
-					Test.AddInfo(FString::Format(TEXT("{0} Bound: Pass!"), { ErrorPrefix }));
-				}
+				const FString ErrorMessage = FString::Format(TEXT("{0} Bound: {1}"), { ErrorPrefix, MaybeError.IsSet() ? *MaybeError : FString() });
+				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
-			
+
 			{
 				TOptional<AttributeType> ResultAttribute;
 
@@ -175,16 +159,10 @@ namespace UE::UAF::Tests
 						ResultAttribute = *ResultValue;
 					}
 				}
-				
+
 				TOptional<FString> MaybeError = IsExpectedResult(ResultAttribute);
-				if (MaybeError.IsSet())
-				{
-					Test.AddError(FString::Format(TEXT("{0} Unbound: {1}"), { ErrorPrefix, *MaybeError }), 1);
-				}
-				else
-				{
-					Test.AddInfo(FString::Format(TEXT("{0} Unbound: Pass!"), { ErrorPrefix }));
-				}
+				const FString ErrorMessage = FString::Format(TEXT("{0} Unbound: {1}"), { ErrorPrefix, MaybeError.IsSet() ? *MaybeError : FString() });
+				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
 		}
 	};
@@ -206,13 +184,13 @@ namespace UE::UAF::Tests
 		FName AttributeName;
 		AttributeType InputA;
 		AttributeType InputB;
-		
+
 		using ApplyTransformerFunctionType = TFunction<void(const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)>;
 		ApplyTransformerFunctionType ApplyTransformer;
-		
+
 		TFunction<TOptional<FString>(TOptional<AttributeType> Result)> IsExpectedResult;
 
-		void Run(FAutomationTestBase& Test, FAttributeNamedSetPtr NamedSet)
+		void Run(FAttributeNamedSetPtr NamedSet)
 		{
 			FValueBundleHeap InputAValueBundle(NamedSet);
 			InputAValueBundle.SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -235,7 +213,7 @@ namespace UE::UAF::Tests
 			// Transform inputs A and B into Output
 			FValueBundleHeap OutputValueBundle(NamedSet);
 			ApplyTransformer(InputAValueBundle, InputBValueBundle, OutputValueBundle);
-			ValidateResult(Test, NamedSet, "OutOfPlace", OutputValueBundle);
+			ValidateResult(NamedSet, "OutOfPlace", OutputValueBundle);
 
 			if constexpr (InplaceSupport == EInplaceTransformationSupport::Allow)
 			{
@@ -243,22 +221,22 @@ namespace UE::UAF::Tests
 				FValueBundleHeap InputACopyValueBundle(NamedSet);
 				InputACopyValueBundle = InputAValueBundle;
 				ApplyTransformer(InputACopyValueBundle, InputBValueBundle, InputACopyValueBundle);
-				ValidateResult(Test, NamedSet, "InplaceA", InputACopyValueBundle);
+				ValidateResult(NamedSet, "InplaceA", InputACopyValueBundle);
 
 				// Transform inputs A and B inplace into B
 				FValueBundleHeap InputBCopyValueBundle(NamedSet);
 				InputBCopyValueBundle = InputBValueBundle;
 				ApplyTransformer(InputAValueBundle, InputBCopyValueBundle, InputBCopyValueBundle);
-				ValidateResult(Test, NamedSet, "InplaceB", InputBCopyValueBundle);
+				ValidateResult(NamedSet, "InplaceB", InputBCopyValueBundle);
 			}
 		};
 
-		void ValidateResult(FAutomationTestBase& Test, const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
+		void ValidateResult(const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
 		{
 			// Validate bound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
-				
+
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 				if (const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>())
 				{
@@ -272,17 +250,10 @@ namespace UE::UAF::Tests
 				}
 
 				TOptional<FString> MaybeError = IsExpectedResult(ResultAttribute);
-
-				if (MaybeError.IsSet())
-				{
-					Test.AddError(FString::Format(TEXT("{0} Bound: {1}"), { ErrorPrefix, *MaybeError }), 1);
-				}
-				else
-				{
-					Test.AddInfo(FString::Format(TEXT("{0} Bound: Pass!"), { ErrorPrefix }));
-				}
+				const FString ErrorMessage = FString::Format(TEXT("{0} Bound: {1}"), { ErrorPrefix, MaybeError.IsSet() ? *MaybeError : FString() });
+				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
-			
+
 			{
 				TOptional<AttributeType> ResultAttribute;
 
@@ -293,16 +264,10 @@ namespace UE::UAF::Tests
 						ResultAttribute = *ResultValue;
 					}
 				}
-				
+
 				TOptional<FString> MaybeError = IsExpectedResult(ResultAttribute);
-				if (MaybeError.IsSet())
-				{
-					Test.AddError(FString::Format(TEXT("{0} Unbound: {1}"), { ErrorPrefix, *MaybeError }), 1);
-				}
-				else
-				{
-					Test.AddInfo(FString::Format(TEXT("{0} Unbound: Pass!"), { ErrorPrefix }));
-				}
+				const FString ErrorMessage = FString::Format(TEXT("{0} Unbound: {1}"), { ErrorPrefix, MaybeError.IsSet() ? *MaybeError : FString() });
+				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
 		}
 	};
@@ -317,13 +282,13 @@ namespace UE::UAF::Tests
 		TOptional<AttributeType> InputB;
 		TFunction<TOptional<FString>(TOptional<AttributeType> Result)> IsExpectedResult;
 
-		void Run(FAutomationTestBase& Test, const FAttributeNamedSetPtr& NamedSetBase, const FAttributeNamedSetPtr& NamedSetLayer)
+		void Run(const FAttributeNamedSetPtr& NamedSetBase, const FAttributeNamedSetPtr& NamedSetLayer)
 		{
 			FValueBundleHeap InputAValueBundle(NamedSetBase);
 			InputAValueBundle.SetValueSpace(FValueSpace(EValueSpaceType::Local));
 			FValueBundleHeap InputBValueBundle(NamedSetLayer);
 			InputBValueBundle.SetValueSpace(FValueSpace(EValueSpaceType::Local));
-			
+
 			// Setup bound attributes
 			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 			if (InputA.IsSet())
@@ -356,21 +321,21 @@ namespace UE::UAF::Tests
 			// Transform inputs A and B into Output
 			FValueBundleHeap OutputValueBundle(NamedSetBase);
 			Transformers::FLayer::Apply(TransformerMap, InputAValueBundle, InputBValueBundle, WeightB, OutputValueBundle);
-			ValidateResult(Test, NamedSetBase, "OutOfPlace", OutputValueBundle);
+			ValidateResult(NamedSetBase, "OutOfPlace", OutputValueBundle);
 
 			// Transform inputs A and B inplace into A
 			FValueBundleHeap InputACopyValueBundle(NamedSetBase);
 			InputACopyValueBundle = InputAValueBundle;
 			Transformers::FLayer::Apply(TransformerMap, InputACopyValueBundle, InputBValueBundle, WeightB, InputACopyValueBundle);
-			ValidateResult(Test, NamedSetBase, "InplaceA", InputACopyValueBundle);
+			ValidateResult(NamedSetBase, "InplaceA", InputACopyValueBundle);
 		};
 
-		void ValidateResult(FAutomationTestBase& Test, const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
+		void ValidateResult(const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
 		{
 			// Validate bound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
-				
+
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 				if (const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>())
 				{
@@ -384,17 +349,10 @@ namespace UE::UAF::Tests
 				}
 
 				TOptional<FString> MaybeError = IsExpectedResult(ResultAttribute);
-
-				if (MaybeError.IsSet())
-				{
-					Test.AddError(FString::Format(TEXT("{0} Bound: {1}"), { ErrorPrefix, *MaybeError }), 1);
-				}
-				else
-				{
-					Test.AddInfo(FString::Format(TEXT("{0} Bound: Pass!"), { ErrorPrefix }));
-				}
+				const FString ErrorMessage = FString::Format(TEXT("{0} Bound: {1}"), { ErrorPrefix, MaybeError.IsSet() ? *MaybeError : FString() });
+				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
-			
+
 			// Validate unbound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
@@ -406,16 +364,10 @@ namespace UE::UAF::Tests
 						ResultAttribute = *ResultValue;
 					}
 				}
-				
+
 				TOptional<FString> MaybeError = IsExpectedResult(ResultAttribute);
-				if (MaybeError.IsSet())
-				{
-					Test.AddError(FString::Format(TEXT("{0} Unbound: {1}"), { ErrorPrefix, *MaybeError }), 1);
-				}
-				else
-				{
-					Test.AddInfo(FString::Format(TEXT("{0} Unbound: Pass!"), { ErrorPrefix }));
-				}
+				const FString ErrorMessage = FString::Format(TEXT("{0} Unbound: {1}"), { ErrorPrefix, MaybeError.IsSet() ? *MaybeError : FString() });
+				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
 		}
 	};

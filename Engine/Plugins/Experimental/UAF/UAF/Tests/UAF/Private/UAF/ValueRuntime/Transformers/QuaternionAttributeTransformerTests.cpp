@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "Misc/AutomationTest.h"
+#include "TestHarness.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
-
-#include "AnimNextTest.h"
 #include "Animation/BuiltInAttributeTypes.h"
+#include "TransformerTestUtil.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
@@ -15,25 +13,19 @@
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
 #include "UAF/ValueRuntime/Transformers/Sanitize.h"
-#include "UAF/ValueRuntime/Transformers/TransformerTestUtil.h"
 #include "UObject/Package.h"
+
+#include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransformerTests_QuaternionAttribute, "Animation.UAF.ValueRuntime.Transformers.QuaternionAttribute", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-	bool FTransformerTests_QuaternionAttribute::RunTest(const FString& InParameters)
+	TEST_CASE("UAF.ValueRuntime.Transformers.QuaternionAttribute", "[UAF][unit][MustPass]")
 	{
-		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
+		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		if (SetBindingResult.HasError())
-		{
-			AddError(SetBindingResult.GetError());
-			return false;
-		}
-		
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
@@ -54,8 +46,8 @@ namespace UE::UAF::Tests
 		const FQuat QuatValueB = FQuat(0.0f, 1.0f, 0.0f, 1.0f);
 
 		// Overwrite
-		AddInfo("Overwrite");
 		{
+			INFO("Overwrite");
 			// 0.25 weight
 			{
 				FTransformerUnaryTest<FQuaternionAnimationAttribute, false> QuatTest;
@@ -82,13 +74,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				QuatTest.Run(*this, SetA);
+				QuatTest.Run(SetA);
 			}
 		}
 
 		// Accumulate
-		AddInfo("Accumulate");
 		{
+			INFO("Accumulate");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FAccumulate, FQuaternionAnimationAttribute, EInplaceTransformationSupport::Allow> QuatTest;
@@ -114,13 +106,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				QuatTest.Run(*this, SetA);
+				QuatTest.Run(SetA);
 			}
 		}
 
 		// Interpolate
-		AddInfo("Interpolate");
 		{
+			INFO("Interpolate");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FInterpolate, FQuaternionAnimationAttribute, EInplaceTransformationSupport::Allow> QuatTest;
@@ -146,13 +138,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				QuatTest.Run(*this, SetA);
+				QuatTest.Run(SetA);
 			}
 		}
 
 		// Layer
-		AddInfo("Layer");
 		{
+			INFO("Layer");
 			// Value in layer but not in base
 			{
 				// Weight 0.25
@@ -172,7 +164,7 @@ namespace UE::UAF::Tests
 							return TOptional<FString>();
 						};
 
-					QuatTest.Run(*this, SetB, SetC);
+					QuatTest.Run(SetB, SetC);
 				}
 			}
 
@@ -202,14 +194,14 @@ namespace UE::UAF::Tests
 							return TOptional<FString>();
 						};
 
-					QuatTest.Run(*this, SetA, SetB);
+					QuatTest.Run(SetA, SetB);
 				}
 			}
 		}
 
 		// Make Additive Space
-		AddInfo("MakeAdditiveSpace");
 		{
+			INFO("MakeAdditiveSpace");
 			{
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FQuaternionAnimationAttribute, EInplaceTransformationSupport::Disallow> QuatTest;
 				QuatTest.AttributeName = "AttrA";
@@ -234,13 +226,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				QuatTest.Run(*this, SetA);
+				QuatTest.Run(SetA);
 			}
 		}
 
 		// Apply Additive Space
-		AddInfo("ApplyAdditiveSpace");
 		{
+			INFO("ApplyAdditiveSpace");
 			// 0.25 weight
 			{
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FQuaternionAnimationAttribute, EInplaceTransformationSupport::Allow> QuatTest;
@@ -269,13 +261,13 @@ namespace UE::UAF::Tests
 						return TOptional<FString>();
 					};
 
-				QuatTest.Run(*this, SetA);
+				QuatTest.Run(SetA);
 			}
 		}
 
 		// Sanitize
-		AddInfo("Sanitize");
 		{
+			INFO("Sanitize");
 			FTransformerUnaryTest<FQuaternionAnimationAttribute, true> BoneTransformTest;
 			BoneTransformTest.AttributeName = "AttrA";
 			BoneTransformTest.Input.Value = FQuat(0.2f, 0.5f, 0.3f, 0.1f);
@@ -299,11 +291,7 @@ namespace UE::UAF::Tests
 					return TOptional<FString>();
 				};
 
-			BoneTransformTest.Run(*this, SetA);
+			BoneTransformTest.Run(SetA);
 		}
-
-		return true;
 	}
 }
-
-#endif // WITH_DEV_AUTOMATION_TESTS

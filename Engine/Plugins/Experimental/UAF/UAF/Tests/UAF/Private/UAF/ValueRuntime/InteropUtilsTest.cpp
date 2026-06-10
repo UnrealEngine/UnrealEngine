@@ -1,25 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "Misc/AutomationTest.h"
+#include "TestHarness.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
-
-#include "AnimNextTest.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "BoneIndices.h"
+#include "Transformers/TransformerTestUtil.h"
 #include "ReferenceSkeleton.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
-#include "UAF/ValueRuntime/Transformers/TransformerTestUtil.h"
 #include "ReferencePose.h"
 #include "LODPose.h"
 #include "UObject/Package.h"
+
+#include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests
 {
@@ -78,18 +77,13 @@ namespace UE::UAF::Tests
 	// ConvertCurves
 	// =========================================================================
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInteropUtilsTests_ConvertCurves, "Animation.UAF.ValueRuntime.InteropUtils.ConvertCurves", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-	bool FInteropUtilsTests_ConvertCurves::RunTest(const FString& InParameters)
+	TEST_CASE("UAF.ValueRuntime.InteropUtils.ConvertCurves", "[UAF][unit][MustPass]")
 	{
-		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
-		if (SetBindingResult.HasError())
-		{
-			AddError(SetBindingResult.GetError());
-			return false;
-		}
+		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
+
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
@@ -106,8 +100,9 @@ namespace UE::UAF::Tests
 		const float UnboundValue = 1.25f;
 
 		// ----- FBlendedHeapCurve -> FPoseValueBundle -----
-		AddInfo(TEXT("FBlendedHeapCurve -> FPoseValueBundle"));
 		{
+			INFO("FBlendedHeapCurve -> FPoseValueBundle");
+
 			FBlendedHeapCurve InputCurves;
 			InputCurves.Add(TEXT("BoundCurve"), BoundValue);
 			InputCurves.Add(TEXT("UnboundCurve"), UnboundValue);
@@ -121,31 +116,35 @@ namespace UE::UAF::Tests
 			if (TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = OutputBundle.FindFloatCurves())
 			{
 				const FAttributeSetIndex Index = BoundFloats->GetTypedSet()->FindIndex(FName(TEXT("BoundCurve")));
-				if (TestTrue(TEXT("Bound curve index resolves"), Index.IsValid()))
+				CHECK_MESSAGE("Bound curve index resolves", Index.IsValid());
+				if (Index.IsValid())
 				{
-					TestEqual(TEXT("Bound curve value matches"), (*BoundFloats)[Index].Value, BoundValue);
+					CHECK_MESSAGE("Bound curve value matches", (*BoundFloats)[Index].Value == BoundValue);
 				}
 			}
 			else
 			{
-				AddError(TEXT("Output bundle should have a bound float curve map"));
+				FAIL_CHECK("Output bundle should have a bound float curve map");
 			}
 
 			// Unbound curve should land in the unbound float map.
 			const TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = OutputBundle.GetUnboundValueMaps().Find<FFloatAnimationAttribute>();
-			if (TestNotNull(TEXT("Unbound float map exists"), UnboundFloats))
+			CHECK_MESSAGE("Unbound float map exists", UnboundFloats != nullptr);
+			if (UnboundFloats != nullptr)
 			{
 				const FFloatAnimationAttribute* Found = UnboundFloats->Find(FName(TEXT("UnboundCurve")));
-				if (TestNotNull(TEXT("Unbound curve found"), Found))
+				CHECK_MESSAGE("Unbound curve found", Found != nullptr);
+				if (Found != nullptr)
 				{
-					TestEqual(TEXT("Unbound curve value matches"), Found->Value, UnboundValue);
+					CHECK_MESSAGE("Unbound curve value matches", Found->Value == UnboundValue);
 				}
 			}
 		}
 
 		// ----- FBlendedCurve -> FPoseValueBundle -----
-		AddInfo(TEXT("FBlendedCurve -> FPoseValueBundle"));
 		{
+			INFO("FBlendedCurve -> FPoseValueBundle");
+
 			FMemMark MemMark(FMemStack::Get());
 			FBlendedCurve InputCurves;
 			InputCurves.Add(TEXT("BoundCurve"), BoundValue);
@@ -160,31 +159,35 @@ namespace UE::UAF::Tests
 			if (TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = OutputBundle.FindFloatCurves())
 			{
 				const FAttributeSetIndex Index = BoundFloats->GetTypedSet()->FindIndex(FName(TEXT("BoundCurve")));
-				if (TestTrue(TEXT("Bound curve index resolves"), Index.IsValid()))
+				CHECK_MESSAGE("Bound curve index resolves", Index.IsValid());
+				if (Index.IsValid())
 				{
-					TestEqual(TEXT("Bound curve value matches"), (*BoundFloats)[Index].Value, BoundValue);
+					CHECK_MESSAGE("Bound curve value matches", (*BoundFloats)[Index].Value == BoundValue);
 				}
 			}
 			else
 			{
-				AddError(TEXT("Output bundle should have a bound float curve map"));
+				FAIL_CHECK("Output bundle should have a bound float curve map");
 			}
 
 			// Unbound curve should land in the unbound float map.
 			const TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = OutputBundle.GetUnboundValueMaps().Find<FFloatAnimationAttribute>();
-			if (TestNotNull(TEXT("Unbound float map exists"), UnboundFloats))
+			CHECK_MESSAGE("Unbound float map exists", UnboundFloats != nullptr);
+			if (UnboundFloats != nullptr)
 			{
 				const FFloatAnimationAttribute* Found = UnboundFloats->Find(FName(TEXT("UnboundCurve")));
-				if (TestNotNull(TEXT("Unbound curve found"), Found))
+				CHECK_MESSAGE("Unbound curve found", Found != nullptr);
+				if (Found != nullptr)
 				{
-					TestEqual(TEXT("Unbound curve value matches"), Found->Value, UnboundValue);
+					CHECK_MESSAGE("Unbound curve value matches", Found->Value == UnboundValue);
 				}
 			}
 		}
 
 		// ----- FPoseValueBundle -> FBlendedHeapCurve -----
-		AddInfo(TEXT("FPoseValueBundle -> FBlendedHeapCurve"));
 		{
+			INFO("FPoseValueBundle -> FBlendedHeapCurve");
+
 			FPoseValueBundleHeap InputBundle(SetA);
 
 			TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = InputBundle.GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>());
@@ -199,18 +202,19 @@ namespace UE::UAF::Tests
 
 			bool bHasBound = false;
 			const float OutBound = OutputCurves.Get(FName(TEXT("BoundCurve")), bHasBound);
-			TestTrue(TEXT("Bound curve present in output"), bHasBound);
-			TestEqual(TEXT("Bound curve value preserved"), OutBound, BoundValue);
+			CHECK_MESSAGE("Bound curve present in output", bHasBound);
+			CHECK_MESSAGE("Bound curve value preserved", OutBound == BoundValue);
 
 			bool bHasUnbound = false;
 			const float OutUnbound = OutputCurves.Get(FName(TEXT("UnboundCurve")), bHasUnbound);
-			TestTrue(TEXT("Unbound curve present in output"), bHasUnbound);
-			TestEqual(TEXT("Unbound curve value preserved"), OutUnbound, UnboundValue);
+			CHECK_MESSAGE("Unbound curve present in output", bHasUnbound);
+			CHECK_MESSAGE("Unbound curve value preserved", OutUnbound == UnboundValue);
 		}
 
 		// ----- FPoseValueBundle -> FBlendedCurve -----
-		AddInfo(TEXT("FPoseValueBundle -> FBlendedCurve"));
 		{
+			INFO("FPoseValueBundle -> FBlendedCurve");
+
 			FMemMark MemMark(FMemStack::Get());
 
 			FPoseValueBundleStack InputBundle(SetA);
@@ -227,34 +231,27 @@ namespace UE::UAF::Tests
 
 			bool bHasBound = false;
 			const float OutBound = OutputCurves.Get(FName(TEXT("BoundCurve")), bHasBound);
-			TestTrue(TEXT("Bound curve present in output"), bHasBound);
-			TestEqual(TEXT("Bound curve value preserved"), OutBound, BoundValue);
+			CHECK_MESSAGE("Bound curve present in output", bHasBound);
+			CHECK_MESSAGE("Bound curve value preserved", OutBound == BoundValue);
 
 			bool bHasUnbound = false;
 			const float OutUnbound = OutputCurves.Get(FName(TEXT("UnboundCurve")), bHasUnbound);
-			TestTrue(TEXT("Unbound curve present in output"), bHasUnbound);
-			TestEqual(TEXT("Unbound curve value preserved"), OutUnbound, UnboundValue);
+			CHECK_MESSAGE("Unbound curve present in output", bHasUnbound);
+			CHECK_MESSAGE("Unbound curve value preserved", OutUnbound == UnboundValue);
 		}
-
-		return true;
 	}
 
 	// =========================================================================
 	// ConvertAttributes
 	// =========================================================================
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInteropUtilsTests_ConvertAttributes, "Animation.UAF.ValueRuntime.InteropUtils.ConvertAttributes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-	bool FInteropUtilsTests_ConvertAttributes::RunTest(const FString& InParameters)
+	TEST_CASE("UAF.ValueRuntime.InteropUtils.ConvertAttributes", "[UAF][unit][MustPass]")
 	{
-		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
-		if (SetBindingResult.HasError())
-		{
-			AddError(SetBindingResult.GetError());
-			return false;
-		}
+		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
+
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
@@ -272,8 +269,9 @@ namespace UE::UAF::Tests
 		const FCompactPoseBoneIndex RootBoneIndex(0);
 
 		// ----- FStackAttributeContainer -> FPoseValueBundle -----
-		AddInfo(TEXT("FStackAttributeContainer -> FPoseValueBundle"));
 		{
+			INFO("FStackAttributeContainer -> FPoseValueBundle");
+
 			FMemMark MemMark(FMemStack::Get());
 
 			Anim::FStackAttributeContainer InputAttributes;
@@ -291,29 +289,34 @@ namespace UE::UAF::Tests
 			ConvertAttributes(InputAttributes, OutputBundle);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = OutputBundle.GetBoundValueMaps().Find<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
-			if (TestNotNull(TEXT("Bound vec map exists"), BoundVecs))
+			CHECK_MESSAGE("Bound vec map exists", BoundVecs != nullptr);
+			if (BoundVecs != nullptr)
 			{
 				const FAttributeSetIndex Index = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
-				if (TestTrue(TEXT("Bound vec index valid"), Index.IsValid()))
+				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
+				if (Index.IsValid())
 				{
-					TestTrue(TEXT("Bound vec value matches"), (*BoundVecs)[Index].Value.Equals(BoundVecValue));
+					CHECK_MESSAGE("Bound vec value matches", (*BoundVecs)[Index].Value.Equals(BoundVecValue));
 				}
 			}
 
 			const TUnboundValueMap<FVectorAnimationAttribute>* UnboundVecs = OutputBundle.GetUnboundValueMaps().Find<FVectorAnimationAttribute>();
-			if (TestNotNull(TEXT("Unbound vec map exists"), UnboundVecs))
+			CHECK_MESSAGE("Unbound vec map exists", UnboundVecs != nullptr);
+			if (UnboundVecs != nullptr)
 			{
 				const FVectorAnimationAttribute* Found = UnboundVecs->Find(FName(TEXT("UnboundVec")));
-				if (TestNotNull(TEXT("Unbound vec found"), Found))
+				CHECK_MESSAGE("Unbound vec found", Found != nullptr);
+				if (Found != nullptr)
 				{
-					TestTrue(TEXT("Unbound vec value matches"), Found->Value.Equals(UnboundVecValue));
+					CHECK_MESSAGE("Unbound vec value matches", Found->Value.Equals(UnboundVecValue));
 				}
 			}
 		}
 
 		// ----- FHeapAttributeContainer -> FPoseValueBundle -----
-		AddInfo(TEXT("FHeapAttributeContainer -> FPoseValueBundle"));
 		{
+			INFO("FHeapAttributeContainer -> FPoseValueBundle");
+
 			Anim::FHeapAttributeContainer InputAttributes;
 			FVectorAnimationAttribute BoundAttr;
 			BoundAttr.Value = BoundVecValue;
@@ -329,29 +332,34 @@ namespace UE::UAF::Tests
 			ConvertAttributes(InputAttributes, OutputBundle);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = OutputBundle.GetBoundValueMaps().Find<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
-			if (TestNotNull(TEXT("Bound vec map exists"), BoundVecs))
+			CHECK_MESSAGE("Bound vec map exists", BoundVecs != nullptr);
+			if (BoundVecs != nullptr)
 			{
 				const FAttributeSetIndex Index = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
-				if (TestTrue(TEXT("Bound vec index valid"), Index.IsValid()))
+				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
+				if (Index.IsValid())
 				{
-					TestTrue(TEXT("Bound vec value matches"), (*BoundVecs)[Index].Value.Equals(BoundVecValue));
+					CHECK_MESSAGE("Bound vec value matches", (*BoundVecs)[Index].Value.Equals(BoundVecValue));
 				}
 			}
 
 			const TUnboundValueMap<FVectorAnimationAttribute>* UnboundVecs = OutputBundle.GetUnboundValueMaps().Find<FVectorAnimationAttribute>();
-			if (TestNotNull(TEXT("Unbound vec map exists"), UnboundVecs))
+			CHECK_MESSAGE("Unbound vec map exists", UnboundVecs != nullptr);
+			if (UnboundVecs != nullptr)
 			{
 				const FVectorAnimationAttribute* Found = UnboundVecs->Find(FName(TEXT("UnboundVec")));
-				if (TestNotNull(TEXT("Unbound vec found"), Found))
+				CHECK_MESSAGE("Unbound vec found", Found != nullptr);
+				if (Found != nullptr)
 				{
-					TestTrue(TEXT("Unbound vec value matches"), Found->Value.Equals(UnboundVecValue));
+					CHECK_MESSAGE("Unbound vec value matches", Found->Value.Equals(UnboundVecValue));
 				}
 			}
 		}
 
 		// ----- FMeshAttributeContainer -> FPoseValueBundle -----
-		AddInfo(TEXT("FMeshAttributeContainer -> FPoseValueBundle"));
 		{
+			INFO("FMeshAttributeContainer -> FPoseValueBundle");
+
 			Anim::FMeshAttributeContainer InputAttributes;
 			FVectorAnimationAttribute BoundAttr;
 			BoundAttr.Value = BoundVecValue;
@@ -367,29 +375,34 @@ namespace UE::UAF::Tests
 			ConvertAttributes(InputAttributes, OutputBundle);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = OutputBundle.GetBoundValueMaps().Find<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
-			if (TestNotNull(TEXT("Bound vec map exists"), BoundVecs))
+			CHECK_MESSAGE("Bound vec map exists", BoundVecs != nullptr);
+			if (BoundVecs != nullptr)
 			{
 				const FAttributeSetIndex Index = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
-				if (TestTrue(TEXT("Bound vec index valid"), Index.IsValid()))
+				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
+				if (Index.IsValid())
 				{
-					TestTrue(TEXT("Bound vec value matches"), (*BoundVecs)[Index].Value.Equals(BoundVecValue));
+					CHECK_MESSAGE("Bound vec value matches", (*BoundVecs)[Index].Value.Equals(BoundVecValue));
 				}
 			}
 
 			const TUnboundValueMap<FVectorAnimationAttribute>* UnboundVecs = OutputBundle.GetUnboundValueMaps().Find<FVectorAnimationAttribute>();
-			if (TestNotNull(TEXT("Unbound vec map exists"), UnboundVecs))
+			CHECK_MESSAGE("Unbound vec map exists", UnboundVecs != nullptr);
+			if (UnboundVecs != nullptr)
 			{
 				const FVectorAnimationAttribute* Found = UnboundVecs->Find(FName(TEXT("UnboundVec")));
-				if (TestNotNull(TEXT("Unbound vec found"), Found))
+				CHECK_MESSAGE("Unbound vec found", Found != nullptr);
+				if (Found != nullptr)
 				{
-					TestTrue(TEXT("Unbound vec value matches"), Found->Value.Equals(UnboundVecValue));
+					CHECK_MESSAGE("Unbound vec value matches", Found->Value.Equals(UnboundVecValue));
 				}
 			}
 		}
 
 		// ----- FPoseValueBundle -> FStackAttributeContainer -----
-		AddInfo(TEXT("FPoseValueBundle -> FStackAttributeContainer"));
 		{
+			INFO("FPoseValueBundle -> FStackAttributeContainer");
+
 			FMemMark MemMark(FMemStack::Get());
 
 			FPoseValueBundleStack InputBundle(SetA);
@@ -409,21 +422,24 @@ namespace UE::UAF::Tests
 			ConvertAttributes(InputBundle, OutputAttributes);
 
 			const FVectorAnimationAttribute* OutBound = OutputAttributes.Find<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("BoundVec")), RootBoneIndex));
-			if (TestNotNull(TEXT("Bound vec made it to output"), OutBound))
+			CHECK_MESSAGE("Bound vec made it to output", OutBound != nullptr);
+			if (OutBound != nullptr)
 			{
-				TestTrue(TEXT("Bound vec value preserved"), OutBound->Value.Equals(BoundVecValue));
+				CHECK_MESSAGE("Bound vec value preserved", OutBound->Value.Equals(BoundVecValue));
 			}
 
 			const FVectorAnimationAttribute* OutUnbound = OutputAttributes.Find<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("UnboundVec")), RootBoneIndex));
-			if (TestNotNull(TEXT("Unbound vec made it to output"), OutUnbound))
+			CHECK_MESSAGE("Unbound vec made it to output", OutUnbound != nullptr);
+			if (OutUnbound != nullptr)
 			{
-				TestTrue(TEXT("Unbound vec value preserved"), OutUnbound->Value.Equals(UnboundVecValue));
+				CHECK_MESSAGE("Unbound vec value preserved", OutUnbound->Value.Equals(UnboundVecValue));
 			}
 		}
 
 		// ----- FPoseValueBundle -> FHeapAttributeContainer -----
-		AddInfo(TEXT("FPoseValueBundle -> FHeapAttributeContainer"));
 		{
+			INFO("FPoseValueBundle -> FHeapAttributeContainer");
+
 			FPoseValueBundleHeap InputBundle(SetA);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = InputBundle.GetBoundValueMaps().FindOrAdd<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
@@ -441,21 +457,24 @@ namespace UE::UAF::Tests
 			ConvertAttributes(InputBundle, OutputAttributes);
 
 			const FVectorAnimationAttribute* OutBound = OutputAttributes.Find<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("BoundVec")), RootBoneIndex));
-			if (TestNotNull(TEXT("Bound vec made it to output"), OutBound))
+			CHECK_MESSAGE("Bound vec made it to output", OutBound != nullptr);
+			if (OutBound != nullptr)
 			{
-				TestTrue(TEXT("Bound vec value preserved"), OutBound->Value.Equals(BoundVecValue));
+				CHECK_MESSAGE("Bound vec value preserved", OutBound->Value.Equals(BoundVecValue));
 			}
 
 			const FVectorAnimationAttribute* OutUnbound = OutputAttributes.Find<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("UnboundVec")), RootBoneIndex));
-			if (TestNotNull(TEXT("Unbound vec made it to output"), OutUnbound))
+			CHECK_MESSAGE("Unbound vec made it to output", OutUnbound != nullptr);
+			if (OutUnbound != nullptr)
 			{
-				TestTrue(TEXT("Unbound vec value preserved"), OutUnbound->Value.Equals(UnboundVecValue));
+				CHECK_MESSAGE("Unbound vec value preserved", OutUnbound->Value.Equals(UnboundVecValue));
 			}
 		}
 
 		// ----- FPoseValueBundle -> FMeshAttributeContainer -----
-		AddInfo(TEXT("FPoseValueBundle -> FMeshAttributeContainer"));
 		{
+			INFO("FPoseValueBundle -> FMeshAttributeContainer");
+
 			FPoseValueBundleHeap InputBundle(SetA);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = InputBundle.GetBoundValueMaps().FindOrAdd<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
@@ -473,30 +492,28 @@ namespace UE::UAF::Tests
 			ConvertAttributes(InputBundle, OutputAttributes);
 
 			const FVectorAnimationAttribute* OutBound = OutputAttributes.Find<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("BoundVec")), RootBoneIndex));
-			if (TestNotNull(TEXT("Bound vec made it to output"), OutBound))
+			CHECK_MESSAGE("Bound vec made it to output", OutBound != nullptr);
+			if (OutBound != nullptr)
 			{
-				TestTrue(TEXT("Bound vec value preserved"), OutBound->Value.Equals(BoundVecValue));
+				CHECK_MESSAGE("Bound vec value preserved", OutBound->Value.Equals(BoundVecValue));
 			}
 
 			const FVectorAnimationAttribute* OutUnbound = OutputAttributes.Find<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("UnboundVec")), RootBoneIndex));
-			if (TestNotNull(TEXT("Unbound vec made it to output"), OutUnbound))
+			CHECK_MESSAGE("Unbound vec made it to output", OutUnbound != nullptr);
+			if (OutUnbound != nullptr)
 			{
-				TestTrue(TEXT("Unbound vec value preserved"), OutUnbound->Value.Equals(UnboundVecValue));
+				CHECK_MESSAGE("Unbound vec value preserved", OutUnbound->Value.Equals(UnboundVecValue));
 			}
 		}
-
-		return true;
 	}
 
 	// =========================================================================
 	// ConvertBones
 	// =========================================================================
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInteropUtilsTests_ConvertBones, "Animation.UAF.ValueRuntime.InteropUtils.ConvertBones", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-	bool FInteropUtilsTests_ConvertBones::RunTest(const FString& InParameters)
+	TEST_CASE("UAF.ValueRuntime.InteropUtils.ConvertBones", "[UAF][unit][MustPass]")
 	{
-		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		// Build a binding with a 3-bone skeleton: Root, ChildA, ChildB.
 		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
@@ -508,11 +525,7 @@ namespace UE::UAF::Tests
 				SkeletonModifier.Add(FMeshBoneInfo(TEXT("ChildB"), TEXT("ChildB"), 0), FTransform::Identity);
 			});
 
-		if (SetBindingResult.HasError())
-		{
-			AddError(SetBindingResult.GetError());
-			return false;
-		}
+		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
@@ -535,8 +548,9 @@ namespace UE::UAF::Tests
 		const FTransform ChildBTransform(FQuat::Identity, FVector(0.0, 0.0, 3.0));
 
 		// ----- FLODPoseHeap -> FPoseValueBundle -----
-		AddInfo(TEXT("FLODPoseHeap -> FPoseValueBundle"));
 		{
+			INFO("FLODPoseHeap -> FPoseValueBundle");
+
 			FLODPoseHeap InputPose(RefPose, /*LODLevel=*/0, /*bSetRefPose=*/false, /*bAdditive=*/false);
 			InputPose.LocalTransformsView[0] = RootTransform;
 			InputPose.LocalTransformsView[1] = ChildATransform;
@@ -548,31 +562,35 @@ namespace UE::UAF::Tests
 			ConvertBones(InputPose, OutputBundle);
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputBundle.FindBoneTransforms();
-			if (TestNotNull(TEXT("Bone transforms map exists"), BoneTransforms))
+			CHECK_MESSAGE("Bone transforms map exists", BoneTransforms != nullptr);
+			if (BoneTransforms != nullptr)
 			{
 				const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
 
 				const FAttributeSetIndex RootIndex = TypedSet->FindIndex(FName(TEXT("Root")));
-				if (TestTrue(TEXT("Root index valid"), RootIndex.IsValid()))
+				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
+				if (RootIndex.IsValid())
 				{
-					TestTrue(TEXT("Root transform copied"), (*BoneTransforms)[RootIndex].Value.Equals(RootTransform));
+					CHECK_MESSAGE("Root transform copied", (*BoneTransforms)[RootIndex].Value.Equals(RootTransform));
 				}
 
 				const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
-				if (TestTrue(TEXT("ChildA index valid"), ChildAIndex.IsValid()))
+				CHECK_MESSAGE("ChildA index valid", ChildAIndex.IsValid());
+				if (ChildAIndex.IsValid())
 				{
-					TestTrue(TEXT("ChildA transform copied"), (*BoneTransforms)[ChildAIndex].Value.Equals(ChildATransform));
+					CHECK_MESSAGE("ChildA transform copied", (*BoneTransforms)[ChildAIndex].Value.Equals(ChildATransform));
 				}
 
 				// ChildB was not bound to the set, so it should not appear.
 				const FAttributeSetIndex ChildBIndex = TypedSet->FindIndex(FName(TEXT("ChildB")));
-				TestFalse(TEXT("ChildB is not bound to SetA"), ChildBIndex.IsValid());
+				CHECK_MESSAGE("ChildB is not bound to SetA", !ChildBIndex.IsValid());
 			}
 		}
 
 		// ----- FLODPoseStack -> FPoseValueBundle -----
-		AddInfo(TEXT("FLODPoseStack -> FPoseValueBundle"));
 		{
+			INFO("FLODPoseStack -> FPoseValueBundle");
+
 			FMemMark MemMark(FMemStack::Get());
 
 			FLODPoseStack InputPose(RefPose, /*LODLevel=*/0, /*bSetRefPose=*/false, /*bAdditive=*/false);
@@ -586,38 +604,43 @@ namespace UE::UAF::Tests
 			ConvertBones(InputPose, OutputBundle);
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputBundle.FindBoneTransforms();
-			if (TestNotNull(TEXT("Bone transforms map exists"), BoneTransforms))
+			CHECK_MESSAGE("Bone transforms map exists", BoneTransforms != nullptr);
+			if (BoneTransforms != nullptr)
 			{
 				const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
 
 				const FAttributeSetIndex RootIndex = TypedSet->FindIndex(FName(TEXT("Root")));
-				if (TestTrue(TEXT("Root index valid"), RootIndex.IsValid()))
+				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
+				if (RootIndex.IsValid())
 				{
-					TestTrue(TEXT("Root transform copied"), (*BoneTransforms)[RootIndex].Value.Equals(RootTransform));
+					CHECK_MESSAGE("Root transform copied", (*BoneTransforms)[RootIndex].Value.Equals(RootTransform));
 				}
 
 				const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
-				if (TestTrue(TEXT("ChildA index valid"), ChildAIndex.IsValid()))
+				CHECK_MESSAGE("ChildA index valid", ChildAIndex.IsValid());
+				if (ChildAIndex.IsValid())
 				{
-					TestTrue(TEXT("ChildA transform copied"), (*BoneTransforms)[ChildAIndex].Value.Equals(ChildATransform));
+					CHECK_MESSAGE("ChildA transform copied", (*BoneTransforms)[ChildAIndex].Value.Equals(ChildATransform));
 				}
 
 				// ChildB was not bound to the set, so it should not appear.
 				const FAttributeSetIndex ChildBIndex = TypedSet->FindIndex(FName(TEXT("ChildB")));
-				TestFalse(TEXT("ChildB is not bound to SetA"), ChildBIndex.IsValid());
+				CHECK_MESSAGE("ChildB is not bound to SetA", !ChildBIndex.IsValid());
 			}
 		}
 
 		// ----- FPoseValueBundle -> FLODPoseHeap -----
-		AddInfo(TEXT("FPoseValueBundle -> FLODPoseHeap"));
 		{
+			INFO("FPoseValueBundle -> FLODPoseHeap");
+
 			FPoseValueBundleHeap InputBundle(SetA);
 			InputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = InputBundle.FindBoneTransforms();
-			if (!TestNotNull(TEXT("Input bundle has bone transforms"), BoneTransforms))
+			CHECK_MESSAGE("Input bundle has bone transforms", BoneTransforms != nullptr);
+			if (BoneTransforms == nullptr)
 			{
-				return false;
+				return;
 			}
 
 			const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
@@ -639,24 +662,26 @@ namespace UE::UAF::Tests
 
 			ConvertBones(InputBundle, OutputPose);
 
-			TestTrue(TEXT("Root transform restored"), ((FTransform)OutputPose.LocalTransformsView[0]).Equals(RootTransform));
-			TestTrue(TEXT("ChildA transform restored"), ((FTransform)OutputPose.LocalTransformsView[1]).Equals(ChildATransform));
+			CHECK_MESSAGE("Root transform restored", ((FTransform)OutputPose.LocalTransformsView[0]).Equals(RootTransform));
+			CHECK_MESSAGE("ChildA transform restored", ((FTransform)OutputPose.LocalTransformsView[1]).Equals(ChildATransform));
 			// ChildB is unbound, should fall back to its ref-pose transform (identity here).
-			TestTrue(TEXT("ChildB falls back to ref pose"), ((FTransform)OutputPose.LocalTransformsView[2]).Equals(FTransform::Identity));
+			CHECK_MESSAGE("ChildB falls back to ref pose", ((FTransform)OutputPose.LocalTransformsView[2]).Equals(FTransform::Identity));
 		}
 
 		// ----- FPoseValueBundle -> FLODPoseStack -----
-		AddInfo(TEXT("FPoseValueBundle -> FLODPoseStack"));
 		{
+			INFO("FPoseValueBundle -> FLODPoseStack");
+
 			FMemMark MemMark(FMemStack::Get());
 
 			FPoseValueBundleStack InputBundle(SetA);
 			InputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = InputBundle.FindBoneTransforms();
-			if (!TestNotNull(TEXT("Input bundle has bone transforms"), BoneTransforms))
+			CHECK_MESSAGE("Input bundle has bone transforms", BoneTransforms != nullptr);
+			if (BoneTransforms == nullptr)
 			{
-				return false;
+				return;
 			}
 
 			const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
@@ -678,14 +703,10 @@ namespace UE::UAF::Tests
 
 			ConvertBones(InputBundle, OutputPose);
 
-			TestTrue(TEXT("Root transform restored"), ((FTransform)OutputPose.LocalTransformsView[0]).Equals(RootTransform));
-			TestTrue(TEXT("ChildA transform restored"), ((FTransform)OutputPose.LocalTransformsView[1]).Equals(ChildATransform));
+			CHECK_MESSAGE("Root transform restored", ((FTransform)OutputPose.LocalTransformsView[0]).Equals(RootTransform));
+			CHECK_MESSAGE("ChildA transform restored", ((FTransform)OutputPose.LocalTransformsView[1]).Equals(ChildATransform));
 			// ChildB is unbound, should fall back to its ref-pose transform (identity here).
-			TestTrue(TEXT("ChildB falls back to ref pose"), ((FTransform)OutputPose.LocalTransformsView[2]).Equals(FTransform::Identity));
+			CHECK_MESSAGE("ChildB falls back to ref pose", ((FTransform)OutputPose.LocalTransformsView[2]).Equals(FTransform::Identity));
 		}
-
-		return true;
 	}
 }
-
-#endif // WITH_DEV_AUTOMATION_TESTS
