@@ -1163,7 +1163,24 @@ public:
 	ENGINE_API bool IsAsyncWorkComplete() const;
 
 	ENGINE_API void PostImport();
-	
+
+	/**
+	 * If this Wave is a localized package and has no subtitle AssetUserData of its own, copies the subtitle reference
+	 * from its default-language source Wave. Localized Waves are imported independently and don't carry the source's
+	 * AssetUserData, which would otherwise drop their subtitles. Safe to call on non-localized Waves (does nothing).
+	 *
+	 * @return true if a subtitle reference was copied onto this Wave.
+	 */
+	ENGINE_API bool CopyLocalizedSubtitleUserDataFromSource();
+
+	/**
+	 * If this Wave is a source (non-localized) Wave, pushes its current subtitle reference out to its localized variants
+	 * so they stay in sync: each variant is repointed at the referenced USubtitleAsset, or has its reference removed when
+	 * this Wave has none. The inverse of CopyLocalizedSubtitleUserDataFromSource. Variants already in sync are not loaded;
+	 * changed variants are marked dirty. Does nothing on localized Waves. Editor-only; called from PostEditChangeProperty.
+	 */
+	ENGINE_API void PropagateSubtitleReferenceToLocalizedVariants();
+
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 

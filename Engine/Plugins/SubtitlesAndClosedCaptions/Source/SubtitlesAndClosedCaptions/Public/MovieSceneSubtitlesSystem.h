@@ -58,7 +58,7 @@ struct FEvaluateSubtitles
 			return;
 		}
 
-		const USubtitleAssetUserData* SubtitleAsset = SubtitleData.SubtitleSection->GetSubtitle();
+		const USubtitleAsset* SubtitleAsset = SubtitleData.SubtitleSection->GetSubtitle();
 		if (!ensureMsgf(SubtitleAsset, TEXT("No valid subtitle found in subtitle section!")))
 		{
 			return;

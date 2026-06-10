@@ -2,6 +2,7 @@
 
 #pragma once
 #include "Engine/AssetUserData.h"
+#include "UObject/ObjectPtr.h"
 #include "SubtitlesAndClosedCaptionsTypes.generated.h"
 
 #define UE_API ENGINE_API
@@ -10,7 +11,7 @@ class FCanvas;
 class UAssetUserData;
 
 // Externally-Timed subtitles must be manually added and removed with USubtitlesSubsystem::QueueSubtitle and ::StopSubtitle.
-// For the initial delay before becoming visible, use USubtitleAssetUserData::StartOffset instead of this enum.
+// For the initial delay before becoming visible, use FSubtitleAssetData::StartOffset instead of this enum.
 UENUM()
 enum class ESubtitleTiming : uint8
 {
@@ -104,9 +105,83 @@ struct FSubtitleAssetData
 };
 
 /**
- *  Base class for subtitle data being attached to assets
+ *  Standalone, on-disk asset that stores subtitle cue data.
+ *
+ *  Sounds reference a Subtitle asset through USubtitleReferenceAssetUserData rather than embedding the cue
+ *  array inline. Keeping the data in a shared asset means localized Wave variants (which are swapped in at
+ *  runtime and don't carry the source Wave's AssetUserData) only need their reference copied across at import
+ *  time - see USoundWave::PostImport. Subtitle text localizes through the normal FText gather pipeline, so a
+ *  single Subtitle asset serves every culture.
  */
 UCLASS(MinimalAPI, BlueprintType)
+class USubtitleAsset : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Subtitles")
+	TArray<FSubtitleAssetData> Subtitles;
+
+	// In seconds, the longest any subtitle in the Subtitles array will last, including any initial offset starts.
+	float GetMaximumDuration() const
+	{
+		float Duration = 0.f;
+		for (const FSubtitleAssetData& Entry : Subtitles)
+		{
+			const float EntryDuration = Entry.Duration + Entry.StartOffset;
+			Duration = FMath::Max(Duration, EntryDuration);
+		}
+
+		return Duration;
+	};
+
+	// These functions ensure Duration values are only editable when DurationType == UseDurationProperty:
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
+#endif // WITH_EDITOR
+};
+
+/**
+ *  Subtitle AssetUserData that references a USubtitleAsset on disk instead of embedding the cue data inline.
+ *
+ *  This is the type that gets attached to Sounds. You can select an existing Subtitle asset, but not create or
+ *  edit one from here. The indirection is what fixes subtitle loss on localized Waves: only the (cheap) asset
+ *  reference needs to be re-applied to a localized Wave, and it points at the same culture-agnostic asset.
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class USubtitleReferenceAssetUserData : public UAssetUserData
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Subtitles")
+	TObjectPtr<USubtitleAsset> SubtitleAsset;
+
+	// Convenience accessor: the referenced asset's subtitles, or a static empty array if no asset is set.
+	const TArray<FSubtitleAssetData>& GetSubtitles() const
+	{
+		static const TArray<FSubtitleAssetData> EmptySubtitles;
+		return IsValid(SubtitleAsset) ? SubtitleAsset->Subtitles : EmptySubtitles;
+	}
+
+	// Name of the asset registry tag that owning Sounds emit (see USoundWave::GetAssetRegistryTags) holding the
+	// FSoftObjectPath of SubtitleAsset. SubtitleAsset remains the authoritative reference; the tag is a derived,
+	// searchable mirror so tooling - notably USubtitleLocalizationValidator - can resolve it from the asset
+	// registry without loading the Sound.
+	static UE_API const FName& GetSubtitleAssetReferenceTagName();
+};
+
+/**
+ *  DEPRECATED. Legacy base class that embedded subtitle cue data directly into a Sound's AssetUserData.
+ *
+ *  This caused subtitles to be lost on localized Waves (the localized variant doesn't carry the AssetUserData).
+ *  Hidden/HideDropdown keep it out of selection UI so no new data is authored against it; it is retained only so
+ *  existing serialized data still loads and can be migrated to USubtitleAsset + USubtitleReferenceAssetUserData
+ *  (see USubtitleMigrationUtility).
+ */
+UCLASS(MinimalAPI, BlueprintType, Hidden, HideDropdown)
 class USubtitleAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()

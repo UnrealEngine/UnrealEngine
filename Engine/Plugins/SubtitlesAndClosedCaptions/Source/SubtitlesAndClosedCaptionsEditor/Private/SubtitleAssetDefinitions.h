@@ -17,7 +17,7 @@ public:
 	// UAssetDefinition Begin
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_Subtitle", "Subtitle"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(97, 85, 212)); }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return USubtitleAssetUserData::StaticClass(); }
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return USubtitleAsset::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
 		static const TArray<FAssetCategoryPath> Categories = 

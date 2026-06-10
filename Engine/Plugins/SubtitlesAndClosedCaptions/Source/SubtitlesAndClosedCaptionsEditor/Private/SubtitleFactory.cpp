@@ -11,10 +11,10 @@ USubtitleFactory::USubtitleFactory(const FObjectInitializer& ObjectInitializer)
 	bCreateNew = true;
 	bEditorImport = false;
 	bEditAfterNew = true;
-	SupportedClass = USubtitleAssetUserData::StaticClass();
+	SupportedClass = USubtitleAsset::StaticClass();
 }
 
 UObject* USubtitleFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InFeedbackContext)
 {
-	return NewObject<USubtitleAssetUserData>(InParent, InClass, InName, InFlags);
+	return NewObject<USubtitleAsset>(InParent, InClass, InName, InFlags);
 }

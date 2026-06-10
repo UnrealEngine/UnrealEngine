@@ -30,7 +30,7 @@ void USubtitleAssetActionUtility::ConvertBasicOverlaysToSubtitles()
 			FString PackagePath = OverlayAsset->GetPackage()->GetPathName() + NameSuffix;
 
 			UPackage* Package = CreatePackage(*PackagePath);
-			USubtitleAssetUserData* NewSubtitleAsset = NewObject<USubtitleAssetUserData>(
+			USubtitleAsset* NewSubtitleAsset = NewObject<USubtitleAsset>(
 				Package, *AssetName, EObjectFlags::RF_Public | EObjectFlags::RF_Standalone
 			);
 

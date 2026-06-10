@@ -12,8 +12,10 @@ namespace UnrealBuildTool.Rules
 			(
 				new string[]
 				{
+					"AssetRegistry",
 					"AssetTools",
 					"Blutility",
+					"DataValidation",
 					"LevelSequence",
 					"MovieScene",
 					"MovieSceneTools",

@@ -191,21 +191,20 @@ void USubtitlesSubsystem::FindAndQueueSubtitleFromSoundName(const FName& SoundNa
 
 	const FAssetData AssetData = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(PackageName, SoundName)));
 
-	// These can't be const because HasAssetUserDataOfClass isn't
+	// These can't be const because GetAssetUserDataOfClass isn't
 	// FastGetAsset does not load the asset. Don't bother loading if it isn't already.
 	// It's already be loaded by the calling MSS, and this is called too often to do any blocking loads.
 	UObject* SoundWaveAsset = AssetData.FastGetAsset(/* bLoad = false */);
 	USoundWave* AsSoundWave = Cast<USoundWave>(SoundWaveAsset);
 
-	if (IsValid(AsSoundWave) && AsSoundWave->HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass()))
+	if (IsValid(AsSoundWave))
 	{
-		// Using CastChecked because we already determined that the correct asset userdata exists.
-		const UAssetUserData* UserData = AsSoundWave->GetAssetUserDataOfClass(USubtitleAssetUserData::StaticClass());
-		const USubtitleAssetUserData* SubtitleUserData = CastChecked<USubtitleAssetUserData>(UserData);
-
-		for (const FSubtitleAssetData& Subtitle : SubtitleUserData->Subtitles)
+		if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(AsSoundWave->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
 		{
-			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle, Duration }, ESubtitleTiming::InternallyTimed);
+			for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
+			{
+				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle, Duration }, ESubtitleTiming::InternallyTimed);
+			}
 		}
 	}
 }

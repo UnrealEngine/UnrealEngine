@@ -20,7 +20,7 @@ void FSubtitlesAndClosedCaptionsModule::ShutdownModule()
 
 TSubclassOf<UAssetUserData> FSubtitlesAndClosedCaptionsModule::GetAssetUserDataClass() const
 {
-	return USubtitleAssetUserData::StaticClass();
+	return USubtitleReferenceAssetUserData::StaticClass();
 }
 
 IMPLEMENT_MODULE(FSubtitlesAndClosedCaptionsModule, SubtitlesAndClosedCaptions);
