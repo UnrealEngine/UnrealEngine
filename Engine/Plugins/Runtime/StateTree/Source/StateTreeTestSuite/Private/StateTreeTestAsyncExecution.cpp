@@ -797,9 +797,11 @@ IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_GlobalTaskWeakContext
  * The transition request should be buffered and processed on the next tick.
  *
  * Tree layout:
+ *   GlobalTask : Task (PrintValue)
  *   Root
  *     State1 : Task (PrintValue)
  *     State2 : Task (Stand)
+ *     State3 : Task (Stand)
  */
 struct FStateTreeTest_AsyncExec_RequestTransitionViaWeakContext : FStateTreeTestBase
 {
@@ -811,45 +813,79 @@ struct FStateTreeTest_AsyncExec_RequestTransitionViaWeakContext : FStateTreeTest
 		UStateTreeState& Root = EditorData.AddSubTree("Root");
 		UStateTreeState& State1 = Root.AddChildState("State1");
 		UStateTreeState& State2 = Root.AddChildState("State2");
+		UStateTreeState& State3 = Root.AddChildState("State3");
+		UStateTreeState& State4 = Root.AddChildState("State4");
 
-		FStateTreeWeakExecutionContext CapturedWeakContext;
+		FStateTreeWeakExecutionContext GlobalTaskWeakContext;
+		FStateTreeWeakExecutionContext StateTaskWeakContext;
+		FStateTreeStateHandle State4Handle;
+		TOptional<bool> bGlobalRequested;
 
-
-		auto& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
-		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+		TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData.AddGlobalTask<FTestTask_PrintValue>("GlobalTask");
+		GlobalTask.GetNode().CustomEnterStateFunc = [&GlobalTaskWeakContext, &State4Handle, &bGlobalRequested]
+			(FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
 			{
-				CapturedWeakContext = Context.MakeWeakExecutionContext();
+				GlobalTaskWeakContext = Context.MakeWeakExecutionContext();
+				bGlobalRequested = GlobalTaskWeakContext.RequestTransition(State4Handle);
 			};
 
-		auto& Task2 = State2.AddTask<FTestTask_Stand>("Task2");
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetNode().CustomEnterStateFunc = [&StateTaskWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+			{
+				StateTaskWeakContext = Context.MakeWeakExecutionContext();
+			};
+
+		TStateTreeEditorNode<FTestTask_Stand>& Task2 = State2.AddTask<FTestTask_Stand>("Task2");
 		Task2.GetNode().TicksToCompletion = 100;
 		State2.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		TStateTreeEditorNode<FTestTask_Stand>& Task3 = State3.AddTask<FTestTask_Stand>("Task3");
+		Task3.GetNode().TicksToCompletion = 100;
 
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
 		const bool bResult = Compiler.Compile(StateTree);
 		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 
-		// Find State2's compiled handle
+		// Find compiled handles.
 		const FStateTreeStateHandle State2Handle = StateTree.GetStateHandleFromId(State2.ID);
 		AITEST_TRUE(TEXT("State2 handle should be valid"), State2Handle.IsValid());
+
+		const FStateTreeStateHandle State3Handle = StateTree.GetStateHandleFromId(State3.ID);
+		AITEST_TRUE(TEXT("State3 handle should be valid"), State3Handle.IsValid());
+
+		State4Handle = StateTree.GetStateHandleFromId(State4.ID);
+		AITEST_TRUE(TEXT("State4 handle should be valid"), State4Handle.IsValid());
 
 		FStateTreeInstanceData InstanceData;
 		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+		AITEST_FALSE(TEXT("bGlobalRequested is not set"), bGlobalRequested.IsSet());
+
 
 		EStateTreeRunStatus Status = Exec.Start();
 		AITEST_EQUAL(TEXT("Start should be running"), Status, EStateTreeRunStatus::Running);
 		AITEST_TRUE(TEXT("Should be in State1"), Exec.ExpectInActiveStates(TEXT("Root"), TEXT("State1")));
+		AITEST_TRUE(TEXT("bGlobalRequested is set"), bGlobalRequested.IsSet());
+		AITEST_FALSE(TEXT("bGlobalRequested is false"), bGlobalRequested.GetValue());
 
-		// Request transition to State2 via weak context (outside tick)
-		const bool bRequested = CapturedWeakContext.RequestTransition(State2Handle);
-		AITEST_TRUE(TEXT("RequestTransition via weak context should succeed"), bRequested);
+		// Request transition to State2 via state task weak context (outside tick).
+		bool bRequested = StateTaskWeakContext.RequestTransition(State2Handle);
+		AITEST_TRUE(TEXT("RequestTransition via state task weak context should succeed"), bRequested);
 
-		// Next tick should process the buffered transition request
+		// Next tick should process the buffered transition request.
 		Status = Exec.Tick(0.1f);
 		AITEST_EQUAL(TEXT("Should still be running"), Status, EStateTreeRunStatus::Running);
 		AITEST_TRUE(TEXT("Should have transitioned to State2"), Exec.ExpectInActiveStates(TEXT("Root"), TEXT("State2")));
+
+		// Request transition to State3 via global task weak context (outside tick).
+		bRequested = GlobalTaskWeakContext.RequestTransition(State3Handle);
+		AITEST_TRUE(TEXT("RequestTransition via global task weak context should succeed"), bRequested);
+
+		// Next tick should process the buffered transition request.
+		Status = Exec.Tick(0.1f);
+		AITEST_EQUAL(TEXT("Should still be running"), Status, EStateTreeRunStatus::Running);
+		AITEST_TRUE(TEXT("Should have transitioned to State3"), Exec.ExpectInActiveStates(TEXT("Root"), TEXT("State3")));
 
 		Exec.Stop();
 
