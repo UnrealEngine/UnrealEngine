@@ -53,8 +53,8 @@ namespace UE::MassCharacters::Private
 		{
 			const FString Name = FMassCharacterCVarRegistry::BuildCVarName(Prefix, Field.FieldName);
 
-			// Non-cheat so values apply in shipping builds.
-			constexpr uint32 Flags = ECVF_Default;
+			// Non-cheat so values apply in shipping builds. Support being set by scalability.
+			constexpr uint32 Flags = ECVF_Scalability;
 			IConsoleVariable* Existing = ConsoleManager.FindConsoleVariable(*Name);
 			switch (Field.Type)
 			{
