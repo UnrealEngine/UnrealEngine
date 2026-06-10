@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
 
@@ -135,13 +136,15 @@ namespace EpicGames.UHT.Utils
 		{
 			if (_caselessDictionary.TryGetValue(name, out int symbolIndex))
 			{
-				for (; symbolIndex != 0; symbolIndex = _symbols[symbolIndex].NextIndex)
+				while (symbolIndex != 0)
 				{
-					if (_symbols[symbolIndex].Type == oldType)
+					ref Symbol symbol = ref _symbols[symbolIndex];
+					if (symbol.Type == oldType)
 					{
-						_symbols[symbolIndex].Type = newType;
+						symbol.Type = newType;
 						return;
 					}
+					symbolIndex = symbol.NextIndex;
 				}
 			}
 			throw new UhtIceException("Attempt to replace a type that wasn't found");
@@ -157,13 +160,15 @@ namespace EpicGames.UHT.Utils
 		{
 			if (_caselessDictionary.TryGetValue(name, out int symbolIndex))
 			{
-				for (; symbolIndex != 0; symbolIndex = _symbols[symbolIndex].NextIndex)
+				while (symbolIndex != 0)
 				{
-					if (_symbols[symbolIndex].Type == typeToHide)
+					ref Symbol symbol = ref _symbols[symbolIndex];
+					if (symbol.Type == typeToHide)
 					{
-						_symbols[symbolIndex].MatchOptions = 0;
+						symbol.MatchOptions = 0;
 						return;
 					}
+					symbolIndex = symbol.NextIndex;
 				}
 			}
 			throw new UhtIceException("Attempt to hide a type that wasn't found");
@@ -245,12 +250,14 @@ namespace EpicGames.UHT.Utils
 			// Global search.  Match anything that has an owner of parent
 			if (!options.HasAnyFlags(UhtFindOptions.NoGlobal))
 			{
-				for (int index = lookup.SymbolIndex; index != 0; index = _symbols[index].NextIndex)
+				for (int index = lookup.SymbolIndex; index != 0; )
 				{
-					if (IsMatch(options, index, lookup.CasedIndex) && _symbols[index].Type.Outer is UhtPackage)
+					ref Symbol symbol = ref _symbols[index];
+					if (IsMatch(options, in symbol, lookup.CasedIndex) && symbol.Type.Outer is UhtPackage)
 					{
-						return _symbols[index].Type;
+						return symbol.Type;
 					}
+					index = symbol.NextIndex;
 				}
 			}
 
@@ -369,12 +376,14 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Found type or null if not found.</returns>
 		private UhtType? FindSymbolChain(UhtType owner, UhtFindOptions options, ref Lookup lookup)
 		{
-			for (int index = lookup.SymbolIndex; index != 0; index = _symbols[index].NextIndex)
+			for (int index = lookup.SymbolIndex; index != 0; )
 			{
-				if (IsMatch(options, index, lookup.CasedIndex) && _symbols[index].Type.Outer == owner)
+				ref Symbol symbol = ref _symbols[index];
+				if (IsMatch(options, in symbol, lookup.CasedIndex) && symbol.Type.Outer == owner)
 				{
-					return _symbols[index].Type;
+					return symbol.Type;
 				}
+				index = symbol.NextIndex;
 			}
 			return null;
 		}
@@ -388,13 +397,15 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Found type or null if not found.</returns>
 		private UhtType? FindSymbolChain(UhtHeaderFile header, UhtFindOptions options, ref Lookup lookup)
 		{
-			for (int index = lookup.SymbolIndex; index != 0; index = _symbols[index].NextIndex)
+			for (int index = lookup.SymbolIndex; index != 0; )
 			{
 				// Match on the same header file, but only top level types
-				if (IsMatch(options, index, lookup.CasedIndex) && _symbols[index].Type.HeaderFile == header && _symbols[index].Type.Outer is UhtPackage)
+				ref Symbol symbol = ref _symbols[index];
+				if (IsMatch(options, in symbol, lookup.CasedIndex) && symbol.Type.HeaderFile == header && symbol.Type.Outer is UhtPackage)
 				{
-					return _symbols[index].Type;
+					return symbol.Type;
 				}
+				index = symbol.NextIndex;
 			}
 			return null;
 		}
@@ -409,21 +420,23 @@ namespace EpicGames.UHT.Utils
 		{
 			int typeIndex = type.TypeIndex;
 			_symbols[typeIndex] = new Symbol { Type = type, MatchOptions = type.EngineType.FindOptions(), CasedIndex = casedIndex, NextIndex = 0, LastIndex = 0 };
-			_symbols[_symbols[symbolIndex].LastIndex].NextIndex = typeIndex;
-			_symbols[symbolIndex].LastIndex = typeIndex;
+			ref Symbol symbol = ref _symbols[symbolIndex];
+			_symbols[symbol.LastIndex].NextIndex = typeIndex;
+			symbol.LastIndex = typeIndex;
 		}
 
 		/// <summary>
 		/// Test to see if the given symbol matches the options
 		/// </summary>
 		/// <param name="options">Options to match</param>
-		/// <param name="symbolIndex">Symbol index</param>
+		/// <param name="symbol">Symbol entry to test</param>
 		/// <param name="casedIndex">Case index</param>
 		/// <returns>True if the symbol is a match</returns>
-		private bool IsMatch(UhtFindOptions options, int symbolIndex, int casedIndex)
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static bool IsMatch(UhtFindOptions options, ref readonly Symbol symbol, int casedIndex)
 		{
-			return (casedIndex == 0 || casedIndex == _symbols[symbolIndex].CasedIndex) &&
-				(_symbols[symbolIndex].MatchOptions & options) != 0;
+			return (casedIndex == 0 || casedIndex == symbol.CasedIndex)
+				&& (symbol.MatchOptions & options) != 0;
 		}
 	}
 }
