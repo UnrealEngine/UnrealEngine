@@ -44,6 +44,23 @@ DEFINE_LOG_CATEGORY_STATIC(LogPCGWorldPartitionBuilder, Verbose, All);
 
 #define LOCTEXT_NAMESPACE "PCGWorldPartitionBuilder"
 
+namespace PCGWorldPartitionBuilder
+{
+	inline bool LogAndContinueStatusForSourceControl(const char* Operation, bool bIgnoreErrors)
+	{
+		if (!bIgnoreErrors)
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not %s some packages, abort.", Operation);
+			return false;
+		}
+		else
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Could not %s some packages, but errors are ignored so continue...", Operation);
+			return true;
+		}
+	}
+}
+
 struct FPCGWorldPartitionBuilder
 {
 	/** Generate the given components. Optionally generate only one component at a time with a wait on async processes after each. Optionally apply given filter to select components. */
@@ -777,8 +794,10 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 
 	if (!SavePackages(PackagesToSave, PackageHelper, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not checkout/add some packages, abort.");
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("checkout/add", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	// Loaded Packages to delete
@@ -786,8 +805,10 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	{
 		if (!PackageHelper.Delete(PackagesToDelete, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -796,8 +817,10 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	{
 		if (!PackageHelper.Delete(DeletedActorPackages.Array(), /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -1048,8 +1071,10 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	{
 		if (!PackageHelper.Checkout(PackagesToCheckout, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not checkout some packages, abort.");
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("checkout", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -1058,8 +1083,10 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	{
 		if (!PackageHelper.AddToSourceControl(PackagesToAdd, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not add some packages, abort.");
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("add", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -1131,22 +1158,28 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 	// Delete loaded packages
 	if (PackagesToDelete.Num() > 0 && !PackageHelper.Delete(PackagesToDelete, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	// Delete unloaded packages
 	if (CellDeletedPackages.Num() > 0 && !PackageHelper.Delete(CellDeletedPackages.Array(), /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	// Save Dirty/New packages
 	if (DirtyPackages.Num() > 0 && !SavePackages(DirtyPackages, PackageHelper, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not checkout/add some packages, abort.");
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("checkout/add", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Cell package changes: %d modified, %d new, %d deleted.", CellModifiedPackageCount, CellNewPackageCount, CellDeletedPackageCount);
