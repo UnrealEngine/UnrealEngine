@@ -29,7 +29,9 @@ private:
 	FString PlatformName;
 	ITargetPlatform* TargetPlatform = nullptr;
 	ITargetDevicePtr TargetDevice = nullptr;
-	class UCookGlobalShadersDeviceHelperBase* DeviceHelper = nullptr;
+	// UPROPERTY so GC keeps it alive across the -live loop.
+	UPROPERTY(Transient)
+	TObjectPtr<UCookGlobalShadersDeviceHelperBase> DeviceHelper = nullptr;
 	TArray<FName> ShaderFormats;
 
 	// Cook, deploy and reload global shaders
