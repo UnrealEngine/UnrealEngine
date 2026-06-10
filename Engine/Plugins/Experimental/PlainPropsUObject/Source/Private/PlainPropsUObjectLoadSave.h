@@ -50,6 +50,7 @@ public:
 					FUObjectPacket(FBufferType&& Rhs) : Data(MoveTemp(Rhs)) {}
 					FUObjectPacket(FUObjectPacket&& Rhs) = default;
 	FUObjectPacket& operator = (FUObjectPacket&& Rhs) = default;
+	bool			IsValid() const			{ return !Data.IsEmpty(); }
 	operator		FBufferType& ()			{ return Data; }
 	operator		FMemoryView () const	{ return FMemoryView(Data); }
 
