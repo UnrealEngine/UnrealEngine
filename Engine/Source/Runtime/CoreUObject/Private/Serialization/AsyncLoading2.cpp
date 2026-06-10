@@ -12926,7 +12926,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 					LexToString(LoaderType),
 					*ThreadName
 				);
-			FDebug::DumpStackTraceToLog(*Heading, ELogVerbosity::Error);
+			FDebug::DumpStackTraceToLog(*Heading, IsRunningCookCommandlet() ? ELogVerbosity::Warning : ELogVerbosity::Error);
 #endif
 			return;
 		}
