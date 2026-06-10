@@ -651,11 +651,10 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	}
 
 	// Pipeline config
-
-	D3D12_RAYTRACING_PIPELINE_CONFIG PipelineConfig = {};
+	D3D12_RAYTRACING_PIPELINE_CONFIG1 PipelineConfig = {};
 	PipelineConfig.MaxTraceRecursionDepth = RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH;
 	const uint32 PipelineConfigIndex = Index;
-	Subobjects[Index++] = D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG, &PipelineConfig };
+	Subobjects[Index++] = D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG1, &PipelineConfig };
 
 	// State object config
 
