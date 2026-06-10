@@ -1789,11 +1789,10 @@ namespace HordeServer.Jobs.TestData
 		{
 			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
 			UpdateDefinitionBuilder<TestIssueDocument> updateBuilder = Builders<TestIssueDocument>.Update;
-			UpdateDefinition<TestIssueDocument> update = updateBuilder
-				.Set(i => i.LastSeenUtc, DateTime.UtcNow);
-			foreach(TestPhaseId phase in phases)
+			UpdateDefinition<TestIssueDocument> update = updateBuilder.Set(i => i.LastSeenUtc, DateTime.UtcNow);
+			if (phases.Length > 0)
 			{
-				update = update.AddToSet(i => i.Phases, new IssuePhaseEntryDocument(test, phase));
+				update = update.AddToSetEach(i => i.Phases, phases.Select(p => new IssuePhaseEntryDocument(test, p)).ToList());
 			}
 
 			await _testIssues.UpdateOneAsync(filterBuilder.Eq(i => i.Id, issue), update, null, cancellationToken);
@@ -1804,15 +1803,11 @@ namespace HordeServer.Jobs.TestData
 		{
 			FilterDefinitionBuilder<TestIssueDocument> filterBuilder = Builders<TestIssueDocument>.Filter;
 			UpdateDefinitionBuilder<TestIssueDocument> updateBuilder = Builders<TestIssueDocument>.Update;
-			List<UpdateDefinition<TestIssueDocument>> updates = new List<UpdateDefinition<TestIssueDocument>>();
 			FilterDefinitionBuilder<IssuePhaseEntryDocument> occurenceEntryBuilder = Builders<IssuePhaseEntryDocument>.Filter;
-			foreach (TestPhaseId phase in phases)
-			{
-				updates.Add(updateBuilder.PullFilter(i => i.Phases, occurenceEntryBuilder.Eq(o => o.PhaseId, phase)));
-			}
+			UpdateDefinition<TestIssueDocument> update = updateBuilder.PullFilter(i => i.Phases, occurenceEntryBuilder.In(o => o.PhaseId, phases));
 
 			FindOneAndUpdateOptions<TestIssueDocument> options = new FindOneAndUpdateOptions<TestIssueDocument> { ReturnDocument = ReturnDocument.After };
-			TestIssueDocument? result = await _testIssues.FindOneAndUpdateAsync(filterBuilder.Eq(i => i.Id, issue), updateBuilder.Combine(updates), options, cancellationToken);
+			TestIssueDocument? result = await _testIssues.FindOneAndUpdateAsync(filterBuilder.Eq(i => i.Id, issue), update, options, cancellationToken);
 			if (result is not null && result.Phases.Count == 0)
 			{
 				await _testIssues.DeleteOneAsync(filterBuilder.Eq(i => i.Id, issue), cancellationToken);
