@@ -256,14 +256,18 @@ namespace UnrealToolbox
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly BackgroundTask _backgroundTask;
 		readonly ILogger _logger;
+		readonly IToolboxTelemetry _telemetry;
+		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
 
 		public event Action? OnUpdateReady;
 
-		public SelfUpdateService(IHordeClientProvider hordeClientProvider, ILogger<SelfUpdateService> logger)
+		public SelfUpdateService(IHordeClientProvider hordeClientProvider, ILogger<SelfUpdateService> logger, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
 		{
 			_hordeClientProvider = hordeClientProvider;
 			_backgroundTask = new BackgroundTask(CheckForUpdatesAsync);
 			_logger = logger;
+			_telemetry = telemetry ?? new NullToolboxTelemetry();
+			_telemetryEventBuilder = telemetryEventBuilder ?? new ToolboxTelemetryEventBuilder(_telemetry.SessionId, "unknown", "unknown");
 		}
 
 		public void Start()
@@ -304,44 +308,134 @@ namespace UnrealToolbox
 				return;
 			}
 
+			string? fromVersion = selfUpdate.CurrentVersionString;
+			long checkStartTimestamp = Stopwatch.GetTimestamp();
+
 			using IHordeClientRef? clientRef = _hordeClientProvider.GetClientRef();
 			if (clientRef == null)
 			{
+				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.Auth);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 				return;
 			}
 
-			ITool? tool = await clientRef.Client.Tools.GetAsync(ToolId, cancellationToken);
+			ITool? tool;
+			try
+			{
+				tool = await clientRef.Client.Tools.GetAsync(ToolId, cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ClassifySelfUpdateError(ex));
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				throw;
+			}
+
 			if (tool == null || tool.Deployments.Count == 0)
 			{
+				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.MissingFile);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 				return;
 			}
 
 			IToolDeployment deployment = tool.Deployments[^1];
 			_logger.LogInformation("Latest deployment is {Id} ({Version})", deployment.Id, deployment.Version);
+			RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, true, fromVersion, deployment.Version, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.None);
 
 			string updateVersion = deployment.Id.ToString();
 			if (!String.Equals(updateVersion, selfUpdate.LatestVersion, StringComparison.OrdinalIgnoreCase) 
 				&& !String.Equals(updateVersion, selfUpdate.UpdateVersion, StringComparison.OrdinalIgnoreCase)
 				&& selfUpdate.ShouldUpdateTo(deployment.Version))
 			{
-				selfUpdate.UpdateVersion = null;
+				long downloadStartTimestamp = Stopwatch.GetTimestamp();
+				try
+				{
+					selfUpdate.UpdateVersion = null;
 
-				DirectoryReference updateDir = selfUpdate.UpdateDir;
-				DirectoryReference.CreateDirectory(updateDir);
+					DirectoryReference updateDir = selfUpdate.UpdateDir;
+					DirectoryReference.CreateDirectory(updateDir);
 
-				FileUtils.ForceDeleteDirectoryContents(updateDir);
+					FileUtils.ForceDeleteDirectoryContents(updateDir);
 
-				await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
+					await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
 
-				selfUpdate.UpdateVersion = updateVersion;
-				_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, updateDir);
+					selfUpdate.UpdateVersion = updateVersion;
+					_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, updateDir);
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, true, fromVersion, deployment.Version, GetElapsedMilliseconds(downloadStartTimestamp), ToolboxTelemetryErrorKind.None);
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, false, fromVersion, deployment.Version, GetElapsedMilliseconds(downloadStartTimestamp), ClassifySelfUpdateError(ex));
+					_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+					throw;
+				}
 			}
 
 			if (selfUpdate.IsUpdatePending())
 			{
 				_logger.LogInformation("Triggering update to {UpdateVersion}", selfUpdate.UpdateVersion);
+				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Relaunch, true, fromVersion, deployment.Version, durationMs: 0, ToolboxTelemetryErrorKind.None);
+				await _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 				OnUpdateReady?.Invoke();
 			}
+		}
+
+		void RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage stage, bool success, string? fromVersion, string? toVersion, long durationMs, ToolboxTelemetryErrorKind errorKind)
+		{
+			RecordSelfUpdateStage(_telemetry, _telemetryEventBuilder, _logger, stage, success, fromVersion, toVersion, durationMs, errorKind);
+		}
+
+		internal static void RecordSelfUpdateStage(IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, ILogger logger, ToolboxTelemetrySelfUpdateStage stage, bool success, string? fromVersion, string? toVersion, long durationMs, ToolboxTelemetryErrorKind errorKind)
+		{
+			try
+			{
+				Dictionary<string, object?> properties = new Dictionary<string, object?>
+				{
+					["stage"] = stage,
+					["success"] = success,
+					["fromVersion"] = fromVersion,
+					["toVersion"] = toVersion,
+					["durationMs"] = durationMs,
+					["errorKind"] = errorKind,
+				};
+
+				telemetry.Record(telemetryEventBuilder.Create(ToolboxTelemetryEventNames.SelfUpdateStageCompleted, properties));
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Failed to record self-update telemetry stage");
+			}
+		}
+
+		static long GetElapsedMilliseconds(long startTimestamp)
+		{
+			return Math.Max(0, (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+		}
+
+		internal static ToolboxTelemetryErrorKind ClassifySelfUpdateError(Exception ex)
+		{
+			if (ex is TimeoutException)
+			{
+				return ToolboxTelemetryErrorKind.Timeout;
+			}
+			if (ex is HttpRequestException)
+			{
+				return ToolboxTelemetryErrorKind.Network;
+			}
+			if (ex is UnauthorizedAccessException)
+			{
+				return ToolboxTelemetryErrorKind.Auth;
+			}
+
+			return ToolboxTelemetryErrorKind.Unknown;
 		}
 	}
 }

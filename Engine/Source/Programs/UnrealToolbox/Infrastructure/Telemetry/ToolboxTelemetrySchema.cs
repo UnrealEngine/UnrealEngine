@@ -93,7 +93,6 @@ namespace UnrealToolbox
 	{
 		Check,
 		Download,
-		Apply,
 		Relaunch,
 	}
 
