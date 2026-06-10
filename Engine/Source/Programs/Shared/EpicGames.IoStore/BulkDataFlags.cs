@@ -4,6 +4,10 @@ using System;
 
 namespace EpicGames.IoStore
 {
+	/// <summary>
+	/// A C# representation of the bulkdata flags enum EBulkDataFlags which is declared in
+	/// Engine\Source\Runtime\CoreUObject\Public\Serialization\BulkData.h
+	/// </summary>
 	[Flags]
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "Interop: Match the original cpp enum")]
 	public enum BulkDataFlags : uint
