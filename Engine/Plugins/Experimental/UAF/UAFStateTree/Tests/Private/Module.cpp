@@ -11,14 +11,20 @@ class FUAFStateTreeTestsModule : public IModuleInterface
 };
 IMPLEMENT_MODULE(FUAFStateTreeTestsModule, UAFStateTreeTests)
 
+// When not combined, each module has its own entry point
+#ifndef UAF_COMBINED_TARGET
 namespace
 {
 	void SetupUAFStateTreeTests()
 	{
 		InitAll(/*bAllowLogging=*/false, /*bMultithreaded=*/false);
+
+		FModuleManager::Get().LoadModule("UAFStateTreeTests");
 	}
 	void TeardownUAFStateTreeTests()
 	{
+		FModuleManager::Get().UnloadModule("UAFStateTreeTests");
+
 		CleanupAll();
 	}
 	struct FUAFStateTreeTestsGlobalSetup
@@ -30,3 +36,4 @@ namespace
 		}
 	} GUAFStateTreeTestsGlobalSetup;
 }
+#endif
