@@ -152,7 +152,7 @@ static TAutoConsoleVariable<bool> CVarGPUSceneUseReservedResources(
 	TEXT("r.GPUScene.UseReservedResources"),
 	true,
 	TEXT("Turning this on makes all GPU-Scene buffers default to using reserved resource allocations."),
-	ECVF_ReadOnly);
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarGPUSceneViewDistanceScaleWorkaround(
 	TEXT("r.GPUScene.ViewDistanceScaleWorkaround"),
@@ -795,23 +795,33 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		TrackedViewDistanceScle = -1.0f;
 	}
 
-	if (!bAllowReservedResources)
-	{
-		constexpr uint32 MinPrimitiveCount = InitialBufferSize;
-		constexpr uint32 MinInstanceCount = 4096;
-		const uint32 PrimHighWater = FMath::Max(uint32(PrevDynamicPrimitivesMaxSize), uint32(DynamicPrimitivesOffset));
-		const uint32 InstHighWater = FMath::Max(uint32(PrevDynamicPrimitiveInstanceMaxSize), uint32(InstanceSceneDataAllocator.GetMaxSize()));
-		bAllowReservedResources = PrimHighWater > MinPrimitiveCount || InstHighWater > MinInstanceCount;
+	bool bPrevAllowReservedResources = bAllowReservedResources;
+	bool bReservedResourceSupported = CVarGPUSceneUseReservedResources.GetValueOnRenderThread() && GRHIGlobals.ReservedResources.Supported;
 
-		if (bAllowReservedResources)
+	if (bReservedResourceSupported)
+	{
+		if (!bAllowReservedResources)
 		{
-			// If we reallocate the buffer as a reserved resource, we need to re-upload the data
-			bUpdateAllPrimitives = true;
+			constexpr uint32 MinPrimitiveCount = InitialBufferSize;
+			constexpr uint32 MinInstanceCount = 4096;
+			const uint32 PrimHighWater = FMath::Max(uint32(PrevDynamicPrimitivesMaxSize), uint32(DynamicPrimitivesOffset));
+			const uint32 InstHighWater = FMath::Max(uint32(PrevDynamicPrimitiveInstanceMaxSize), uint32(InstanceSceneDataAllocator.GetMaxSize()));
+			bAllowReservedResources = PrimHighWater > MinPrimitiveCount || InstHighWater > MinInstanceCount;
 		}
+	}
+	else
+	{
+		bAllowReservedResources = false;
+	}
+
+	if (bAllowReservedResources != bPrevAllowReservedResources)
+	{
+		// If we reallocate the buffer as a reserved resource, we need to re-upload the data
+		bUpdateAllPrimitives = true;
 	}
 
 	bool bPrevUseTiledInstanceDataLayout = bUseTiledInstanceDataLayout;
-	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0 && GRHIGlobals.ReservedResources.Supported && bAllowReservedResources;
+	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0 && bAllowReservedResources;
 	int32 NewTileSizeLog2 = FMath::Max(0, CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread());
 	// if it toggled tiled<->SOA OR the tile size changed, reupload everything 
 	if (bPrevUseTiledInstanceDataLayout != bUseTiledInstanceDataLayout)
@@ -939,14 +949,20 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 
 	FRegisteredBuffers BufferState;
 
-	const bool bUseReservedResources =
-		bAllowReservedResources // Heuristic to skip initially using reserved resources for very small scenes (preview / thumbnail rendering, etc.)
-		&& CVarGPUSceneUseReservedResources.GetValueOnRenderThread()
-		&& GRHIGlobals.ReservedResources.Supported;
+	const bool bUseReservedResources = bAllowReservedResources;
 
 	auto AllocOrResizeBufferIfNeeded = [bUseReservedResources](FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPooledBuffer>& Buffer, uint32 NumBytes, const TCHAR* DebugName)
 	{
-		if (bUseReservedResources && (!Buffer.IsValid() || !EnumHasAllFlags(Buffer->Desc.Usage, EBufferUsageFlags::ReservedResource)))
+		if (Buffer.IsValid())
+		{
+			bool bBufferIsReservedResource = EnumHasAnyFlags(Buffer->Desc.Usage, EBufferUsageFlags::ReservedResource);
+			if (bUseReservedResources != bBufferIsReservedResource)
+			{
+				Buffer.SafeRelease();
+			}
+		}
+
+		if (bUseReservedResources && !Buffer.IsValid())
 		{
 			constexpr uint64 ReservedAllocationSize = uint64(2048) << 20;
 			const uint32 BytesPerElement = 16;
