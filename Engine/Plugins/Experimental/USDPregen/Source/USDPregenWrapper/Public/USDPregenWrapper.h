@@ -177,12 +177,9 @@ struct FPregenStorageOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
 	FString ManifestDir;
 
-	/// ${PLACEHOLDER} template used to build the package sub-path for
-	/// generated UAssets. Recognized substitutions are documented on
+	/// ${...} template used to build the package sub-path for generated
+	/// UAssets. Syntax and recognized placeholders are documented on
 	/// IStoragePlugin::ResolvePackageSubPathTemplate.
-	///
-	/// Example: TEXT("assets/${DEFINITION_NAME}/${PERMUTATION_ID}")
-	/// produces "assets/tree_02/2559017893".
 	///
 	/// Empty => plugin default
 	/// (IStoragePlugin::DefaultPackageSubPathTemplate).

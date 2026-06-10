@@ -154,6 +154,14 @@ RandomUInt64();
 std::uint32_t
 HashStringArrayToUInt32(const std::vector<std::string>& values);
 
+/// Encodes a uint64 as base36 ([0-9a-z], lowercase only) without padding.
+/// Produces at most 13 characters (36^13 > 2^64).
+///
+/// Lowercase-only so the encoded value is stable across case-insensitive
+/// filesystems (NTFS, APFS-by-default): a base62 encoding could produce
+/// pairs like "aB" and "Ab" that collide on Windows but not on Linux.
+std::string
+EncodeUint64Base36(std::uint64_t value);
 
 /// Round-trips an arbitrary VtDictionary through an anonymous USDA-format
 /// SdfLayer's customLayerData field.

@@ -659,13 +659,16 @@ DiscoveryPlugin::CreateRootDefinition(const pxr::UsdPrim& prim) const
 	{
 		internal::PersistentHasher hasher;
 
-		const std::string baseName = haveRealPath
+		const std::string baseName = pxr::TfStringGetBeforeSuffix(haveRealPath
 			? pxr::TfGetBaseName(identifier.GetResolvedPath())
-			: identifier.GetAuthoredPath();
+			: identifier.GetAuthoredPath());
 
 		if (haveRealPath)
 		{
-			hasher.AddFilePath(pxr::TfGetPathName(identifier.GetResolvedPath()));
+			// Hash the full identifier as we have removed the extension
+			// from the name, so we need it to be part of the hash or else
+			// ball.usda and ball.usdc will collide
+			hasher.AddFilePath(identifier.GetResolvedPath());
 		}
 
 		// If the root prim is not the pseudo root, add a hash of the
@@ -682,7 +685,12 @@ DiscoveryPlugin::CreateRootDefinition(const pxr::UsdPrim& prim) const
 			metadata[DiscoveryPluginTokens::definitionPrefix] = prefix;
 		}
 
-		name =  prefix + baseName + TfStringPrintf("_%" PRIu64, hasher.GetHash64());
+		// Base36-encode the hash so it fits in at most 13 chars (vs 20 for
+		// decimal): asset paths are already close to Windows' 260-char limit.
+		// Lowercase-only encoding so the resulting path is stable on
+		// case-insensitive filesystems like NTFS.
+		name = prefix + baseName + "_"
+			+ internal::util::EncodeUint64Base36(hasher.GetHash64());
 	}
 
 	const std::string version = _GetVersionFallback(prim.GetStage(), GetOptions());
