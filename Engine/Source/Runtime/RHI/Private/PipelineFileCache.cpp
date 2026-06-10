@@ -97,13 +97,14 @@ enum class EPipelineCacheFileFormatVersions : uint32
 	AddRTPSOShaderBindingLayout = 29,
 	VariableRateShading = 30,
 	PSOPrecacheResult = 31,
+	ChangedMaxVertexElementCount = 32,
 };
 
 const uint64 FPipelineCacheFileFormatMagic = 0x5049504543414348; // PIPECACH
 const uint64 FPipelineCacheTOCFileFormatMagic = 0x544F435354415232; // TOCSTAR2
 const uint64 FPipelineCacheEOFFileFormatMagic = 0x454F462D4D41524B; // EOF-MARK
-const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::PSOPrecacheResult;
-const int32  FPipelineCacheGraphicsDescPartsNum = 67; // parser will expect this number of parts in a description string
+const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::ChangedMaxVertexElementCount;
+const int32  FPipelineCacheGraphicsDescPartsNum = 66; // parser will expect this number of parts in a description string
 
 /**
   * PipelineFileCache API access

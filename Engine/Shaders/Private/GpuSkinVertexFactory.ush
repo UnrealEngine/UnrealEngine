@@ -96,8 +96,7 @@ struct FVertexFactoryInput
 	/** Per vertex color */
 	float4 Color : ATTRIBUTE13;
 
-	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE16
-	VF_GPUSCENE_DECLARE_INPUT_BLOCK(16)
+	VF_GPUSCENE_DECLARE_INPUT_BLOCK(11)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 };
