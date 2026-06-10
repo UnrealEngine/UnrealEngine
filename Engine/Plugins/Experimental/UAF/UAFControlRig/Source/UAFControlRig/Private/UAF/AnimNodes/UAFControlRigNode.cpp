@@ -506,9 +506,9 @@ namespace UE::UAF
 
 	FName FUAFControlRigDesc::GetAssetPropertyName() const
 	{
-		// Control rig objects aren't selectable by the regular selection menu, so we need to not hide them from details
-		// Has Asset interface mainly just makes the name of the control rig show in the main asset selector (could revisit this and just not implement has asset) 
-		return FName();
+		// this is meant to hide this property (the asset is shown separately in the UI),
+		// but doesn't work because this node has its own details customization, so this property is shown anyway.
+		return GET_MEMBER_NAME_CHECKED(FUAFControlRigDesc, ControlRigReference);
 	}
 
 #if WITH_EDITOR
