@@ -96,6 +96,117 @@ static TMap<FName, TArray<int32>> BuildPackageToChunkMap(const TMap<FString, TAr
 	return Result;
 }
 
+static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const TMap<FName, TArray<int32>>& PackageChunks)
+{
+	if (!FPaths::FileExists(CsvPath))
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Display, "No AllChunksInfo.csv found at %ls; skipping", *CsvPath);
+		return 0;
+	}
+
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *CsvPath))
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to read AllChunksInfo.csv: %ls", *CsvPath);
+		return 1;
+	}
+	if (Lines.Num() <= 1)
+	{
+		return 0; // header only or empty
+	}
+
+	// A cooked object emits one row per chunk it belongs to, and those rows are contiguous in the
+	// object-path-sorted CSV. Track, per object, how many of the package's new chunks we've placed
+	// so multi-chunk packages map their rows to distinct chunk ids. Identity = package + class + size,
+	// the columns that stay constant across an object's per-chunk rows.
+	TMap<FString, int32> ObjectRowCursor;
+	int32 RewrittenRows = 0;
+	int32 SurplusRows = 0;
+
+	// Line 0 is the header; leave it untouched.
+	for (int32 LineIndex = 1; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		FString& Line = Lines[LineIndex];
+		if (Line.IsEmpty())
+		{
+			continue;
+		}
+
+		TArray<FString> Cols;
+		Line.ParseIntoArray(Cols, TEXT(","), false);
+		if (Cols.Num() < 6)
+		{
+			continue; // not a well-formed data row; leave untouched
+		}
+
+		const FName PackageName(*Cols[1]);
+		const TArray<int32>* NewChunks = PackageChunks.Find(PackageName);
+		if (!NewChunks || NewChunks->Num() == 0)
+		{
+			continue; // package not reassigned; leave row untouched
+		}
+
+		const FString ObjectKey = Cols[1] + TEXT("|") + Cols[2] + TEXT("|") + Cols[4];
+		int32& Cursor = ObjectRowCursor.FindOrAdd(ObjectKey);
+		if (Cursor >= NewChunks->Num())
+		{
+			// Package now occupies fewer chunks than it has rows here. In-place mode neither adds
+			// nor removes rows, so this surplus row is left as-is.
+			++SurplusRows;
+			continue;
+		}
+
+		const int32 NewChunkId = (*NewChunks)[Cursor];
+
+		FString OtherChunks;
+		if (NewChunks->Num() == 1)
+		{
+			OtherChunks = TEXT("None");
+		}
+		else
+		{
+			for (int32 ChunkId : *NewChunks)
+			{
+				if (ChunkId != NewChunkId)
+				{
+					if (!OtherChunks.IsEmpty())
+					{
+						OtherChunks += TEXT(" ");
+					}
+					OtherChunks += FString::FromInt(ChunkId);
+				}
+			}
+		}
+
+		Line = FString::Printf(TEXT("%d,%s,%s,%s,%s,%s"),
+			NewChunkId, *Cols[1], *Cols[2], *Cols[3], *Cols[4], *OtherChunks);
+
+		++Cursor;
+		++RewrittenRows;
+	}
+
+	// Rejoin with LF to match the original cook-time writer (which terminates every line with '\n').
+	FString Output = FString::Join(Lines, TEXT("\n"));
+	Output += TEXT("\n");
+	if (!FFileHelper::SaveStringToFile(Output, *CsvPath))
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to write AllChunksInfo.csv: %ls", *CsvPath);
+		return 1;
+	}
+
+	if (SurplusRows > 0)
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Display,
+			"Updated AllChunksInfo.csv: rewrote %d row(s); left %d surplus row(s) unchanged (package now in fewer chunks): %ls",
+			RewrittenRows, SurplusRows, *CsvPath);
+	}
+	else
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Display, "Updated AllChunksInfo.csv: rewrote %d row(s): %ls", RewrittenRows, *CsvPath);
+	}
+	return 0;
+}
+
 static int32 UpdateAssetRegistry(
 	const FString& InputPath,
 	const FString& OutputPath,
@@ -331,6 +442,13 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		DevSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
 
 		if (int32 Ret = UpdateAssetRegistry(DevAssetRegistryFile, OutputFile, true, DevSaveOptions, PackageChunks))
+		{
+			return Ret;
+		}
+
+		// Look for the AllChunkInfo and also update that if it exists.
+		const FString AllChunksInfoFile = FPaths::Combine(FPaths::GetPath(DevAssetRegistryFile), TEXT("AllChunksInfo.csv"));
+		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, PackageChunks))
 		{
 			return Ret;
 		}
