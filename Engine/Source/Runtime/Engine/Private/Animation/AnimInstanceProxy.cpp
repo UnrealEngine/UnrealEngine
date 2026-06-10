@@ -46,6 +46,7 @@
 #undef DO_ANIMSTAT_PROCESSING
 
 LLM_DEFINE_TAG(Animation_Graph);
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 #define LOCTEXT_NAMESPACE "AnimInstance"
 
@@ -1352,6 +1353,7 @@ void FAnimInstanceProxy::UpdateAnimation_WithRoot(const FAnimationUpdateContext&
 
 			{
 				SCOPE_CYCLE_COUNTER(STAT_BlueprintUpdateAnimation);
+				CSV_SCOPED_TIMING_STAT(Animation, BlueprintUpdate);
 				CastChecked<UAnimInstance>(GetAnimInstanceObject())->BlueprintThreadSafeUpdateAnimation(CurrentDeltaSeconds);
 			}
 
