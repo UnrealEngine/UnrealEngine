@@ -10709,6 +10709,27 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 	return EAsyncPackageState::Complete;
 }
 
+#if UE_WITH_IMMUTABLE_CDO
+// Construct the immutable CDO for every UClass loaded with the package. This must run after ClearConstructedObjects()
+// so the source CDOs no longer have any async loading flags set (otherwise StaticDuplicateObjectEx would warn and the
+// async flags would leak into the immutable copy). PostLoad and any Blueprint LoadConfig have already run by this point.
+FORCENOINLINE static void CreateImmutableDefaultObjectsForLoadedClasses(TConstArrayView<FExportObject> Exports)
+{
+	for (const FExportObject& Export : Exports)
+	{
+		if (Export.bFiltered || Export.bExportLoadFailed)
+		{
+			continue;
+		}
+
+		if (UClass* LoadedClass = Cast<UClass>(Export.Object))
+		{
+			LoadedClass->GetImmutableDefaultObject();
+		}
+	}
+}
+#endif
+
 EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool& bDidSomething, TConstArrayView<int32> FlushRequestIDs)
 {
 	EAsyncPackageState::Type Result = EAsyncPackageState::Complete;
@@ -10874,6 +10895,15 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 				}
 
 				Package->ClearConstructedObjects();
+
+#if UE_WITH_IMMUTABLE_CDO
+				// Now that ClearConstructedObjects() has cleared the async loading flags, it's safe to construct the
+				// immutable CDOs for any classes loaded with this package (e.g. UBlueprintGeneratedClass).
+				if (!Package->HasLoadFailed())
+				{
+					CreateImmutableDefaultObjectsForLoadedClasses(Package->Data.Exports);
+				}
+#endif
 
 				Package->DetachLinker();
 
