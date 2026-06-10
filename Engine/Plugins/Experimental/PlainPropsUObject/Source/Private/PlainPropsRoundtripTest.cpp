@@ -1106,10 +1106,6 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 		return true;
 	}
 
-	const FLinkerLoad* Linker = Object->GetLinker();
-	check(Linker != nullptr);
-	FArchive* Archive = Linker->GetLoader_Unsafe();
-
 	FMountedBatch* Batch = EnsureBegin(Object);
 	checkf(Batch || !bAllAssets,
 		TEXT("Missing package '%s' when roundtripping all assets"), *Object->GetPackage()->GetFName().ToString());
@@ -1118,7 +1114,9 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
-	return Batch->Hooks->OnSerializeObject(*Archive, Object);
+	FLinkerLoad* Linker = Object->GetLinker();
+	check(Linker != nullptr);
+	return Batch->Hooks->OnSerializeObject(*Linker, Object);
 }
 
 // see SerializeProperties in PlainPropsUObjectHooks
@@ -1137,8 +1135,6 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 	{
 		return false;
 	}
-
-	Archive = Linker->GetLoader_Unsafe();
 
 	FMountedBatch* Batch = EnsureBegin(Object);
 	checkf(Batch || !bAllAssets,
