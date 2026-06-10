@@ -18,7 +18,7 @@
 //    currently-resolved type), and true otherwise.
 //  - FUAFEnumCompareCondition::PostEditNodeChangeChainProperty syncs
 //    CompareValue.EnumClass from Value.EnumClass on Value edits only.
-TEST_CLASS(FBindableValuePickerFilterTests, "UAF.Editor.BindableValuePickerFilter")
+TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValuePickerFilter")
 {
 	// -------------------------------------------------------------------------
 	// ShouldApplyPickerTypeFilter predicate
