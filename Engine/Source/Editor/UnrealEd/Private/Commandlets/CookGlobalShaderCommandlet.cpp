@@ -31,9 +31,21 @@ bool UCookGlobalShadersDeviceHelperStaged::CopyFilesToDevice(class ITargetDevice
 	{
 		FString LocalFile = FileToCopy.Key;
 		FString RemoteFile = FPaths::Combine(StagedBuildPath, FileToCopy.Value);
-		bSuccess &= PlatformFile.CopyFile(*RemoteFile, *LocalFile);
 
-		UE_LOGF(LogCookGlobalShaders, Warning, "%ls -> %ls", *LocalFile, *RemoteFile);
+		// CopyFile does not create the destination directory tree.
+		PlatformFile.CreateDirectoryTree(*FPaths::GetPath(RemoteFile));
+
+		const bool bThisCopy = PlatformFile.CopyFile(*RemoteFile, *LocalFile);
+		bSuccess &= bThisCopy;
+
+		if (bThisCopy)
+		{
+			UE_LOGF(LogCookGlobalShaders, Display, "Staged global shaders: %ls -> %ls", *LocalFile, *RemoteFile);
+		}
+		else
+		{
+			UE_LOGF(LogCookGlobalShaders, Error, "Failed to stage global shaders: %ls -> %ls", *LocalFile, *RemoteFile);
+		}
 	}
 	return bSuccess;
 }
@@ -241,7 +253,8 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 	}
 
 	bDeployToDevice = Switches.Contains(TEXT("deploy")) || ParamVals.Contains(TEXT("deploy"));
-	bCopyToStaged = Switches.Contains(TEXT("stage"));
+	// Accept both -stage and -stage=<path>.
+	bCopyToStaged = Switches.Contains(TEXT("stage")) || ParamVals.Contains(TEXT("stage"));
 	bExecuteReload = Switches.Contains(TEXT("reload"));
 
 	if (ParamVals.Contains(TEXT("deploy")))
