@@ -947,7 +947,9 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(issuePatchResult.Value.IssueId);
 			string issueId = issuePatchResult.Value.IssueId;
 
-			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = [new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646858f7", TestId = "69fbac734a1dae70617858f7" }] };
+			IssuePhaseOccurenceEntry[] extraPhases = [new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646858f7", TestId = "69fbac734a1dae70617858f7" }, new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646958f7", TestId = "69fbac734a1dae70617858f7" }];
+
+			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = extraPhases };
 			issuePatchResult = await TestDataController.LinkTestIssuePhaseAsync(issuePatchRequest, issueId);
 			Assert.IsNotNull(issuePatchResult);
 			Assert.IsNotNull(issuePatchResult.Value);
@@ -962,8 +964,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual("A Summary", issue.Summary);
 			Assert.AreEqual("Some notes", issue.Notes);
 			Assert.AreEqual("UE-12345", issue.ExternalIssueKey);
+			Assert.AreEqual(3, issue.Phases.Count);
 			Assert.IsTrue(issue.Phases.Any(p => p.PhaseId == phaseId && p.TestId == testId));
-			Assert.AreEqual(2, issue.Phases.Count);
 			Assert.AreEqual(1, issue.ErrorFingerprints.Length);
 			Assert.AreEqual(errorFingerprint, issue.ErrorFingerprints[0]);
 
@@ -994,9 +996,9 @@ namespace HordeServer.Tests.Jobs.TestData
 			issue = issueResult.Value[0];
 			Assert.AreEqual(1, issue.ErrorFingerprints.Length);
 			Assert.IsTrue(issue.ErrorFingerprints.Any(e => e == errorFingerprint));
-			Assert.AreEqual(2, issue.Phases.Count);
+			Assert.AreEqual(3, issue.Phases.Count);
 
-			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = [new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646858f7", TestId = "69fbac734a1dae70617858f7" }] };
+			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = extraPhases };
 			issuePatchResult = await TestDataController.UnlinkTestIssuePhaseAsync(issueId, issuePatchRequest);
 			Assert.IsNotNull(issuePatchResult);
 			Assert.IsNotNull(issuePatchResult.Value);
