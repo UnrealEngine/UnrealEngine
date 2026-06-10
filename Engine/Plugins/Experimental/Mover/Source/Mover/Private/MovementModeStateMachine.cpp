@@ -871,10 +871,6 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 			Modes[PreviousModeName]->Deactivate(MoverEventContext, NextModeName, SimContext);
 		}
 
-		// signal movement mode change event
-		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
-		
-
 		if (Simulation)
 		{
 			FRollbackBlackboardSimWrapper RollbackBlackboard = Simulation->GetRollbackBlackboardSimWrapper();
@@ -899,7 +895,11 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 
 		Modes[CurrentModeName]->Activate(MoverEventContext, PreviousModeName, SimContext, WorkingSimTickParams.StartState, InProgressSyncState, InProgressAuxState);
 
-		MoverComp->OnMovementModeChanged.Broadcast(PreviousModeName, NextModeName);
+		// Surface an event that our movement mode has changed
+		if (Simulation)
+		{
+			Simulation->AddEvent(MakeShared<FMovementModeChangedEventData>(CurrentBaseTimeStep, PreviousModeName, NextModeName));
+		}
 	}
 }
 
