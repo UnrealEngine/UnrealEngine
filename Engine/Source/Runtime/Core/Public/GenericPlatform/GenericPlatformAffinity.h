@@ -85,6 +85,11 @@ public:
 		return 0xFFFFFFFFFFFFFFFF;
 	}
 
+	static const uint64 GetInputThreadAffinityMask()
+	{
+		return 0xFFFFFFFFFFFFFFFF;
+	}
+
 	static const uint64 GetNoAffinityMask()
 	{
 		return 0xFFFFFFFFFFFFFFFF;
