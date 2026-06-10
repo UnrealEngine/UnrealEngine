@@ -104,6 +104,7 @@
 #include "LevelUtils.h"
 #include "LevelEditorViewport.h"
 #include "Layers/LayersSubsystem.h"
+#include "Subsystems/MapCheckSubsystem.h"
 #include "ScopedTransaction.h"
 #include "SurfaceIterators.h"
 #include "LightMap.h"
@@ -1916,11 +1917,11 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 	{
 		UWorld* RemainingWorld = *It;
 		const bool bIsNewWorld = (NewWorld && RemainingWorld == NewWorld);
-		const bool bIsPersistantWorldType = (
+		const bool bIsPersistentWorldType = (
 			RemainingWorld->WorldType == EWorldType::Inactive) ||
 			(RemainingWorld->WorldType == EWorldType::EditorPreview) ||
 			(RemainingWorld->WorldType == EWorldType::GamePreview);
-		if(!bIsNewWorld && !bIsPersistantWorldType && !WorldHasValidContext(RemainingWorld))
+		if(!bIsNewWorld && !bIsPersistentWorldType && !WorldHasValidContext(RemainingWorld))
 		{
 			FReferenceChainSearch::FindAndPrintStaleReferencesToObject(RemainingWorld, EPrintStaleReferencesOptions::Error);
 			NumFailedToCleanup++;
@@ -4005,6 +4006,16 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 
 	Game_Map_Check(InWorld, Str, Ar, bCheckDeprecatedOnly);
 
+	UMapCheckSubsystem* MapCheckSubsystem = nullptr;
+	if (!bCheckDeprecatedOnly)
+	{
+		MapCheckSubsystem = GEditor->GetEditorSubsystem<UMapCheckSubsystem>();
+		if (MapCheckSubsystem)
+		{
+			MapCheckSubsystem->OnMapCheck.Broadcast(InWorld);
+		}
+	}
+
 	CheckTextureStreamingBuildValidity(InWorld);
 	if (InWorld->NumTextureStreamingUnbuiltComponents > 0 || InWorld->NumTextureStreamingDirtyResources > 0)
 	{
@@ -4117,6 +4128,11 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 		}
 
 		Game_Map_Check_Actor(Str, Ar, bCheckDeprecatedOnly, Actor);
+
+		if (MapCheckSubsystem)
+		{
+			MapCheckSubsystem->OnMapCheckActor.Broadcast(Actor);
+		}
 	}
 
 	// Add a summary of the Map Check
