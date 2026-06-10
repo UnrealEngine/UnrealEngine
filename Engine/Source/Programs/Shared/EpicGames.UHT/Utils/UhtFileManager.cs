@@ -104,9 +104,9 @@ namespace EpicGames.UHT.Utils
 				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
 				byteSpan = byteSpan[skipBytes..];
 
-				int charCount = encoding.GetCharCount(byteBuffer.Buffer.Memory.Span);
+				int charCount = encoding.GetCharCount(byteSpan);
 				output = UhtPoolBuffers.Rent<char>(charCount);
-				encoding.GetChars(byteBuffer.Buffer.Memory.Span, output.Memory.Span);
+				encoding.GetChars(byteSpan, output.Memory.Span);
 				return true;
 			}
 			catch (IOException)
@@ -115,6 +115,8 @@ namespace EpicGames.UHT.Utils
 				return false;
 			}
 		}
+
+		private static readonly UTF8Encoding s_utf8NoBomStrict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
 		/// <inheritdoc/>
 		public bool WriteOutput(string filePath, ReadOnlySpan<char> contents)
@@ -126,8 +128,14 @@ namespace EpicGames.UHT.Utils
 				{
 					Directory.CreateDirectory(fileDirectory);
 				}
-				using StreamWriter writer = new(filePath, false, new UTF8Encoding(false, true), 16 * 1024);
-				writer.Write(contents);
+
+				int byteCount = s_utf8NoBomStrict.GetByteCount(contents);
+				using UhtRentedPoolBuffer<byte> byteBuffer = new(byteCount);
+				Span<byte> byteSpan = byteBuffer.Buffer.Memory.Span[..byteCount];
+				s_utf8NoBomStrict.GetBytes(contents, byteSpan);
+
+				using FileStream fs = new(filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
+				fs.Write(byteSpan);
 				return true;
 			}
 			catch (Exception)
