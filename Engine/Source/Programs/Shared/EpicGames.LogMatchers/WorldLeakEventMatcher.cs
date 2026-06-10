@@ -14,41 +14,59 @@ namespace EpicGames.LogMatchers
 	/// Matcher for World Leak Errors
 	/// 
 	/// </summary>
-	public class WorldLeakEventMatcher : ILogEventMatcher
+	public partial class WorldLeakEventMatcher : ILogEventMatcher
 	{
 		/// <summary>
 		/// Regex pattern that matches Report Start
 		/// </summary>
-		public static readonly Regex ReportStartPattern = new(@"^====Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportStartPattern = ReportStartRegex();
+
+		[GeneratedRegex(@"^====Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture)]
+		private static partial Regex ReportStartRegex();
 
 		/// <summary>
 		/// Regex pattern that matches Report End
 		/// </summary>
-		public static readonly Regex ReportEndPattern = new(@"^====End Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportEndPattern = ReportEndRegex();
+
+		[GeneratedRegex(@"^====End Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture)]
+		private static partial Regex ReportEndRegex();
 
 		/// <summary>
 		/// Regex pattern that matches callstacks reported during leak reports
 		/// </summary>
-		public static readonly Regex ReportCallstackPattern = new(
+		public static readonly Regex ReportCallstackPattern = ReportCallstackRegex();
+
+		[GeneratedRegex(
 			@"^[\s]*\^\s" +
 			@"(?<Symbol>.+?)\s" +
 			@"\[(?<SourceFile>(\/|\w:).+?)" +
-			@"(:(?<Line>\d+?))?\]", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+			@"(:(?<Line>\d+?))?\]", RegexOptions.Multiline | RegexOptions.ExplicitCapture)]
+		private static partial Regex ReportCallstackRegex();
 
 		/// <summary>
 		/// Regex pattern that matches the underlining of the reference preventing the object from being GC'd
 		/// </summary>
-		public static readonly Regex ReportLingeringReferenceUnderlinePattern = new(@"^\s*\^+\s*$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportLingeringReferenceUnderlinePattern = ReportLingeringReferenceUnderlineRegex();
+
+		[GeneratedRegex(@"^\s*\^+\s*$", RegexOptions.Multiline | RegexOptions.ExplicitCapture)]
+		private static partial Regex ReportLingeringReferenceUnderlineRegex();
 
 		/// <summary>
 		/// Regex pattern that matches leaking reference chain text
 		/// </summary>
-		public static readonly Regex ReportLingeringReference = new(@"^\s*\->\s*(?<ObjectText>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportLingeringReference = ReportLingeringReferenceRegex();
+
+		[GeneratedRegex(@"^\s*\->\s*(?<ObjectText>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture)]
+		private static partial Regex ReportLingeringReferenceRegex();
 
 		/// <summary>
 		/// Regex pattern that matches reference chain text
 		/// </summary>
-		public static readonly Regex ReportBodyPattern = new(@"^\s*(?<ObjectFlags>((\([\w\s]+\)\s))+)?\s*(?<ObjectText>(.+)\s/(.)+/(.)+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportBodyPattern = ReportBodyRegex();
+
+		[GeneratedRegex(@"^\s*(?<ObjectFlags>((\([\w\s]+\)\s))+)?\s*(?<ObjectText>(.+)\s/(.)+/(.)+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture)]
+		private static partial Regex ReportBodyRegex();
 
 		/// <inheritdoc/> 
 		public LogEventMatch? Match(ILogCursor cursor)

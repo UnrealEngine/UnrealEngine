@@ -10,36 +10,62 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for linker errors
 	/// </summary>
-	class LinkEventMatcher : ILogEventMatcher
+	partial class LinkEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_undefinedReferencePattern = new(
-			@": undefined reference to |undefined symbol|^\s*(ld|ld.lld|lld-link|(.*clang)):|^[^:]*[^a-zA-Z][a-z]?ld: |^\s*>>>");
+		[GeneratedRegex(
+			@": undefined reference to |undefined symbol|^\s*(ld|ld.lld|lld-link|(.*clang)):|^[^:]*[^a-zA-Z][a-z]?ld: |^\s*>>>")]
+		private static partial Regex UndefinedReferenceRegex();
 
-		static readonly Regex s_undefinedSymbolsForArchPattern = new(
-			@"^(\s*)Undefined symbols for architecture");
+		[GeneratedRegex(
+			@"^(\s*)Undefined symbols for architecture")]
+		private static partial Regex UndefinedSymbolsForArchRegex();
 
-		static readonly Regex s_ldClangPattern = new(
-			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):");
+		[GeneratedRegex(
+			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):")]
+		private static partial Regex LdClangRegex();
 
-		static readonly Regex s_ldClangErrorPattern = new(
-			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):\s+error:\s+(?<error>.+)$");
+		[GeneratedRegex(
+			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):\s+error:\s+(?<error>.+)$")]
+		private static partial Regex LdClangErrorRegex();
 
-		static readonly Regex s_ldMultiplyDefinedPattern = new(
-			@"(?<severity>error): L\d+: symbol `(?<symbol>[^`]+)' multiply defined$");
+		[GeneratedRegex(
+			@"(?<severity>error): L\d+: symbol `(?<symbol>[^`]+)' multiply defined$")]
+		private static partial Regex LdMultiplyDefinedRegex();
 
-		static readonly Regex s_ldMultiplyDefinedInfoPattern = new(
-			@"error:  \.\.\.");
+		[GeneratedRegex(
+			@"error:  \.\.\.")]
+		private static partial Regex LdMultiplyDefinedInfoRegex();
 
-		static readonly Regex s_microsoftErrorPattern = new(
-			@"error (?<code>LNK\d+):");
+		[GeneratedRegex(
+			@"error (?<code>LNK\d+):")]
+		private static partial Regex MicrosoftErrorRegex();
 
-		static readonly Regex s_ignoredLinkWarningPattern = new(
-			@"^\s*ld: warning: Linker asked to preserve internal global:");
+		[GeneratedRegex(
+			@"^\s*ld: warning: Linker asked to preserve internal global:")]
+		private static partial Regex IgnoredLinkWarningRegex();
+
+		[GeneratedRegex("^  \"(?<symbol>.+)\"")]
+		private static partial Regex MacSymbolRegex();
+
+		[GeneratedRegex(": undefined reference to [`'](?<symbol>[^`']+)")]
+		private static partial Regex AndroidUndefinedReferenceRegex();
+
+		[GeneratedRegex("error: undefined symbol:\\s*(?<symbol>.+)")]
+		private static partial Regex LldUndefinedSymbolRegex();
+
+		[GeneratedRegex(": reference to undefined symbol [`'](?<symbol>[^`']+)")]
+		private static partial Regex LinkUndefinedSymbolRegex();
+
+		[GeneratedRegex(@": (?<symbol>[^\s]+) already defined in")]
+		private static partial Regex LinkAlreadyDefinedRegex();
+
+		[GeneratedRegex(" symbol \"(?<symbol>[^\"]*)\"")]
+		private static partial Regex MicrosoftSymbolRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_ignoredLinkWarningPattern))
+			if (cursor.IsMatch(IgnoredLinkWarningRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.Linker);
@@ -48,7 +74,7 @@ namespace EpicGames.LogMatchers
 			int lineCount = 0;
 			bool isError = false;
 			bool isWarning = false;
-			while (cursor.IsMatch(lineCount, s_undefinedReferencePattern))
+			while (cursor.IsMatch(lineCount, UndefinedReferenceRegex()))
 			{
 				isError |= cursor.Contains(lineCount, "error:");
 				isWarning |= cursor.Contains(lineCount, "warning:");
@@ -93,7 +119,7 @@ namespace EpicGames.LogMatchers
 			}
 
 			Match? match;
-			if (cursor.TryMatch(s_undefinedSymbolsForArchPattern, out match))
+			if (cursor.TryMatch(UndefinedSymbolsForArchRegex(), out match))
 			{
 				LogEventBuilder builder = new(cursor);
 				AddSymbolMarkupForLine(builder);
@@ -113,14 +139,14 @@ namespace EpicGames.LogMatchers
 					}
 				}
 
-				while (builder.Next.IsMatch(s_ldClangPattern))
+				while (builder.Next.IsMatch(LdClangRegex()))
 				{
 					builder.MoveNext();
 				}
 
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
 			}
-			if (cursor.TryMatch(s_microsoftErrorPattern, out match))
+			if (cursor.TryMatch(MicrosoftErrorRegex(), out match))
 			{
 				LogEventBuilder builder = new(cursor);
 				AddSymbolMarkupForLine(builder);
@@ -141,20 +167,20 @@ namespace EpicGames.LogMatchers
 					return builder.ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.Linker);
 				}
 			}
-			if (cursor.TryMatch(s_ldMultiplyDefinedPattern, out match))
+			if (cursor.TryMatch(LdMultiplyDefinedRegex(), out match))
 			{
 				LogEventBuilder builder = new(cursor);
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
 				builder.AnnotateSymbol(match.Groups["symbol"]);
 
-				while (builder.Current.IsMatch(1, s_ldMultiplyDefinedInfoPattern))
+				while (builder.Current.IsMatch(1, LdMultiplyDefinedInfoRegex()))
 				{
 					builder.MoveNext();
 				}
 
 				return builder.ToMatch(LogEventPriority.Highest, LogLevel.Error, KnownLogEvents.Linker_DuplicateSymbol);
 			}
-			if (cursor.TryMatch(s_ldClangErrorPattern, out match))
+			if (cursor.TryMatch(LdClangErrorRegex(), out match))
 			{
 				LogEventBuilder builder = new(cursor);
 				builder.Annotate(match.Groups["error"], LogEventMarkup.Message);
@@ -178,7 +204,7 @@ namespace EpicGames.LogMatchers
 			// Mac link error:
 			//   Undefined symbols for architecture arm64:
 			//     "Foo::Bar() const", referenced from:
-			Match symbolMatch = Regex.Match(message, "^  \"(?<symbol>.+)\"");
+			Match symbolMatch = MacSymbolRegex().Match(message);
 			if (symbolMatch.Success)
 			{
 				builder.AnnotateSymbol(symbolMatch.Groups[1]);
@@ -187,7 +213,7 @@ namespace EpicGames.LogMatchers
 
 			// Android link error:
 			//   Foo.o:(.data.rel.ro + 0x5d88): undefined reference to `Foo::Bar()'
-			Match undefinedReference = Regex.Match(message, ": undefined reference to [`'](?<symbol>[^`']+)");
+			Match undefinedReference = AndroidUndefinedReferenceRegex().Match(message);
 			if (undefinedReference.Success)
 			{
 				builder.AnnotateSymbol(undefinedReference.Groups[1]);
@@ -196,7 +222,7 @@ namespace EpicGames.LogMatchers
 
 			// LLD link error:
 			//   ld.lld.exe: error: undefined symbol: Foo::Bar() const
-			Match lldMatch = Regex.Match(message, "error: undefined symbol:\\s*(?<symbol>.+)");
+			Match lldMatch = LldUndefinedSymbolRegex().Match(message);
 			if (lldMatch.Success)
 			{
 				builder.AnnotateSymbol(lldMatch.Groups[1]);
@@ -205,13 +231,13 @@ namespace EpicGames.LogMatchers
 
 			// Link error:
 			//   Link: error: L0039: reference to undefined symbol `Foo::Bar() const' in file
-			Match linkMatch = Regex.Match(message, ": reference to undefined symbol [`'](?<symbol>[^`']+)");
+			Match linkMatch = LinkUndefinedSymbolRegex().Match(message);
 			if (linkMatch.Success)
 			{
 				builder.AnnotateSymbol(linkMatch.Groups[1]);
 				hasSymbols = true;
 			}
-			Match linkMultipleMatch = Regex.Match(message, @": (?<symbol>[^\s]+) already defined in");
+			Match linkMultipleMatch = LinkAlreadyDefinedRegex().Match(message);
 			if (linkMultipleMatch.Success)
 			{
 				builder.AnnotateSymbol(linkMultipleMatch.Groups[1]);
@@ -220,7 +246,7 @@ namespace EpicGames.LogMatchers
 
 			// Microsoft linker error:
 			//   Foo.cpp.obj : error LNK2001: unresolved external symbol \"private: virtual void __cdecl UAssetManager::InitializeAssetBundlesFromMetadata_Recursive(class UStruct const *,void const *,struct FAssetBundleData &,class FName,class TSet<void const *,struct DefaultKeyFuncs<void const *,0>,class FDefaultSetAllocator> &)const \" (?InitializeAssetBundlesFromMetadata_Recursive@UAssetManager@@EEBAXPEBVUStruct@@PEBXAEAUFAssetBundleData@@VFName@@AEAV?$TSet@PEBXU?$DefaultKeyFuncs@PEBX$0A@@@VFDefaultSetAllocator@@@@@Z)",
-			Match microsoftMatch = Regex.Match(message, " symbol \"(?<symbol>[^\"]*)\"");
+			Match microsoftMatch = MicrosoftSymbolRegex().Match(message);
 			if (microsoftMatch.Success)
 			{
 				builder.AnnotateSymbol(microsoftMatch.Groups[1]);

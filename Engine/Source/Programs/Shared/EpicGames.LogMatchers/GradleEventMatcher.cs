@@ -9,27 +9,32 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for Gradle errors
 	/// </summary>
-	class GradleEventMatcher : ILogEventMatcher
+	partial class GradleEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_failurePattern = new(@"^\s*FAILURE:");
-		static readonly Regex s_blankPattern = new(@"^\s*$");
-		static readonly Regex s_indentPattern = new(@"^(\s*)\*");
+		[GeneratedRegex(@"^\s*FAILURE:")]
+		private static partial Regex FailureRegex();
+
+		[GeneratedRegex(@"^\s*$")]
+		private static partial Regex BlankRegex();
+
+		[GeneratedRegex(@"^(\s*)\*")]
+		private static partial Regex IndentRegex();
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_failurePattern))
+			if (cursor.IsMatch(FailureRegex()))
 			{
 				int maxOffset = 1;
 				for (; ; )
 				{
 					int newMaxOffset = maxOffset;
-					while (cursor.IsMatch(newMaxOffset, s_blankPattern))
+					while (cursor.IsMatch(newMaxOffset, BlankRegex()))
 					{
 						newMaxOffset++;
 					}
 
 					Match? match;
-					if (!cursor.TryMatch(newMaxOffset, s_indentPattern, out match))
+					if (!cursor.TryMatch(newMaxOffset, IndentRegex(), out match))
 					{
 						break;
 					}
