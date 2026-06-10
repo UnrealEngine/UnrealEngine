@@ -13,11 +13,13 @@
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
+#include "EdGraphUtilities.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CallParentFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_DynamicCast.h"
@@ -858,6 +860,40 @@ UK2Node_CallFunction* UBlueprintGraphEditor::AddCallFunctionNode(const FString& 
 	{
 		return nullptr;
 	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_CallParentFunction* UBlueprintGraphEditor::AddParentFunctionCallNode(FVector2D const Location)
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if(!EntryNode)
+	{
+		return nullptr;
+	}
+
+	// Resolve the function this graph overrides, then its callable parent - mirroring
+	// the editor's "Add Call to Parent Function" command.
+	const FFunctionFromNodeHelper FunctionFromNode(EntryNode);
+	if(!FunctionFromNode.Function)
+	{
+		return nullptr;
+	}
+
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	UFunction* ParentFunction = Schema->GetCallableParentFunction(FunctionFromNode.Function);
+	if(!ParentFunction)
+	{
+		return nullptr;
+	}
+
+	FGraphNodeCreator<UK2Node_CallParentFunction> NodeCreator(*Graph);
+	UK2Node_CallParentFunction* Result = NodeCreator.CreateNode();
+	Result->SetFromFunction(ParentFunction);
+	Result->NodePosX = static_cast<int32>(Location.X);
+	Result->NodePosY = static_cast<int32>(Location.Y);
+	NodeCreator.Finalize();
 
 	HandleNodeSpawned(Result);
 	return Result;

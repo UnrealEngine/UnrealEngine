@@ -15,6 +15,7 @@ class UBlueprint;
 
 class UK2Node;
 class UK2Node_CallFunction;
+class UK2Node_CallParentFunction;
 class UK2Node_FunctionEntry;
 class UK2Node_MacroInstance;
 class UK2Node_IfThenElse;
@@ -118,6 +119,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (AutoCreateRefTerm = "ContextPins"))
 	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins, UClass* DeclaringClass = nullptr);
+
+	/**
+	 * Creates a "Call to Parent Function" node for the function this graph overrides.
+	 * The current graph must be a function/interface override graph (i.e. have a single
+	 * function-entry node). Returns nullptr if the graph is not a function override or
+	 * the overridden function has no callable parent implementation.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UK2Node_CallParentFunction* AddParentFunctionCallNode(FVector2D const Location);
 
 	/**
 	 * Adds a graph input parameter with name InputName, and optional PinType and Value. Returns the added pin.

@@ -262,6 +262,42 @@ public:
 		FIntPoint Position);
 
 	/**
+	 * Adds an interface to the Blueprint's list of implemented interfaces, creating the
+	 * function graphs required by the interface's function-shape members.
+	 *
+	 * @param Blueprint			The Blueprint to add the interface to.
+	 * @param InterfaceClass	The interface class to implement.
+	 * @return					True if the interface was added; false if InterfaceClass is not
+	 *							a Blueprint-implementable interface, the Blueprint cannot
+	 *							implement it, or it is already implemented.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API bool ImplementInterface(UBlueprint* Blueprint, UClass* InterfaceClass);
+
+	/**
+	 * Removes an implemented interface from the Blueprint.
+	 *
+	 * @param Blueprint			The Blueprint to remove the interface from.
+	 * @param InterfaceClass	The interface class to remove.
+	 * @param bPreserveFunctions	When true, the interface's implemented function graphs are
+	 *							kept as normal Blueprint functions instead of being deleted.
+	 * @return					True if the interface was implemented and removed; false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API bool RemoveImplementedInterface(UBlueprint* Blueprint, UClass* InterfaceClass, bool bPreserveFunctions = false);
+
+	/**
+	 * Lists the interfaces implemented by the Blueprint.
+	 *
+	 * @param Blueprint			The Blueprint to query.
+	 * @param bIncludeInherited	When true, also includes interfaces inherited through the
+	 *							parent class/Blueprint chain (including natively-implemented ones).
+	 * @return					The implemented interface classes.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API TArray<UClass*> ListImplementedInterfaces(UBlueprint* Blueprint, bool bIncludeInherited = false);
+
+	/**
 	* Deletes the function of the given name on this blueprint. Does NOT replace function call sites.
 	*
 	* @param Blueprint		The blueprint to remove the function from
