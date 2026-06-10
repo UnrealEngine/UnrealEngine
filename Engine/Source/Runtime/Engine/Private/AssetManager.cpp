@@ -4568,15 +4568,15 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 			// Get the list of directly referenced assets, the registry wants it as FNames
 			AssetPackagesReferenced.Reset();
 
-			const FSoftObjectPath& AssetRef = NameData.GetAssetPtr().ToSoftObjectPath();
-
-			if (AssetRef.IsValid())
+			auto ConditionalAddToAssetPackagesReferenced = [this, &AssetPackagesReferenced, &PackagesToUpdateChunksFor, &PrimaryAssetId, bWillBuildChunkMap](FName PackageName)
 			{
-				FName PackageName = FName(*AssetRef.GetLongPackageName());
-
 				if (PackageName == NAME_None)
 				{
 					UE_LOGF(LogAssetManager, Warning, "Ignoring 'None' reference originating from %ls from NameData", *PrimaryAssetId.ToString());
+				}
+				else if (PackageName == NAME_EngineTransient)
+				{
+					UE_LOGF(LogAssetManager, Display, "Ignoring '/Engine/Transient' reference originating from %ls from NameData", *PrimaryAssetId.ToString());
 				}
 				else
 				{
@@ -4586,6 +4586,13 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 						PackagesToUpdateChunksFor.Add(PackageName);
 					}
 				}
+			};
+
+			const FSoftObjectPath& AssetRef = NameData.GetAssetPtr().ToSoftObjectPath();
+
+			if (AssetRef.IsValid())
+			{
+				ConditionalAddToAssetPackagesReferenced(FName(*AssetRef.GetLongPackageName()));
 			}
 
 
@@ -4596,20 +4603,7 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 				{
 					for (const FTopLevelAssetPath& BundleAssetRef : Entry.AssetPaths)
 					{
-						FName PackageName = BundleAssetRef.GetPackageName();
-
-						if (PackageName.IsNone())
-						{
-							UE_LOGF(LogAssetManager, Warning, "Ignoring 'None' reference originating from %ls from Bundle %ls", *PrimaryAssetId.ToString(), *PrimaryAssetId.ToString());
-						}
-						else
-						{
-							AssetPackagesReferenced.Add(PackageName);
-							if (bWillBuildChunkMap)
-							{
-								PackagesToUpdateChunksFor.Add(PackageName);
-							}
-						}
+						ConditionalAddToAssetPackagesReferenced(BundleAssetRef.GetPackageName());
 					}
 				}
 			}

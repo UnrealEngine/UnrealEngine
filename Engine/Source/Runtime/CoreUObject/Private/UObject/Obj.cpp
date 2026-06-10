@@ -5950,6 +5950,8 @@ void StaticExit()
 	Misc.
 -----------------------------------------------------------------------------*/
 
+const FName NAME_EngineTransient(TEXT("/Engine/Transient"));
+
 UPackage* GetTransientPackage()
 {
 	return GObjTransientPkg;
