@@ -69,47 +69,57 @@ FVector RevolutionsToRads(const FVector Revolutions)
 	return Revolutions * 2.f * UE_PI;
 }
 
-/** Returns the 'To' bone's transform relative to the 'From' bone. */
-FTransform CalculateRelativeBoneTransform(const FName ToBoneName, const FName FromBoneName, const FReferenceSkeleton& ReferenceSkeleton)
+/** Returns the 'To' bone's transform relative to the 'From' bone. bOutSuccess is set to false if either bone is missing. */
+FTransform CalculateRelativeBoneTransform(const FName ToBoneName, const FName FromBoneName, const FReferenceSkeleton& ReferenceSkeleton, bool* bOutSuccess)
 {
 	FTransform RelativeBoneTransform = FTransform::Identity;
+	bool bSuccess = false;
 
 	const TArray<FTransform>& LocalPose = ReferenceSkeleton.GetRefBonePose();
 	int32 ToBoneAncestorIndex = ReferenceSkeleton.FindBoneIndex(ToBoneName);
 	int32 FromBoneAncestorIndex = ReferenceSkeleton.FindBoneIndex(FromBoneName);
 
-	check(LocalPose.IsValidIndex(ToBoneAncestorIndex));
-	check(LocalPose.IsValidIndex(FromBoneAncestorIndex));
-
-	FTransform ToCommonBasisTransform = FTransform::Identity;
-	FTransform FromCommonBasisTransform = FTransform::Identity;
-
-	// Traverse the skeleton from child to parent bone, accumulating transforms until we have a transform for both bones relative to a common ancestor bone in the hierarchy.
-	while (LocalPose.IsValidIndex(ToBoneAncestorIndex) && LocalPose.IsValidIndex(FromBoneAncestorIndex))
+	if (LocalPose.IsValidIndex(ToBoneAncestorIndex) && LocalPose.IsValidIndex(FromBoneAncestorIndex))
 	{
-		if (ToBoneAncestorIndex > FromBoneAncestorIndex)
+		FTransform ToCommonBasisTransform = FTransform::Identity;
+		FTransform FromCommonBasisTransform = FTransform::Identity;
+
+		// Traverse the skeleton from child to parent bone, accumulating transforms until we have a transform for both bones relative to a common ancestor bone in the hierarchy.
+		while (LocalPose.IsValidIndex(ToBoneAncestorIndex) && LocalPose.IsValidIndex(FromBoneAncestorIndex))
 		{
-			ToCommonBasisTransform = ToCommonBasisTransform * LocalPose[ToBoneAncestorIndex];
-			ToBoneAncestorIndex = ReferenceSkeleton.GetParentIndex(ToBoneAncestorIndex);
+			if (ToBoneAncestorIndex > FromBoneAncestorIndex)
+			{
+				ToCommonBasisTransform = ToCommonBasisTransform * LocalPose[ToBoneAncestorIndex];
+				ToBoneAncestorIndex = ReferenceSkeleton.GetParentIndex(ToBoneAncestorIndex);
+			}
+			else if (FromBoneAncestorIndex > ToBoneAncestorIndex)
+			{
+				FromCommonBasisTransform = FromCommonBasisTransform * LocalPose[FromBoneAncestorIndex];
+				FromBoneAncestorIndex = ReferenceSkeleton.GetParentIndex(FromBoneAncestorIndex);
+			}
+			else // FromBoneAncestorIndex == ToBoneAncestorIndex
+			{
+				// Found a bone that exists in the hierarchy of both the 'To' and 'From' bones.
+				break;
+			}
 		}
-		else if (FromBoneAncestorIndex > ToBoneAncestorIndex)
+
+		// Calculate the transform of the 'To' bone relative to the 'From' bone.
+		if (ToBoneAncestorIndex == FromBoneAncestorIndex)
 		{
-			FromCommonBasisTransform = FromCommonBasisTransform * LocalPose[FromBoneAncestorIndex];
-			FromBoneAncestorIndex = ReferenceSkeleton.GetParentIndex(FromBoneAncestorIndex);
+			RelativeBoneTransform = ToCommonBasisTransform.GetRelativeTransform(FromCommonBasisTransform);
 		}
-		else // FromBoneAncestorIndex == ToBoneAncestorIndex 
-		{
-			// Found a bone that exists in the hierarchy of both the 'To' and 'From' bones.
-			break;
-		}
+
+		bSuccess = true;
 	}
-
-	check(ToBoneAncestorIndex == FromBoneAncestorIndex); // A pair of bones should always have at least one common bone in their hierarchies, even if it's the root bone.
-
-	// Calculate the transform of the 'To' bone relative to the 'From' bone.
-	if (ToBoneAncestorIndex == FromBoneAncestorIndex)
+	
+	if (bOutSuccess != nullptr)
 	{
-		RelativeBoneTransform = ToCommonBasisTransform.GetRelativeTransform(FromCommonBasisTransform);
+		*bOutSuccess = bSuccess;
+	}
+	else
+	{
+		check(bSuccess); // One or more of the input bones don't exist in the reference pose.
 	}
 
 	return RelativeBoneTransform;

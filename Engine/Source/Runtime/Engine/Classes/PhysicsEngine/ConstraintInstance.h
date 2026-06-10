@@ -48,8 +48,8 @@ enum class EConstraintTransformComponentFlags : uint8
 
 ENUM_CLASS_FLAGS(EConstraintTransformComponentFlags);
 
-/** Returns the 'To' bone's transform relative to the 'From' bone. */
-ENGINE_API FTransform CalculateRelativeBoneTransform(const FName ToBoneName, const FName FromBoneName, const FReferenceSkeleton& ReferenceSkeleton);
+/** Returns the 'To' bone's transform relative to the 'From' bone. bOutSuccess is set to false if either bone is missing. */
+ENGINE_API FTransform CalculateRelativeBoneTransform(const FName ToBoneName, const FName FromBoneName, const FReferenceSkeleton& ReferenceSkeleton, bool* bOutSuccess = nullptr);
 
 /** Container for properties of a physics constraint that can be easily swapped at runtime. This is useful for switching different setups when going from ragdoll to standup for example */
 USTRUCT()
