@@ -80,6 +80,10 @@ namespace Jupiter.Implementation
 			{
 				await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
 			}
+			catch (RefAlreadyExistsException e)
+			{
+				_logger.LogWarning(e, "Ref already existed in datastore but was different. Indicates replication mismatch.");
+			}
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
