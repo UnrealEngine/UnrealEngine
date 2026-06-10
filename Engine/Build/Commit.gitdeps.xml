@@ -105699,6 +105699,7 @@
     <File Name="Engine/Plugins/TraceUtilities/Content/Slate/Trace_16.svg" Hash="f24aed88d058e16495b32cddfd01c3259c84a316" />
     <File Name="Engine/Plugins/TraceUtilities/Content/Slate/Trace_20.svg" Hash="c84d279ca516f9bd05d00ffb8ec6d42dd6b73698" />
     <File Name="Engine/Plugins/TraceUtilities/Content/Slate/UnrealInsights_16.svg" Hash="c4e2dd5846361f4dcd78a0cb8918c0105da567ce" />
+    <File Name="Engine/Plugins/VerseVM/.clang-format" Hash="08078e8ad754a7e01efafa335feeaf5fc88e50a8" />
     <File Name="Engine/Plugins/VirtualProduction/ActorModifier/Content/Icons/Alignments/DepthBack.svg" Hash="d4ffda962442a47c1a894d2aebc5f51b370a7250" />
     <File Name="Engine/Plugins/VirtualProduction/ActorModifier/Content/Icons/Alignments/DepthCenter.svg" Hash="55169b6bf6c5974e15ea7b168abb6cef23e9ae4e" />
     <File Name="Engine/Plugins/VirtualProduction/ActorModifier/Content/Icons/Alignments/DepthFront.svg" Hash="00728eb72111f73cfdcda58c70ac7ab6713a8606" />

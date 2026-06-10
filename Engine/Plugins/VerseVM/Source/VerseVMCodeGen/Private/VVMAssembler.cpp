@@ -1,0 +1,611 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VVMAssembler.h"
+
+#include "AutoRTFM/Defines.h"
+#include "Logging/LogMacros.h"
+#include "Misc/StringBuilder.h"
+#include "ULangUEUtils.h"
+#include "UObject/CoreRedirects.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
+#include "VVMCodeGenerator.h"
+#include "VVMLocationUtil.h"
+#include "VVMULangNames.h"
+#include "VVMULangUtils.h"
+#include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/Inline/VVMEnumerationInline.h"
+#include "VerseVM/Inline/VVMPackageInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMAccessor.h"
+#include "VerseVM/VVMBytecode.h"
+#include "VerseVM/VVMBytecodeEmitter.h"
+#include "VerseVM/VVMBytecodePrinting.h"
+#include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMEngineEnvironment.h"
+#include "VerseVM/VVMEnsureStillAlive.h"
+#include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMInstantiationContext.h"
+#include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMTask.h"
+#include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include "uLang/CompilerPasses/CompilerTypes.h"
+#include "uLang/SemanticAnalyzer/DigestGenerator.h"
+#include "uLang/Semantics/SemanticEnumeration.h"
+#include "uLang/Semantics/SemanticProgram.h"
+#if DO_GUARD_SLOW
+#include "Serialization/FindObjectReferencers.h"
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
+DEFINE_LOG_CATEGORY_STATIC(LogSolarisAssembler, Log, All);
+
+namespace Verse
+{
+template <typename TContext>
+AUTORTFM_DISABLE static VUniqueString& ToUniqueString(TContext&& Context, const uLang::CUTF8String& Arg)
+{
+	return VUniqueString::New(::Forward<TContext>(Context), FULangConversionUtils::ULangStrToFUtf8StringView(Arg));
+}
+
+namespace Private
+{
+struct PackageState
+{
+	VPackage* OldPackage;
+	VPackage* NewPackage;
+};
+
+AUTORTFM_DISABLE void BeginPackageCompile(TArray<PackageState>& CompiledPackages, VPackage* NewPackage, VPackage* OldPackage)
+{
+	CompiledPackages.Add(Verse::Private::PackageState{OldPackage, NewPackage});
+}
+
+AUTORTFM_DISABLE void EndPackageCompile(TArray<PackageState>& CompiledPackages)
+{
+	for (PackageState& State : CompiledPackages)
+	{
+		// If this check fires, then someone has created UObjects prior to the old UObjects getting renamed.  If this behavior is required,
+		// then the rename needs to happen prior to those objects being created.  This can probably be done when the new entry is added
+		// to the package state array in BeginPackageCompile
+		check(State.NewPackage->GetUPackage() == nullptr);
+		if (State.OldPackage != nullptr)
+		{
+			State.OldPackage->ResetUETypes();
+		}
+	}
+}
+
+} // namespace Private
+
+} // namespace Verse
+
+//====================================================================================
+// FVerseVmAssembler Implementation
+//====================================================================================
+
+void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult,
+	const uLang::SBuildContext& BuildContext,
+	const uLang::SProgramContext& ProgramContext) const
+{
+	using namespace Verse;
+
+	IEngineEnvironment* Engine = VerseVM::GetEngineEnvironment();
+
+	FRunningContext RunningContext = FRunningContextPromise{};
+	int32 NumPackages = SemanticResult->GetIrProject()->GetNumPackages();
+	VMutableArray& InitFunctions = VMutableArray::New(RunningContext, 0, NumPackages, EArrayType::VValue);
+	VMutableArray& AllProcedures = VMutableArray::New(RunningContext, 0, 128, EArrayType::VValue);
+
+	// We hold onto a context for the entirety of bytecode generation because we store pointers in evil places while
+	// generating bytecode. So:
+	// - We can't handshake while we're in bytecode generation. Therefore, we use an FAllocationContext, not an FRunningContext.
+	// - We need to keep the context alive during the entirety of bytecode generation, since if we released it
+	//   in the middle of bytecode generation, the GC could handshake with the context.
+	FAllocationContext Context = RunningContext;
+
+	TMap<const uLang::CAstPackage*, TArray<const uLang::CDefinition*>> DefinitionsPerPackage;
+	DefinitionsPerPackage.Reserve(NumPackages);
+
+	// Gather all definitions to compile, grouped by package.
+	SemanticResult->IterateRecurseLogicalScopes([&SemanticResult, &DefinitionsPerPackage](const uLang::CLogicalScope& LogicalScope) {
+		if (LogicalScope.GetKind() == uLang::CScope::EKind::Module)
+		{
+			const uLang::CModule& Module = static_cast<const uLang::CModule&>(LogicalScope);
+			for (const uLang::TSRef<uLang::CDefinition>& DefinitionRef : Module.GetDefinitions())
+			{
+				const uLang::CDefinition* Definition = DefinitionRef.Get();
+				const uLang::CAstPackage* Package = Definition->_EnclosingScope.GetPackage();
+				if (FVmCodeGenerator::ShouldCompileDefinition(*SemanticResult, *Definition) && Package->_Role == uLang::EPackageRole::Source)
+				{
+					// Unwrap functions representing parametric type definitions to compile the types themselves.
+					if (Definition->GetKind() == uLang::CDefinition::EKind::Function)
+					{
+						const uLang::CFunction& SemanticFunction = static_cast<const uLang::CFunction&>(*Definition);
+						if (const uLang::CExprClassDefinition* SemanticClass = SemanticFunction.GetBodyClassDefinitionIr())
+						{
+							DefinitionsPerPackage.FindOrAdd(Package).Add(Definition);
+							Definition = &SemanticClass->_Class;
+						}
+					}
+
+					DefinitionsPerPackage.FindOrAdd(Package).Add(Definition);
+				}
+			}
+		}
+		return uLang::EVisitResult::Continue;
+	});
+
+	VProgram& NewProgram = VProgram::New(Context, 32);
+	NewProgram.AddIntrinsics(Context, GlobalProgram->GetIntrinsics());
+
+	FVmCodeGeneratorConfig Config{Context, *SemanticResult, NewProgram, BuildContext._Params, BuildContext._Diagnostics, TMap<const uLang::CTupleType*, VTupleType*>()};
+	FVmCodeGenerator CodeGenerator(Config);
+	NewProgram.AddUpdatePersistentWeakMapPlayer(Context, CodeGenerator.CompileUpdatePersistentWeakMapPlayer());
+
+	// Lists of newly created packages and the packages being replaced by new packages
+	TArray<Verse::Private::PackageState> CompiledPackages;
+	CompiledPackages.Reserve(GlobalProgram->NumPackages());
+	TSet<VPackage*> ProcessedExistingPackages;
+	ProcessedExistingPackages.Reserve(GlobalProgram->NumPackages());
+
+	// Generate bytecode for compilation units (SCCs of packages) in dependency order.
+	TMap<const uLang::CScope*, Verse::FGlobalInitializer> GlobalInitializers;
+	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
+	{
+		const uLang::EPackageRole Role = CompilationUnit->GetRole();
+		for (const uLang::CAstPackage* AstPackage : CompilationUnit->Packages())
+		{
+			const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStringViewToFUtf8StringView(AstPackage->_Name.ToStringView());
+			VPackage* ExistingPackage = GlobalProgram->LookupPackage(VersePackageName);
+			if (ExistingPackage)
+			{
+				ProcessedExistingPackages.Add(ExistingPackage);
+			}
+
+			check(AstPackage->_Role == Role); // Semantic analyzer must enforce this
+			if (Role == uLang::EPackageRole::External && ensure(ExistingPackage))
+			{
+				NewProgram.AddPackage(Context, ExistingPackage->GetName(), *ExistingPackage);
+
+				// Note: We don't bind external definitions here, because we only expect to use a few of them.
+				// Instead, we look them up on demand in the code generator, and cache them for recurring use.
+			}
+			else if (Role == uLang::EPackageRole::Source)
+			{
+				// This package is source - create a new package for it
+
+				const FUtf8StringView PackagePath = FULangConversionUtils::ULangStringViewToFUtf8StringView(AstPackage->_VersePath.ToStringView());
+				VPackage& NewPackage = VPackage::New(Context, VUniqueString::New(Context, VersePackageName), VUniqueString::New(Context, PackagePath), 32);
+				NewProgram.AddPackage(Context, NewPackage.GetName(), NewPackage);
+
+				Verse::Private::BeginPackageCompile(CompiledPackages, &NewPackage, ExistingPackage);
+
+				if (BuildContext._Params._bGenerateDigests)
+				{
+					GenerateDigestForPackage(Config, *AstPackage, NewPackage);
+				}
+
+				FPackageScope PackageScope = Context.SetCurrentPackage(&NewPackage);
+				NewPackage.RecordCells(Context);
+
+				TArray<const uLang::CDefinition*>& Definitions = DefinitionsPerPackage.FindOrAdd(AstPackage);
+				InitFunctions.AddValue(Context, CodeGenerator.CompilePackage(AstPackage, Definitions, GlobalInitializers, NewPackage, AllProcedures));
+			}
+		}
+	}
+
+	// Also transfer all those packages to the new program that were not part of the current build
+	// This way, GlobalProgram retains packages forever until specifically told to release them
+	if (ProcessedExistingPackages.Num() < GlobalProgram->NumPackages())
+	{
+		for (uint32 PackageIndex = 0; PackageIndex < GlobalProgram->NumPackages(); ++PackageIndex)
+		{
+			VPackage& ExistingPackage = GlobalProgram->GetPackage(PackageIndex);
+			if (!ProcessedExistingPackages.Contains(&ExistingPackage))
+			{
+				NewProgram.AddPackage(Context, ExistingPackage.GetName(), ExistingPackage);
+			}
+		}
+	}
+
+	bool bTraceModuleTopLevel = Verse::CVarTrace.GetValueOnAnyThread() && !Verse::CVarTraceSkipModuleTopLevel.GetValueOnAnyThread();
+	TGuardConsoleVariable<bool> GuardTrace(Verse::CVarTrace.AsVariable(), bTraceModuleTopLevel);
+
+	// The compiler does not yet support recovering from errors after this point: SOL-9554
+	AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState SavedRetry = AutoRTFM::ForTheRuntime::GetRetryTransaction();
+	AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+	ON_SCOPE_EXIT
+	{
+		AutoRTFM::ForTheRuntime::SetRetryTransaction(SavedRetry);
+	};
+
+	RunningContext.EnterVM([&] {
+		Verse::Private::EndPackageCompile(CompiledPackages);
+
+		// Finally, replace global program with new program
+		GlobalProgram.Set(Context, &NewProgram);
+
+		// Bind the `task` class early, before running module top levels.
+		// This relies on the code generator eagerly allocating VClasses when possible,
+		// and on `task` being compiled after its dependencies to take advantage of this.
+		const uLang::CClass* SemanticTask = SemanticResult->GetTaskClass();
+		if (SemanticTask)
+		{
+			VClass* TaskClass = CodeGenerator.Lookup(SemanticTask).DynamicCast<VClass>();
+			checkf(TaskClass, TEXT("Task class was compiled too early."));
+			VTask::BindStruct(Context, *TaskClass);
+		}
+		else
+		{
+			VTask::BindStructTrivial(Context);
+		}
+
+		uLang::CEnumeration* AccessorEnumDef = SemanticResult->FindDefinitionByVersePath<uLang::CEnumeration>("/Verse.org/Verse/accessor");
+		if (AccessorEnumDef)
+		{
+			VEnumeration* AccessorEnum = CodeGenerator.Lookup(AccessorEnumDef).DynamicCast<VEnumeration>();
+			checkf(AccessorEnum, TEXT("Could not find compiled Eaccessor enum."));
+			VAccessorRef::AccessorEnum.Set(Config.Context, &AccessorEnum->GetEnumeratorChecked(0));
+		}
+
+		// Now initialize the compilation units.
+		// Note: Now that we're invoking the interpreter, we may do a handshake.
+		int32 InitFunctionIndex = 0;
+		for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
+		{
+			if (CompilationUnit->GetRole() != uLang::EPackageRole::Source)
+			{
+				continue;
+			}
+
+			// Bind any native definitions in the compilation unit, of kinds which do not depend on other definitions.
+			// The code generator added these values to the new VProgram, which was written to GlobalProgram above.
+			for (const uLang::CAstPackage* AstPackage : CompilationUnit->Packages())
+			{
+				const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStringViewToFUtf8StringView(AstPackage->_Name.ToStringView());
+				VPackage* CurrentPackage = GlobalProgram->LookupPackage(VersePackageName);
+				FPackageScope PackageScope = RunningContext.SetCurrentPackage(CurrentPackage);
+
+				TSet<const uLang::CModulePart*> NativeParts;
+				for (const uLang::CDefinition* Definition : *DefinitionsPerPackage.Find(AstPackage))
+				{
+					if (Definition->IsNative())
+					{
+						switch (Definition->GetKind())
+						{
+							case uLang::CDefinition::EKind::Data:
+							case uLang::CDefinition::EKind::Function:
+								NativeParts.Add(Definition->_EnclosingScope.GetModulePart());
+								break;
+						}
+					}
+				}
+				for (const uLang::CModulePart* Scope : NativeParts)
+				{
+					EVersePackageType PackageType;
+					FUtf8String PackageName = FUtf8String(Verse::Names::GetUPackagePath(VersePackageName, &PackageType));
+					uLang::UTF8Char ModuleSeparator = PackageType == EVersePackageType::VNI ? '_' : '-';
+					uLang::CUTF8String AssetName = Scope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative);
+					if (AssetName.IsEmpty())
+					{
+						AssetName = Verse::FPackageName::RootModuleClassName;
+					}
+
+					Verse::uLangUtils::TImportAs<UVerseClass> ImportAs(Config.Diagnostics.Get(), &Config.InProgram, Scope->GetModule(), Scope, Scope);
+					if (ImportAs.Type != nullptr)
+					{
+						TUtf8StringBuilder<Names::DefaultNameLength> Builder;
+						Builder << CurrentPackage->GetRootPath().AsStringView() << '/' << AssetName.AsCString();
+						ImportAs.Type->BindVerseCallableFunctions(CurrentPackage, Builder.ToView());
+					}
+					else
+					{
+						FTopLevelAssetPath AssetPath(FName(PackageName), FULangConversionUtils::ULangStrToFName(AssetName));
+						Engine->TryBindVniModule(CurrentPackage, AssetPath);
+					}
+				}
+			}
+
+			// Run module top levels, constructing the remaining definitions and doing their native binding.
+			for (const uLang::CAstPackage* AstPackage : CompilationUnit->Packages())
+			{
+				const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStringViewToFUtf8StringView(AstPackage->_Name.ToStringView());
+				VPackage* Package = GlobalProgram->LookupPackage(VersePackageName);
+				FPackageScope PackageContext = RunningContext.SetCurrentPackage(Package);
+
+				UObject* Outer = Package->GetOrCreateUPackage(Context);
+				FInstantiationScope InitCtx(FInstantiationContext(Outer, RF_Public));
+
+				VFunction& Function = InitFunctions.GetValue(InitFunctionIndex++).StaticCast<VFunction>();
+				FOpResult Result = Function.InvokeWithSelf(RunningContext, Function.Self.Get(), VFunction::Args(), {}, {}, /*bRequireConcreteEffectToken*/ false);
+				if (Result.IsError())
+				{
+					BuildContext._Diagnostics->AppendGlitch(
+						{uLang::EDiagnostic::ErrAssembler_RuntimeError, uLang::CUTF8String("Runtime error while evaluating module.")},
+						{AstPackage});
+					return;
+				}
+				V_DIE_UNLESS(Result.IsReturn() && Result.Value.IsInt32() && Result.Value.AsInt32() == 42);
+
+				Package->ApplyRedirects();
+			}
+		}
+
+		V_DIE_IF(Context.NativeFrame()->EffectToken.IsPlaceholder());
+	});
+	EnsureStillAliveHere(&InitFunctions);
+	if (BuildContext._Diagnostics->HasErrors())
+	{
+		return;
+	}
+
+	VFunction& GlobalInitializerFunction = CodeGenerator.CompileGlobalInitializers(GlobalInitializers, AllProcedures);
+	FOpResult LinkResult = FOpResult::Error;
+	VTask* LinkTask = nullptr;
+	RunningContext.EnterVM([&] {
+		LinkResult = GlobalInitializerFunction.Spawn(RunningContext, VFunction::Args());
+		if (LinkResult.IsError())
+		{
+			return;
+		}
+		V_DIE_UNLESS(LinkResult.Kind == FOpResult::Yield);
+		LinkTask = &LinkResult.Value.StaticCast<VTask>();
+	});
+	while (!LinkResult.IsError() && !LinkTask->Completed())
+	{
+		FTopLevelAssetPath ImportPath = RunningContext.PopImport();
+		UObject* ImportClass = StaticLoadAsset(nullptr, ImportPath);
+
+		RunningContext.EnterVM([&] {
+			LinkResult = LinkTask->Resume(RunningContext, CastChecked<UStruct>(ImportClass));
+			if (LinkResult.IsError())
+			{
+				return;
+			}
+			V_DIE_UNLESS(LinkResult.Kind == FOpResult::Yield);
+		});
+	}
+	if (LinkResult.IsError())
+	{
+		BuildContext._Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_RuntimeError, uLang::CUTF8String("Runtime error while evaluating module.")});
+		return;
+	}
+	V_DIE_UNLESS(LinkTask->Result.Get().IsInt32() && LinkTask->Result.Get().AsInt32() == 42);
+	EnsureStillAliveHere(&GlobalInitializerFunction);
+
+	// Resolve placeholders in the constant pools
+	for (uint32 I = 0; I < AllProcedures.Num(); ++I)
+	{
+		VProcedure& Procedure = AllProcedures.GetValue(I).StaticCast<VProcedure>();
+		for (uint32 J = 0; J < Procedure.NumConstants; ++J)
+		{
+			TWriteBarrier<VValue>& Slot = Procedure.GetConstantsBegin()[J];
+			if (Slot.Get().IsPlaceholder())
+			{
+				Slot.Set(Config.Context, Slot.Get().Follow());
+			}
+		}
+	}
+
+	if (Verse::CVarForceCompileFramework.GetValueOnAnyThread())
+	{
+		for (Verse::Private::PackageState& PackageState : CompiledPackages)
+		{
+			VPackage* Package = PackageState.NewPackage;
+			Verse::NotifyCompiledPackage(Package, Package->GetOrCreateUPackage(Context), {});
+		}
+	}
+}
+
+uLang::ELinkerResult FVerseVmAssembler::Link(const uLang::SBuildContext& BuildContext,
+	const uLang::SProgramContext& ProgramContext) const
+{
+	if (BuildContext._Params._LinkType == uLang::SBuildParams::ELinkParam::Skip)
+	{
+		return uLang::ELinkerResult::Link_Skipped;
+	}
+
+	// Doesn't do anything at the moment. We link in TranslateExpressions for now.
+	return uLang::ELinkerResult::Link_Success;
+}
+
+void FVerseVmAssembler::GenerateDigestForPackage(const Verse::FVmCodeGeneratorConfig& Config, const uLang::CAstPackage& Package, Verse::VPackage& Scope) const
+{
+	using namespace Verse;
+
+	const bool bIncludeInternalDefinitionsInDigest = false; // TODO, for asset digests
+	const bool bMayHaveEpicInternalDefinitions = Package._VerseScope != uLang::EVerseScope::PublicUser;
+	const bool bMayHaveUserAccessibleDefinitions = Package._VerseScope != uLang::EVerseScope::InternalAPI;
+
+	for (EDigestVariant DigestVariant : {EDigestVariant::PublicOnly, EDigestVariant::PublicAndEpicInternal})
+	{
+		const bool bIncludeEpicInternalDefinitionsInDigest = DigestVariant == EDigestVariant::PublicAndEpicInternal;
+
+		// Don't generate public+epic_internal digests for packages that can't contain Epic-internal definitions.
+		if (bIncludeEpicInternalDefinitionsInDigest && !bMayHaveEpicInternalDefinitions)
+		{
+			continue;
+		}
+
+		// Don't generate public-only digests for packages that aren't user-visible.
+		if (!bIncludeEpicInternalDefinitionsInDigest && !bMayHaveUserAccessibleDefinitions)
+		{
+			continue;
+		}
+
+		// Generate the digest code
+		const uLang::CUTF8String* DigestNotes = nullptr; // TODO, asset reflection produces this
+		uLang::CUTF8String DigestCode;
+		uLang::TArray<const uLang::CAstPackage*> DigestPackageDependencies;
+		uLang::DigestGenerator::Generate(Config.InProgram, Package, bIncludeInternalDefinitionsInDigest, bIncludeEpicInternalDefinitionsInDigest, Config.Diagnostics, DigestNotes, DigestCode, DigestPackageDependencies);
+
+		TArray<FName> DigestPackageDependencyNames;
+		for (const uLang::CAstPackage* DependencyPackage : DigestPackageDependencies)
+		{
+			DigestPackageDependencyNames.Add(FULangConversionUtils::ULangStrToFName(DependencyPackage->_Name));
+		}
+
+		// And store it
+		Scope.DigestVariants[uint32(DigestVariant)].Emplace(FVersionedDigest{
+			.Code = TWriteBarrier<VArray>{Config.Context, VArray::New(Config.Context, FULangConversionUtils::ULangStrToFUtf8StringView(DigestCode))},
+			.EffectiveVerseVersion = Package._EffectiveVerseVersion,
+			.DependencyPackageNames = MoveTemp(DigestPackageDependencyNames)
+        });
+	}
+}
+
+#endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
+
+namespace
+{
+struct FExportFinder : public FReferenceCollector
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	, public Verse::FAbstractVisitor
+#endif
+{
+	FExportFinder(Verse::VPackage* VersePackage, UPackage* InPackage, TArrayView<TObjectPtr<UObject>> Roots)
+		: Package(InPackage)
+	{
+		for (UObject* Root : Roots)
+		{
+			MarkObject(Root);
+		}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		for (int32 Index = 0; Index < VersePackage->NumDefinitions(); Index++)
+		{
+			if (Verse::VCell* Cell = VersePackage->GetDefinition(Index).ExtractCell())
+			{
+				if (Verse::VNamedType* Type = Cell->DynamicCast<Verse::VNamedType>())
+				{
+					MarkObject(Type->GetUEType<UField>());
+				}
+				else
+				{
+					MarkCell(Cell);
+				}
+			}
+			else if (UObject* Object = VersePackage->GetDefinition(Index).ExtractUObject())
+			{
+				MarkObject(Object);
+			}
+		}
+#endif
+
+		while (Stack.Num() + CellStack.Num() > 0)
+		{
+			while (!Stack.IsEmpty())
+			{
+				UObject* Object = Stack.Pop(EAllowShrinking::No);
+				if (!Object->GetClass()->IsChildOf(UClass::StaticClass()))
+				{
+					AddPropertyReferences(Object->GetClass(), Object);
+				}
+				Object->CallAddReferencedObjects(*this);
+			}
+
+			while (!CellStack.IsEmpty())
+			{
+				Verse::VCell* Cell = CellStack.Pop(EAllowShrinking::No);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+				Cell->VisitReferences(*this);
+#endif
+			}
+		}
+	}
+
+	void MarkObject(UObject* Object)
+	{
+		if (Object != nullptr && Object->IsIn(Package))
+		{
+			bool bIsAlreadyInSet;
+			Visited.Add(Object, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
+			{
+				Stack.Push(Object);
+			}
+		}
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	void MarkCell(Verse::VCell* Cell)
+	{
+		if (Cell != nullptr && Cell->GetCppClassInfo()->InstancedCell)
+		{
+			bool bIsAlreadyInSet;
+			CellVisited.Add(Cell, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
+			{
+				CellStack.Add(Cell);
+			}
+		}
+	}
+#endif
+
+	// FReferenceCollector interface
+	virtual void HandleObjectReference(UObject*& Object, const UObject*, const FProperty*) override { MarkObject(Object); }
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual void HandleVCellReference(Verse::VCell* InCell, const UObject*, const FProperty*) override
+	{
+		MarkCell(InCell);
+	}
+#endif
+	virtual bool IsIgnoringArchetypeRef() const override
+	{
+		return false;
+	}
+	virtual bool IsIgnoringTransient() const override
+	{
+		return false;
+	}
+	// End FReferenceCollector interface
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Verse::FAbstractVisitor interface
+	virtual void VisitNonNull(Verse::VCell* InCell, const TCHAR*) override { MarkCell(InCell); }
+	virtual void VisitNonNull(UObject* InObject, const TCHAR*) override { MarkObject(InObject); }
+	virtual void VisitAuxNonNull(void*, const TCHAR*) override {}
+	virtual bool IsMarked(Verse::VCell*, const TCHAR*) override { return true; }
+	virtual void ReportNativeBytes(size_t) override {}
+	virtual void MarkNativeStructAsReachable(Verse::VNativeStruct*) override {}
+	// End Verse::FAbstractVisitor interface
+#endif
+
+	UPackage* Package;
+	TArray<UObject*> Stack;
+	TSet<UObject*> Visited;
+	TArray<Verse::VCell*> CellStack;
+	TSet<Verse::VCell*> CellVisited;
+};
+} // namespace
+
+extern COREUOBJECT_API TDelegate<void(Verse::VPackage*, UPackage*, TArrayView<UObject*>)> NotifyCompiledVersePackageDelegate;
+
+void Verse::NotifyCompiledPackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<TObjectPtr<UObject>> Roots)
+{
+	// Collect reachable exports, excluding objects which are unreachable but still RF_Public.
+	// Verse programs can produce garbage when compiled, and if this garbage were added to the
+	// global import store, freeing it would mark the package as not fully loaded, which would
+	// cause future imports to incorrectly read its cooked version from disk.
+	FExportFinder ExportFinder(VersePackage, Package, Roots);
+	TArray<UObject*> Exports;
+	Exports.Reserve(ExportFinder.Visited.Num());
+	for (UObject* Export : ExportFinder.Visited)
+	{
+		if (Export->HasAllFlags(RF_Public))
+		{
+			Exports.Add(Export);
+		}
+	}
+
+	// Let subsequent cooked loads use this package, rather than the corresponding cooked package.
+	NotifyCompiledVersePackageDelegate.ExecuteIfBound(VersePackage, Package, Exports);
+}

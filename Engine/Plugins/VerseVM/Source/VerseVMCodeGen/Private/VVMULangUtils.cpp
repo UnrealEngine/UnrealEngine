@@ -1,0 +1,416 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VVMULangUtils.h"
+#include "Containers/UnrealString.h"
+#include "HAL/IConsoleManager.h"
+#include "IPlatformCrypto.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
+#include "ULangUEUtils.h"
+#include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "VVMULangNames.h"
+#include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include "uLang/Common/Misc/Optional.h"
+#include "uLang/Common/Text/CppMangling.h"
+#include "uLang/Common/Text/UTF8String.h"
+#include "uLang/CompilerPasses/CompilerTypes.h"
+#include "uLang/Diagnostics/Diagnostics.h"
+#include "uLang/Diagnostics/Glitch.h"
+#include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/SemanticProgram.h"
+
+namespace Verse
+{
+
+namespace uLangUtils
+{
+
+namespace Private
+{
+FProperty* FindPropertyByName(
+	uLang::CDiagnostics* Diagnostics,
+	const uLang::CDataDefinition* DataDefinition,
+	UStruct* Struct)
+{
+	const uLang::CDataDefinition* BaseDataDefinition = DataDefinition->GetBaseOverriddenDefinition().GetPrototypeDefinition();
+	FName MangledName = Verse::Names::VersePropToUEFName(Diagnostics, DataDefinition->GetIrNode(), BaseDataDefinition->GetName().AsStringView(), BaseDataDefinition->GetName().AsStringView());
+	return Struct->FindPropertyByName(MangledName);
+}
+} // namespace Private
+
+void ImportAsResolve(
+	uLang::CDiagnostics* Diagnostics,
+	const uLang::CSemanticProgram* Program,
+	const uLang::CDefinition* Definition,
+	const uLang::CScope* Scope,
+	const uLang::CScope* ParametricScope,
+	UClass* TypeClass,
+	TImportAs<UObject>& ImportAs)
+{
+	check(Diagnostics);
+	check(Program);
+	check(Definition);
+	check(Scope);
+	check(ParametricScope);
+
+#if WITH_VERSE_VM
+	// For the hybrid definitions (task, awaitable), we have to ignore @import_as
+	if (IsHybridNativeDefinition(Program, Definition))
+	{
+		ImportAs.Results = EImportAsResults::NA;
+		return;
+	}
+#endif
+
+	const bool bIsEnum = TypeClass == UEnum::StaticClass();
+
+	// If VNI is disabled, with a few exceptions, we assume all types are native backed
+	const bool bIsVNIEnabled = ParametricScope->GetPackage()->_bEnableVNI;
+
+	// Try to fetch the @import_as attribute value first.  We need this regardless of VNI being enabled or not.
+	uLang::TOptional<CUTF8String> MaybeImportPath;
+	bool bIsUHTImport = false;
+	if (const uLang::CClass* ImportAsAttribute = Program->_import_as_attribute.Get())
+	{
+		MaybeImportPath = ParametricScope->ScopeAsDefinition()->GetAttributes().GetAttributeTextValue(ImportAsAttribute, *Program);
+
+		if (MaybeImportPath.IsSet())
+		{
+			ImportAs.ImportPath = FULangConversionUtils::ULangStrToFString(*MaybeImportPath);
+
+			// Check to see if this is a blueprint
+			ImportAs.bIsBlueprint = MaybeImportPath->ToStringView().EndsWith("_C");
+
+			// For VNI enabled packages, we key off of the import name starting with "/*" to know it is a UHT type.
+			// Only the VNI compiler really cares about the contents of the import
+			bIsUHTImport = ImportAs.ImportPath.StartsWith(TEXT("/*"));
+		}
+	}
+
+	// If we didn't get an @import_as
+	bool bAssumedIsNative = false;
+	if (!MaybeImportPath.IsSet())
+	{
+
+		// If VNI is enabled, then this is not an import
+		if (bIsVNIEnabled)
+		{
+			ImportAs.Results = EImportAsResults::NA;
+			return;
+		}
+
+		// If this isn't native, then this is not an import.
+		// Modules are optionally backed by UHT types, so we have to check
+		// regardless.
+		if (!Definition->IsA<uLang::CModule>() && !Definition->IsNative())
+		{
+			return;
+		}
+
+		// This is a UHT import
+		bAssumedIsNative = true;
+		bIsUHTImport = true;
+
+		// Unlike VNI compile, we don't need to fetch the cpp_name attribute.
+	}
+
+	// If this is a UHT type import generated the expected name
+	bool bIsVNI = false;
+	if (bIsUHTImport)
+	{
+		FUtf8StringView VersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Scope->GetPackage()->_Name);
+		EVersePackageType PackageType;
+		FString PackagePath = FString(Verse::Names::GetUPackagePath(VersePackageName, &PackageType));
+		uLang::UTF8Char ModuleSeparator = PackageType == EVersePackageType::VNI ? '_' : '-';
+		FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative));
+		ImportAs.ImportPath = bIsEnum ? FString::Format(TEXT("{0}.E{1}"), {PackagePath, ObjectName}) : FString::Format(TEXT("{0}.{1}"), {PackagePath, ObjectName});
+		bIsVNI = PackageType == EVersePackageType::VNI;
+	}
+
+	// For now, disallow import_as in non-native packages if it's not a class defined in data
+	if (!ImportAs.bIsBlueprint && !Scope->GetPackage()->_bAllowNative)
+	{
+		Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("The package %s does not allow importing types: `%s`.", *Scope->GetPackage()->_Name, Definition->AsNameCString())},
+			{Definition->GetIrNode()});
+	}
+
+	// Strip the import prefix -- 'U', 'A', 'F', etc. (which is there because it is needed for VNI)
+	if (!ImportAs.bIsBlueprint)
+	{
+		FString ObjectName = ::FPackageName::ObjectPathToObjectName(ImportAs.ImportPath);
+		FString PackageName = ::FPackageName::ObjectPathToPackageName(ImportAs.ImportPath);
+		FString ModuleName = ::FPackageName::GetShortName(PackageName);
+
+		if (!::FPackageName::IsScriptPackage(PackageName) && !bIsVNI)
+		{
+			auto Utf8ImportPath = StringCast<UTF8CHAR>(*ImportAs.ImportPath);
+			Diagnostics->AppendGlitch(
+				{uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("`import_as` is only allowed to import blueprint generated classes and native types. `%s` isn't either a bp class or a native one.",
+						Utf8ImportPath.Get())},
+				{Definition->GetIrNode()});
+		}
+		else if (!FModuleManager::Get().ModuleExists(*ModuleName))
+		{
+			auto Utf8ObjectName = StringCast<UTF8CHAR>(*ObjectName);
+			auto Utf8ModuleName = StringCast<UTF8CHAR>(*ModuleName);
+			Diagnostics->AppendGlitch(
+				{uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("`%s` is declared as an import but the specified C++ module `%s` does not exist -- did you make a typo?",
+						Utf8ObjectName.Get(), Utf8ModuleName.Get())},
+				{Definition->GetIrNode()});
+		}
+
+		// If we are not VNI, we need to strip the first letter off the class name.
+		if (!bIsVNI && !bIsEnum)
+		{
+			ImportAs.ImportPath.RemoveAt(ImportAs.ImportPath.Len() - ObjectName.Len());
+		}
+	}
+
+	// Find the object
+	ImportAs.Type = StaticFindObject(TypeClass, /*Outer =*/nullptr, *ImportAs.ImportPath, EFindObjectFlags::None);
+	if (ImportAs.Type != nullptr)
+	{
+
+		// If we are assuming this is UHT native and it isn't, then we reject the find so it gets recreated.
+		if (bAssumedIsNative && !Verse::VerseVM::IsUHTGeneratedVerseVNIObject(ImportAs.Type))
+		{
+			ImportAs.Type = nullptr;
+			ImportAs.ImportPath.Reset();
+			ImportAs.Results = EImportAsResults::NA;
+			return;
+		}
+		ImportAs.Results = bIsUHTImport ? EImportAsResults::UHTSuccess : EImportAsResults::ScriptSuccess;
+		return;
+	}
+
+	// This ignores any failure to find an assumed UHT native module when it doesn't actually exist.
+	if (bAssumedIsNative && Definition->IsA<uLang::CModule>())
+	{
+		ImportAs.ImportPath.Reset();
+		ImportAs.Results = EImportAsResults::NA;
+		return;
+	}
+
+	// We're not able to find the import
+	if (bIsUHTImport)
+	{
+		Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("Unable to find 'import_as_attribute' of UHT class: `%s`.", Definition->AsNameCString())},
+			{Definition->GetIrNode()});
+
+		FString PackageName = ::FPackageName::ObjectPathToPackageName(ImportAs.ImportPath);
+		UPackage* Package = FindObject<UPackage>(nullptr, *PackageName, EFindObjectFlags::None);
+		if (Package == nullptr)
+		{
+			auto Utf8PackageName = StringCast<UTF8CHAR>(*PackageName);
+			Diagnostics->AppendGlitch(
+				{uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("    Package '%s' does not exist.", Utf8PackageName.Get())},
+				{Definition->GetIrNode()});
+		}
+		else
+		{
+			auto Utf8PackageName = StringCast<UTF8CHAR>(*PackageName);
+			Diagnostics->AppendGlitch(
+				{uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("    The following UHT types exist in the package '%s'.", Utf8PackageName.Get())},
+				{Definition->GetIrNode()});
+			Diagnostics->AppendGlitch(
+				{uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("    Please verify the UHT type exists and the name and module name are correct.")},
+				{Definition->GetIrNode()});
+
+			TArray<UObject*> ObjectsInPackage;
+			GetObjectsWithPackage(Package, ObjectsInPackage);
+			for (UObject* Candidate : ObjectsInPackage)
+			{
+				if (Verse::VerseVM::IsUHTGeneratedVerseVNIObject(Candidate))
+				{
+					auto Utf8TypeName = StringCast<UTF8CHAR>(*Candidate->GetClass()->GetFName().ToString());
+					auto Utf8Name = StringCast<UTF8CHAR>(*Candidate->GetFName().ToString());
+					Diagnostics->AppendGlitch(
+						{uLang::EDiagnostic::ErrAssembler_Internal,
+							uLang::CUTF8String("        Possible %s candidate: '%s'.", Utf8TypeName.Get(), Utf8Name.Get())},
+						{Definition->GetIrNode()});
+				}
+			}
+		}
+		ImportAs.Results = EImportAsResults::Failure;
+		return;
+	}
+	else if (!bIsEnum)
+	{
+		ImportAs.Results = EImportAsResults::ScriptDelay;
+		return;
+	}
+	else
+	{
+		Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("Unable to find 'import_as_attribute' type: `%s`.", Definition->AsNameCString())},
+			{Definition->GetIrNode()});
+		ImportAs.Results = EImportAsResults::Failure;
+		return;
+	}
+}
+
+FProperty* ValidateImportAsProperty(
+	uLang::CDiagnostics* Diagnostics,
+	const uLang::CDefinition* ClassDefinition,
+	const uLang::CDataDefinition* DataDefinition,
+	const FString& ImportPath,
+	UStruct* Struct,
+	TFunction<bool(FProperty* Property)> Validator)
+{
+	check(Diagnostics);
+	check(DataDefinition);
+
+	if (Struct == nullptr)
+	{
+		Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("The imported type: `%s(%s)` contains the property `%s` which isn't allowed", ClassDefinition->AsNameCString(),
+					FULangConversionUtils::FStringToULangStr(ImportPath).AsCString(), DataDefinition->AsNameCString())},
+			{DataDefinition->GetIrNode()});
+		return nullptr;
+	}
+
+	// TEMPORARY: Ignore any non-verse imports
+	if (Cast<UVerseClass>(Struct) == nullptr && Cast<UVerseStruct>(Struct) == nullptr)
+	{
+		return nullptr;
+	}
+
+	// Only validate properties that aren't overridden???
+	if (DataDefinition->GetOverriddenDefinition() != nullptr)
+	{
+		return nullptr;
+	}
+
+	FProperty* ExistingProperty = Private::FindPropertyByName(Diagnostics, DataDefinition, Struct);
+	if (ExistingProperty == nullptr)
+	{
+		Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("The imported type: `%s` does not contain the required property `%s`", ClassDefinition->AsNameCString(), DataDefinition->AsNameCString())},
+			{DataDefinition->GetIrNode()});
+		return nullptr;
+	}
+
+	if (!Validator(ExistingProperty))
+	{
+		Diagnostics->AppendGlitch(
+			{uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("The imported type: `%s` does not have the required property type for the property `%s`", ClassDefinition->AsNameCString(), DataDefinition->AsNameCString())},
+			{DataDefinition->GetIrNode()});
+		return nullptr;
+	}
+
+	return ExistingProperty;
+}
+
+// Returning TRUE will force all references to be flagged at compile time for explicit runtime instancing. Otherwise, reference values will instead be dynamically evaluated at runtime for instancing.
+bool ShouldUseInstancedReferenceSemantics(const uLang::SBuildParams& BuildParams)
+{
+	// Keeping the code below behind this CVar for now..
+	if (!Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread())
+	{
+		return true;
+	}
+
+	// Relax instanced reference semantics only if at or above the target release version.
+	if (VerseFN::UploadedAtFNVersion::RelaxInstancedReferenceSemantics(BuildParams._UploadedAtFNVersion))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool IsHybridNativeDefinition(const uLang::CSemanticProgram* Program, const uLang::CDefinition* Definition)
+{
+	check(Program);
+	check(Definition);
+
+	const uLang::CClass* TaskClass = Program->GetTaskClass();
+	if (TaskClass != nullptr && Definition == TaskClass)
+	{
+		return true;
+	}
+
+	const uLang::CClass* AwaitableInterface = Program->GetAwaitableInterface();
+	if (Definition == AwaitableInterface)
+	{
+		return true;
+	}
+	return false;
+}
+
+} // namespace uLangUtils
+
+namespace Private
+{
+uLang::CUTF8String GenerateValidFNameStringFromType(const uLang::CTypeBase* Type)
+{
+	Type = &uLang::SemanticTypeUtils::Canonicalize(*Type);
+
+	// Note that the module is intentionally not being used to qualify the name since structurally
+	// similar tuple types across modules will be the same.
+	// Name is mangled for potential use as a valid C++ identifier
+	const uLang::CUTF8String TypeNameStr(uLang::CppMangling::Mangle(Type->AsLinkableCode()));
+
+	// Because this name will be used to actually create an `FName` in the current BPVM generator,
+	// we must truncate here if that is the case - we generate a UUID for the rest of the name.
+	// This should hopefully still remain human-readable for debugging purposes while still allowing for
+	// the code generation to work until we switch over to the new Verse VM, which won't make use of `FName`s,
+	// thus side-stepping this limitation entirely.
+	const int32 TypeNameLen = TypeNameStr.ByteLen();
+	const int32 VerseDeadPrefixLen = Verse::Names::GetVerseDeadPrefix().Len();
+	const int32 VerseAssetRegistryPrefixLen = TEXTVIEW("/57d33309-4498-b9ec-3e12-be82f7f6f93f/_Verse/_Root").Len();
+
+	// Reserve some spare characters just in case someone decides to somehow add more to the name without taking this
+	// limitation into account.
+	const int32 Padding = 16;
+	const int32 ExcessLen = TypeNameLen + VerseDeadPrefixLen + VerseAssetRegistryPrefixLen + Padding - NAME_SIZE;
+	if (ExcessLen <= 0)
+	{
+		return TypeNameStr;
+	}
+
+	static TUniquePtr<FEncryptionContext> EncryptionContext = IPlatformCrypto::Get().CreateContext();
+
+	// x2 since each byte is represented in 2-byte hex character literal, add padding for the `VERSE_DEAD_` prefix that could be added
+	// when the type gets obliterated, along with padding for the prefix that the asset registry adds to the name as well,
+	// and add 1 to be safely under the limit.
+	const int32 NumCharsToTruncate = ExcessLen + (FSHA256Hasher::OutputByteLength * 2) + 1;
+	const uLang::CUTF8StringView NameToHash = TypeNameStr.ToStringView().SubViewEnd(NumCharsToTruncate);
+	FSHA256Hasher Hasher = EncryptionContext->CreateSHA256Hasher();
+	Hasher.Init();
+	Hasher.Update(MakeArrayView(NameToHash.Data(), NameToHash.ByteLen()));
+	uint8 HashResult[FSHA256Hasher::OutputByteLength];
+	Hasher.Finalize(HashResult);
+
+	uLang::CUTF8StringBuilder TruncatedTypeName;
+	TruncatedTypeName.Append(TypeNameStr.ToStringView().SubViewTrimEnd(NumCharsToTruncate));
+	for (uint32 Index = 0; Index < FSHA256Hasher::OutputByteLength; ++Index)
+	{
+		TruncatedTypeName.AppendFormat("%02x", HashResult[Index]);
+	}
+	return TruncatedTypeName.MoveToString();
+}
+} // namespace Private
+
+} // namespace Verse
