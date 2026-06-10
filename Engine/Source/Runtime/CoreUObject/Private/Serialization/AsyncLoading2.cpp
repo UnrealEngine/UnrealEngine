@@ -5292,6 +5292,21 @@ private:
 				while (!ImportsToCheck.IsEmpty() && !UnloadableImportPackageId.IsValid())
 				{
 					FPackageId ImportId = ImportsToCheck.Pop();
+
+					// Resolve source->localized (and any other) redirect before inspecting the import, the same
+					// way the caller redirects the top-level/import id (~GetPackageRedirectInfo at the import
+					// creation site) and the on-demand installer does. Without this the precheck reads the
+					// status of the source id, which is NotInstalled when only the localized variant was
+					// installed on-demand, and wrongly fails the whole load.
+					{
+						FName RedirectSourceName;
+						FPackageId RedirectedToPackageId;
+						if (PackageStore.GetPackageRedirectInfo(ImportId, RedirectSourceName, RedirectedToPackageId))
+						{
+							ImportId = RedirectedToPackageId;
+						}
+					}
+
 					if (FReadLockedPackageRef PackageRef = GlobalImportStore.FindPackageRef(ImportId))
 					{
 						if (!PackageRef->HasErrors())
