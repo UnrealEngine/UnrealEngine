@@ -29,11 +29,18 @@ static FAutoConsoleVariableRef CVar_IaxHudPos(
 	TEXT("Position of the IAX debug hud. 0=centre, 1=top-left, 2=top-right, 3=bottom-left, 4=bottom-right."),
 	ECVF_Default);
 
-static int32 GIaxHudOpacity = 75;
-static FAutoConsoleVariableRef CVar_IaxHudOpacity(
-	TEXT("iax.HudOpacity"),
-	GIaxHudOpacity,
+static int32 GIaxHudOpacityBackground = 75;
+static FAutoConsoleVariableRef CVar_IaxHudOpacityBackground(
+	TEXT("iax.HudOpacity.Background"),
+	GIaxHudOpacityBackground,
 	TEXT("Background opacity of the IAX debug hud, 0-100."),
+	ECVF_Default);
+
+static int32 GIaxHudOpacityText = 100;
+static FAutoConsoleVariableRef CVar_IaxHudOpacityText(
+	TEXT("iax.HudOpacity.Text"),
+	GIaxHudOpacityText,
+	TEXT("Text opacity of the IAX debug hud, 0-100."),
 	ECVF_Default);
 
 static bool GIaxHudShowDataRate = true;
@@ -86,7 +93,8 @@ static FAutoConsoleVariableRef CVar_IaxHudHoverOpacityScale(
 static const TCHAR* const GHudPersistentCVarNames[] =
 {
 	TEXT("iax.HudPos"),
-	TEXT("iax.HudOpacity"),
+	TEXT("iax.HudOpacity.Background"),
+	TEXT("iax.HudOpacity.Text"),
 	TEXT("iax.HudShowDataRate"),
 	TEXT("iax.HudShowDataRateCap"),
 	TEXT("iax.HudShowDataRateValues"),
@@ -622,7 +630,10 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	const float DefaultPanelAlpha = 0.82f;
 	const float DefaultGraphBackgroundAlpha = 0.9f;
-	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacity, 0, 100)) / 100.0f;
+	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacityBackground, 0, 100)) / 100.0f;
+
+	// Text opacity is independent of the background opacity, but still fades with the rest of the HUD on hover.
+	const float TextScale = HoverScale * float(FMath::Clamp(GIaxHudOpacityText, 0, 100)) / 100.0f;
 
 	// Semi-transparent background enclosing text + label + graph
 	FCanvasTileItem Background(
@@ -636,7 +647,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	DrawTranslucentBox(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), 1.0f, WithScaledAlpha(FLinearColor::Black, HoverScale));
 
 	// Draw text lines
-	DrawStatLines(Canvas, Font, Lines, FVector2D(BoxX + Padding, BoxY + Padding), ScaleFactor, LineHeight, LineSpacing, HoverScale);
+	DrawStatLines(Canvas, Font, Lines, FVector2D(BoxX + Padding, BoxY + Padding), ScaleFactor, LineHeight, LineSpacing, TextScale);
 
 	if (GIaxHudShowDataRate)
 	{
@@ -672,9 +683,9 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 			FVector2D(BoxX + Padding, LabelY),
 			FText::FromString(FString::Printf(TEXT("Data Throughput: %u / %s KiB/s"), Readout.CurrentThroughputKiBps, *CapText)),
 			Font,
-			WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), HoverScale));
+			WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), TextScale));
 
-		GraphLabel.EnableShadow(WithScaledAlpha(FLinearColor::Black, HoverScale));
+		GraphLabel.EnableShadow(WithScaledAlpha(FLinearColor::Black, TextScale));
 		GraphLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(GraphLabel);
 
@@ -688,7 +699,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 			const double ScaleLabelRightX = bLabelsOnLeft
 				? double(BoxX + Padding + ScaleLabelReserveWidth)
 				: GraphOrigin.X + GraphSize.X + ScaleLabelGap + ScaleLabelReserveWidth;
-			DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, Readout.NicePeak, HoverScale);
+			DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, Readout.NicePeak, TextScale);
 		}
 	}
 }
