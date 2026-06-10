@@ -2867,19 +2867,25 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	// to an archetype here (e.g. a UClass::ClassDefaultObject member):
 	TArray<FReinstancingJob*> ReinstancersPtr;
 	ReinstancersPtr.Reset(Reinstancers.Num());
+	TMap<UClass*, FReinstancingJob*> OldClassToReinstancingJob;
+	OldClassToReinstancingJob.Reserve(Reinstancers.Num());
 	for (FReinstancingJob& ReinstancingJob : Reinstancers)
 	{
 		ReinstancersPtr.Add(&ReinstancingJob);
+		if (ReinstancingJob.OldToNew.Key)
+		{
+			OldClassToReinstancingJob.Add(ReinstancingJob.OldToNew.Key, &ReinstancingJob);
+		}
 	}
 
-	Algo::TopologicalSort(ReinstancersPtr, [&Reinstancers](FReinstancingJob* ReinstancingJob)
+	Algo::TopologicalSort(ReinstancersPtr, [&OldClassToReinstancingJob](FReinstancingJob* ReinstancingJob)
 	{
 		TArray<FReinstancingJob*> Dependencies;
-		auto AddDependentClass = [&Dependencies,&Reinstancers](UClass* DependentClass)
+		auto AddDependentClass = [&Dependencies, &OldClassToReinstancingJob](UClass* DependentClass)
 		{
-			if (FReinstancingJob* ReinstancingJob = Reinstancers.FindByPredicate([DependentClass](FReinstancingJob& ReinstancingJob) { return ReinstancingJob.OldToNew.Key == DependentClass;}))
+			if (FReinstancingJob* const* DependentJob = OldClassToReinstancingJob.Find(DependentClass))
 			{
-				Dependencies.Add(ReinstancingJob);
+				Dependencies.Add(*DependentJob);
 			}
 		};
 
