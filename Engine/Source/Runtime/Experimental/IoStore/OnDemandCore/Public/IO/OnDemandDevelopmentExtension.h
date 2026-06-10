@@ -20,6 +20,14 @@ namespace UE::IoStore
  * content) backend. This allows content that has not yet been installed via an install
  * request to be loaded by returning 'Missing' or 'UnknownChunkID'. If the chunk ID exists
  * in the 'global.umeta' file, the corresponding package and/or filename will be provided.
+ *
+ * Dev mode exists to detect "unsafe" loads of on-demand content (a load that did not pin
+ * the chunk first, via a streamable download context or an explicit Install) and to keep a
+ * development client running by falling back to the installed (file-based) copy. That
+ * fallback copy is only present in development builds, which is why this is dev-only. For
+ * the concepts behind safe/unsafe loads, pinning, the download context, and why an
+ * unreferenced on-demand package returns NotInstalled, see OnDemandReferenceModel.md under
+ * IoStore/OnDemand/Private.
  */
 class IOnDemandDevelopmentExtension
 {
