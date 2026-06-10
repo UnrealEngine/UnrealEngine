@@ -1,0 +1,142 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Modules/ModuleInterface.h"
+#include "VerseContentScope.h"
+#include "VerseCoroutine.h"
+#include "VerseFunction.h"
+#include "VerseValue.h"
+
+#include "VersePredictsTypes.h"
+
+#define UE_API VERSEPREDICTS_API
+
+/// the <predicts> runtime
+UE_API class IVersePredictsModule& VersePredicts();
+
+class IVersePredictsModule : public IModuleInterface
+{
+public:
+	UE_API FVersePredictsTimer ClientStartConfirmationTimer(TWeakObjectPtr<UObject> Scope, TFunction<void()> Func);
+	UE_API void ClientCancelTimer(FVersePredictsTimer& Timer);
+
+	template <typename... ArgTypes>
+	FVersePredictsID ServerRegisterPredictsFunc(FVersePredictsID Context, TVerseFunction<void(ArgTypes...)> Func)
+	{
+		return ServerRegisterPredictsFuncInternal(Context, ::MoveTemp(Func));
+	}
+
+	UE_API void ServerUnregisterPredictsFunc(FVersePredictsID FuncID);
+
+	UE_API void ClientForEachPredictsFuncInContext(
+		FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody);
+	UE_API int32 ClientNumPredictsFuncsInContext(FVersePredictsID Context);
+
+	/// Fires after a new `<predicts>` function cell is installed on this client with
+	/// `Context == ContextObject`. `ContextObject` must be registered on a client - call
+	/// after (or from within) the managed handler's `ClientSetObjectID` thunk.
+	UE_API FDelegateHandle ClientAddPredictsFuncRegistrationListener(
+		UObject* ContextObject, FClientOnPredictsFuncRegistered Delegate);
+
+	UE_API void ClientRemovePredictsFuncRegistrationListener(UObject* ContextObject, FDelegateHandle Handle);
+
+	UE_API bool IsObjectRegistered(const UObject* Obj);
+
+	// server: always `false`
+	// client: `true` if Obj is known to this client's <predicts> runtime
+	UE_API bool IsClientObject(const UObject* Obj);
+
+	// server: `check` if `Obj` isn't known to <predicts>
+	// client: silently return `FVersePredictsID{}` if called before initial sync
+	UE_API FVersePredictsID ObjectIdOf(const UObject* Obj);
+
+	UE_API void ServerAddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events);
+
+	// "managed object" support: for interop with frameworks that implement their own replication
+	UE_API void WithManagedObjectHandler(
+		const FString& Context, TFunction<void(FVersePredictsManagedObjectHandler&)> F);
+
+	UE_API bool IsNonVkEditClientScope(const TSharedPtr<verse::FContentScope>& Scope);
+	UE_API bool IsClientContentScope(const TSharedPtr<verse::FContentScope>& Scope);
+
+	// returns `true` whenever `Obj` can't be used in a <predicts> context (eg. if the object
+	// !IsValid, or if it's a managed object and its owning handler deems it unusable).
+	UE_API bool ClientShouldAbortOnAccessOf(const UObject* Obj);
+	UE_API void ClientAbortContentScope();
+
+	/// UE hookups
+	UE_API void ServerOnPlayerJoined(APlayerController*);
+	UE_API void SetIsVkEditHook(TFunction<bool(UWorld*)>&&);
+
+	/// IModuleInterface
+	static UE_API IVersePredictsModule& Get();
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
+
+	/// test interface
+	void DebugSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant);
+	void DebugNetModeOverrideServer();
+	void DebugNetModeOverrideClient(int32 NodeID);
+	void DebugReplicateToClients();
+	UObject* DebugFindObjectWithID(FVersePredictsID);
+	void DebugCallPendingNextTickFunctions();
+	TOptional<FVersePredictsFunction> DebugClientFindPredictsFunc(FVersePredictsID FuncID);
+	bool DebugServerIsKnownClient(int32 NodeID);
+	void DebugRemoveClientWithID(int32 NodeID);
+
+	/// reset (unlink from UE, etc.)
+	UE_API void ResetAllDataAndCallbacks();
+
+	UE_API void ServerMarkObjectFieldDirty(UObject* Obj, const verse::string& FieldName);
+
+	struct FServerState;
+	struct FClientState;
+	friend struct FNodeState;
+	friend struct FServerState;
+	friend struct FClientState;
+	friend struct PredictsHooks;
+
+	/// compiler intrinsic; do not call
+	UE_API FVersePredictsID ServerRegisterObject(UObject* Obj);
+
+ private:
+	/// Verse compiler intrinsics
+	friend struct VersePredictsCompilerIntrinsics;
+	friend class FVerseVMEngineEnvironment;
+
+	bool IsRunnable(const UObject* WorldContext = nullptr) const;
+
+	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(FVersePredictsID Context, FVerseFunction F);
+
+	void OnClientConnectionReady(FVersePredictsNode Node, class AVersePredictsClientConnection*);
+
+	TOptional<FVersePredictsFunction> ClientPredictsFuncFromNetID(FVersePredictsNode Node, const FVerseFuncValue&);
+	FVersePredictsTimer ClientSetTimer(FVersePredictsNode Node, float SecondsBeforeFire, TFunction<void()> Func);
+
+	template <typename T>
+	struct AUTORTFM_OPEN TOnePerNode // for compatibility with PIE + unit tests
+	{
+		T& Get(int32 NodeID) { return Nodes.FindOrAdd(NodeID, T{}); }
+		TMap<int32, T> Nodes;
+	};
+
+	FServerState* Server();
+	FClientState* Client(FVersePredictsNode NodeID);
+	struct FNodeState& NodeState(FVersePredictsNode NodeID);
+	struct FNodeState* FindNodeState(FVersePredictsNode NodeID);
+
+	FServerState* _Server{nullptr};
+	TOnePerNode<FClientState*> _Clients;
+	TMap<uint32, FVersePredictsManagedObjectHandler> _ManagedObjectHandlers;
+	TMap<TSharedRef<verse::FContentScope>, FVersePredictsNode> _ClientNodeFromContentScope;
+	TMap<TWeakObjectPtr<UObject>,
+		 FVersePredictsNode,
+		 FDefaultSetAllocator,
+		 TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UObject>, FVersePredictsNode>> _NodeFromObject;
+	TMap<FVersePredictsID, FVersePredictsNode> _ClientNodeFromFuncContext;
+	FDelegateHandle _PostGCDelegateHandle;
+	TFunction<bool(UWorld*)> _IsVkEditHook;
+};
+
+#undef UE_API

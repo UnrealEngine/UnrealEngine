@@ -1,0 +1,1560 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseAssetTypes.h"
+
+#if WITH_VERSE_COMPILER || defined(__INTELLISENSE__)
+#include "AutoRTFM/Defines.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ISolarisModule.h"
+#include "Misc/ConfigCacheIni.h"
+#include "IVerseNativeModule.h"
+#include "Misc/PackageName.h"
+#include "SolarisCVars.h"
+#include "SolarisIde.h"
+#include "SolarisLogging.h"
+#include "SolarisRuntime.h"
+#include "SolarisStringKey.h"
+#include "String/ParseTokens.h"
+#include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseAsset.h"
+#include "VerseAssetsConfig.h"
+#include "VerseDigest.h"
+#include "VerseInteropTypes.h"
+#include "VerseScope.h"
+#include "uLang/Parser/ReservedSymbols.h"
+
+// DDC includes
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCacheKeyBuilder.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
+#include "DerivedDataValue.h"
+#include "Hash/Blake3.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#endif
+
+bool bEnableVerseAssetReflectionDDC = true;
+FAutoConsoleVariableRef CVarEnableVerseAssetReflectionDDC(
+	TEXT("Valkyrie.EnableVerseAssetReflectionDDC"),
+	bEnableVerseAssetReflectionDDC,
+	TEXT("Store Asset Reflection Results in DDC")
+);
+
+int32 GEnableVerseRelativeAssetRemapping = 1;
+FAutoConsoleVariableRef CVarEnableVerseRelativeAssetRemapping(
+	TEXT("Valkyrie.EnableVerseRelativeAssetRemapping"),
+	GEnableVerseRelativeAssetRemapping,
+	TEXT("Reflect known digest assets when referenced by other assets instead of using MakeAsset\n")
+	TEXT("0 = Disabled\n")
+	TEXT("1 = Enabled when CanHackPublicAccess is true\n")
+	TEXT("2 = Enabled")
+);
+
+void Verse::AssetReflection::FModule::AddAsset(TArray<FString>& PathParts, FModuleAsset&& Asset)
+{
+	// Store asset info in the module that it belongs to
+	FString ObjectPath = Asset.Asset.Data.GetObjectPathString();
+	PathParts.Reset();
+	ObjectPath.ParseIntoArray(PathParts, TEXT("/"));
+
+	// Note: Index starts at 1 (to skip mount point), and omits last part (the file name)
+	FRootModule* RootModule = static_cast<FRootModule*>(this);
+	ensure(RootModule);
+
+	FString AssetName = Asset.Asset.GetAssetName();
+
+	FModule* Module = RootModule;
+	Module->bIsValid = true;
+	FString CurrentPath;
+	for (int32 Index = 1; Index < PathParts.Num() - 1; ++Index)
+	{
+		FModule* ParentModule = Module;
+		Module = ParentModule->Submodules.Find(PathParts[Index]);
+		if (!Module)
+		{
+			//If a new submodule is added, invalidate any asset with the same name if it exists.
+			if (FModuleAsset* ExistingAsset = ParentModule->Assets.Find(PathParts[Index]))
+			{
+				ExistingAsset->ValidationState = EAssetValidationState::ConflictingModules;
+			}
+
+			Module = &ParentModule->Submodules.Add(PathParts[Index], FModule(RootModule));
+			Module->ParentPath = CurrentPath;
+		}
+
+		//Fill out the details of the Submodule if not already present and validate module and asset for this module
+		CurrentPath = Module->ParentPath.IsEmpty() ? PathParts[Index] : FString::Printf(TEXT("%s.%s"), *CurrentPath, *PathParts[Index]);
+		if (Module->Name.IsEmpty())
+		{
+			Module->Name = PathParts[Index];
+
+			// Validate any new module paths for each added asset.
+			const uLang::CUTF8String Utf8PathName = FULangConversionUtils::FStringToULangStr(Module->Name);
+			Module->bIsValid = ParentModule->bIsValid
+						&& uLang::CSourceFileProject::IsValidModuleName(Utf8PathName)
+						&& !RootModule->ReservedWords.Contains(Utf8PathName);		
+		}
+	}
+
+	//If we have reached this point without invalidating the asset, check the remaining validation paths for the asset, but mark valid if passed.
+	if (!Module->bIsValid)
+	{
+		Asset.ValidationState = EAssetValidationState::InvalidModulePaths;
+	}
+	else if (!UE::Core::FVersePath::IsValidIdent(*AssetName) || RootModule->ReservedWords.Contains(FULangConversionUtils::FStringToULangStr(AssetName)))
+	{
+		Asset.ValidationState = EAssetValidationState::InvalidIdentifiers;
+	}
+	else if(Module->Submodules.Contains(AssetName))
+	{
+		Asset.ValidationState = EAssetValidationState::ConflictingModules;
+	}
+	else if (Module->Assets.Contains(AssetName) || !Module->ValidateAsset(Asset))
+	{
+		Asset.ValidationState = EAssetValidationState::Duplicate;
+		Module->DuplicateAssets.Add(Asset);
+		return;
+	}
+	else
+	{
+		Asset.ValidationState = EAssetValidationState::Valid;
+	}	
+
+	Module->Assets.Emplace(MoveTemp(AssetName), Asset);
+
+	//Dependencies are stored at this point
+	RootModule->UsingPaths.Add(FULangConversionUtils::TCharToULangStr(Asset.Asset.Type.ClassDesc.VerseModulePath));
+	RootModule->DependencyPackages.Add(FULangConversionUtils::TCharToULangStr(Asset.Asset.Type.ClassDesc.VersePackageName));
+}
+
+bool Verse::AssetReflection::FModule::ValidateAsset(const FModuleAsset& Asset)
+{
+	bool bDuplicatesFound = false;
+	FString AssetName = Asset.Asset.GetAssetName();
+	for (const Verse::AssetReflection::FDefinition& Definition : Asset.Definitions)
+	{
+		if (!Definition.Name.IsEmpty())
+		{
+			FName* DefiningAsset = Definitions.Find(Definition.Name);
+			if (DefiningAsset != nullptr)
+			{
+				Notes.Emplace(FString::Printf(TEXT("The definition '%s' in asset '%s' could not be generated because asset '%s' is already generating that name."),
+					*Definition.Name, *AssetName, *DefiningAsset->ToString()));
+				bDuplicatesFound = true;
+			}
+		}
+	}
+
+	if (!bDuplicatesFound)
+	{
+		for (const Verse::AssetReflection::FDefinition& Definition : Asset.Definitions)
+		{
+			if (!Definition.Name.IsEmpty())
+			{
+				Definitions.Emplace(Definition.Name, AssetName);
+			}
+		}
+	}
+	return !bDuplicatesFound;
+}
+
+void Verse::AssetReflection::FModule::ComputeAccessLevel()
+{
+	using namespace Verse::AssetReflection;
+
+	// We are not propagating the module access to the parent module due to conflicts that might happen 
+	// with existing definitions. Also, with the new support of <epic_internal>, we can't start marking 
+	// the containing module as <epic_internal> or <public> due to possible conflicts with existing content.
+	//
+	// Pending a refactor of how module definitions work and/or how asset reflection code gen is done,
+	// a workaround exists.
+	//
+	// For example, if there exists an <epic_internal> or <public> asset in the following nested modules
+	// (Module1, Module2, Module3), Module1 and Module2 will not be marked as <public> making the asset
+	// inaccessible.  In order to work around this issue, the following code can be introduced into a verse 
+	// file in the same plugin/project containing the reflected assets.
+	// 
+	// # Module Access
+	// OtherModule<public> := module {}
+	// Module1<public> := module:
+	//     Module2<public> := module:
+	//         Module3<public> := module {}
+	//
+	// NOTE: Some more testing will be required to verify this will work in a plugin.  This technique is
+	// already being used in internal projects.
+	for (TPair<FString, FModule>& Kvp : Submodules)
+	{
+		Kvp.Value.ComputeAccessLevel();
+	}
+	
+	bool bHackPublicAccessLevel = false;
+	if (Verse::CVarAlwaysReflectModulesAsPublicHack.GetValueOnAnyThread())
+	{
+		// NOTE: (yiliang.siew) This is a HACK to make modules always have their assets reflected as `<public>` into the asset manifest. For more context, see: CORO-9291.
+		if (const FRootModule* RootModule = GetRootModule(); ensureMsgf(RootModule, TEXT("Unable to determine the root module for the current module: %s; the access level computed might be inaccurate!"), *Name))
+		{
+			if (RootModule->CanHackPublicAccess())
+			{
+				AccessLevel = EAccessLevel::Public;
+				bHackPublicAccessLevel = true;
+			}
+		}
+	}
+	
+	if (!bHackPublicAccessLevel)
+	{
+		// Compute my access level
+		AccessLevel = GetRequiredDefinitionAccessLevel();
+	}
+}
+
+Verse::AssetReflection::EAccessLevel Verse::AssetReflection::FModule::GetRequiredDefinitionAccessLevel() const
+{
+	//Default to EpicInternal to ensure we lock module access unless an asset is explicitly allowed here
+	EAccessLevel Access = EAccessLevel::EpicInternal;
+
+	for (const auto& [AssetName, ModuleAsset] : Assets)
+	{
+		const EAccessLevel CurrentAssetLevel = ModuleAsset.Asset.GetAccessLevel();
+		
+		if (CurrentAssetLevel < Access)
+		{
+			Access = CurrentAssetLevel;
+
+			// If we hit public, that's the most exposed access level and we can early out.
+			if (Access == EAccessLevel::Public)
+			{
+				break;
+			}
+		}
+	}
+
+	return Access;
+}
+
+bool CompareAccessLevels(Verse::AssetReflection::EAccessLevel RequiredLevel, Verse::AssetReflection::EAccessLevel CurrentLevel)
+{
+	if (CurrentLevel == Verse::AssetReflection::EAccessLevel::Inherit
+		|| RequiredLevel == Verse::AssetReflection::EAccessLevel::Inherit)
+	{
+		//Currently can't support inherited access levels for comparison due to lack of context outside of specified requirement
+		return false;
+	}
+
+	return CurrentLevel <= RequiredLevel;
+}
+
+bool Verse::AssetReflection::FModule::CheckModuleAccessLevel(EAccessLevel RequiredLevel) const
+{
+	return CompareAccessLevels(RequiredLevel, AccessLevel);
+}
+
+bool Verse::AssetReflection::FModule::IsRootModule() const
+{
+	return (const FModule*)GetRootModule() == this;
+}
+
+const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, const FString& FolderPath, const FString& AssetName) const
+{
+	uLang::CUTF8String Decl;
+	if (GEnableVerseRelativeAssetRemapping == 0 || (GEnableVerseRelativeAssetRemapping == 1 && !CanHackPublicAccess()))
+	{
+		//Modules must be accessible to reference known asset types
+		return Decl;
+	}
+
+	if (!bIsValid || FolderPath.IsEmpty() || AssetName.IsEmpty())
+	{
+		return Decl;
+	}
+
+	if (GEnableVerseRelativeAssetRemapping != 2 && !CheckModuleAccessLevel(RequiredAccessLevel))
+	{
+		return Decl;
+	}
+
+	TArray<FString> PathParts;
+	FolderPath.ParseIntoArray(PathParts, TEXT("/"));
+
+	//First ensure that the object path maps to a valid module path
+	const FModule* CurrentModule = this;
+	bool bIsSubModule = false;
+	for (int32 Index = 1; Index < PathParts.Num(); ++Index)
+	{
+		if (const FModule* Submodule = CurrentModule->Submodules.Find(PathParts[Index]))
+		{
+			CurrentModule = Submodule;
+			if (!bIsSubModule)
+			{
+				bIsSubModule = true;
+			}
+		}
+		else
+		{
+			//Early out as path is not present.
+			return Decl;
+		}
+
+		if (!CurrentModule->bIsValid || !CurrentModule->CheckModuleAccessLevel(RequiredAccessLevel))
+		{
+			return Decl;
+		}
+	}
+
+	//Then find the existing asset within the specified module, if it exists, process the exact Verse path reference
+	if (const FModuleAsset* ExistingAsset = CurrentModule->Assets.Find(AssetName))
+	{
+		//Check that the specified asset allows for the required access level.
+		EAccessLevel ExistingAssetAccessLevel = ExistingAsset->Asset.GetAccessLevel();
+		if (!CompareAccessLevels(RequiredAccessLevel, ExistingAssetAccessLevel))
+		{
+			/**
+			* CanHackPublicAccess is currently used to ensure we have access to all modules/assets via epic_internal hacks,
+			* so we also have to gate this feature to ensure support with the same system until module and asset dependencies are cleaned up.
+			*/
+			if (!(ExistingAssetAccessLevel == EAccessLevel::EpicInternal && CanHackPublicAccess()))
+			{
+				return Decl;
+			}
+		}
+
+		if (ExistingAsset->ValidationState == EAssetValidationState::Valid)
+		{
+			uLang::CUTF8String ModuleQualifier;
+			if (bIsSubModule)
+			{
+				if (Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread())
+				{
+					uLang::CUTF8StringBuilder QualifierBuilder;
+
+					QualifierBuilder.AppendFormat("(%s:)", *PackageVersePath);
+
+					if (!CurrentModule->ParentPath.IsEmpty())
+					{
+						QualifierBuilder.Append(*FULangConversionUtils::FStringToULangStr(CurrentModule->ParentPath));
+
+						if (!CurrentModule->ParentPath.EndsWith(".") && !CurrentModule->Name.StartsWith(TEXT(".")))
+						{
+							QualifierBuilder.Append(".");
+						}
+					}
+
+					if (!CurrentModule->Name.IsEmpty())
+					{
+						QualifierBuilder.Append(*FULangConversionUtils::FStringToULangStr(CurrentModule->Name));
+						if (!CurrentModule->Name.EndsWith(TEXT(".")))
+						{
+							QualifierBuilder.Append(".");
+						}
+					}
+
+					ModuleQualifier = QualifierBuilder.MoveToString();
+				}
+			}
+
+			//Currently this only points at the non-asset suffix version of the asset path, may need updating in future for other asset referencing.
+			Decl = uLang::CUTF8String("%s%s",
+				*ModuleQualifier,
+				*FULangConversionUtils::FStringToULangStr(ExistingAsset->Asset.GetAssetName(ESuffix::None)));
+		}
+	}
+
+	return Decl;
+}
+
+const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, const FSoftObjectPath& SoftObjectPath) const
+{
+	return FindVerseAssetDecl(RequiredAccessLevel, FPaths::GetPath(SoftObjectPath.GetLongPackageName()), SoftObjectPath.GetAssetName());
+}
+
+bool Verse::AssetReflection::FRootModule::CanHackPublicAccess() const
+{
+	if (!Verse::CVarAlwaysReflectModulesAsPublicHack.GetValueOnAnyThread())
+	{
+		return false;
+	}
+
+	TArray<FString> PublicAccessPathPrefixes;
+	GConfig->GetArray(TEXT("Verse.PublicAccessHack"), TEXT("PathPrefixes"), PublicAccessPathPrefixes, GEngineIni);
+
+	const uLang::CUTF8StringView VersePathView = PackageVersePath.ToStringView();
+	for (const FString& Prefix : PublicAccessPathPrefixes)
+	{
+		const uLang::CUTF8String Prefix8 = FULangConversionUtils::FStringToULangStr(Prefix);
+		if (VersePathView.StartsWith(Prefix8.ToStringView()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+namespace Verse::Assets::Private
+{
+	using FModuleAsset = Verse::AssetReflection::FModuleAsset;
+	using FModule = Verse::AssetReflection::FModule;
+	using FRootModule = Verse::AssetReflection::FRootModule;
+
+FAssetData ResolveRedirector(const FAssetData& SourceAsset)
+{
+	if (SourceAsset.IsRedirector())
+	{
+		FString DestinationPath;
+		if (SourceAsset.GetTagValue<FString>("DestinationObject", DestinationPath))
+		{
+			return ResolveRedirector(FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(DestinationPath));
+		}
+	}
+
+	return SourceAsset;
+}
+
+// Data structure keeping track of assets that were skipped during manifest generation
+struct FSkippedAssets
+{
+	struct FEntry
+	{
+		FEntry(const FString& InAssetName, const FString& InPath) : AssetName(InAssetName), Path(InPath) {}
+
+		FString AssetName;
+		FString Path;
+	};
+
+	bool HasSkippedAssets() const { return InvalidModulePaths.Num() > 0 || InvalidIdentifiers.Num() > 0 || ConflictingModules.Num(); }
+
+	void ReportSkipped(uLang::CUTF8StringBuilder& Manifest, Verse::FIndent Indent)
+	{
+		if (HasSkippedAssets())
+		{
+			Manifest.Append("\n<#>\n Some assets were skipped due to errors: \n\n");
+
+			if (ConflictingModules.Num() > 0)
+			{
+				Manifest.AppendFormat("%sAssets whose names conflict with identically-named modules: \n", *Indent);
+				ReportSkipped(Manifest, ConflictingModules, Indent[1]);
+				Manifest.Append("\n");
+			}
+
+			if (InvalidIdentifiers.Num() > 0)
+			{
+				Manifest.AppendFormat("%sInvalid asset names: \n", *Indent);
+				ReportSkipped(Manifest, InvalidIdentifiers, Indent[1]);
+				Manifest.Append("\n");
+			}
+
+			if (InvalidModulePaths.Num() > 0)
+			{
+				Manifest.AppendFormat("%sAssets with invalid module path: \n", *Indent);
+				ReportSkipped(Manifest, InvalidModulePaths, Indent[1]);
+				Manifest.Append("\n");
+			}
+
+			if (Duplicates.Num() > 0)
+			{
+				Manifest.AppendFormat("%sDuplicated asset names/paths: \n", *Indent);
+				ReportSkipped(Manifest, Duplicates, Indent[1]);
+				Manifest.Append("\n");
+			}
+
+			if (Unknowns.Num() > 0)
+			{
+				Manifest.AppendFormat("%sAssets skipped for unknown reason: \n", *Indent);
+				UE_LOGF(LogSolaris, Warning, "Verse reflection skipped assets for unknown reason:");
+				ReportSkipped(Manifest, Unknowns, Indent[1], true);
+				Manifest.Append("\n");
+			}
+		}
+	}
+
+	void ReportSkipped(uLang::CUTF8StringBuilder& Manifest, const TArray<FEntry>& Skipped, Verse::FIndent Indent, bool bWriteErrorToLog = false)
+	{
+		for (const FSkippedAssets::FEntry& AssetEntry : Skipped)
+		{
+			uLang::CUTF8String Utf8Name = FULangConversionUtils::FStringToULangStr(AssetEntry.AssetName);
+			if (AssetEntry.Path.IsEmpty())
+			{
+				Manifest.AppendFormat("%s'%s' in root\n", *Indent, *Utf8Name);
+				
+				if (bWriteErrorToLog)
+				{
+					UE_LOGF(LogSolaris, Warning, "%s'%s' in root", *Indent, *Utf8Name);
+				}
+			}
+			else
+			{
+				uLang::CUTF8String Utf8Path = FULangConversionUtils::FStringToULangStr(AssetEntry.Path);
+				Manifest.AppendFormat("%s'%s' in module %s\n", *Indent, *Utf8Name, *Utf8Path);
+
+				if (bWriteErrorToLog)
+				{
+					UE_LOGF(LogSolaris, Warning, "%s'%s' in module %s", *Indent, *Utf8Name, *Utf8Path);
+				}
+			}			
+		}
+	}
+
+	TArray<FEntry> InvalidModulePaths;
+	TArray<FEntry> InvalidIdentifiers;
+	TArray<FEntry> ConflictingModules;
+	TArray<FEntry> Duplicates;
+	TArray<FEntry> Unknowns;
+};
+
+// The context is just all of the elements and gathered settings collected into a single structure to make it 
+// easier to pass around to functions instead of capturing each individual value.
+struct AUTORTFM_DISABLE FGeneratorContext
+{
+	FGeneratorContext(
+		const uLang::CSourcePackage& InPackage,
+		const bool bInProjectRequiresInternalAPI,
+		TSet<uLang::CUTF8String>& InOutDependencyPackages,
+		TSet<FSoftObjectPath>& InOutClassImports)
+		: Package(InPackage)
+		, bProjectRequiresInternalAPI(bInProjectRequiresInternalAPI)
+		, AssetsConfig(GetDefault<UVerseAssetsConfig>())
+		, VerseUploadedAtFNVersion(FSolarisIde::GetVerseUploadedAtFNVersion())
+		, bAllowRedirectorReflection(VerseFN::UploadedAtFNVersion::AllowRedirectorReflection(VerseUploadedAtFNVersion) && Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread())
+		, EffectiveVerseVersion(Package.GetSettings()._VerseVersion.Get(Verse::Version::Default))
+		, ReservedWords(uLang::GetReservedSymbols(EffectiveVerseVersion, VerseUploadedAtFNVersion))
+		, Scope(Package.GetSettings()._VerseScope)
+		, PackageVersePath(Package.GetSettings()._VersePath)
+		, bIsSceneGraphEnabled(Package.GetSettings()._bEnableSceneGraph)
+		, bIsSceneGraphAnimationEnabled(Package.GetSettings()._bEnableSceneGraphAnimation)
+		, bDefsInClasses(Package.GetSettings()._bDefsInClassesInAssetManifests)
+		, OutDependencyPackages(InOutDependencyPackages)
+		, OutClassImports(InOutClassImports)
+	{
+		UsingPaths.Reserve(32); // We don't need a lot of using paths.  This is just a very gross outside value
+	}
+
+	// Inputs from calling GenerateAssetManifest
+	const uLang::CSourcePackage& Package;
+	const bool bProjectRequiresInternalAPI;
+
+	// Constant gathered settings from calling GenerateAssetManifest
+	const UVerseAssetsConfig* AssetsConfig;
+	const uint32 VerseUploadedAtFNVersion;
+	const bool bAllowRedirectorReflection;
+	const uint32 EffectiveVerseVersion;
+	const uLang::TSet<uLang::CUTF8String> ReservedWords;
+	const uLang::EVerseScope Scope;
+	const CUTF8String& PackageVersePath;
+	const bool bIsSceneGraphEnabled;
+	const bool bIsSceneGraphAnimationEnabled;
+	const bool bDefsInClasses;
+
+	// Outputs from calling GenerateAssetManifest
+	TSet<uLang::CUTF8String>& OutDependencyPackages;
+	TSet<FSoftObjectPath>& OutClassImports;
+
+	// Scratch values used to gather information about the manifest
+	FSkippedAssets SkippedAssets;
+	TSet<uLang::CUTF8String> UsingPaths;
+
+	// Destination builders
+	uLang::CUTF8StringBuilder Manifest;
+	uLang::CUTF8StringBuilder DigestNotesText;
+	uLang::CUTF8StringBuilder Redirectors;
+
+	// The following assets are being preloaded via async loading.
+	TSet<FString> LoadingAssets;
+	TArray<int> LoadingAssetIds;
+
+#if WITH_EDITORONLY_DATA
+	// ObjectPath to DDC Key
+	TMap<UE::FSharedString, UE::DerivedData::FCacheKey> AssetDDCKeys;
+#endif
+};
+
+// Instanced asset implementation that just populates the default fragments (i.e. MakeAsset)
+struct AUTORTFM_DISABLE FDefaultInstancedAsset : public Verse::AssetReflection::IInstancedAsset
+{
+	FString EmptyString;
+
+	virtual const FString& GetAssetTypeName() const override
+	{
+		checkNoEntry();
+		return EmptyString;
+	}
+
+	virtual bool Query(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override
+	{
+		if (Input.ShouldReflectType(false))
+		{
+			Output.AddDefaultFragments(Input);
+			return true;
+		}
+		return false;
+	}
+};
+
+// Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
+// Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
+static const FGuid GAssetManifestCacheVersion(0xD4E9A871, 0x3B762C0F, 0xA15E8349, 0x67C2F08B);
+static const FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
+
+// Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
+struct FPerAssetDDCPayload
+{
+	FString VerseDefinition;
+	FString RedirectorCode;
+	TArray<FString> UsingPaths;
+	TArray<FString> DependencyPackages;
+	TArray<FString> ClassImports;
+};
+
+// DDC is only available in editor processes, and the caching implementation relies on 
+// PackageSaveHash which is only available in builds WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
+namespace
+{
+	constexpr uint32 DDCPayloadMagic = 0x56414D43u; // "VAMC"
+	constexpr uint32 DDCPayloadVersion = 1u;
+
+	void SerializeDDCPayload(const FPerAssetDDCPayload& Payload, TArray<uint8>& OutBytes)
+	{
+		FMemoryWriter Writer(OutBytes, true /*bIsPersistent*/);
+		uint32 Magic = DDCPayloadMagic;
+		uint32 Ver = DDCPayloadVersion;
+		Writer << Magic;
+		Writer << Ver;
+		Writer << const_cast<FString&>(Payload.VerseDefinition);
+		Writer << const_cast<FString&>(Payload.RedirectorCode);
+		Writer << const_cast<TArray<FString>&>(Payload.UsingPaths);
+		Writer << const_cast<TArray<FString>&>(Payload.DependencyPackages);
+		Writer << const_cast<TArray<FString>&>(Payload.ClassImports);
+	}
+
+	bool DeserializeDDCPayload(const FSharedBuffer& Buffer, FPerAssetDDCPayload& OutPayload)
+	{
+		if (!Buffer)
+		{
+			return false;
+		}
+		FMemoryReaderView Reader(Buffer, true /*bIsPersistent*/);
+		uint32 Magic = 0;
+		uint32 Ver = 0;
+		Reader << Magic;
+		Reader << Ver;
+		if (Magic != DDCPayloadMagic || Ver != DDCPayloadVersion)
+		{
+			return false;
+		}
+		Reader << OutPayload.VerseDefinition;
+		Reader << OutPayload.RedirectorCode;
+		Reader << OutPayload.UsingPaths;
+		Reader << OutPayload.DependencyPackages;
+		Reader << OutPayload.ClassImports;
+		return !Reader.IsError();
+	}
+
+	// Build a per-asset DDC key.
+	// PackageSavedHash is the .uasset file hash.
+	// SiblingContextHash captures the runtime type system state so that cooked and uncooked
+	// sessions (which differ in digest availability, and thus TranslationMap contents) produce
+	// different keys and do not incorrectly share cached payloads.
+	UE::DerivedData::FCacheKey BuildAssetDDCKey(
+		const FAssetData& AssetData,
+		const FIoHash& PackageSavedHash,
+		const FGeneratorContext& Context,
+		const FIoHash& SiblingContextHash)
+	{
+		UE::DerivedData::FCacheKeyBuilder KeyBuilder;
+		KeyBuilder << GAssetManifestCacheVersion;
+		KeyBuilder << GTypeSystemCacheVersion;
+
+		FString ObjectPath = AssetData.GetObjectPathString();
+		KeyBuilder << ObjectPath;
+		KeyBuilder << PackageSavedHash;
+		KeyBuilder << SiblingContextHash;
+
+		const uint8 ConfigBits =	(Context.bIsSceneGraphEnabled			? 1 << 0 : 0) |
+									(Context.bIsSceneGraphAnimationEnabled	? 1 << 1 : 0) |
+									(Context.bProjectRequiresInternalAPI	? 1 << 2 : 0) |
+									(Context.bDefsInClasses					? 1 << 3 : 0) |
+									// Affects the sibling context results
+									(GEnableVerseRelativeAssetRemapping		? 1 << 4 : 0);
+		KeyBuilder << ConfigBits;
+		KeyBuilder << Context.EffectiveVerseVersion;
+		KeyBuilder << Context.VerseUploadedAtFNVersion;
+
+		static UE::DerivedData::FCacheBucket CacheBucket(ANSITEXTVIEW("VerseAssetManifest"));
+		return KeyBuilder.Build(CacheBucket);
+	}
+} // anonymous namespace
+
+struct FDDCPendingWrite
+{
+	UE::FSharedString ObjectPath;
+	UE::DerivedData::FCacheKey Key;
+	FPerAssetDDCPayload Payload;
+};
+#endif // WITH_EDITORONLY_DATA
+
+class AUTORTFM_DISABLE FKnownAssetTypesImpl : public FKnownAssetTypes
+{
+public:
+	using FAssetType = Verse::AssetReflection::FAssetType;
+	using FAsset = Verse::AssetReflection::FAsset;
+
+	// FKnownAssetTypes overrides
+	virtual uLang::CUTF8String GenerateAssetManifest(
+		const TArray<FAssetData>& BinaryAssets,
+		const uLang::CSourcePackage& Package,
+		const bool bProjectRequiresInternalAPI,
+		TSet<uLang::CUTF8String>& OutDependencyPackages,
+		TSet<FSoftObjectPath>& OutClassImports,
+		uLang::CUTF8String& OutDigestNotes) const override;
+
+	virtual void Refresh(FSolarisRuntime& Runtime) override;
+	virtual void RegisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override) override;
+	virtual void UnregisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override) override;
+	virtual void RegisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset) override;
+	virtual void UnregisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset) override;
+
+	// Other methods
+	bool IsValid() const { return (bool)BaseAssetType; }
+
+private:
+	TOptional<FAssetType> BaseAssetType; // The base Verse "asset" class
+	TSolarisCaseSensitiveMap<Verse::AssetReflection::IInstancedAsset*> InstancedAssetReflectionMapping;
+	TArray<Verse::AssetReflection::IOverride*> AssetReflectionOverrides;
+	TMap<FTopLevelAssetPath, FAssetType> TranslationMap;
+
+	Verse::AssetReflection::IInstancedAsset* FindInstancedAssetMapping(const FAssetType* AssetType) const
+	{
+		static FDefaultInstancedAsset DefaultInstancedAsset;
+		Verse::AssetReflection::IInstancedAsset* const* InstancedAsset = InstancedAssetReflectionMapping.Find(FString(AssetType->ClassDesc.UEName));
+		return InstancedAsset ? *InstancedAsset : &DefaultInstancedAsset;
+	}
+
+	const FVniTypeDesc* GetPublifiedType(
+		IVerseNativeModule& NativeModule,
+		UVerseClass* VerseClass);
+
+	TOptional<FAssetType> MakeAssetType(
+		FSolarisRuntime& Runtime, 
+		IVerseNativeModule& NativeModule, 
+		UVerseClass* VerseClass, 
+		const FVniTypeDesc* ClassDesc);
+
+	const FAssetType* FindAssetType(
+		FGeneratorContext& Ctx,
+		const FAssetData& Asset,
+		const FAssetData& RedirectorTarget) const;
+
+	FRootModule SplitAssetsIntoModules(
+		FGeneratorContext& Ctx,
+		const TArray<FAssetData>& BinaryAssets,
+		const TSet<FStringView>& DDCHitAssets) const;
+
+	void ReflectAssetsForModule(
+		FGeneratorContext& Ctx,
+		Verse::FIndent Indent,
+		const FModule& Module
+#if WITH_EDITORONLY_DATA
+		, const TMap<UE::FSharedString, FPerAssetDDCPayload>& CachedPayloads
+		, TArray<FDDCPendingWrite>& PendingWrites
+#endif
+	) const;
+};
+
+void FKnownAssetTypesImpl::Refresh(FSolarisRuntime& Runtime)
+{
+	IVerseNativeModule& NativeModule = IVerseNativeModule::Get();
+
+	TArray<UClass*> VerseAssetClasses;
+	GetDerivedClasses(UVerseAsset::StaticClass(), VerseAssetClasses, true);
+
+	BaseAssetType.Reset();
+	TranslationMap.Reset();
+	TranslationMap.Reserve(VerseAssetClasses.Num() + AssetReflectionOverrides.Num());
+	for (UClass* AssetClass : VerseAssetClasses)
+	{
+		// Skip dead/hidden/re-instanced classes
+		if (!AssetClass->HasAnyClassFlags(CLASS_Hidden | CLASS_NewerVersionExists))
+		{
+			if (UVerseClass* VerseAssetClass = Cast<UVerseClass>(AssetClass))
+			{
+				if (const FVniTypeDesc* ClassDesc = VerseAssetClass->GetNativeTypeDesc())
+				{
+					static const FName BaseAssetClassName("Assets_asset");
+					if (VerseAssetClass->GetFName() == BaseAssetClassName)
+					{
+						BaseAssetType = FAssetType
+						{ 
+							.ClassDesc = *ClassDesc,
+							.PublifiedClassDesc = *ClassDesc, 
+							.bIsInternal = false
+						};
+					}
+					else
+					{
+						// Pick only subtypes with a valid AssetClass
+						const UClass* UEAssetClass = VerseAssetClass->GetDefaultObject<UVerseAsset>()->GetAssetClass();
+						TOptional<FAssetType> AssetType = MakeAssetType(Runtime, NativeModule, VerseAssetClass, ClassDesc);
+						if (UEAssetClass && AssetType.IsSet())
+						{
+							TranslationMap.Add(UEAssetClass->GetClassPathName(), AssetType.GetValue());
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Apply overrides
+	for (const Verse::AssetReflection::IOverride* AssetReflectionOverride : AssetReflectionOverrides)
+	{
+		const FTopLevelAssetPath& UEAssetClassPathName = AssetReflectionOverride->GetUEAssetClassPath();
+		const FTopLevelAssetPath& VerseAssetClassPath = AssetReflectionOverride->GetVerseAssetClassPath();
+		if (ensure(UEAssetClassPathName.IsValid() && VerseAssetClassPath.IsValid()))
+		{
+			FAssetType* FoundAssetType = TranslationMap.Find(UEAssetClassPathName);
+			if (FoundAssetType && ensure(VerseAssetClassPath.GetAssetName() == FName(FoundAssetType->ClassDesc.UEName, EFindName::FNAME_Find)))
+			{
+				// Add the override to existing AssetType
+				FoundAssetType->AssetReflectionOverride = AssetReflectionOverride;
+			}
+			else
+			{
+				// Create a new AssetType
+				UVerseClass* VerseAssetClass = FindObject<UVerseClass>(VerseAssetClassPath);
+				if (ensure(VerseAssetClass) && !VerseAssetClass->HasAnyClassFlags(CLASS_Hidden | CLASS_NewerVersionExists))
+				{
+					static const FName BaseAssetClassName("Assets_asset");
+					if (ensure(VerseAssetClass->GetFName() != BaseAssetClassName))
+					{
+						if (const FVniTypeDesc* ClassDesc = VerseAssetClass->GetNativeTypeDesc())
+						{
+							TOptional<FAssetType> AssetTypeResult = MakeAssetType(Runtime, NativeModule, VerseAssetClass, ClassDesc);
+							if (AssetTypeResult.IsSet())
+							{
+								AssetTypeResult->AssetReflectionOverride = AssetReflectionOverride;
+								AssetTypeResult->bAddedByOverride = true;
+								TranslationMap.Add(UEAssetClassPathName, AssetTypeResult.GetValue());
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+#if WITH_VERSE_BPVM || defined(__INTELLISENSE__)
+	// Tell runtime to keep base asset package and dependencies around during cook
+	if (BaseAssetType)
+	{
+		// Find dependencies
+		const FVniPackageDesc* PackageDesc = BaseAssetType->ClassDesc.VersePackageDesc;
+		if (ensure(PackageDesc))
+		{
+			Runtime.AllowCookedEpicInternalDigestForPackage(BaseAssetType->ClassDesc.VersePackageName);
+			for (int32 Index = 0; Index < PackageDesc->NumDependencies; ++Index)
+			{
+				Runtime.AllowCookedEpicInternalDigestForPackage(
+					*Verse::FPackageName::GetVersePackageNameForVni(PackageDesc->Dependencies[Index].MountPointName, PackageDesc->Dependencies[Index].CppModuleName));
+			}
+		}
+	}
+#endif
+
+	// HACK remove support for umaps and blueprints for now since it can lead to ambiguous definitions
+	TranslationMap.Remove({ "/Script/Engine", "World" });
+	TranslationMap.Remove({ "/Script/Engine", "Blueprint" });
+}
+
+const FVniTypeDesc* FKnownAssetTypesImpl::GetPublifiedType(IVerseNativeModule& NativeModule, UVerseClass* VerseClass)
+{
+	for (const FImplementedInterface& Interface : VerseClass->Interfaces)
+	{
+		if (UVerseClass* InterfaceClass = Cast<UVerseClass>(Interface.Class))
+		{
+			if (InterfaceClass->IsUniversallyAccessible())
+			{
+				return InterfaceClass->GetNativeTypeDesc();
+			}
+		}
+	}
+
+	if (UVerseClass* SuperClass = Cast<UVerseClass>(VerseClass->GetSuperClass()))
+	{
+		if (SuperClass->IsUniversallyAccessible())
+		{
+			return SuperClass->GetNativeTypeDesc();
+		}
+	}
+
+	for (const FImplementedInterface& Interface : VerseClass->Interfaces)
+	{
+		if (UVerseClass* InterfaceClass = Cast<UVerseClass>(Interface.Class))
+		{
+			if (const FVniTypeDesc* PublifiedType = GetPublifiedType(NativeModule, InterfaceClass))
+			{
+				return PublifiedType;
+			}
+		}
+	}
+
+	if (UVerseClass* SuperClass = Cast<UVerseClass>(VerseClass->GetSuperClass()))
+	{
+		if (const FVniTypeDesc* PublifiedType = GetPublifiedType(NativeModule, SuperClass))
+		{
+			return PublifiedType;
+		}
+	}
+
+	return nullptr;
+}
+
+TOptional<Verse::AssetReflection::FAssetType> FKnownAssetTypesImpl::MakeAssetType(FSolarisRuntime& Runtime, IVerseNativeModule& NativeModule, UVerseClass* VerseClass, const FVniTypeDesc* ClassDesc)
+{
+	// Make sure the package this type is declared in is either public, or the internal digest is present
+	const FVniPackageDesc* PackageDesc = ClassDesc->VersePackageDesc;
+	if (ensure(PackageDesc))
+	{
+		const bool bIsInternal = PackageDesc->VerseScope == ::EVerseScope::InternalAPI || VerseClass->IsEpicInternal();
+		if (!bIsInternal || Runtime.GetDigestCodeForPackage(ClassDesc->VersePackageName, EVerseDigestVariant::PublicAndEpicInternal))
+		{
+			const FVniTypeDesc* PublifiedType = bIsInternal ? GetPublifiedType(NativeModule, VerseClass) : nullptr;
+			return FAssetType
+			{ 
+				.ClassDesc = *ClassDesc, 
+				.PublifiedClassDesc = PublifiedType != nullptr ? *PublifiedType : *ClassDesc, 
+				.bIsInternal = bIsInternal,
+			};
+		}
+	}
+	return {};
+}
+
+void FKnownAssetTypesImpl::RegisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override)
+{
+	check(Override != nullptr);
+	const FTopLevelAssetPath& UEAssetClassPathName = Override->GetUEAssetClassPath();
+	const FTopLevelAssetPath& VerseAssetClassPath = Override->GetVerseAssetClassPath();
+	if (ensure(UEAssetClassPathName.IsValid() && VerseAssetClassPath.IsValid()))
+	{
+		const bool bContains = AssetReflectionOverrides.ContainsByPredicate([&UEAssetClassPathName](Verse::AssetReflection::IOverride* Other) { return Other->GetUEAssetClassPath() == UEAssetClassPathName; });
+		if (ensure(!bContains))
+		{
+			AssetReflectionOverrides.Add(Override);
+		}
+	}
+}
+
+void FKnownAssetTypesImpl::UnregisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override)
+{
+	check(Override != nullptr);
+	int32 RemoveCount = AssetReflectionOverrides.RemoveSwap(Override);
+	check(RemoveCount > 0);
+
+	// Remove the modification made in CacheKnownAssetTypes
+	if (FAssetType* AssetType = TranslationMap.Find(Override->GetUEAssetClassPath()))
+	{
+		if (ensure(AssetType->AssetReflectionOverride == Override))
+		{
+			AssetType->AssetReflectionOverride = nullptr;
+			if (AssetType->bAddedByOverride)
+			{
+				TranslationMap.Remove(Override->GetUEAssetClassPath());
+			}
+		}
+	}
+}
+
+void FKnownAssetTypesImpl::RegisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset)
+{
+	check(InstancedAsset != nullptr);
+	InstancedAssetReflectionMapping.Emplace(InstancedAsset->GetAssetTypeName(), InstancedAsset);
+}
+
+void FKnownAssetTypesImpl::UnregisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset)
+{
+	check(InstancedAsset != nullptr);
+	InstancedAssetReflectionMapping.FindAndRemoveChecked(InstancedAsset->GetAssetTypeName());
+}
+
+uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
+	const TArray<FAssetData>& BinaryAssets, 
+	const uLang::CSourcePackage& Package, 
+	const bool bProjectRequiresInternalAPI,
+	TSet<uLang::CUTF8String>& OutDependencyPackages,
+	TSet<FSoftObjectPath>& OutClassImports,
+	uLang::CUTF8String& OutDigestNotes) const
+{
+	using namespace Verse::AssetReflection;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest);
+
+	// CacheKnownAssetTypes() should have run prior to executing this code
+	if (ensure(IsValid()))
+	{
+		// Always include the asset base class in the dependencies
+		OutDependencyPackages.Add(FULangConversionUtils::TCharToULangStr(BaseAssetType->ClassDesc.VersePackageName));
+	}
+
+	FGeneratorContext Ctx(Package, bProjectRequiresInternalAPI, OutDependencyPackages, OutClassImports);
+
+	// Compute per-asset DDC keys using PackageSavedHash (asset identity).
+	// 
+	// Since PackageSavedHash is only available with editor-only data, the DDC fetches are only conditionally performed. 
+	// Normal slow reflection generation is done when keys cannot be generated or we get a DDC cache miss.
+	// 
+	// Note, there is an opportunity to improve the DDC caching here. When we can more cheaply parse assets, we can expand 
+	// DDCKey generation to be derived from the type schema and any type specific value data in the asset rather than using the entire
+	// package hash. This would allow reflection generation to be avoided when values irrelevant to reflection are made in a given asset.
+	TSet<FStringView> DDCHitAssets;
+#if WITH_EDITORONLY_DATA
+	TMap<UE::FSharedString, FPerAssetDDCPayload> CachedPayloads;
+	if (!BinaryAssets.IsEmpty() && bEnableVerseAssetReflectionDDC)
+	{
+		if (UE::DerivedData::ICache* DDCCache = UE::DerivedData::TryGetCache())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest::DDCGet);
+
+			// Collect per-package saved hashes
+			IAssetRegistry& Registry = FAssetRegistryModule::GetRegistry();
+			Ctx.AssetDDCKeys.Reserve(BinaryAssets.Num());
+
+			// Compute a hash of the current type system state (which Verse asset types are registered
+			// and their access levels). The per-asset DDC payload can reference sibling assets by Verse
+			// path via FindVerseAssetDecl(), which depends on which assets appear in the RootModule.
+			// RootModule membership is determined by TranslationMap (digest-dependent at runtime), so
+			// this hash must be included in the DDC key to prevent stale cross-session cache hits
+			// between cooked (digest available) and uncooked (no digest) UEFN sessions.
+			FIoHash SiblingContextHash;
+			{
+				TArray<FTopLevelAssetPath> TypePaths;
+				TranslationMap.GetKeys(TypePaths);
+				// Sorting required to maintain determinism.
+				// Use ToSring instead of CompareFast as the latter is not deterministic across process lifetime
+				Algo::SortBy(TypePaths, UE_PROJECTION_MEMBER(FTopLevelAssetPath, ToString));
+
+				FBlake3 SiblingContextBuilder;
+				for (const FTopLevelAssetPath& TypePath : TypePaths)
+				{
+					const FAssetType& AssetType = TranslationMap[TypePath];
+					TStringBuilder<256> TypePathStr(InPlace, TypePath);
+					SiblingContextBuilder.Update(TypePathStr.ToView().GetData(), TypePathStr.ToView().NumBytes());
+
+					// GetAccessLevel() encodes both bIsInternal and HasPublifiedClassDesc(), both of
+					// which affect FindVerseAssetDecl() results for sibling assets in the RootModule.
+					const uint8 AccessByte = static_cast<uint8>(AssetType.GetAccessLevel());
+					SiblingContextBuilder.Update(&AccessByte, sizeof(AccessByte));
+				}
+
+				SiblingContextHash = FIoHash(SiblingContextBuilder.Finalize());
+			}
+
+			for (const FAssetData& AssetData : BinaryAssets)
+			{
+				TOptional<FAssetPackageData> PackageData = Registry.GetAssetPackageDataCopy(AssetData.PackageName);
+				if (PackageData.IsSet())
+				{
+					UE::FSharedString ObjectPath = UE::FSharedString(AssetData.GetObjectPathString());
+					const FIoHash SavedHash = PackageData->GetPackageSavedHash();
+					Ctx.AssetDDCKeys.Add(ObjectPath, BuildAssetDDCKey(AssetData, SavedHash, Ctx, SiblingContextHash));
+				}
+			}
+
+			TArray<UE::FSharedString> RequestPaths;
+			TArray<UE::DerivedData::FCacheGetValueRequest> GetRequests;
+			GetRequests.Reserve(Ctx.AssetDDCKeys.Num());
+			RequestPaths.Reserve(Ctx.AssetDDCKeys.Num());
+			for (const TPair<UE::FSharedString, UE::DerivedData::FCacheKey>& Pair : Ctx.AssetDDCKeys)
+			{
+				RequestPaths.Add(Pair.Key);
+				const int32 RequestIndex = GetRequests.Num();
+				UE::DerivedData::FCacheGetValueRequest& Req = GetRequests.AddDefaulted_GetRef();
+
+				// Store request index in UserData to allow storing results to the same index below
+				Req.Name = Pair.Key;
+				Req.Key = Pair.Value;
+				Req.UserData = RequestIndex;
+			}
+
+			TArray<TOptional<FPerAssetDDCPayload>> DDCResults;
+			DDCResults.SetNum(GetRequests.Num());
+
+			UE::DerivedData::FRequestOwner GetOwner(UE::DerivedData::EPriority::Blocking);
+			DDCCache->GetValue(GetRequests, GetOwner,
+				[&](UE::DerivedData::FCacheGetValueResponse&& Response)
+				{
+					if (Response.Status == UE::DerivedData::EStatus::Ok)
+					{
+						FPerAssetDDCPayload Payload;
+						FSharedBuffer RawBuf = Response.Value.GetData().Decompress();
+						if (DeserializeDDCPayload(RawBuf, Payload))
+						{
+							const int32 RequestIndex = static_cast<int32>(Response.UserData);
+							DDCResults[RequestIndex] = MoveTemp(Payload);
+						}
+					}
+				});
+			GetOwner.Wait();
+
+			// Collect cache hits
+			CachedPayloads.Reserve(DDCResults.Num());
+			DDCHitAssets.Reserve(DDCResults.Num());
+			for (int32 Idx = 0; Idx < DDCResults.Num(); ++Idx)
+			{
+				if (DDCResults[Idx].IsSet())
+				{
+					CachedPayloads.Add(RequestPaths[Idx], MoveTemp(*DDCResults[Idx]));
+					DDCHitAssets.Add(RequestPaths[Idx]);
+				}
+			}
+
+			UE_LOG(LogSolaris, Verbose, TEXT("AssetManifest DDC [%hs]: %d/%d hits"),
+				Package.GetName().AsCString(), CachedPayloads.Num(), Ctx.AssetDDCKeys.Num());
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	FRootModule RootModule = SplitAssetsIntoModules(Ctx, BinaryAssets, DDCHitAssets);
+
+	// Precompute the module access levels
+	RootModule.ComputeAccessLevel();
+
+	// Preload assets without a DDC hit
+	if (Ctx.LoadingAssetIds.Num() > 0)
+	{
+		UE_LOGF(LogSolaris, Log, "Asset reflection is loading %d assets asynchronously for package: %s", Ctx.LoadingAssetIds.Num(), Package.GetName().AsCString());
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest::PreloadAssets);
+		FlushAsyncLoading(Ctx.LoadingAssetIds);
+	}
+
+	// Generate the verse scripts
+	if (RootModule.Assets.IsEmpty() && RootModule.Submodules.IsEmpty())
+	{
+		Ctx.Manifest.Append("# This project contains no assets that are understood by Verse\n");
+	}
+	else
+	{
+		Ctx.UsingPaths.Add(FULangConversionUtils::TCharToULangStr(BaseAssetType->ClassDesc.VerseModulePath)); // For MakeAsset
+
+		// Generate the scripts starting at the root module
+		FIndent::FactoryType IndentFactory;
+		FIndent Indent = IndentFactory.Indent(0);
+#if WITH_EDITORONLY_DATA
+		TArray<FDDCPendingWrite> PendingWrites;
+		ReflectAssetsForModule(Ctx, Indent, RootModule, CachedPayloads, PendingWrites);
+#else
+		ReflectAssetsForModule(Ctx, Indent, RootModule);
+#endif
+
+		Ctx.SkippedAssets.ReportSkipped(Ctx.DigestNotesText, Indent[1]);
+
+		if (!Ctx.DigestNotesText.IsEmpty())
+		{
+			Ctx.Manifest.Append('\n');
+			Ctx.Manifest.Append(Ctx.DigestNotesText);
+		}
+
+		// Append required using declarations at the end of the file
+		Ctx.Manifest.Append('\n');
+		for (const uLang::CUTF8String& UsingPath : Ctx.UsingPaths)
+		{
+			Ctx.Manifest.AppendFormat("using { %s }\n", *UsingPath);
+		}
+
+		// Append redirectors
+		{
+			Ctx.Manifest.Append("\n# Redirectors:\n");
+			Ctx.Manifest.Append(Ctx.Redirectors);
+		}
+
+#if WITH_EDITORONLY_DATA
+		// If we generated any reflection data, commit that back to DDC
+		if (!PendingWrites.IsEmpty())
+		{
+			if (UE::DerivedData::ICache* DDCCache = UE::DerivedData::TryGetCache())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest::DDCPut);
+				TArray<UE::DerivedData::FCachePutValueRequest> PutRequests;
+				PutRequests.Reserve(PendingWrites.Num());
+				for (FDDCPendingWrite& Write : PendingWrites)
+				{
+					TArray<uint8> Bytes;
+					SerializeDDCPayload(Write.Payload, Bytes);
+					FSharedBuffer Buffer = MakeSharedBufferFromArray(MoveTemp(Bytes));
+					UE::DerivedData::FCachePutValueRequest& Req = PutRequests.AddDefaulted_GetRef();
+					Req.Name = Write.ObjectPath;
+					Req.Key = Write.Key;
+					Req.Value = UE::DerivedData::FValue::Compress(Buffer);
+				}
+
+				// No need to block on this cache write request
+				UE::DerivedData::FRequestOwner PutOwner(UE::DerivedData::EPriority::Normal);
+				PutOwner.KeepAlive();
+				DDCCache->PutValue(PutRequests, PutOwner);
+			}
+		}
+#endif
+	}
+
+	OutDigestNotes = Ctx.DigestNotesText.MoveToString();
+
+	// NOTE: (yiliang.siew) This debugging functionality should not be enabled in production builds.
+	CUTF8String Manifest = Ctx.Manifest.MoveToString();
+	const bool bLogAssetManifest = Verse::CVarLogAssetManifest.GetValueOnAnyThread();
+	if (bLogAssetManifest)
+	{
+		UE_LOGF(LogSolaris, Log, "Asset manifest for package: %s:\n%s\n", Package.GetName().AsCString(), Manifest.AsCString());
+	}
+	const bool bWriteAssetManifest = Verse::CVarWriteAssetManifest.GetValueOnAnyThread();
+	if (bWriteAssetManifest)
+	{
+		const FString DebugAssetManifestFilename = FPaths::ProjectIntermediateDir() / TEXT("DebugAssetManifest") / FULangConversionUtils::ULangStrToFString(Package.GetName()) / TEXT("assets.verse");
+		IFileManager& FileManager = IFileManager::Get();
+		if (ensureMsgf(FFileHelper::SaveStringToFile(FULangConversionUtils::ULangStrToFString(Manifest),
+			*DebugAssetManifestFilename, FFileHelper::EEncodingOptions::AutoDetect, &FileManager, FILEWRITE_AllowRead), TEXT("Failed to write debug asset manifest for package: %hs!"),
+			Package.GetName().AsCString()))
+		{
+			UE_LOGF(LogSolaris, Log, "Wrote asset manifest for package: %s: to: %ls", Package.GetName().AsCString(), *FPaths::ConvertRelativePathToFull(DebugAssetManifestFilename));
+		}
+	}
+
+	return Manifest;
+}
+
+void FKnownAssetTypesImpl::ReflectAssetsForModule(
+	FGeneratorContext& Ctx,
+	Verse::FIndent Indent,
+	const FModule& Module
+#if WITH_EDITORONLY_DATA
+	, const TMap<UE::FSharedString, FPerAssetDDCPayload>& CachedPayloads
+	, TArray<FDDCPendingWrite>& PendingWrites
+#endif
+) const
+{
+	using namespace Verse::AssetReflection;
+
+	// Generate the current path and validity of the module definition
+	const bool bIsSubModule = !Module.IsRootModule();
+	Verse::FIndent ChildrenIndent = bIsSubModule ? Indent[1] : Indent;
+
+	FString CurrentFullPath;
+	const bool bIsValidModulePath = Module.bIsValid;
+
+	// Add the module declaration to the output
+	if (bIsSubModule)
+	{
+		CurrentFullPath = Module.ParentPath.IsEmpty() ? Module.Name : FString::Printf(TEXT("%s.%s"), *Module.ParentPath, *Module.Name);
+
+		// Fully qualify modules: `(/Org.com/A/B:)C` where A.B is the ParentPath of C
+		uLang::CUTF8String ModuleQualifier;
+		if (Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread())
+		{
+			if (Module.ParentPath.IsEmpty())
+			{
+				ModuleQualifier = uLang::CUTF8String{ "(%s:)", *Ctx.PackageVersePath };
+			}
+			else
+			{
+				ModuleQualifier = uLang::CUTF8String{ "(%s/%s:)",
+					*Ctx.PackageVersePath,
+					*FULangConversionUtils::FStringToULangStr(Module.ParentPath.Replace(TEXT("."), TEXT("/")))
+				};
+			}
+		}
+
+		const uLang::CUTF8String ModuleDefinition("%s%s%s%s%s := module:\n",
+			*Indent,
+			bIsValidModulePath ? "" : "# ", // Comment out invalid module paths
+			*ModuleQualifier,
+			*FULangConversionUtils::FStringToULangStr(Module.Name),
+			Module.IsPublic() ? "<public>" : "");
+
+		Ctx.Manifest.Append(ModuleDefinition);
+		Ctx.Redirectors.Append(ModuleDefinition);
+	}
+
+	for (const FString& Note : Module.Notes)
+	{
+		Ctx.DigestNotesText << '\n' << *ChildrenIndent << "<#> " << Note << '\n';
+	}
+
+	for (const TTuple<FString, FModuleAsset>& KV : Module.Assets)
+	{
+		const FModuleAsset& ModuleAsset = KV.Value;
+		if (bIsValidModulePath && ModuleAsset.ValidationState == EAssetValidationState::Valid)
+		{
+#if WITH_EDITORONLY_DATA
+			if (ModuleAsset.bIsDDCCached)
+			{
+				const FString ObjectPath = ModuleAsset.Asset.Data.GetObjectPathString();
+				if (const FPerAssetDDCPayload* Cached = CachedPayloads.FindByHash(GetTypeHash(ObjectPath), FStringView(ObjectPath)))
+				{
+					Ctx.Manifest.Append(TCHAR_TO_UTF8(*Cached->VerseDefinition));
+					Ctx.Redirectors.Append(TCHAR_TO_UTF8(*Cached->RedirectorCode));
+					for (const FString& Path : Cached->UsingPaths)
+					{
+						Ctx.UsingPaths.Add(FULangConversionUtils::TCharToULangStr(*Path));
+					}
+					for (const FString& Dep : Cached->DependencyPackages)
+					{
+						Ctx.OutDependencyPackages.Add(FULangConversionUtils::TCharToULangStr(*Dep));
+					}
+					for (const FString& Import : Cached->ClassImports)
+					{
+						Ctx.OutClassImports.Add(FSoftObjectPath(Import));
+					}
+					continue;
+				}
+			}
+#endif
+
+			// If we have no DDC hit, use local builders to capture per-asset output
+			// generated in Fragment.Function() below, and append it to our context after
+			uLang::CUTF8StringBuilder LocalManifest;
+			uLang::CUTF8StringBuilder LocalRedirectors;
+			uLang::CUTF8StringBuilder LocalDigestNotes;
+			TSet<uLang::CUTF8String> LocalUsingPaths;
+			TSet<uLang::CUTF8String> LocalDependencyPackages;
+			TSet<FSoftObjectPath> LocalClassImports;
+
+			for (const FInstancedAssetQueryOutput::FFragment& Fragment : ModuleAsset.Fragments)
+			{
+				FInstancedAssetReflectionInput Input =
+				{
+					.Asset = ModuleAsset.Asset,
+					.Definitions = TArrayView<const FDefinition>(ModuleAsset.Definitions.GetData() + Fragment.BeginDefinitions, Fragment.EndDefinitions - Fragment.BeginDefinitions),
+					.AssetsConfig = *Ctx.AssetsConfig,
+					.PackageVersePath = Ctx.PackageVersePath,
+					.ReservedWords = Ctx.ReservedWords,
+					.VerseUploadedAtFNVersion = Ctx.VerseUploadedAtFNVersion,
+					.CurrentPath = FULangConversionUtils::FStringToULangStr(CurrentFullPath),
+					.Indent = ChildrenIndent,
+					.RootModule = Module.GetRootModule(),
+					.bIsValidModulePath = bIsValidModulePath,
+					.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
+					.bIsSceneGraphEnabled = Ctx.bIsSceneGraphEnabled,
+					.bIsSceneGraphAnimationEnabled = Ctx.bIsSceneGraphAnimationEnabled,
+					.bDefsInClasses = Ctx.bDefsInClasses,
+				};
+
+				FInstancedAssetReflectionOutput Output =
+				{
+					.Manifest = LocalManifest,
+					.DigestNotes = LocalDigestNotes,
+					.Redirectors = LocalRedirectors,
+					.UsingPaths = LocalUsingPaths,
+					.DependencyPackages = LocalDependencyPackages,
+					.ClassImports = LocalClassImports,
+				};
+
+				Fragment.Function(Output, Input);
+			}
+
+			Ctx.Manifest.Append(LocalManifest);
+			Ctx.Redirectors.Append(LocalRedirectors);
+			Ctx.DigestNotesText.Append(LocalDigestNotes);
+			for (const uLang::CUTF8String& Path : LocalUsingPaths)
+			{
+				Ctx.UsingPaths.Add(Path);
+			}
+			for (const uLang::CUTF8String& Dep : LocalDependencyPackages)
+			{
+				Ctx.OutDependencyPackages.Add(Dep);
+			}
+			for (const FSoftObjectPath& Import : LocalClassImports)
+			{
+				Ctx.OutClassImports.Add(Import);
+			}
+
+#if WITH_EDITORONLY_DATA
+			// Queue DDC write for this asset
+			const FString ObjectPath = ModuleAsset.Asset.Data.GetObjectPathString();
+			FSetElementId AssetDDCKeyId = Ctx.AssetDDCKeys.FindIdByHash(GetTypeHash(ObjectPath), FStringView(ObjectPath));
+			if (Ctx.AssetDDCKeys.IsValidId(AssetDDCKeyId))
+			{
+				const TPair<UE::FSharedString, UE::DerivedData::FCacheKey>& Pair = Ctx.AssetDDCKeys.Get(AssetDDCKeyId);
+				const UE::FSharedString& SharedObjectPath = Pair.Key;
+				const UE::DerivedData::FCacheKey& DDCKey = Pair.Value;
+
+				FPerAssetDDCPayload NewPayload;
+				NewPayload.VerseDefinition = FULangConversionUtils::ULangStrToFString(LocalManifest.MoveToString());
+				NewPayload.RedirectorCode = FULangConversionUtils::ULangStrToFString(LocalRedirectors.MoveToString());
+				for (const uLang::CUTF8String& Path : LocalUsingPaths)
+				{
+					NewPayload.UsingPaths.Add(FULangConversionUtils::ULangStrToFString(Path));
+				}
+				for (const uLang::CUTF8String& Dep : LocalDependencyPackages)
+				{
+					NewPayload.DependencyPackages.Add(FULangConversionUtils::ULangStrToFString(Dep));
+				}
+				for (const FSoftObjectPath& Import : LocalClassImports)
+				{
+					NewPayload.ClassImports.Add(Import.ToString());
+				}
+				PendingWrites.Emplace(SharedObjectPath, DDCKey, MoveTemp(NewPayload));
+			}
+#endif
+		}
+		else if(ModuleAsset.Asset.GetAccessLevel() != Verse::AssetReflection::EAccessLevel::EpicInternal)
+		{
+			FString AssetName = ModuleAsset.Asset.GetAssetName();
+			switch (ModuleAsset.ValidationState)
+			{
+			case EAssetValidationState::InvalidModulePaths:
+				Ctx.SkippedAssets.InvalidModulePaths.Emplace(AssetName, CurrentFullPath); break;
+			case EAssetValidationState::InvalidIdentifiers:
+				Ctx.SkippedAssets.InvalidIdentifiers.Emplace(AssetName, CurrentFullPath); break;
+			case EAssetValidationState::ConflictingModules:
+				Ctx.SkippedAssets.ConflictingModules.Emplace(AssetName, CurrentFullPath); break;
+			case EAssetValidationState::Duplicate:
+				break;
+			case EAssetValidationState::Unknown:
+			default:
+				Ctx.SkippedAssets.Unknowns.Emplace(AssetName, CurrentFullPath); break;
+			}
+		}
+	}
+
+	for (const FModuleAsset& Duplicate : Module.DuplicateAssets)
+	{
+		Ctx.SkippedAssets.Duplicates.Emplace(Duplicate.Asset.GetAssetName(), CurrentFullPath);
+	}
+
+	// Then recurse into submodules of this module
+	for (const TPair<FString, FModule>& Submodule : Module.Submodules)
+	{
+		ReflectAssetsForModule(Ctx, ChildrenIndent, Submodule.Value
+#if WITH_EDITORONLY_DATA
+			, CachedPayloads
+			, PendingWrites
+#endif
+		);
+	}
+}
+
+// Given an FAssetData instance, return the FArrayType 
+const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetType(
+	FGeneratorContext& Ctx,
+	const FAssetData& Asset,
+	const FAssetData& RedirectorTarget) const
+{
+	const FAssetType* AssetType = TranslationMap.Find(Asset.AssetClassPath);
+	if (!AssetType)
+	{
+		// If this class is unknown see if any of its superclasses are known
+		UClass* Class = FindObject<UClass>(Asset.AssetClassPath);
+		if (Class)
+		{
+			// Only allow this for compiled-in classes not BPGCs since those have unpredictable lifetimes
+			UPackage* ClassPackage = Class->GetOutermost();
+			if (ClassPackage && ClassPackage->HasAnyPackageFlags(PKG_CompiledIn) && ::FPackageName::IsScriptPackage(ClassPackage->GetName()))
+			{
+				// Once we found a compiled-in script class, assume that all parents are also compiled-in
+				do
+				{
+					Class = Class->GetSuperClass();
+					if (!Class || Class == UObject::StaticClass())
+					{
+						break;
+					}
+					AssetType = TranslationMap.Find(Class->GetClassPathName());
+				} while (!AssetType);
+			}
+		}
+	}
+
+	// Is this a redirector?
+	if (Ctx.bAllowRedirectorReflection && (AssetType == nullptr) && Asset.IsRedirector())
+	{
+		const FTopLevelAssetPath RedirectedAssetPath(RedirectorTarget.AssetClassPath);
+		AssetType = TranslationMap.Find(RedirectedAssetPath);
+	}
+	return AssetType;
+}
+
+// Construct the FModule tree from the collection of binary assets.  The assets will be distributed into the module hierarchy
+FRootModule FKnownAssetTypesImpl::SplitAssetsIntoModules(
+	FGeneratorContext& Ctx,
+	const TArray<FAssetData>& BinaryAssets,
+	const TSet<FStringView>& DDCHitAssets) const
+{
+	using namespace Verse::AssetReflection;
+
+	// Build module hierarchy of assets
+	FRootModule RootModule(
+		Ctx.PackageVersePath,
+		Ctx.ReservedWords,
+		Ctx.UsingPaths,
+		Ctx.OutDependencyPackages);
+
+	TArray<FString> PathParts; // Sadly, we need the FStrings to perform searches
+	for (const FAssetData& AssetData : BinaryAssets)
+	{
+		FAssetData RedirectorTargetAssetData = Ctx.bAllowRedirectorReflection && AssetData.IsRedirector() ? ResolveRedirector(AssetData) : AssetData;
+		const FAssetType* AssetType = FindAssetType(Ctx, AssetData, RedirectorTargetAssetData);
+		if (AssetType == nullptr)
+		{
+			continue;
+		}
+
+		// Get the IInstanceAsset for the given type.  If none is available, then a default implementation is returned.
+		IInstancedAsset* InstancedAsset = FindInstancedAssetMapping(AssetType);
+
+		// Generate the asset
+		FAsset Asset =
+		{
+			.Data = AssetData,
+			.Type = *AssetType,
+			.RedirectorTarget = MoveTemp(RedirectorTargetAssetData),
+			.AssetTypeConfig = Ctx.AssetsConfig->GetAssetConfig(AssetType->ClassDesc.UEName),
+		};
+
+		// The Query() call below reaches out into any implementor of IInstancedAsset which might internally call PreloadAsset.
+		// To prevent those callsites from issuing unnecessary loads, replace the context loading assets with an empty list
+		// when we are are processing an asset whose reflection data we can fetch from DDC.
+		TSet<FString> DummyLoadingAssets;
+		TArray<int> DummyLoadingAssetIds;
+		const FString AssetObjectPath = AssetData.GetObjectPathString();
+		const bool bIsDDCHit = DDCHitAssets.ContainsByHash(GetTypeHash(AssetObjectPath), AssetObjectPath);
+		FInstancedAssetQueryOutput QueryOutput(
+			bIsDDCHit ? DummyLoadingAssets : Ctx.LoadingAssets,
+			bIsDDCHit ? DummyLoadingAssetIds : Ctx.LoadingAssetIds);
+
+		FInstancedAssetQueryInput QueryInput =
+		{
+			.Asset = Asset,
+			.AssetsConfig = *Ctx.AssetsConfig,
+			.bIsSceneGraphEnabled = Ctx.bIsSceneGraphEnabled,
+			.bIsSceneGraphAnimationEnabled = Ctx.bIsSceneGraphAnimationEnabled,
+			.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
+			.bIsRedirector = Ctx.bIsSceneGraphEnabled && Ctx.bAllowRedirectorReflection && Asset.Data.IsRedirector(),
+			.VerseUploadedAtFNVersion = Ctx.VerseUploadedAtFNVersion,
+		};
+
+		if (InstancedAsset->Query(QueryOutput, QueryInput))
+		{
+			RootModule.AddAsset(PathParts,
+				{
+					.Asset = MoveTemp(Asset),
+					.Fragments = MoveTemp(QueryOutput.Fragments),
+					.Definitions = MoveTemp(QueryOutput.Definitions),
+					.bIsDDCCached = bIsDDCHit,
+				});
+		}
+	}
+	return RootModule;
+}
+
+} // namespace Verse::Assets::Private
+
+namespace Verse::Assets
+{
+	TUniquePtr<FKnownAssetTypes> FKnownAssetTypes::MakeInstance()
+	{
+		return TUniquePtr<FKnownAssetTypes>(new Private::FKnownAssetTypesImpl());
+	}
+} // namespace Verse::Assets
+
+#endif //  WITH_VERSE_COMPILER || defined(__INTELLISENSE__)

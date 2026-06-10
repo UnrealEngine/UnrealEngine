@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Containers/Queue.h"
+#include "VerseCoroutine.h"
+
+/** Maintains a queue of refcounted Verse calls that are pending execution on a future tick. */
+class FTickQueue
+{
+public:
+	~FTickQueue()
+	{
+		Empty();
+	}
+
+    void Enqueue(TVerseCall<void>& Call)
+    {
+        Call.AddRef();
+        Queue.Enqueue(Call);
+    }
+
+    bool Dequeue(TVerseCall<void>& Call)
+    {
+        if (Queue.Dequeue(Call))
+        {
+            Call.ReleaseRef();
+            return true;
+        }
+        return false;
+    }
+
+    void Empty()
+    {
+        TVerseCall<void> Call;
+        while (Queue.Dequeue(Call))
+        {
+            Call.ReleaseRef();
+        }
+    }
+
+private:
+    TQueue<TVerseCall<void>, EQueueMode::SingleThreaded> Queue;
+};

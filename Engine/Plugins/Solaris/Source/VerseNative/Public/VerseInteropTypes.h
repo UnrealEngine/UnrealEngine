@@ -1,0 +1,184 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+// IWYU pragma: begin_exports
+
+#include "CoreMinimal.h"
+#include "IVerseNativeModule.h"
+#include "ISolarisRuntime.h"
+#include "InterfaceInstance.h"
+#include "VerseCoroutine.h"
+#include "VerseField.h"
+#include "VerseFunction.h"
+#include "VerseIfNoRuntimeError.h"
+#include "VersePointer.h"
+#include "VerseRange.h"
+#include "VerseRational.h"
+#include "VerseString.h"
+#include "VerseTuple.h"
+#include "VerseType.h"
+#include "VerseValue.h"
+#include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMVerseNativeTypeDesc.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Misc/Optional.h"
+#include "Templates/NonNullPointer.h"
+#include "Templates/NonNullSubclassOf.h"
+#include "Templates/SharedPointer.h"
+#include "VerseScope.h"
+#include "AutoRTFM.h"
+
+#if !WITH_VERSE_BPVM
+#include "ULangUEUtils.h"
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMNativeConverter.h"
+#include "VerseVM/VVMNativeProcedure.h"
+#include "VerseVM/VVMUniqueString.h"
+#include "VerseVM/VVMWriteBarrier.h"
+#endif
+
+// IWYU pragma: end_exports
+
+class UStruct;
+class UEnum;
+namespace Verse
+{
+struct VPackage; 
+}
+
+// This structure isn't in _Verse_Private__ due to complications with the generated code.
+struct FVniTypeRegistration
+{
+	const FVniTypeDesc TypeDesc;
+	TWeakPtr<ISolarisRuntime> BoundRuntime;
+	TWeakObjectPtr<UField> BoundType;
+
+	VERSENATIVE_API UScriptStruct* GetBoundScriptStruct() const;
+	VERSENATIVE_API UClass* GetBoundClass() const;
+	VERSENATIVE_API UEnum* GetBoundEnum() const;
+
+#if WITH_VERSE_BPVM || defined(__INTELLISENSE__)
+	VERSENATIVE_API UObject* SafeContext(UObject* TargetObj) const;
+#endif
+
+private:
+	bool IsBound() const
+	{
+		return BoundRuntime.IsValid() && BoundType.IsValid();
+	}
+
+	bool IsSafeToExecute() const
+	{
+		TSharedPtr<ISolarisRuntime> Pinned(BoundRuntime.Pin());
+		return Pinned.IsValid() && Pinned->IsFullyLinked();
+	}
+};
+
+namespace _Verse_Private___
+{
+/** Structure which registers itself for C++ module registration. */
+struct FVniPackageAutoRegistrar 
+{
+	FVniPackageAutoRegistrar* Prev = nullptr;
+	FVniPackageAutoRegistrar* Next = nullptr;
+	const FVniPackageDesc* PackageDesc = nullptr;
+
+	FVniPackageAutoRegistrar(
+		const FVniPackageDesc* InPackageDesc,
+		bool const* const InDebugReferencesToAllDefinitions)
+		: PackageDesc{ InPackageDesc }
+		, DebugReferencesToAllDefinitions{ InDebugReferencesToAllDefinitions }
+	{
+		IVerseNativeModule::RegisterVniPackage(this);
+	}
+
+	~FVniPackageAutoRegistrar()
+	{
+		IVerseNativeModule::UnregisterVniPackage(this);
+	}
+
+private:
+	bool const* const DebugReferencesToAllDefinitions;
+};
+
+#if WITH_VERSE_BPVM
+using BindingFuncPtr = bool(*)(UField*, const TSharedRef<ISolarisRuntime>&);
+#else
+using BindingFuncPtr = bool(*)(Verse::VPackage* Package, FUtf8StringView VerseScopePath, UStruct* UeStruct);
+#endif
+
+/** Structure which registers itself for native script class binding. */
+struct FVniTypeAutoRegistrar
+{
+	FVniTypeAutoRegistrar* Prev = nullptr;
+	FVniTypeAutoRegistrar* Next = nullptr;
+	FVniTypeRegistration* Registration = nullptr;
+	const BindingFuncPtr BindingFunc;
+
+	FVniTypeAutoRegistrar(FVniTypeRegistration* InRegistration, BindingFuncPtr InBindingFunc)
+		: Registration(InRegistration)
+		, BindingFunc(InBindingFunc)
+	{
+		IVerseNativeModule::RegisterVniType(this);
+	}
+
+	~FVniTypeAutoRegistrar()
+	{
+		IVerseNativeModule::UnregisterVniType(this);
+	}
+};
+
+/** 
+Registrar declaration, specialized by each type to specify its binding func pointer. 
+The function is included for cases when the type is defined only in a CPP file and the
+ipp file is getting included before it.  As the macros are currently setup, specialization
+is created inside the type definition and thus has access to the bind function regardless
+of it is is defined in the H or CPP file.
+*/
+template<typename T, BindingFuncPtr BindPtr>
+struct TBindingAutoRegistrar;
+
+#if WITH_VERSE_BPVM
+using FObjectInstancingGraphProperty = TProperty<FObjectInstancingGraph*, FProperty>;
+
+template <typename T>
+struct FCons
+{
+	template <typename U>
+	FCons(U&& InHead, const FCons* InTail)
+		: Head(::Forward<U>(InHead))
+		, Tail(InTail)
+	{
+	}
+
+	T Head;
+	const FCons* Tail;
+};
+
+/** Utility `struct` used by marshaling macros.  Both a location for pushing
+ * onto a single-linked list and updates the argument `InTail` to point to that
+ * location. */
+template <typename T>
+struct FPush : FCons<T>
+{
+	template <typename U>
+	FPush(U&& InHead, const FCons<T>*& InTail)
+		: FCons<T>(::Forward<U>(InHead), InTail)
+	{
+		InTail = this;
+	}
+};
+
+template <typename T>
+inline void Pop(const FCons<T>*& List)
+{
+	List = List->Tail;
+}
+#endif
+
+} // namespace _Verse_Private___

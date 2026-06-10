@@ -1,0 +1,670 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VersePredictsSerialization.h"
+#include "Misc/ScopeExit.h"
+
+#include "VersePredictsLogging.h"
+
+using FValueRef = VersePredictsNet::FValueRef;
+using FRepContext = VersePredictsNet::FReplicationContext;
+
+static void PredictsSerializeValue(FValueRef& Value, FRepContext&);
+
+static void PredictsSerialize(FVersePredictsID&, FRepContext&);
+static void PredictsSerialize(FVerseObjectHeaderValue&, FRepContext&);
+
+template <typename SerializedType>
+static void PredictsSerializePrimitiveValue(FValueRef&, FRepContext&);
+
+static void PredictsSerializeOption(FValueRef&, FRepContext&);
+static void PredictsSerializeArray(FValueRef&, FRepContext&);
+static void PredictsSerializeEnum(FValueRef& Value, FRepContext& RepContext);
+static void PredictsSerializeMap(FValueRef&, FRepContext&);
+
+static void PredictsSerializeObjectRefSave(UObject*, FRepContext&);
+static void PredictsSerializeObjectRefSave(FValueRef&, FRepContext&);
+static void PredictsSerializeObjectRefLoad(FValueRef&, FRepContext&);
+static void PredictsSerializeObjectRef(FValueRef& Val, FRepContext& Context);
+
+#if WITH_VERSE_VM
+static void PredictsSerializeVRestValue(FValueRef& Value, FRepContext& RepContext);
+static void PredictsSerializeVObjectStubSave(Verse::VObject*, FRepContext&);
+#endif
+
+template <typename ValueType>
+class FPatch
+{
+public:
+	FPatch(FArchive& InAr, ValueType&& Init)
+		: Ar{&InAr}, Value{MoveTemp(Init)}
+	{
+		Pos = Ar->Tell();
+		check(Pos != INDEX_NONE);
+		*Ar << Value;
+	}
+	~FPatch()
+	{
+		checkf(!bNeedsCommit, TEXT("FPatch allocated but not committed."));
+	}
+	FPatch(const FPatch&) = delete;
+	FPatch& operator=(const FPatch&) = delete;
+
+	void Commit()
+	{
+		int64 RestorePos = Ar->Tell();
+		check(RestorePos != INDEX_NONE);
+		Ar->Seek(Pos);
+		*Ar << Value;
+		Ar->Seek(RestorePos);
+		Reset();
+	}
+
+	void Reset() { bNeedsCommit = false; }
+	ValueType& operator*() { return Value; }
+
+private:
+	FArchive* Ar;
+	ValueType Value;
+	int64 Pos;
+	bool bNeedsCommit{true};
+};
+
+void PredictsSerializeTopLevelSave(FRepContext& RepContext)
+{
+	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("%hs for %s"),
+		__FUNCTION__, *DebugStr(RepContext.ClientNode));
+
+	FArchive& Ar = *RepContext.Ar;
+
+	{
+		RepContext.bServerSerializedAnything |= !RepContext.DeadCells->IsEmpty();
+		for (FVersePredictsID CellID : *RepContext.DeadCells)
+		{
+			FVersePredictsID DeadID{CellID.AsDead()};
+			PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("%s"), *DebugStr(DeadID));
+			PredictsSerialize(DeadID, RepContext);
+		}
+	}
+
+	{
+		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("dirty cell(s)"));
+
+		VersePredictsNet::FDirtyCells& DirtyCells = *RepContext.DirtyCells;
+		int32 ClientIdx = RepContext.ClientNode.Value;
+
+		for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
+		{
+			const UE::Net::FNetBitArray* SendBits = RepContext.Sendable[ClientIdx][KindIdx];
+			if (!SendBits)
+			{
+				continue;
+			}
+			EPredictsKind Kind = static_cast<EPredictsKind>(KindIdx);
+			SendBits->ForAllSetBits([&](uint32 Slot)
+			{
+				DirtyCells.DirtyBits[ClientIdx][KindIdx].ClearBit(Slot);
+				FVersePredictsID CellID = RepContext.Cells->IDAt(Kind, Slot);
+				PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("%s"), *DebugStr(CellID));
+
+				RepContext.bServerSerializedAnything = true;
+
+				switch (Kind)
+				{
+				case EPredictsKind::String:
+				{
+					FPredictsCell* Cell = RepContext.Cells->Find(CellID);
+					check(Cell && Cell->String);
+					PredictsSerialize(CellID, RepContext);
+					Ar << *Cell->String;
+				}
+				break;
+
+				case EPredictsKind::Class:
+				{
+					FPredictsCell* Cell = RepContext.Cells->Find(CellID);
+					check(Cell);
+					PredictsSerialize(CellID, RepContext);
+					PredictsSerialize(Cell->Class.PathStringID, RepContext);
+				}
+				break;
+
+				case EPredictsKind::ObjectHeader:
+				{
+					FVersePredictsID ObjectCellID = ObjectCellIDFrom(CellID);
+
+					FPredictsCell* HeaderCell = RepContext.Cells->Find(CellID);
+					check(HeaderCell);
+					FPredictsCell* ObjectCell = RepContext.Cells->Find(ObjectCellID);
+					check(ObjectCell);
+					UObject* Obj = ObjectCell->Object.Obj.Get();
+					check(Obj);
+
+					FVerseObjectHeaderValue& Header = RepContext.ServerGetObjectNetID(ObjectCellID, Obj);
+					PredictsSerialize(CellID, RepContext);
+					PredictsSerialize(Header, RepContext);
+				}
+				break;
+
+				case EPredictsKind::Object:
+				{
+					FPredictsCell* ObjectCell = RepContext.Cells->Find(CellID);
+					check(ObjectCell);
+
+					UObject* Obj = ObjectCell->Object.Obj.Get();
+					check(Obj);
+
+					TMap<FAnsiString, VersePredictsNet::FNodeSet>* Fields = DirtyCells.DirtyFields.Find(CellID);
+					check(Fields);
+
+					PredictsSerialize(CellID, RepContext);
+
+					FPatch<uint32> SkipFieldsOffset{Ar, 0};
+					FPatch<uint32> NumFields{Ar, 0};
+
+					for (auto& [VarKey, Nodes] : *Fields)
+					{
+						if (!Nodes.Remove(RepContext.ClientNode))
+						{
+							continue;
+						}
+
+						++(*NumFields);
+
+						Ar << VarKey;
+						FValueRef Ref;
+						RepContext.GetObjectField(CellID, VarKey, Ref);
+						check(Ref.IsValid());
+						PredictsSerializeValue(Ref, RepContext);
+
+						for (FVersePredictsID WatchID : RepContext.ServerCurrentFieldDependencies)
+						{
+							RepContext.NetRelevancyState->Dependents.FindOrAdd(WatchID).FindOrAdd(CellID).Add(VarKey);
+						}
+						RepContext.ServerCurrentFieldDependencies.Empty();
+					}
+
+					check(*NumFields > 0);
+					NumFields.Commit();
+					*SkipFieldsOffset = Ar.Tell();
+					SkipFieldsOffset.Commit();
+				}
+				break;
+
+				case EPredictsKind::Function:
+				{
+					FPredictsCell* Cell = RepContext.Cells->Find(CellID);
+					check(Cell);
+					PredictsSerialize(CellID, RepContext);
+					PredictsSerialize(Cell->Func.Context, RepContext);
+					PredictsSerialize(Cell->Func.SelfID, RepContext);
+					PredictsSerialize(Cell->Func.FuncNameStringID, RepContext);
+				}
+				break;
+
+				default:
+					check(false);
+					break;
+				}
+			});
+		}
+	}
+}
+
+void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
+{
+	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, TEXT("%hs"), __FUNCTION__);
+
+	FArchive& Ar = *RepContext.Ar;
+
+	while (!Ar.AtEnd())
+	{
+		const int64 CellStartPos = Ar.Tell();
+
+		FVersePredictsID CellID;
+		PredictsSerialize(CellID, RepContext);
+		PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, TEXT("%s"), *DebugStr(CellID));
+
+		if (CellID.IsDead())
+		{
+			RepContext.DeadCells->Add(CellID.ClearDead());
+			continue;
+		}
+
+		switch (CellID.Kind())
+		{
+		case EPredictsKind::String:
+		{
+			checkf(!RepContext.Cells->Find(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
+			FAnsiString Str;
+			Ar << Str;
+			FPredictsCell Cell;
+			Cell.String = new FAnsiString{MoveTemp(Str)};
+			RepContext.Cells->Add(CellID, Cell);
+		}
+		break;
+
+		case EPredictsKind::Class:
+		{
+			checkf(!RepContext.Cells->Find(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
+			FVersePredictsID PathStringID;
+			PredictsSerialize(PathStringID, RepContext);
+
+			FPredictsCell* StringCell = RepContext.Cells->Find(PathStringID);
+			check(StringCell && StringCell->String);
+
+			FString ClassPath = StringCast<TCHAR>(**StringCell->String).Get();
+			// TODO: schedule an async load and use FindObject instead
+			UClass* LoadedClass = LoadObject<UVerseClass>(nullptr, *ClassPath);
+			if (!LoadedClass)
+			{
+				PREDICTS_LOG(Log, RepContext.CallerNode, TEXT("%s: not available, waiting (%s)"),
+					*DebugStr(CellID), *ClassPath);
+				Ar.Seek(CellStartPos);
+				return;
+			}
+
+			FPredictsCell Cell;
+			Cell.Class = {LoadedClass, PathStringID};
+			RepContext.Cells->Add(CellID, Cell);
+		}
+		break;
+
+		case EPredictsKind::ObjectHeader:
+		{
+			FVersePredictsID ObjectCellID = ObjectCellIDFrom(CellID);
+
+			FPredictsCell* HeaderCell = RepContext.Cells->Find(CellID);
+			if (!HeaderCell)
+			{
+				FPredictsCell NewCell;
+				NewCell.ObjectHeader = FVerseObjectHeaderValue{};
+				HeaderCell = &RepContext.Cells->Add(CellID, NewCell);
+			}
+			PredictsSerialize(HeaderCell->ObjectHeader, RepContext);
+
+			if (const bool* bRelevant = RepContext.ClientObjectRelevancy->Find(ObjectCellID);
+				bRelevant && !*bRelevant)
+			{
+				PREDICTS_LOG(Verbose, RepContext.CallerNode, TEXT("%s: irrelevant, skipping"),
+					*DebugStr(ObjectCellID));
+				break;
+			}
+
+			UObject* Obj = RepContext.ClientTryLoadObject(ObjectCellID);
+			if (!Obj)
+			{
+				FPredictsCell* ClassCell = RepContext.Cells->Find(HeaderCell->ObjectHeader.ClassCellID);
+				check(ClassCell && ClassCell->Class.Ptr);
+				PREDICTS_LOG(Log, RepContext.CallerNode,
+					TEXT("%s: not available, waiting (class=%s, nativectx=0x%08x)"),
+					*DebugStr(ObjectCellID), *ClassCell->Class.Ptr->GetPathName(),
+					HeaderCell->ObjectHeader.ManagedContext);
+				Ar.Seek(CellStartPos);
+				return;
+			}
+			else
+			{
+				PREDICTS_LOG(VeryVerbose, RepContext.CallerNode, TEXT("%s: loaded"), *DebugStr(ObjectCellID));
+			}
+		}
+		break;
+
+		case EPredictsKind::Object:
+		{
+			uint32 SkipFieldsOffset{0};
+			Ar << SkipFieldsOffset;
+			check(SkipFieldsOffset);
+
+			if (const bool* bNetRelevant = RepContext.ClientObjectRelevancy->Find(CellID);
+				bNetRelevant && !*bNetRelevant)
+			{
+				PREDICTS_LOG(Verbose, RepContext.CallerNode, TEXT("%s: irrelevant, skipping fields"),
+					*DebugStr(CellID));
+				Ar.Seek(SkipFieldsOffset);
+				break;
+			}
+
+			uint32 NumKeys;
+			Ar << NumKeys;
+			for (uint32 J = 0; J < NumKeys; ++J)
+			{
+				FAnsiString VarKey;
+				Ar << VarKey;
+
+				FValueRef VarRef;
+				RepContext.GetObjectField(CellID, VarKey, VarRef);
+				check(VarRef.IsValid());
+
+				PredictsSerializeValue(VarRef, RepContext);
+			}
+		}
+		break;
+
+		case EPredictsKind::Function:
+		{
+			FVerseFuncValue FuncVal;
+			PredictsSerialize(FuncVal.Context, RepContext);
+			PredictsSerialize(FuncVal.SelfID, RepContext);
+			PredictsSerialize(FuncVal.FuncNameStringID, RepContext);
+
+			RepContext.ClientPendingFuncCells->Add({CellID, FuncVal});
+		}
+		break;
+
+		default:
+			checkf(false, TEXT("unexpected cell kind %d"), EnumToUnderlyingType(CellID.Kind()));
+			break;
+		}
+	}
+}
+
+static void PredictsSerializeValue(FValueRef& Value, FRepContext& RepContext)
+{
+	check(Value.IsValid());
+	if (CastField<FObjectProperty>(Value.Prop))
+	{
+		PredictsSerializeObjectRef(Value, RepContext);
+	}
+#if WITH_VERSE_VM
+	else if (CastField<FVRestValueProperty>(Value.Prop))
+	{
+		PredictsSerializeVRestValue(Value, RepContext);
+	}
+#endif
+	else if (CastField<FInt64Property>(Value.Prop))
+	{
+		PredictsSerializePrimitiveValue<int64>(Value, RepContext);
+	}
+	else if (CastField<FDoubleProperty>(Value.Prop))
+	{
+		PredictsSerializePrimitiveValue<double>(Value, RepContext);
+	}
+	else if (CastField<FBoolProperty>(Value.Prop))
+	{
+		PredictsSerializePrimitiveValue<bool>(Value, RepContext);
+	}
+	else if (CastField<FOptionalProperty>(Value.Prop))
+	{
+		PredictsSerializeOption(Value, RepContext);
+	}
+	else if (CastField<FArrayProperty>(Value.Prop))
+	{
+		PredictsSerializeArray(Value, RepContext);
+	}
+	else if (CastField<FEnumProperty>(Value.Prop))
+	{
+		PredictsSerializeEnum(Value, RepContext);
+	}
+	else if (CastField<FMapProperty>(Value.Prop))
+	{
+		PredictsSerializeMap(Value, RepContext);
+	}
+	else
+	{
+		checkf(false, TEXT("unexpected property: %s"), *Value.Prop->GetClass()->GetName());
+	}
+}
+
+template <typename SerializedType>
+static void PredictsSerializePrimitiveValue(FValueRef& Value, FRepContext& RepContext)
+{
+	*RepContext.Ar << *static_cast<SerializedType*>(Value.Data);
+}
+
+static void PredictsSerializeOption(FValueRef& Value, FRepContext& RepContext)
+{
+	using namespace UE::Verse;
+
+	auto* OptionProp = CastField<FOptionalProperty>(Value.Prop);
+	check(OptionProp);
+
+	uint8 HasValue;
+	if (RepContext.Ar->IsSaving())
+	{
+		HasValue = OptionProp->IsSet(Value.Data);
+	}
+	*RepContext.Ar << HasValue;
+
+	if (!HasValue)
+	{
+		if (RepContext.Ar->IsLoading())
+		{
+			OptionProp->MarkUnset(Value.Data);
+		}
+		return;
+	}
+
+	FValueRef InnerValue;
+	InnerValue.Prop = OptionProp->GetValueProperty();
+	InnerValue.Data = RepContext.Ar->IsSaving()
+		? const_cast<void*>(OptionProp->GetValuePointerForRead(Value.Data))
+		: OptionProp->MarkSetAndGetInitializedValuePointerToReplace(Value.Data);
+	PredictsSerializeValue(InnerValue, RepContext);
+}
+
+static void PredictsSerializeEnum(FValueRef& Value, FRepContext& RepContext)
+{
+	auto* EnumProp = CastField<FEnumProperty>(Value.Prop);
+	check(EnumProp);
+
+	auto* NumericProp = CastField<FNumericProperty>(EnumProp->GetUnderlyingProperty());
+	check(NumericProp);
+
+	if (RepContext.Ar->IsSaving())
+	{
+		int64 EnumValue{NumericProp->GetSignedIntPropertyValue(Value.Data)};
+		*RepContext.Ar << EnumValue;
+	}
+	else
+	{
+		int64 EnumValue;
+		*RepContext.Ar << EnumValue;
+		NumericProp->SetIntPropertyValue(Value.Data, EnumValue);
+	}
+}
+
+static void PredictsSerializeArray(FValueRef& Value, FRepContext& RepContext)
+{
+	auto* ArrayProp = CastField<FArrayProperty>(Value.Prop);
+	check(ArrayProp);
+
+	FScriptArrayHelper ArrayHelper{ArrayProp, Value.Data};
+
+	uint32 Count{0};
+	if (RepContext.Ar->IsSaving())
+	{
+		Count = static_cast<uint32>(ArrayHelper.Num());
+	}
+	*RepContext.Ar << Count;
+
+	if (RepContext.Ar->IsLoading())
+	{
+		ArrayHelper.Resize(Count);
+	}
+
+	for (uint32 Index = 0; Index < Count; ++Index)
+	{
+		FValueRef ElementValue{ArrayProp->Inner, ArrayHelper.GetRawPtr(Index)};
+		PredictsSerializeValue(ElementValue, RepContext);
+	}
+}
+
+static void PredictsSerializeMap(FValueRef& Value, FRepContext& RepContext)
+{
+	FMapProperty* MapProp = CastField<FMapProperty>(Value.Prop);
+	check(MapProp);
+
+	FScriptMapHelper MapHelper{MapProp, Value.Data};
+
+	uint32 Count = 0;
+	if (RepContext.Ar->IsSaving())
+	{
+		Count = static_cast<uint32>(MapHelper.Num());
+	}
+	*RepContext.Ar << Count;
+
+	if (RepContext.Ar->IsLoading())
+	{
+		MapHelper.EmptyValues();
+		for (uint32 Index = 0; Index < Count; ++Index)
+		{
+			int32 NewIndex = MapHelper.AddDefaultValue_Invalid_NeedsRehash();
+			FValueRef KeyValue{MapProp->KeyProp, MapHelper.GetKeyPtr(NewIndex)};
+			FValueRef ValValue{MapProp->ValueProp, MapHelper.GetValuePtr(NewIndex)};
+			PredictsSerializeValue(KeyValue, RepContext);
+			PredictsSerializeValue(ValValue, RepContext);
+		}
+		MapHelper.Rehash();
+	}
+	else
+	{
+		for (FScriptMapHelper::FIterator It = MapHelper.CreateIterator(); It; ++It)
+		{
+			FValueRef KeyValue{MapProp->KeyProp, MapHelper.GetKeyPtr(It.GetInternalIndex())};
+			FValueRef ValValue{MapProp->ValueProp, MapHelper.GetValuePtr(It.GetInternalIndex())};
+			PredictsSerializeValue(KeyValue, RepContext);
+			PredictsSerializeValue(ValValue, RepContext);
+		}
+	}
+}
+
+static void PredictsSerializeObjectRefSave(UObject* Obj, FRepContext& RepContext)
+{
+	check(Obj);
+
+	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("ObjectRefSave: %s"), *DebugStr(Obj));
+	FVersePredictsID ObjectCellID = RepContext.ServerFindObjectID(Obj);
+	PredictsSerialize(ObjectCellID, RepContext);
+
+	FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectCellID));
+	check(HeaderCell);
+	if (HeaderCell->ObjectHeader.ManagedContext != 0)
+	{
+		RepContext.ServerCurrentFieldDependencies.Add(ObjectCellID);
+	}
+}
+
+static void PredictsSerializeObjectRefSave(FValueRef& Value, FRepContext& RepContext)
+{
+	UObject* Obj = *reinterpret_cast<UObject**>(Value.Data);
+	PredictsSerializeObjectRefSave(Obj, RepContext);
+}
+
+static void PredictsSerializeObjectRefLoad(FValueRef& Value, FRepContext& RepContext)
+{
+	check(Value.IsValid());
+
+	FVersePredictsID ObjectCellID;
+	PredictsSerialize(ObjectCellID, RepContext);
+
+	UObject* Obj = RepContext.FindObjectWithID(ObjectCellID);
+	if (!Obj && ObjectCellID.Kind() == EPredictsKind::VObjectStub)
+	{
+		Obj = RepContext.ClientTryLoadObject(ObjectCellID);
+		check(Obj);
+	}
+
+	if (Obj)
+	{
+		*reinterpret_cast<TObjectPtr<UObject>*>(Value.Data) = Obj;
+	}
+}
+
+static void PredictsSerializeObjectRef(FValueRef& Value, FRepContext& RepContext)
+{
+	if (RepContext.Ar->IsSaving())
+	{
+		PredictsSerializeObjectRefSave(Value, RepContext);
+	}
+	else
+	{
+		PredictsSerializeObjectRefLoad(Value, RepContext);
+	}
+}
+
+#if WITH_VERSE_VM
+static void PredictsSerializeVRestValue(FValueRef& Value, FRepContext& RepContext)
+{
+	checkf(!RepContext.Ar->IsLoading(), TEXT("FVRestValue <predicts> net-send should only be invoked on servers"));
+
+	Verse::VRestValue* RestValue = static_cast<Verse::VRestValue*>(Value.Data);
+	checkf(!RestValue->IsUninitialized(), TEXT("attempt to serialize uninitialized FVRestValue %p"), RestValue);
+
+	Verse::VValue ActualValue = RestValue->GetRaw();
+	if (Verse::VRef* AsRef = ActualValue.DynamicCast<Verse::VRef>())
+	{
+		ActualValue = AsRef->Get(Verse::FAllocationContextPromise{});
+	}
+
+	if (UObject* Obj = ActualValue.ExtractUObject())
+	{
+		PredictsSerializeObjectRefSave(Obj, RepContext);
+	}
+	else if (Verse::VObject* VObj = ActualValue.DynamicCast<Verse::VObject>())
+	{
+		PredictsSerializeVObjectStubSave(VObj, RepContext);
+	}
+	else
+	{
+		checkf(false, TEXT("unexpected VValue %s"), *DebugStr(ActualValue));
+	}
+}
+
+static void PredictsSerializeVObjectStubSave(Verse::VObject* VObj, FRepContext& RepContext)
+{
+	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("save: %s"), *DebugStr(VObj));
+	check(VObj);
+
+	{
+		Verse::VClass* Class = VObj->GetEmergentType()->Type->DynamicCast<Verse::VClass>();
+		checkf(Class, TEXT("unexpected VValue %s"), *DebugStr(VObj));
+		checkf(!Class->IsStruct(), TEXT("unexpected VValue %s"), *DebugStr(VObj));
+	}
+
+	FVersePredictsID SelfID = RepContext.ServerFindVObjectStubID(VObj);
+	PredictsSerialize(SelfID, RepContext);
+}
+#endif
+
+static void PredictsSerialize(FVersePredictsID& ID, FRepContext& RepContext)
+{
+	*RepContext.Ar << ID.Value;
+}
+
+static void PredictsSerialize(FVerseObjectHeaderValue& Header, FRepContext& RepContext)
+{
+	FArchive& Ar = *RepContext.Ar;
+
+	PredictsSerialize(Header.ClassCellID, RepContext);
+	uint8 HasManagedContext = Header.ManagedContext != 0;
+	Ar << HasManagedContext;
+	if (HasManagedContext)
+	{
+		Ar << Header.ManagedContext;
+		if (Ar.IsLoading())
+		{
+			if (!Header.ManagedID)
+			{
+				Header.ManagedID = new TArray<uint8>();
+			}
+			else
+			{
+				Header.ManagedID->Reset();
+			}
+		}
+		Ar << *Header.ManagedID;
+	}
+	else if (Ar.IsLoading() && Header.ManagedID)
+	{
+		delete Header.ManagedID;
+		Header.ManagedID = nullptr;
+		Header.ManagedContext = 0;
+	}
+}
+
+void PredictsSerializeChunkHeader(VersePredictsNet::FChunkHeader& Header, FArchive& Ar)
+{
+	Ar << Header.bIsLastChunk;
+	Ar << Header.ChunkOffset;
+	Ar << Header.ChunkSize;
+}

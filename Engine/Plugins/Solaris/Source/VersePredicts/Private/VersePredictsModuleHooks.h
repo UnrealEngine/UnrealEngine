@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "VersePredictsTypes.h"
+#include "VersePredictsNetTypes.h"
+
+class AVersePredictsClientConnection;
+
+struct PredictsHooks
+{
+	static void OnClientConnectionReady(FVersePredictsNode CallerNode, AVersePredictsClientConnection* Connection);
+	static void CallAfterNextTick(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func);
+	static void RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes);
+	static void PreReplication(VersePredictsNet::FReplicationContext& RepContext);
+	static void PostReplication(VersePredictsNet::FReplicationContext& RepContext);
+};

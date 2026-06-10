@@ -1,0 +1,128 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "AutoRTFM/Defines.h"
+#include "Containers/VersePath.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/ObjectMacros.h"
+#include "uLang/CompilerPasses/CompilerTypes.h"
+
+#include "ISolarisRuntime.generated.h"
+
+class FPackagePath;
+class ISolExecutionContext;
+class UClass;
+class UVerseClass;
+class UVerseDebugData;
+struct FSolMethodDiagnosticLocus;
+typedef TMap<uLang::CUTF8String, TSet<FName>> FVersePathAssetPathMap;
+typedef TMap<FString, TSet<FPrimaryAssetId>> FVersePathPreloadPathMap;
+
+namespace Verse
+{
+struct FDiagnostic;
+
+// Status of a Verse package in memory
+enum class EVersePackageCompiled : uint8
+{
+	None,
+	Compiled,
+	Loaded
+};
+
+}
+using FSolDiagnostic = Verse::FDiagnostic;
+
+typedef TFunction<void(UObject* /*Loaded Assset*/)> FVerseAssetLoadedCallback;
+
+#if WITH_EDITORONLY_DATA
+struct FModuleScopedInstance
+{
+	UE::Core::FVersePath VersePath;
+	UVerseClass* PropertyClass;
+	UObject* Object;
+};
+#endif
+
+USTRUCT()
+struct FVersionedDigestCode
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FString ProjectName;
+
+	UPROPERTY()
+	TArray<uint8> Code;
+
+	UPROPERTY()
+	uint32 EffectiveVerseVersion{};
+
+	UPROPERTY()
+	TArray<FName> DependencyPackageNames;
+};
+
+class ISolarisRuntime
+{
+public:
+	virtual UPackage* CreateUClassPackage(const TCHAR* UClassPackagePath) = 0;
+	virtual void AddCompiledUPackage(UPackage* Package) = 0;
+
+	virtual bool IsFullyLinked() const = 0;
+
+#if WITH_VERSE_COMPILER
+	virtual bool TryLink(TArray<FSolDiagnostic>& OutDiagnostics, bool bRequireCompleteLink = false) = 0;
+	virtual void GetLinkStatus(TArray<FSolDiagnostic>& OutDiagnostics) = 0;
+	virtual bool ForceLinking(TArray<FSolDiagnostic>& OutDiagnostics) = 0;
+	virtual void DeleteAllLinkTasks() = 0;
+	virtual void GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const = 0;
+	virtual void GatherAssetsRequiredByCompiler(TSet<FName>* InExcludeVersePackages = nullptr) = 0;
+	virtual void LoadAssetsRequiredByCompiler(FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback()) = 0;
+	
+	/**
+	 * Gets digest code for existing (compiled) package
+	 * @param PackageName Name of the package to get the digest code for
+	 * @return Digest code for the provided package name
+	 */
+	virtual TOptional<FVersionedDigestCode> GetDigestCodeForPackage(FName VersePackageName) const = 0;
+	virtual TOptional<FVersionedDigestCode> GetPublicAndEpicInternalDigestCodeForPackage(FName VersePackageName) const = 0;
+	virtual UObject* GetDebugDataForPackage(FName VersePackageName) const = 0;
+	virtual void ResetDebugDatabase() = 0;
+	virtual bool HasDebugDatabase() const = 0;
+#if WITH_EDITORONLY_DATA
+	virtual void AddActiveDeadClass(UVerseClass* MissingClass) = 0;
+	virtual void ClearActiveDeadClasses() = 0;
+#endif // WITH_EDITORONLY_DATA
+#endif // WITH_VERSE_COMPILER
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void DebugDataLoaded(FName VersePackageName, UVerseDebugData* DebugData) = 0;
+
+	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const = 0;
+
+	/// @note Do not rely on this as it is a temporary HACK.
+	virtual void AddExternallyReferencablePackageToAllowList(FName PackageMountPoint) = 0;
+	virtual void RemoveExternallyReferencablePackageFromAllowList(FName PackageMountPoint) = 0;
+
+	virtual UObject* GetInstantiationOuter() const = 0;
+	virtual EObjectFlags GetInstantiationFlags() const = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ReleasePackage(FName VersePackageName) = 0;
+
+#if WITH_EDITORONLY_DATA && WITH_VERSE_BPVM
+	virtual void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;
+	virtual void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;
+#endif
+
+	virtual void EnqueueReinstancingTask(UClass* OldClass, UVerseClass* NewClass) = 0;
+	virtual void ProcessReinstancingQueue() = 0;
+
+	virtual bool GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) = 0;
+	virtual bool SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports) = 0;
+	virtual bool GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies) = 0;
+	virtual bool SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& UsedAssets) = 0;
+	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) = 0;
+	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) = 0;
+	virtual bool GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports) = 0;
+	virtual bool SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports) = 0;
+	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) = 0;
+	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) = 0;
+};

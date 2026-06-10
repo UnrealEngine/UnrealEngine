@@ -1,0 +1,1061 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VersePersona.h"
+
+#include "AutoRTFM.h"
+#include "Containers/UnrealString.h"
+
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+
+#include "Misc/DefaultValueHelper.h"
+#include "Misc/ScopeExit.h"
+
+#include "Policies/CondensedJsonPrintPolicy.h"
+
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
+#include "uLang/Common/Misc/MathUtils.h"
+
+#include "UObject/Field.h"
+#include "UObject/UnrealType.h"
+#include "UObject/VerseStringProperty.h"
+
+#include "VerseContentScope.h"
+#include "VerseType.h"
+#include "VerseVM/VBPVMRuntimeType.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMNativeType.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMPersistence.h"
+#include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMType.h"
+#include "VerseVM/Inline/VVMEnterVMInline.h"
+
+#include <cmath>
+#include <limits>
+
+namespace verse {
+namespace {
+using Persona::FCustomToJson;
+using Persona::FCustomFromJson;
+using namespace Verse::Persona;
+
+template <typename T>
+static FString ToString(T&& Arg)
+{
+	TStringBuilder<256> Builder;
+	Builder << ::Forward<T>(Arg);
+	return FString(Builder);
+}
+
+static const FVersePropertyMetadata* GetPropertyMetadata(FProperty* Property)
+{
+	const FVersePropertyMetadata* Result = nullptr;
+
+	if (const UVerseClass* VerseClass = Cast<UVerseClass>(Property->GetOwnerStruct()))
+	{
+		Result = VerseClass->PropertyMetadata.Find(Property);
+	}
+	else if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(Property->GetOwnerStruct()))
+	{
+		Result = VerseStruct->PropertyMetadata.Find(Property);
+	}
+
+	return Result;
+}
+
+static FVerseIntConstraints GetIntConstraints(FInt64Property* Property)
+{
+	const FVersePropertyMetadata* Data = GetPropertyMetadata(Property);
+	return Data ? Data->IntConstraints : FVerseIntConstraints{};
+}
+
+static FVerseDoubleConstraints GetDoubleConstraints(FDoubleProperty* Property)
+{
+	const FVersePropertyMetadata* Data = GetPropertyMetadata(Property);
+	return Data ? Data->DoubleConstraints : FVerseDoubleConstraints{};
+}
+
+AUTORTFM_DISABLE static TSharedPtr<FJsonObject> ToJson(FCustomToJson, FProperty*, TMap<const void*, Verse::EVisitState>& VisitedObjects, FJsonObject& Defs);
+
+bool IsMessageType(const UStruct& Struct)
+{
+	static FName MessagePackageName = TEXT("/Verse/_Verse/VNI/Verse");
+	static FName MessageName = TEXT("Verse_message");
+	if (Struct.GetFName() != MessageName)
+	{
+		return false;
+	}
+	if (Struct.GetPackage()->GetFName() != MessagePackageName)
+	{
+		return false;
+	}
+	return true;
+}
+	
+UObject* MessageFromJson(const FJsonValue& JsonValue, const UClass& Class)
+{
+	if (IsMessageType(Class))
+	{
+		FString Arg;
+		if (!JsonValue.TryGetString(Arg))
+		{
+			return nullptr;
+		}
+		static FName DefaultTextName = Verse::Names::VersePropToUEFName(TEXT("DefaultText"));
+		FVerseStringProperty* DefaultTextProperty = CastField<FVerseStringProperty>(Class.FindPropertyByName(DefaultTextName));
+		if (!DefaultTextProperty)
+		{
+			return nullptr;
+		}
+		FStaticConstructObjectParameters Parameters(&Class);
+		Parameters.Outer = GetInstantiationOuter();
+		Parameters.SetFlags = GetInstantiationFlags();
+		UObject* Object = StaticConstructObject_Internal(Parameters);
+		DefaultTextProperty->SetPropertyValue_InContainer(Object, TCHAR_TO_UTF8(*Arg));
+		return Object;
+	}
+	return nullptr;
+}
+	
+TSharedPtr<FJsonObject> MessageToJson(const UStruct& Struct)
+{
+	if (IsMessageType(Struct))
+	{
+		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetStringField(TypeString, StringString);
+		return Schema;
+	}
+
+	return nullptr;
+}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+static const UClass* GetObjectClass(Verse::VType& Type)
+{
+	Verse::VNamedType* NamedType = Type.DynamicCast<Verse::VNamedType>();
+	if (!NamedType)
+	{
+		return nullptr;
+	}
+	return NamedType->GetUEType<UClass>();
+}
+
+static decltype(auto) WrapCustomFromJson(FCustomFromJson CustomFromJson)
+{
+	return [=](Verse::FRunningContext, const FJsonValue& JsonValue, Verse::VType& Type) -> Verse::VValue {
+		const UClass* Class = GetObjectClass(Type);
+		if (!Class)
+		{
+			return {};
+		}
+		UObject* Object = CustomFromJson(JsonValue, *Class);
+		if (!Object)
+		{
+			return {};
+		}
+		return Object;
+	};
+}
+#endif
+
+AUTORTFM_DISABLE static bool ToJson(FCustomToJson CustomToJson, const UStruct& Struct, TMap<const void*, Verse::EVisitState>& VisitedObjects, FJsonObject& Defs, FJsonObject& Result)
+{
+	if (Verse::EVisitState* VisitState = VisitedObjects.Find(&Struct); VisitState && *VisitState == Verse::EVisitState::Visiting)
+	{
+		// We are in a cycle and must fail
+		return false;
+	}
+	VisitedObjects.Add(&Struct, Verse::EVisitState::Visiting);
+	ON_SCOPE_EXIT { VisitedObjects.Add(&Struct, Verse::EVisitState::Visited); };
+
+	if (TSharedPtr<FJsonObject> OverrideObject = CustomToJson(Struct))
+	{
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Field : OverrideObject->Values)
+		{
+			Result.SetField(Field.Key, Field.Value);
+		}
+		return true;
+	}
+
+	Result.SetStringField(TypeString, ObjectString);
+
+	bool bTuple = false;
+	if (const UVerseClass* VerseClass = Cast<UVerseClass>(&Struct))
+	{
+		if (!VerseClass->IsPersonaConstructible())
+		{
+			return false;
+		}
+		FString PackageVersePath = Verse::Names::Private::UnmangleCasedName(VerseClass->MangledPackageVersePath);
+		if (VerseClass->PackageRelativeVersePath.IsEmpty())
+		{
+			Result.SetStringField(DescriptionString, ::MoveTemp(PackageVersePath));
+		}
+		else
+		{
+			Result.SetStringField(DescriptionString, PackageVersePath / VerseClass->PackageRelativeVersePath);
+		}
+	}
+	else if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct))
+	{
+		if (!VerseStruct->IsPersonaConstructible())
+		{
+			return false;
+		}
+		if (VerseStruct->IsTuple())
+		{
+			bTuple = true;
+		}
+		else
+		{
+			FString Description = FString(VerseStruct->QualifiedName);
+			Description.ReplaceInline(TEXT("("), TEXT(""));
+			Description.ReplaceInline(TEXT(":)"), TEXT("/"));
+			Result.SetStringField(DescriptionString, ::MoveTemp(Description));
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	Result.SetStringField(TypeString, ObjectString);
+	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonValue>> RequiredProperties;
+	uint32 TupleField = 0;
+	for (TFieldIterator<FProperty> I{&Struct}; I; ++I)
+	{
+		FProperty* FieldProperty = *I;
+
+		int32 Index;
+		if (bTuple && FieldProperty->GetFName().ToString().FindChar('$', Index))
+		{
+			// to handle empty tuples which have a 'dummy' member
+			break;
+		}
+
+		FString PropertyName;
+		if (bTuple)
+		{
+			PropertyName = FString::FromInt(TupleField);
+			++TupleField;
+		}
+		else
+		{
+			PropertyName = Verse::Names::GetDecoratedName(FieldProperty);
+			if (PropertyName.IsEmpty())
+			{
+				return false;
+			}
+		}
+		TSharedPtr<FJsonObject> Property = verse::ToJson(CustomToJson, FieldProperty, VisitedObjects, Defs);
+		if (!Property)
+		{
+			return false;
+		}
+
+		Verse::Persona::InjectAIDescription(FieldProperty->GetOwnerStruct(), FieldProperty, *Property);
+
+		if (!Struct.IsA<UClass>() || FieldProperty->HasAnyPropertyFlags(CPF_RequiredParm))
+		{
+			RequiredProperties.Add(MakeShared<FJsonValueString>(PropertyName));
+		}
+		Properties->SetObjectField(::MoveTemp(PropertyName), ::MoveTemp(Property));
+	}
+	Result.SetObjectField(PropertiesString, ::MoveTemp(Properties));
+	Result.SetArrayField(RequiredString, ::MoveTemp(RequiredProperties));
+	return true;
+}
+
+static TSharedPtr<FJsonObject> ToJson(FCustomToJson CustomToJson, FProperty* Property, TMap<const void*, Verse::EVisitState>& VisitedObjects, FJsonObject& Defs)
+{
+	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, BooleanString);
+		return ::MoveTemp(Object);
+	}
+	if (FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, NumberString);
+		FVerseDoubleConstraints Constraints = GetDoubleConstraints(DoubleProperty);
+		// See CFloatType::IsIntrinsicFloatType
+		if (Constraints.ClampMin != -std::numeric_limits<double>::infinity())
+		{
+			Object->SetField(MinimumString, MakeShared<FJsonValueNumber>(Constraints.ClampMin));
+		}
+		if (!std::isnan(Constraints.ClampMax))
+		{
+			Object->SetField(MaximumString, MakeShared<FJsonValueNumber>(Constraints.ClampMax));
+		}
+		return ::MoveTemp(Object);		
+	}
+	if (const FIntProperty* IntProperty = CastField<FIntProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, IntegerString);
+		Object->SetNumberField(MinimumString, INT32_MIN);
+		Object->SetNumberField(MaximumString, INT32_MAX);
+		return ::MoveTemp(Object);
+	}
+	if (FInt64Property* Int64Property = CastField<FInt64Property>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, IntegerString);
+		FVerseIntConstraints Constraints = GetIntConstraints(Int64Property);
+		int64 ClampMin = Constraints.ClampMin.Get(INT64_MIN);
+		Object->SetField(MinimumString, MakeShared<FJsonValueNumberString>(ToString(ClampMin)));
+		int64 ClampMax = Constraints.ClampMax.Get(INT64_MAX);
+		Object->SetField(MaximumString, MakeShared<FJsonValueNumberString>(ToString(ClampMax)));
+		return ::MoveTemp(Object);
+	}
+	if (const FVerseStringProperty* VerseStringProperty = CastField<FVerseStringProperty>(Property))
+	{
+		return nullptr;
+	}
+	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, IntegerString);
+		Object->SetNumberField(MinimumString, 0);
+		Object->SetNumberField(MaximumString, UINT8_MAX);
+		return ::MoveTemp(Object);
+	}
+	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		TSharedPtr<FJsonObject> Value = ToJson(CustomToJson, OptionalProperty->GetValueProperty(), VisitedObjects, Defs);
+		if (!Value)
+		{
+			return nullptr;
+		}
+		Value->SetBoolField(NullableString, true);
+		return Value;
+	}
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		TObjectPtr<UEnum> Enum = EnumProperty->GetEnum();
+		TArray<TSharedPtr<FJsonValue>> Values;
+		Values.Reserve(Enum->NumEnums());
+		// Ignore the _MAX enum added by `UEnum::SetEnums`.
+		for (decltype(Enum->NumEnums()) I = 1, Last = Enum->NumEnums(); I < Last; ++I)
+		{
+			Values.Emplace(MakeShared<FJsonValueString>(Enum->GetNameStringByIndex(I - 1)));
+		}
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, StringString);
+		if (UVerseEnum* VerseEnum = Cast<UVerseEnum>(Enum))
+		{
+			FString Description = FString(VerseEnum->QualifiedName);
+			Description.ReplaceInline(TEXT("("), TEXT(""));
+			Description.ReplaceInline(TEXT(":)"), TEXT("/"));
+			Object->SetStringField(DescriptionString, Description);
+		}
+		Object->SetArrayField(EnumString, ::MoveTemp(Values));
+		return ::MoveTemp(Object);
+	}
+	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		if (!ToJson(CustomToJson, *ObjectProperty->PropertyClass, VisitedObjects, Defs, *Object))
+		{
+			return nullptr;
+		}
+		return ::MoveTemp(Object);
+	}
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		if (!ToJson(CustomToJson, *StructProperty->Struct, VisitedObjects, Defs, *Object))
+		{
+			return nullptr;
+		}
+		return ::MoveTemp(Object);
+	}
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, ArrayString);
+		TSharedPtr<FJsonObject> Items = ToJson(CustomToJson, ArrayProperty->Inner, VisitedObjects, Defs);
+		if (!Items)
+		{
+			return nullptr;
+		}
+		Object->SetObjectField(ItemsString, ::MoveTemp(Items));
+		return ::MoveTemp(Object);
+	}
+	if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		TSharedPtr<FJsonObject> Key = ToJson(CustomToJson, MapProperty->KeyProp, VisitedObjects, Defs);
+		if (!Key)
+		{
+			return nullptr;
+		}
+		TSharedPtr<FJsonObject> Value = ToJson(CustomToJson, MapProperty->ValueProp, VisitedObjects, Defs);
+		if (!Value)
+		{
+			return nullptr;
+		}
+		TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		Properties->SetObjectField(KeyString, ::MoveTemp(Key));
+		Properties->SetObjectField(ValueString, ::MoveTemp(Value));
+		TSharedRef<FJsonObject> Items = MakeShared<FJsonObject>();
+		Items->SetStringField(TypeString, ObjectString);
+		Items->SetObjectField(PropertiesString, ::MoveTemp(Properties));
+		Items->SetArrayField(RequiredString, {MakeShared<FJsonValueString>(KeyString), MakeShared<FJsonValueString>(ValueString)});
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TypeString, ArrayString);
+		Object->SetObjectField(ItemsString, ::MoveTemp(Items));
+		return Object;
+	}
+	return nullptr;
+}
+}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+static TSharedPtr<FJsonValue> ToJson(FCustomToJson CustomToJson, const type& Type, TMap<const void*, Verse::EVisitState>& VisitedObjects, FJsonObject& Defs)
+{
+	return AutoRTFM::Open([&] AUTORTFM_DISABLE
+	{
+		using namespace Verse;
+		auto ToJsonCallback = [CustomToJson](FRunningContext, VValue Value, EValueJSONFormat, TMap<const void*, EVisitState>&, uint32, FJsonObject*) -> TSharedPtr<FJsonValue> {
+			VNamedType* NamedType = Value.DynamicCast<VNamedType>();
+			if (!NamedType)
+			{
+				return nullptr;
+			}
+			const UStruct* Struct = NamedType->GetUEType<UStruct>();
+			if (!Struct)
+			{
+				return nullptr;
+			}
+			if (TSharedPtr<FJsonObject> Override = CustomToJson(*Struct))
+			{
+				return MakeShared<FJsonValueObject>(Override);
+			}
+			return nullptr;
+		};
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		return Type.ToJSON(Context, Verse::EValueJSONFormat::Persona, VisitedObjects, ToJsonCallback, 0, &Defs);
+	});
+}
+#endif
+
+TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, type Type)
+{
+	if (AutoRTFM::IsClosed())
+	{
+		return AutoRTFM::Open([&] AUTORTFM_DISABLE { return ToJson(CustomToJson, Type); });
+	}
+
+	TMap<const void*, Verse::EVisitState> VisitedObjects;
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> Defs = MakeShared<FJsonObject>(); // unused atm, left in place to make re-implementing $defs/$ref easier
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TSharedPtr<FJsonValue> Value = verse::ToJson(CustomToJson, Type, VisitedObjects, *Defs);
+	if (!Value)
+	{
+		return {};
+	}
+	Result = Value->AsObject().ToSharedRef();
+#else
+	const UStruct* Struct = Type.AsUEStructNullableUnsafeDoNotUse();
+	if (!Struct)
+	{
+		return {};
+	}
+	if (!verse::ToJson(CustomToJson, *Struct, VisitedObjects, *Defs, *Result))
+	{
+		return {};
+	}
+#endif
+	FUtf8String String;
+	auto Writer = TJsonWriterFactory<char8, TCondensedJsonPrintPolicy<char8>>::Create(&String);
+	if (!FJsonSerializer::Serialize(Result, Writer))
+	{
+		return {};
+	}
+	return {{::MoveTemp(String)}};
+}
+
+TOptional<string> Persona::ToJson(type Type)
+{
+	return Persona::ToJson(MessageToJson, Type);
+}
+
+TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, const TArray<type>& Types)
+{
+	if (AutoRTFM::IsClosed())
+	{
+		return AutoRTFM::Open([&] { return ToJson(CustomToJson, Types); });
+	}
+
+	TMap<const void*, Verse::EVisitState> VisitedObjects;
+	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> Defs = MakeShared<FJsonObject>(); // unused atm, left in place to make re-implementing $defs/$ref easier
+	uint32 I = 0;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+#endif
+	for (const type& Type : Types)
+	{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		TSharedPtr<FJsonValue> Value = verse::ToJson(CustomToJson, Type, VisitedObjects, *Defs);
+		if (!Value)
+		{
+			return {};
+		}
+		Properties->SetField(ToString(I), ::MoveTemp(Value));
+#else
+		const UStruct* Struct = Type.AsUEStructNullableUnsafeDoNotUse();
+		if (!Struct)
+		{
+			return {};
+		}
+		TSharedRef<FJsonObject> Property = MakeShared<FJsonObject>();
+		if (!verse::ToJson(CustomToJson, *Struct, VisitedObjects, *Defs, *Property))
+		{
+			return {};
+		}
+		Properties->SetObjectField(ToString(I), ::MoveTemp(Property));
+#endif
+		++I;
+	}
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TypeString, ObjectString);
+	Result->SetObjectField(PropertiesString, ::MoveTemp(Properties));
+	FUtf8String String;
+	auto Writer = TJsonWriterFactory<char8, TCondensedJsonPrintPolicy<char8>>::Create(&String);
+	if (!FJsonSerializer::Serialize(Result, Writer))
+	{
+		return {};
+	}
+	return {{::MoveTemp(String)}};
+}
+
+TOptional<string> Persona::ToJson(const TArray<type>& Types)
+{
+	return Persona::ToJson(MessageToJson, Types);
+}
+
+namespace {
+static bool FromJson(FCustomFromJson, const FJsonValue&, FProperty*, void*);
+
+static bool FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObject, const UStruct& Struct, void* Value)
+{
+	bool bTuple = false;
+	if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct))
+	{
+		if (VerseStruct->IsTuple())
+		{
+			bTuple = true;
+		}
+		if (!VerseStruct->IsPersonaConstructible())
+		{
+			return false;
+		}
+	}
+	uint32 TupleField = 0;
+	for (TFieldIterator<FProperty> I{&Struct}; I; ++I)
+	{
+		FProperty* FieldProperty = *I;
+		FString PropertyName = bTuple ? FString::FromInt(TupleField++) : Verse::Names::GetDecoratedName(FieldProperty);
+		if (PropertyName.IsEmpty())
+		{
+			return false;
+		}
+		if (TSharedPtr<FJsonValue> JsonValue = JsonObject.TryGetField(PropertyName))
+		{
+			void* FieldValue = FieldProperty->ContainerPtrToValuePtr<void>(Value);
+			// Ignore the CDO value if a value is provided in `JsonValues`.
+			FieldProperty->DestroyValue(FieldValue);
+			FieldProperty->InitializeValue(FieldValue);
+			if (!FromJson(CustomFromJson, *JsonValue, FieldProperty, FieldValue))
+			{
+				return false;
+			}
+		}
+		else if (!Struct.IsA<UClass>() || FieldProperty->HasAnyPropertyFlags(CPF_RequiredParm))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool FromJson(FCustomFromJson CustomFromJson, const TArray<TSharedPtr<FJsonValue>>& JsonArray, const UStruct& Struct, void* Value)
+{
+	if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct); !VerseStruct || !VerseStruct->IsTuple())
+	{
+		return false;
+	}
+	decltype(JsonArray.Num()) J = 0;
+	auto Last = JsonArray.Num();
+	for (TFieldIterator<FProperty> I{&Struct}; I; ++I)
+	{
+		FProperty* FieldProperty = *I;
+		bool bWasVerseName = false;
+		::Verse::Names::UEPropToVerseName(FieldProperty->GetFName(), &bWasVerseName);
+		if (!bWasVerseName)
+		{
+			continue;
+		}
+		if (J == Last)
+		{
+			return false;
+		}
+		void* FieldValue = FieldProperty->ContainerPtrToValuePtr<void>(Value);
+		// Ignore the CDO value if a value is provided in `JsonValues`.
+		FieldProperty->DestroyValue(FieldValue);
+		FieldProperty->InitializeValue(FieldValue);
+		if (!FromJson(CustomFromJson, *JsonArray[J], FieldProperty, FieldValue))
+		{
+			return false;
+		}
+		++J;
+	}
+	if (J != Last)
+	{
+		return false;
+	}
+	return true;
+}
+
+static UObject* FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObject, const UClass& Class)
+{
+	if (Class.HasAnyClassFlags(CLASS_Interface))
+	{
+		return nullptr;
+	}
+	if (const UVerseClass* VerseClass = Cast<UVerseClass>(&Class))
+	{
+		if (!VerseClass->IsPersonaConstructible())
+		{
+			return nullptr;
+		}
+	}
+	FStaticConstructObjectParameters Parameters(&Class);
+	Parameters.Outer = GetInstantiationOuter();
+	Parameters.SetFlags = GetInstantiationFlags();
+	UObject* Object = StaticConstructObject_Internal(Parameters);
+	if (!FromJson(CustomFromJson, JsonObject, Class, Object))
+	{
+		return nullptr;
+	}
+	return Object;
+}
+
+static TOptional<FVerseValue> FromJson(FCustomFromJson CustomFromJson, const FJsonValue& JsonValue, UStruct& Struct)
+{
+	const TSharedPtr<FJsonObject>* JsonObject;
+	if (JsonValue.TryGetObject(JsonObject))
+	{
+		if (const UClass* Class = Cast<UClass>(&Struct))
+		{
+			UObject* Object = FromJson(CustomFromJson, **JsonObject, *Class);
+			if (!Object)
+			{
+				return {};
+			}
+			return FVerseValue{TNonNullPtr<UObject>{Object}};
+		}
+#if WITH_VERSE_BPVM
+		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(&Struct))
+		{
+			FVerseValue Value = FVerseValue::MakeFromRuntimeType(UE::Verse::FRuntimeTypeStruct::Get(ScriptStruct));
+			if (!FromJson(CustomFromJson, **JsonObject, *ScriptStruct, Value.GetDataPointer()))
+			{
+				return {};
+			}
+			return Value;
+		}
+#endif
+		return {};
+	}
+	UClass* Class = Cast<UClass>(&Struct);
+	if (!Class)
+	{
+		return {};
+	}
+	UObject* Object = CustomFromJson(JsonValue, *Class);
+	if (!Object)
+	{
+		return {};
+	}
+	return FVerseValue{TNonNullPtr<UObject>{Object}};
+}
+
+static bool FromJson(FCustomFromJson CustomFromJson, const FJsonValue& JsonValue, FProperty* Property, void* Value)
+{
+	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+	{
+		bool BoolValue;
+		if (!JsonValue.TryGetBool(BoolValue))
+		{
+			return false;
+		}
+		BoolProperty->SetPropertyValue(Value, BoolValue);
+		return true;
+	}
+	if (FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
+	{
+		double DoubleValue;
+		if (!JsonValue.TryGetNumber(DoubleValue))
+		{
+			return false;
+		}
+		int64 ValueRanking = uLang::CMath::FloatRanking(DoubleValue);
+		FVerseDoubleConstraints Constraints = GetDoubleConstraints(DoubleProperty);
+		int64 MinRanking = uLang::CMath::FloatRanking(Constraints.ClampMin);
+		if (MinRanking > ValueRanking)
+		{
+			return false;
+		}
+		int64 MaxRanking = uLang::CMath::FloatRanking(Constraints.ClampMax);
+		if (MaxRanking < ValueRanking)
+		{
+			return false;
+		}
+		DoubleProperty->SetPropertyValue(Value, DoubleValue);
+		return true;
+	}
+	if (const FIntProperty* IntProperty = CastField<FIntProperty>(Property))
+	{
+		int32 Int32Value;
+		if (!JsonValue.TryGetNumber(Int32Value))
+		{
+			return false;
+		}
+		IntProperty->SetPropertyValue(Value, Int32Value);
+		return true;
+	}
+	if (FInt64Property* Int64Property = CastField<FInt64Property>(Property))
+	{
+		int64 Int64Value;
+		if (!JsonValue.TryGetNumber(Int64Value))
+		{
+			return false;
+		}
+		FVerseIntConstraints Constraints = GetIntConstraints(Int64Property);
+		if (Constraints.ClampMin)
+		{
+			if (*Constraints.ClampMin > Int64Value)
+			{
+				return false;
+			}
+		}
+		if (Constraints.ClampMax)
+		{
+			if (*Constraints.ClampMax < Int64Value)
+			{
+				return false;
+			}
+		}
+		Int64Property->SetPropertyValue(Value, Int64Value);
+		return true;
+	}
+	if (const FVerseStringProperty* VerseStringProperty = CastField<FVerseStringProperty>(Property))
+	{
+		return false;
+	}
+	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+	{
+		uint8 ByteValue;
+		if (!JsonValue.TryGetNumber(ByteValue))
+		{
+			return false;
+		}
+		ByteProperty->SetPropertyValue(Value, ByteValue);
+		return true;
+	}
+	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		if (JsonValue.Type == EJson::Null)
+		{
+			OptionalProperty->MarkUnset(Value);
+			return true;
+		}
+		void* OptionalValue = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Value);
+		if (!FromJson(CustomFromJson, JsonValue, OptionalProperty->GetValueProperty(), OptionalValue))
+		{
+			OptionalProperty->MarkUnset(Value);
+			return true;
+		}
+		return true;
+	}
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		FString ShortName;
+		if (!JsonValue.TryGetString(ShortName))
+		{
+			return false;
+		}
+		UEnum* Enum = EnumProperty->GetEnum();
+		int64 EnumValue = Enum->GetValueByName(*ShortName);
+		if (EnumValue == INDEX_NONE)
+		{
+			return false;
+		}
+		FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		UnderlyingProperty->SetIntPropertyValue(Value, EnumValue);
+		return true;
+	}
+	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+	{
+		UObject* Object;
+		const TSharedPtr<FJsonObject>* JsonObject;
+		if (JsonValue.TryGetObject(JsonObject))
+		{
+			Object = FromJson(CustomFromJson, **JsonObject, *ObjectProperty->PropertyClass);
+		}
+		else
+		{
+			Object = CustomFromJson(JsonValue, *ObjectProperty->PropertyClass);
+		}
+		if (!Object)
+		{
+			return false;
+		}
+		ObjectProperty->SetObjectPropertyValue(Value, Object);
+		return true;
+	}
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		const TSharedPtr<FJsonObject>* JsonObject;
+		if (JsonValue.TryGetObject(JsonObject))
+		{
+			return FromJson(CustomFromJson, **JsonObject, *StructProperty->Struct, Value);
+		}
+		const TArray<TSharedPtr<FJsonValue>>* JsonArray;
+		if (JsonValue.TryGetArray(JsonArray))
+		{
+			return FromJson(CustomFromJson, *JsonArray, *StructProperty->Struct, Value);
+		}
+		return false;
+	}
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		const TArray<TSharedPtr<FJsonValue>>* JsonArray;
+		if (!JsonValue.TryGetArray(JsonArray))
+		{
+			return false;
+		}
+		FScriptArrayHelper ArrayHelper{ArrayProperty, Value};
+		FProperty* InnerProperty = ArrayProperty->Inner;
+		for (const TSharedPtr<FJsonValue>& ElementJsonValue : *JsonArray)
+		{
+			int32 Index = ArrayHelper.AddValue();
+			if (!FromJson(CustomFromJson, *ElementJsonValue, InnerProperty, ArrayHelper.GetRawPtr(Index)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		const TArray<TSharedPtr<FJsonValue>>* JsonArray;
+		if (!JsonValue.TryGetArray(JsonArray))
+		{
+			return false;
+		}
+		FScriptMapHelper MapHelper{MapProperty, Value};
+		FProperty* KeyProperty = MapProperty->KeyProp;
+		FProperty* ValueProperty = MapProperty->ValueProp;
+		for (const TSharedPtr<FJsonValue>& ElementJsonValue : *JsonArray)
+		{
+			const TSharedPtr<FJsonObject>* JsonObject;
+			if (!ElementJsonValue->TryGetObject(JsonObject))
+			{
+				return false;
+			}
+			TSharedPtr<FJsonValue> KeyValue = (*JsonObject)->TryGetField(KeyString);
+			if (!KeyValue)
+			{
+				return false;
+			}
+			TSharedPtr<FJsonValue> ValueValue = (*JsonObject)->TryGetField(ValueString);
+			if (!ValueValue)
+			{
+				return false;
+			}
+			int32 Index = MapHelper.AddDefaultValue_Invalid_NeedsRehash();
+			if (!FromJson(CustomFromJson, *KeyValue, KeyProperty, MapHelper.GetKeyPtr(Index)))
+			{
+				return false;
+			}
+			if (!FromJson(CustomFromJson, *ValueValue, ValueProperty, MapHelper.GetValuePtr(Index)))
+			{
+				return false;
+			}
+		}
+		MapHelper.Rehash();
+		return true;
+	}
+	return false;
+}
+}
+
+TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, type Type)
+{
+	TSharedPtr<FJsonValue> JsonValue;
+	auto JsonReader = TJsonReaderFactory<char8>::CreateFromView(VerseStringToFUtf8StringView(Arg));
+	if (!FJsonSerializer::Deserialize(JsonReader, JsonValue, FJsonSerializer::EFlags::StoreNumbersAsStrings))
+	{
+		return {};
+	}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	Verse::VValue Value;
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		Context.EnterVM([&] {
+			Value = Type.FromJSON(
+				Context,
+				*JsonValue,
+				Verse::EValueJSONFormat::Persona,
+				WrapCustomFromJson(CustomFromJson));
+		});
+	});
+	if (!Value)
+	{
+		return {};
+	}
+	return FVerseValue(Value);
+#else
+	UStruct* Struct = Type.AsUEStructNullableUnsafeDoNotUse();
+	if (!Struct)
+	{
+		return {};
+	}
+	return verse::FromJson(CustomFromJson, *JsonValue, *Struct);
+#endif
+}
+
+TOptional<FVerseValue> Persona::FromJson(const string& Arg, type Type)
+{
+	return Persona::FromJson(MessageFromJson, Arg, Type);
+}
+
+TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, const TArray<type>& Types)
+{
+	TSharedPtr<FJsonValue> JsonValue;
+	auto JsonReader = TJsonReaderFactory<char8>::CreateFromView(VerseStringToFUtf8StringView(Arg));
+	if (!FJsonSerializer::Deserialize(JsonReader, JsonValue, FJsonSerializer::EFlags::StoreNumbersAsStrings))
+	{
+		return {};
+	}
+	const TSharedPtr<FJsonObject>* JsonObject;
+	if (!JsonValue->TryGetObject(JsonObject))
+	{
+		return {};
+	}
+	TArray<TOptional<FVerseValue>> Result;
+	Result.SetNum(Types.Num());
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+#endif
+	for (auto&& [FieldName, FieldJsonValue] : (*JsonObject)->Values)
+	{
+		decltype(Types.Num()) I;
+		if (!FDefaultValueHelper::ParseInt(*FieldName, I))
+		{
+			return {};
+		}
+		if (I >= Types.Num())
+		{
+			return {};
+		}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Verse::VValue Value;
+		AutoRTFM::Open([&] AUTORTFM_DISABLE {
+			Context.EnterVM([&] {
+				Value = Types[I].FromJSON(
+					Context,
+					*FieldJsonValue,
+					Verse::EValueJSONFormat::Persona,
+					WrapCustomFromJson(CustomFromJson));
+			});
+		});
+		if (!Value)
+		{
+			return {};
+		}
+		Result[I] = FVerseValue(Value);
+#else
+		UStruct* Struct = Types[I].AsUEStructNullableUnsafeDoNotUse();
+		if (!Struct)
+		{
+			return {};
+		}
+		TOptional<FVerseValue> FieldValue = verse::FromJson(CustomFromJson, *FieldJsonValue, *Struct);
+		if (!FieldValue)
+		{
+			return {};
+		}
+		Result[I] = FieldValue;
+#endif
+	}
+	return ::MoveTemp(Result);
+}
+
+TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(const string& Arg, const TArray<type>& Types)
+{
+	return Persona::FromJson(MessageFromJson, Arg, Types);
+}
+
+TOptional<FVerseValue> Persona::Cast(const FVerseValue& Arg, type Type)
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::VCell* Cell = Arg.GetValue().ExtractCell();
+	if (!Cell)
+	{
+		return {};
+	}
+
+	Verse::VType* ArgType = Cell->GetEmergentType()->Type.Get();
+	if (!ArgType || !Type.IsSubtype(*ArgType))
+	{
+		return {};
+	}
+	return Arg;
+#else
+	UStruct* Struct = Type.AsUEStructNullableUnsafeDoNotUse();
+	if (!Struct)
+	{
+		return {};
+	}
+	const UE::Verse::FRuntimeType& RuntimeType = Arg.GetType();
+	if (const UClass* Class = Cast<UClass>(Struct))
+	{
+		if (&RuntimeType != &UE::Verse::FRuntimeTypeObject::Get())
+		{
+			return {};
+		}
+		TNonNullPtr<UObject> Object = Arg.AsUObjectChecked();
+		if (!Object->IsA(Class))
+		{
+			return {};
+		}
+		return Arg;
+	}
+	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
+	{
+		if (&RuntimeType != &UE::Verse::FRuntimeTypeStruct::Get(ScriptStruct))
+		{
+			return {};
+		}
+		return Arg;
+	}
+	return {};
+#endif
+}
+}

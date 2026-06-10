@@ -1,0 +1,2746 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "IVersePredictsModule.h"
+
+#include "Async/TransactionallySafeRecursiveMutex.h"
+#include "HAL/IConsoleManager.h"
+#include "Hash/CityHash.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "UObject/ObjectInstancingGraph.h"
+#include "VerseNativeCVars.h"
+#include "VersePredictsLogging.h"
+#include "VersePredictsModuleHooks.h"
+#include "VersePredictsReplication.h"
+#include "VerseStm.h"
+
+#if WITH_ENGINE
+#include "Engine/NetConnection.h"
+#include "GameFramework/PlayerController.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "TimerManager.h"
+#endif
+
+#ifndef WITH_VERSEPROTOTYPES
+#define WITH_VERSEPROTOTYPES 0
+#endif
+
+#define ENSURE_OR_RETURN(Cond, ...) do { if (!ensure(Cond)) { return __VA_ARGS__; } } while (false)
+#define RETURN_UNLESS(Cond, ...) do { if (!(Cond)) { return __VA_ARGS__; } } while(false)
+
+#if !WITH_ENGINE
+namespace TestEnv = Verse::Predicts::Testing;
+#endif
+
+static IVersePredictsModule* GVersePredictsModule;
+
+template <typename KeyType, typename ValueType>
+using TWeakObjMap = TMap<TWeakObjectPtr<KeyType>,
+						 ValueType,
+						 FDefaultSetAllocator,
+						 TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<KeyType>, ValueType>>;
+
+template <typename KeyType>
+using TWeakObjSet = TSet<TWeakObjectPtr<KeyType>,
+						 TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<KeyType>, /* allow duplicate keys = */ false>,
+						 FDefaultSetAllocator>;
+
+template <typename DataType>
+struct TMutexedValue
+{
+	template <typename FuncType>
+	void LockRW(FuncType&& Fun)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Fun(Data);
+	}
+
+private:
+	UE::FTransactionallySafeRecursiveMutex Mutex;
+	DataType Data;
+};
+
+struct FNodeState
+{
+	explicit FNodeState(FVersePredictsNode InNodeID, IVersePredictsModule& InModule)
+		: NodeID{InNodeID}, Module{InModule}
+	{
+	}
+
+	~FNodeState()
+	{
+		PREDICTS_LOG(Verbose, NodeID, TEXT("\t... reset %d pending timers"), PendingTimers.Num());
+		TSet<FVersePredictsTimer> Timers = ::MoveTemp(PendingTimers);
+		for (FVersePredictsTimer& Timer : Timers)
+		{
+			CancelTimer(Timer);
+		}
+
+#if WITH_ENGINE
+		PendingNextTickThunks.LockRW([](FPendingNextTickThunks& Thunks)
+		{
+			if (Thunks.Timer.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(Thunks.Timer);
+			}
+		});
+#endif
+
+		for (const auto& [CellID, Cell] : Cells.OfKind(EPredictsKind::String))
+		{
+			delete Cell.String;
+		}
+		for (const auto& [CellID, Cell] : Cells.OfKind(EPredictsKind::ObjectHeader))
+		{
+			delete Cell.ObjectHeader.ManagedID;
+		}
+	}
+
+	FNodeState(const FNodeState&) = delete;
+	FNodeState(FNodeState&&) = delete;
+	FNodeState& operator=(const FNodeState&) = delete;
+	FNodeState& operator=(FNodeState&&) = delete;
+
+	FVersePredictsNode NodeID;
+	IVersePredictsModule& Module;
+
+	VersePredictsNet::TCellTable<FPredictsCell> Cells;
+	TWeakObjMap<UObject, FVersePredictsID> IDFromObject;
+	TMap<FAnsiString, FVersePredictsID> StringIDFromValue;
+	TMap<FVersePredictsID, TArray<FVersePredictsID>> FuncIDsByContext;
+
+	TSet<FVersePredictsTimer> PendingTimers;
+#if !WITH_ENGINE
+	int32 NextTestTimerHandle = 0;
+#endif
+
+	struct FPendingNextTickThunks
+	{
+		TArray<TFunction<void()>> Thunks;
+#if WITH_ENGINE
+		FTSTicker::FDelegateHandle Timer;
+#endif
+	};
+	TMutexedValue<FPendingNextTickThunks> PendingNextTickThunks;
+
+	FVersePredictsID AllocateID(EPredictsKind Kind)
+	{
+		return Cells.AllocateID(Kind);
+	}
+
+	struct FInternedString
+	{
+		FVersePredictsID ID;
+		bool bNewlyCreated{false};
+	};
+
+	FInternedString InternString(const FAnsiString& Value)
+	{
+		if (FVersePredictsID* Existing = StringIDFromValue.Find(Value))
+		{
+			return {*Existing, false};
+		}
+		FVersePredictsID StringID = AllocateID(EPredictsKind::String);
+		FPredictsCell Cell;
+		Cell.String = new FAnsiString{Value};
+		Cells.Add(StringID, Cell);
+		StringIDFromValue.Add(Value, StringID);
+		return {StringID, true};
+	}
+
+	struct FInternedClass
+	{
+		FVersePredictsID ClassID;
+		FVersePredictsID PathStringID;
+		bool bNewClass{false};
+		bool bNewClassPath{false};
+	};
+
+	FInternedClass InternClass(UClass* InClass)
+	{
+		if (FVersePredictsID* Existing = IDFromObject.Find(InClass))
+		{
+			FPredictsCell* Cell = Cells.Find(*Existing);
+			check(Cell);
+			return {*Existing, Cell->Class.PathStringID, false, false};
+		}
+
+		FInternedString Interned = InternString(StringCast<ANSICHAR>(*InClass->GetPathName()).Get());
+		FVersePredictsID ClassID = AllocateID(EPredictsKind::Class);
+		FPredictsCell Cell;
+		Cell.Class = {InClass, Interned.ID};
+		Cells.Add(ClassID, Cell);
+		IDFromObject.Add(InClass, ClassID);
+		return {ClassID, Interned.ID, true, Interned.bNewlyCreated};
+	}
+
+	void RemoveCell(FVersePredictsID CellID)
+	{
+		FPredictsCell* Cell = Cells.Find(CellID);
+		if (!Cell)
+		{
+			return;
+		}
+		switch (CellID.Kind())
+		{
+		case EPredictsKind::ObjectHeader:
+			delete Cell->ObjectHeader.ManagedID;
+			Cells.Remove(ObjectCellIDFrom(CellID));
+			break;
+		case EPredictsKind::Object:
+			if (UObject* Obj = Cell->Object.Obj.Get())
+			{
+				IDFromObject.Remove(Obj);
+				Module._NodeFromObject.Remove(Obj);
+			}
+			RemoveCell(HeaderCellIDFrom(CellID));
+			break;
+		case EPredictsKind::String:
+			if (Cell->String)
+			{
+				StringIDFromValue.Remove(*Cell->String);
+				delete Cell->String;
+			}
+			break;
+		case EPredictsKind::Function:
+		{
+			FVersePredictsID Context = Cell->Func.Context;
+			if (TArray<FVersePredictsID>* CtxFuncs = FuncIDsByContext.Find(Context))
+			{
+				CtxFuncs->Remove(CellID);
+				if (CtxFuncs->IsEmpty())
+				{
+					FuncIDsByContext.Remove(Context);
+					Module._ClientNodeFromFuncContext.Remove(Context);
+				}
+			}
+			break;
+		}
+		case EPredictsKind::Class:
+			if (Cell->Class.Ptr)
+			{
+				IDFromObject.Remove(Cell->Class.Ptr);
+			}
+			break;
+
+		default:
+			check(false);
+			break;
+		}
+		Cells.Remove(CellID);
+	}
+
+	void AssociateObjectWithID(UObject* Obj, FVersePredictsID ObjectCellID)
+	{
+		PREDICTS_LOG(VeryVerbose, NodeID, TEXT("assoc %s with %s"), *DebugStr(ObjectCellID), *DebugStr(Obj));
+
+		check(Obj);
+		check(ObjectCellID.Kind() == EPredictsKind::Object || ObjectCellID.Kind() == EPredictsKind::VObjectStub);
+		checkf(!IDFromObject.Contains(Obj), TEXT("can't map %s to %s in IDFromObject; duplicate key"),
+			   *DebugStr(Obj), *DebugStr(ObjectCellID));
+		IDFromObject.Add(Obj, ObjectCellID);
+
+		if (FPredictsCell* Existing = Cells.Find(ObjectCellID))
+		{
+			// nb: on clients, a ObjectCellID can only be reassigned to a different object if the
+			// previously associated object is no longer valid (eg. if it stopped being IsValid(...)
+			// when it became irrelevant and later re-created after becoming net-relevant again).
+			check(NodeID.IsClient());
+			check(!Existing->Object.Obj.IsValid());
+			IDFromObject.Remove(Existing->Object.Obj);
+			Existing->Object.Obj = Obj;
+		}
+		else
+		{
+			FPredictsCell Cell;
+			Cell.Object = FVerseObjectValue{Obj};
+			Cells.Add(ObjectCellID, Cell);
+		}
+		Module._NodeFromObject.Add(Obj, NodeID);
+	}
+
+	UObject* FindObjectWithID(FVersePredictsID SelfID)
+	{
+		FPredictsCell* Cell = Cells.Find(SelfID);
+		UObject* MaybeObj = (Cell && SelfID.Kind() == EPredictsKind::Object) ? Cell->Object.Obj.Get() : nullptr;
+		return MaybeObj;
+	}
+
+	UClass* ResolveClass(FVersePredictsID ClassCellID)
+	{
+		check(ClassCellID.Kind() == EPredictsKind::Class);
+		FPredictsCell* ClassCell = Cells.Find(ClassCellID);
+		check(ClassCell && ClassCell->Class.Ptr);
+		return ClassCell->Class.Ptr;
+	}
+
+	void CancelTimer(FVersePredictsTimer& Timer)
+	{
+		PendingTimers.Remove(Timer);
+#if WITH_ENGINE
+		if (UWorld* TimerWorld = Timer.World.Get())
+		{
+			TimerWorld->GetTimerManager().ClearTimer(Timer.Handle);
+		}
+#endif
+	}
+
+	bool RunPendingNextTickThunks() // true = "ran something"
+	{
+		TArray<TFunction<void()>> LocalThunks;
+		PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks) { LocalThunks = ::MoveTemp(Thunks.Thunks); });
+		for (TFunction<void()>& Func : LocalThunks)
+		{
+			Func();
+		}
+		return !LocalThunks.IsEmpty();
+	}
+
+	void CallAfterNextTick(float Delay, TFunction<void()> Func)
+	{
+		PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks)
+		{
+			Thunks.Thunks.Add(::MoveTemp(Func));
+
+#if WITH_ENGINE
+			if (Thunks.Timer.IsValid())
+			{
+				return;
+			}
+
+			Thunks.Timer = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([NodeID = NodeID](float DeltaTime)
+				{
+					if (!GVersePredictsModule)
+					{
+						return false;
+					}
+					FNodeState* Node = GVersePredictsModule->FindNodeState(NodeID);
+					if (!Node)
+					{
+						return false;
+					}
+					Node->PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks)
+					{
+						Thunks.Timer.Reset(); // nb: reset before RunPendingNextTickThunks in case
+											  //	 CallAfterNextTick is reentered
+					});
+					Node->RunPendingNextTickThunks();
+					return false; // one-shot
+				}),
+				Delay);
+#endif
+		});
+	}
+
+	FVersePredictsID ObjectIdOf(const UObject* Obj)
+	{
+		FVersePredictsID* Result = IDFromObject.Find(Obj);
+		checkf(Result || NodeID.IsClient(), TEXT("attempt to look up predicts-unknown object %s"), *DebugStr(Obj));
+		return Result ? *Result : FVersePredictsID{};
+	}
+};
+
+class FPredictsReachabilityCollector final
+{
+public:
+	using FNodeSet = VersePredictsNet::FNodeSet;
+
+	explicit FPredictsReachabilityCollector(IVersePredictsModule::FServerState& InServer)
+		: Server(InServer)
+	{
+	}
+
+	void Reset(const FNodeSet& InAllClients)
+	{
+		AllClients = InAllClients;
+		Roots.Reset();
+		Worklist.Reset();
+		ReachablePerObject.Reset();
+		AllClients.ForEach([this](FVersePredictsNode ClientNode)
+		{
+			ReachablePerClient[ClientNode.Value].ClearAllBits();
+		});
+	}
+
+	void AddRoot(FVersePredictsID ObjectID, FNodeSet Clients)
+	{
+		Roots.Add(ObjectID, Clients);
+	}
+
+	void ComputeReachability();
+
+private:
+	UE::Net::FNetBitArray ReachablePerClient[VersePredictsNet::Config::MaxClients];
+	friend struct IVersePredictsModule::FServerState;
+
+	struct FWorkItem
+	{
+		UObject* Object;
+		FNodeSet Clients;
+	};
+
+	FNodeSet AllClients;
+	TMap<FVersePredictsID, FNodeSet> ReachablePerObject;
+	TMap<FVersePredictsID, FNodeSet> Roots;
+	TArray<FWorkItem> Worklist;
+
+	void Visit(UObject* Object, FNodeSet IncomingClients);
+	void HandleField(FProperty* Prop, void* ValuePtr);
+
+	IVersePredictsModule::FServerState& Server;
+	FNodeSet CurrentClients;
+};
+
+struct IVersePredictsModule::FServerState final : public FGCObject
+{
+	explicit FServerState(IVersePredictsModule& Module);
+	virtual ~FServerState();
+
+	FServerState(const FServerState&) = delete;
+	FServerState(FServerState&&) = delete;
+	FServerState& operator=(const FServerState&) = delete;
+	FServerState& operator=(FServerState&&) = delete;
+
+	FNodeState Node;
+
+	TUniquePtr<FVersePredictsReplication> _CachedRep;
+
+	VersePredictsNet::FDirtyCells DirtyCells;
+	TSet<FVersePredictsID> DeadCells;
+	VersePredictsNet::FNetRelevancyState NetRelevancy;
+
+	TMap<FVersePredictsID, TSet<FVersePredictsID>> EventTriggerRoots;
+	FPredictsReachabilityCollector ReachabilityCollector{*this};
+	UE::Net::FNetBitArray SendableHeaders[VersePredictsNet::Config::MaxClients];
+	UE::Net::FNetBitArray SendableObjects[VersePredictsNet::Config::MaxClients];
+
+	bool bGCRan = false;
+
+#if WITH_ENGINE
+	FDelegateHandle IrisScopeChangedHandle;
+	TWeakObjectPtr<UReplicationSystem> IrisRepSystem;
+#endif
+
+	using FNodeSet = VersePredictsNet::FNodeSet;
+
+	FNodeSet GetRelevantClients(FVersePredictsID ObjectCellID, const FNodeSet& AllClients)
+	{
+#if WITH_ENGINE
+		static constexpr bool bUseReachability = true;
+#else
+		const bool bUseReachability = TestEnv::bUseReachabilityBasedReplication;
+#endif
+		if (!bUseReachability)
+		{
+			return AllClients;
+		}
+
+		uint32 Slot = ObjectCellID.Seq();
+
+		FNodeSet Uninitialized;
+		AllClients.ForEach([&](FVersePredictsNode ClientNode)
+		{
+			if (!NetRelevancy.IsInitialized(ClientNode.Value, Slot))
+			{
+				Uninitialized.Add(ClientNode);
+			}
+		});
+
+		if (Uninitialized.IsEmpty())
+		{
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
+		FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(ObjectCellID));
+		check(HeaderCell);
+		uint32 ManagedContext = HeaderCell->ObjectHeader.ManagedContext;
+		if (!ManagedContext)
+		{
+			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
+			NetRelevancy.SetRelevantForClients(Slot, Uninitialized);
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
+		FVersePredictsManagedObjectHandler& Handler =
+			Node.Module._ManagedObjectHandlers.FindChecked(ManagedContext);
+		if (!Handler.ServerGetIrisRelevancyInfo)
+		{
+			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
+			NetRelevancy.SetRelevantForClients(Slot, Uninitialized);
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
+		UObject* Obj = Node.FindObjectWithID(ObjectCellID);
+		if (!Obj)
+		{
+			return FNodeSet{};
+		}
+
+		FIrisRelevancyInfo Info = Handler.ServerGetIrisRelevancyInfo(Obj);
+
+		static const TCHAR* StatusNames[] = {
+			TEXT("AlwaysRelevant"), TEXT("NeverRelevant"), TEXT("Pending"), TEXT("Tracked")
+		};
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("%s: iris relevancy status = %s"),
+			*DebugStr(ObjectCellID), StatusNames[static_cast<uint8>(Info.Status)]);
+
+		switch (Info.Status)
+		{
+		case FIrisRelevancyInfo::EStatus::AlwaysRelevant:
+		{
+			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
+			NetRelevancy.SetRelevantForClients(Slot, Uninitialized);
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
+		case FIrisRelevancyInfo::EStatus::NeverRelevant:
+		{
+			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
+		case FIrisRelevancyInfo::EStatus::Tracked:
+		{
+			FNodeSet Relevant;
+#if WITH_ENGINE
+			UReplicationSystem* RepSystem = IrisRepSystem.Get();
+			check(RepSystem);
+			UObjectReplicationBridge* Bridge = RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
+			check(Bridge);
+			UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Obj);
+			check(RefHandle.IsValid());
+			for (auto& [ConnectionId, ClientNode] : Rep()->GetNodesByConnectionID())
+			{
+				if (Uninitialized.Contains(ClientNode) && RepSystem->IsRelevantForConnection(RefHandle, ConnectionId))
+				{
+					Relevant.Add(ClientNode);
+				}
+			}
+#endif
+			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
+			NetRelevancy.SetRelevantForClients(Slot, Relevant);
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
+		case FIrisRelevancyInfo::EStatus::Pending:
+			return FNodeSet{};
+		}
+		return FNodeSet{};
+	}
+
+	/// vobject data to keep track of non-predicts VObjects that have been assigned to other
+	/// objects' <predicts> fields
+#if WITH_VERSE_VM
+	struct FVObjectData
+	{
+		TMap<Verse::VObject*, FVersePredictsID> ObjectIDFromVObjectStub;
+	};
+	TMutexedValue<FVObjectData> VObjectData;
+
+	FVersePredictsID RegisterVObjectStub(Verse::VObject* VObj)
+	{
+		FVersePredictsID SelfID;
+		VObjectData.LockRW([&](FVObjectData& VObjects)
+		{
+			if (FVersePredictsID* MaybeSelfID = VObjects.ObjectIDFromVObjectStub.Find(VObj))
+			{
+				SelfID = *MaybeSelfID;
+			}
+			else
+			{
+				SelfID = Node.AllocateID(EPredictsKind::VObjectStub);
+				VObjects.ObjectIDFromVObjectStub.Add(VObj, SelfID);
+			}
+		});
+		return SelfID;
+	}
+#endif
+
+
+
+	FVersePredictsReplication* Rep()
+	{
+		if (!_CachedRep)
+		{
+			_CachedRep = MakeUnique<FVersePredictsReplication>();
+		}
+		return _CachedRep.Get();
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, TEXT("AddReferencedObjects"));
+
+#if !WITH_ENGINE
+		if (_CachedRep)
+		{
+			_CachedRep->AddReferencedObjects(Collector);
+		}
+#endif
+	}
+	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Server"); }
+
+	FVersePredictsID RegisterObject(UObject* Obj, bool bMarkDirty = true)
+	{
+		if (const FVersePredictsID* ExistingID = Node.IDFromObject.Find(Obj))
+		{
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("%s already registered"), *DebugStr(Obj));
+			return *ExistingID;
+		}
+
+		uint32 ObjHandlerContext = 0;
+		for (const auto& [Context, Handler] : Node.Module._ManagedObjectHandlers)
+		{
+			check(Handler.ServerClaimObject);
+			if (Handler.ServerClaimObject(Obj))
+			{
+				ObjHandlerContext = Context;
+				break;
+			}
+		}
+
+		const FVersePredictsID HeaderCellID = Node.AllocateID(EPredictsKind::ObjectHeader);
+		const FVersePredictsID ObjectCellID = ObjectCellIDFrom(HeaderCellID);
+
+		UClass* Class = Obj->GetClass();
+		const bool bNeedsClass = !!Cast<UVerseClass>(Class);
+		FNodeState::FInternedClass InternedClass;
+		if (bNeedsClass)
+		{
+			InternedClass = Node.InternClass(Class);
+		}
+
+		FPredictsCell HeaderCell;
+		HeaderCell.ObjectHeader = FVerseObjectHeaderValue{ObjHandlerContext};
+		if (bNeedsClass)
+		{
+			HeaderCell.ObjectHeader.ClassCellID = InternedClass.ClassID;
+		}
+		Node.Cells.Add(HeaderCellID, HeaderCell);
+
+		Node.AssociateObjectWithID(Obj, ObjectCellID);
+
+		if (bMarkDirty)
+		{
+			if (bNeedsClass && InternedClass.bNewClass)
+			{
+				MarkCellDirtyFor(FVersePredictsNode::Server(), InternedClass.ClassID);
+				if (InternedClass.bNewClassPath)
+				{
+					MarkCellDirtyFor(FVersePredictsNode::Server(), InternedClass.PathStringID);
+				}
+			}
+			MarkCellDirtyFor(FVersePredictsNode::Server(), HeaderCellID);
+			MarkCellDirtyFor(FVersePredictsNode::Server(), ObjectCellID);
+			ScheduleReplicationToClients();
+		}
+
+		return ObjectCellID;
+	}
+
+	void OnPlayerJoined(APlayerController* Player)
+	{
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("OnPlayerJoined: %s"), *DebugStr(Player));
+		Rep()->OnPlayerJoined(Player);
+	}
+
+	void AddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events)
+	{
+		FVersePredictsID RootID = RegisterObject(Root);
+		for (UObject* Event : Events)
+		{
+			FVersePredictsID EventID = RegisterObject(Event);
+			EventTriggerRoots.FindOrAdd(EventID).Add(RootID);
+		}
+		ScheduleReplicationToClients();
+	}
+
+	void ComputeReachability(const FNodeSet& Clients);
+
+	void MarkCellDirtyFor(FVersePredictsNode DirtyForNode, FVersePredictsID CellID)
+	{
+		if (CellID.Kind() != EPredictsKind::Object)
+		{
+			DirtyCells.MarkDirty(CellID, DirtyForNode);
+			return;
+		}
+
+		FPredictsCell* ObjectCell = Node.Cells.Find(CellID);
+		check(ObjectCell);
+
+		UObject* Obj = ObjectCell->Object.Obj.Get();
+		check(IsValid(Obj));
+		for (UVerseClass* Class = Cast<UVerseClass>(Obj->GetClass());
+			 Class != nullptr;
+			 Class = Cast<UVerseClass>(Class->GetSuperClass()))
+		{
+			for (const auto& [VarName, VarInfo] : Class->PredictsVars)
+			{
+				if (VarInfo.bExtern)
+				{
+					continue;
+				}
+				DirtyCells.MarkFieldDirty(CellID, VarName, DirtyForNode);
+			}
+		}
+	}
+
+	FVerseObjectHeaderValue& GetObjectNetID(
+		FVersePredictsNode ClientNode, FVersePredictsID ObjectCellID, UObject* Obj)
+	{
+		FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(ObjectCellID));
+		check(HeaderCell);
+
+		FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+		if (Header.ManagedContext && !Header.ManagedID)
+		{
+			UNetConnection* Connection = Rep()->GetClientConnection(ClientNode);
+#if WITH_ENGINE
+			check(Connection);
+#endif
+
+			Header.ManagedID = new TArray<uint8>();
+			FVersePredictsManagedObjectServer Info{
+				nullptr, Connection, ClientNode, FMemoryWriter{*Header.ManagedID}};
+
+			FVersePredictsManagedObjectHandler& Handler =
+				Node.Module._ManagedObjectHandlers.FindChecked(Header.ManagedContext);
+			if (Handler.ServerGetObjectID)
+			{
+				Handler.ServerGetObjectID(Obj, Info);
+			}
+		}
+
+		return Header;
+	}
+
+	void ServerSetObjectRelevancy(FVersePredictsID CellID, FVersePredictsNode ClientNode, bool bRelevant)
+	{
+		uint32 Slot = CellID.Seq();
+		bool bIsInitialized = NetRelevancy.IsInitialized(ClientNode.Value, Slot);
+		bool bWasRelevant = bIsInitialized && NetRelevancy.IsRelevant(ClientNode.Value, Slot);
+		if (!bIsInitialized)
+		{
+			NetRelevancy.MarkInitialized(ClientNode.Value, Slot);
+		}
+		if (bWasRelevant == bRelevant)
+		{
+			return;
+		}
+
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("%s: net relevancy of %s changed to %d"),
+			*DebugStr(ClientNode), *DebugStr(CellID), bRelevant);
+
+		NetRelevancy.SetRelevant(ClientNode.Value, Slot, bRelevant);
+		NetRelevancy.Changes.FindOrAdd(CellID).Add(ClientNode);
+
+		if (bRelevant)
+		{
+			MarkCellDirtyFor(ClientNode, HeaderCellIDFrom(CellID));
+			MarkCellDirtyFor(ClientNode, CellID);
+			if (auto* Deps = NetRelevancy.Dependents.Find(CellID))
+			{
+				for (auto& [DepCellID, FieldNames] : *Deps)
+				{
+					for (const FAnsiString& FieldName : FieldNames)
+					{
+						DirtyCells.MarkFieldDirty(DepCellID, FieldName, ClientNode);
+					}
+				}
+			}
+		}
+
+		ScheduleReplicationToClients();
+	}
+
+	void ServerSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant)
+	{
+		FVersePredictsID* MaybeCellID = Node.IDFromObject.Find(Obj);
+		if (!MaybeCellID)
+		{
+			return;
+		}
+		ServerSetObjectRelevancy(*MaybeCellID, ClientNode, bRelevant);
+	}
+
+	void UnlinkAndGatherDeadObjects()
+	{
+		TArray<FVersePredictsID> DeadObjectCellIDs;
+		for (const auto& [CellID, Cell] : Node.Cells.OfKind(EPredictsKind::Object))
+		{
+			if (Cell.Object.Obj.IsValid())
+			{
+				continue;
+			}
+			DeadObjectCellIDs.Add(CellID);
+		}
+
+		for (FVersePredictsID ObjectCellID : DeadObjectCellIDs)
+		{
+			FPredictsCell* ObjectCell = Node.Cells.Find(ObjectCellID);
+			check(ObjectCell);
+			FVersePredictsID HeaderCellID = HeaderCellIDFrom(ObjectCellID);
+
+			Node.IDFromObject.Remove(ObjectCell->Object.Obj);
+			Node.Module._NodeFromObject.Remove(ObjectCell->Object.Obj);
+
+			DirtyCells.ClearForAllClients(ObjectCellID);
+			DirtyCells.ClearForAllClients(HeaderCellID);
+			NetRelevancy.ClearSlot(ObjectCellID.Seq());
+			NetRelevancy.Changes.Remove(ObjectCellID);
+			NetRelevancy.Dependents.Remove(ObjectCellID);
+			EventTriggerRoots.Remove(ObjectCellID);
+
+			DeadCells.Add(ObjectCellID);
+			DeadCells.Add(HeaderCellID);
+
+			Node.RemoveCell(ObjectCellID);
+		}
+	}
+
+	void UnlinkDeadClients(VersePredictsNet::FNodeSet DeadNodes)
+	{
+		DirtyCells.ClearNodes(DeadNodes);
+
+		DeadNodes.ForEach([this](FVersePredictsNode DeadNode)
+		{
+			NetRelevancy.ClearClient(DeadNode);
+		});
+	}
+
+#if WITH_VERSE_VM
+	void ConductCensus()
+	{
+		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("vvm gc: run census"));
+
+		TSet<FVersePredictsID> NewlyDeadIDs;
+		VObjectData.LockRW([&](FVObjectData& VObjectData)
+		{
+			for (auto It = VObjectData.ObjectIDFromVObjectStub.CreateIterator(); It; ++It)
+			{
+				auto& [VObj, SelfID] = *It;
+				if (!Verse::FHeap::IsMarked(VObj))
+				{
+					PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(),
+								 TEXT("found dead VObjectStub %s = %p"), *DebugStr(SelfID), *DebugStr(VObj));
+					NewlyDeadIDs.Add(SelfID);
+					It.RemoveCurrent();
+				}
+			}
+		});
+
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("found %d dead `VObjectStub`(s)"), NewlyDeadIDs.Num());
+		if (!NewlyDeadIDs.IsEmpty())
+		{
+			Node.CallAfterNextTick(0.1, [this, DeadIDs = ::MoveTemp(NewlyDeadIDs)]
+			{
+				for (FVersePredictsID DeadID : DeadIDs)
+				{
+					DeadCells.Add(DeadID);
+				}
+				ScheduleReplicationToClients();
+			});
+		}
+	}
+#endif
+
+	void Reset()
+	{
+#if WITH_ENGINE
+		if (IrisScopeChangedHandle.IsValid())
+		{
+			if (UReplicationSystem* RepSystem = IrisRepSystem.Get())
+			{
+				RepSystem->GetDelegates().OnConnectionObjectScopeChanged().Remove(IrisScopeChangedHandle);
+			}
+			IrisScopeChangedHandle.Reset();
+		}
+		IrisRepSystem.Reset();
+#endif
+
+		if (_CachedRep)
+		{
+			PREDICTS_LOG(Verbose, Node.NodeID, TEXT("\t... reset replication %p"), _CachedRep.Get());
+			_CachedRep.Reset();
+		}
+	}
+
+#if !WITH_ENGINE
+	void DebugReplicateToClients()
+	{
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("DEBUG replicate to clients"));
+
+		while (Node.RunPendingNextTickThunks())
+		{
+			// nothing here
+		}
+
+		if (TestEnv::IsFrankenClient())
+		{
+			DirtyCells.Empty();
+		}
+
+		if (!TestEnv::bUseReachabilityBasedReplication && Rep()->HasClients())
+		{
+			if (!DirtyCells.IsEmpty())
+			{
+				for (int32 NodeIdx = 0; NodeIdx < VersePredictsNet::Config::MaxClients; ++NodeIdx)
+				{
+					for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
+					{
+						DirtyCells.DirtyBits[NodeIdx][KindIdx].ForAllSetBits([&](uint32 Slot)
+						{
+							PREDICTS_LOG(Warning, FVersePredictsNode{NodeIdx},
+								TEXT("  lingering dirty bit: kind=%d slot=%u"), KindIdx, Slot);
+						});
+					}
+				}
+				for (const auto& [CellID, Vars] : DirtyCells.DirtyFields)
+				{
+					for (const auto& [VarName, Nodes] : Vars)
+					{
+						PREDICTS_LOG(Warning, FVersePredictsNode::Server(),
+							TEXT("  lingering DirtyField: %s.%hs"), *DebugStr(CellID), *VarName);
+					}
+				}
+				check(false);
+			}
+		}
+	}
+#endif
+
+	void ScheduleReplicationToClients()
+	{
+		Rep()->MarkDirty();
+	}
+
+	void OnClientConnectionReady(AVersePredictsClientConnection* Connection)
+	{
+		PREDICTS_LOG(Verbose, Node.NodeID, TEXT("connection ready: %s"), *DebugStr(Connection->NodeID()));
+
+		FVersePredictsNode ClientNode = Connection->NodeID();
+		for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
+		{
+			EPredictsKind Kind = static_cast<EPredictsKind>(KindIdx);
+			for (const auto& [CellID, Cell] : Node.Cells.OfKind(Kind))
+			{
+				if (Kind == EPredictsKind::Object && !Cell.Object.Obj.IsValid())
+				{
+					continue;
+				}
+				MarkCellDirtyFor(ClientNode, CellID);
+			}
+		}
+
+		Rep()->OnClientConnectionReady(Connection);
+
+#if WITH_ENGINE
+		if (UReplicationSystem* CurrentRepSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(GWorld))
+		{
+			UReplicationSystem* CachedRepSystem = IrisRepSystem.Get();
+			if (CachedRepSystem != CurrentRepSystem)
+			{
+				if (CachedRepSystem && IrisScopeChangedHandle.IsValid())
+				{
+					CachedRepSystem->GetDelegates().OnConnectionObjectScopeChanged().Remove(IrisScopeChangedHandle);
+				}
+				IrisScopeChangedHandle.Reset();
+				IrisRepSystem = CurrentRepSystem;
+				IrisScopeChangedHandle = CurrentRepSystem->GetDelegates().OnConnectionObjectScopeChanged().Add(
+					UE::Net::FReplicationSystemDelegates::FConnectionObjectScopeChangedDelegate::FDelegate::CreateRaw(
+						this, &FServerState::OnIrisScopeChanged));
+			}
+		}
+#endif
+
+		ScheduleReplicationToClients();
+	}
+
+#if WITH_ENGINE
+	void OnIrisScopeChanged(
+		UE::Net::FConnectionHandle ConnectionHandle,
+		const UE::Net::FNetBitArrayView& NewlyInScope,
+		const UE::Net::FNetBitArrayView& NewlyOutOfScope,
+		UE::Net::FReplicationSystemDelegates::FResolveObjectFromIndex ResolveObject)
+	{
+		uint32 ConnectionId = ConnectionHandle.GetParentConnectionId();
+		const FVersePredictsNode* ClientNodePtr = Rep()->GetNodesByConnectionID().Find(ConnectionId);
+		if (!ClientNodePtr)
+		{
+			return;
+		}
+		FVersePredictsNode ClientNode = *ClientNodePtr;
+
+		auto ProcessFlips = [&](const UE::Net::FNetBitArrayView& Bits, bool bRelevant)
+		{
+			Bits.ForAllSetBits([&](uint32 Index)
+			{
+				if (UObject* Obj = ResolveObject(Index))
+				{
+					ServerSetObjectRelevancy(Obj, ClientNode, bRelevant);
+				}
+			});
+		};
+
+		ProcessFlips(NewlyInScope, true);
+		ProcessFlips(NewlyOutOfScope, false);
+	}
+#endif
+
+	void MarkObjectFieldDirty(UObject* Obj, const verse::string& FieldName)
+	{
+		UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
+		if (!VerseClass)
+		{
+			// TODO: for prefabs, if `entity` gains mutable `<predicts>` fields of its own this Cast<>
+			//		 needs to be expanded to search up the SuperStruct hierarchy to detect `UVerseClass`
+			//		 supers so that the prefab can be properly marked dirty. (VerseVM does something
+			//		 similar.)
+			return;
+		}
+
+		FVersePredictsID* ObjectCellID = Node.IDFromObject.Find(Obj);
+		if (!ObjectCellID)
+		{
+			// object not yet registered — first replication will send all fields.
+			return;
+		}
+
+		const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
+		if (const FPredictsVarInfo* VarInfo = VerseClass->FindPredictsVar(FieldNameAnsi);
+			VarInfo && VarInfo->bExtern)
+		{
+			return;
+		}
+
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("dirty %s[%hs]"),
+			*DebugStr(*ObjectCellID), *FieldName);
+
+		DirtyCells.MarkFieldDirty(*ObjectCellID, FieldNameAnsi, FVersePredictsNode::Server());
+
+		ScheduleReplicationToClients();
+	}
+
+	void UnregisterPredictsFunc(FVersePredictsID FuncID)
+	{
+		RETURN_UNLESS(Node.Cells.Contains(FuncID) && FuncID.Kind() == EPredictsKind::Function);
+
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("ServerUnregisterPredictsFunc %s"),
+			*DebugStr(FuncID));
+
+		Node.RemoveCell(FuncID);
+		DirtyCells.ClearForAllClients(FuncID);
+		DeadCells.Add(FuncID);
+
+		ScheduleReplicationToClients();
+	}
+
+	FVersePredictsID RegisterPredictsFunc(FVersePredictsID Context, FVerseFunction Function)
+	{
+		if (!Function.IsValid())
+		{
+			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), TEXT("function !IsValid(); ignoring"));
+			return {};
+		}
+		if (!Function.CanBeCalledFromPredicts())
+		{
+			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), TEXT("function isn't a <predicts> function; ignoring"));
+			return {};
+		}
+
+		UObject* Self = Function.GetUObject();
+		UVerseClass* Class = Cast<UVerseClass>(Self->GetClass());
+		ENSURE_OR_RETURN(Class, {});
+
+		FVersePredictsID ObjectID;
+		if (FVersePredictsID* MaybeID = Node.IDFromObject.Find(Self))
+		{
+			ObjectID = *MaybeID;
+		}
+		else
+		{
+			ObjectID = RegisterObject(Self);
+		}
+
+		check(ObjectID.IsValid());
+
+		FAnsiString FuncNameStr = StringCast<ANSICHAR>(*Function.GetUFunctionName().ToString()).Get();
+		FNodeState::FInternedString InternedName = Node.InternString(FuncNameStr);
+
+		FVersePredictsID FuncID = Node.AllocateID(EPredictsKind::Function);
+		FPredictsCell Cell;
+		Cell.Func = FVerseFuncValue{Context, ObjectID, InternedName.ID};
+		Node.Cells.Add(FuncID, Cell);
+		Node.FuncIDsByContext.FindOrAdd(Context).Add(FuncID);
+
+		if (InternedName.bNewlyCreated)
+		{
+			MarkCellDirtyFor(FVersePredictsNode::Server(), InternedName.ID);
+		}
+		MarkCellDirtyFor(FVersePredictsNode::Server(), FuncID);
+
+		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("ServerRegisterPredictsFunc %s"),
+			*DebugStr(FuncID));
+
+		ScheduleReplicationToClients();
+		return FuncID;
+	}
+
+	void SetupReplicationContext(VersePredictsNet::FReplicationContext& RepContext)
+	{
+		RepContext.ServerFindObjectID = [this](UObject* Obj) -> FVersePredictsID
+		{
+			check(Obj);
+			FVersePredictsID SelfID;
+			if (FVersePredictsID* MaybeSelfID = Node.IDFromObject.Find(Obj))
+			{
+				SelfID = *MaybeSelfID;
+			}
+			check(SelfID.IsValid());
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("ServerFindObjectID of %s = %s"),
+				*DebugStr(Obj), *DebugStr(SelfID));
+			return SelfID;
+		};
+
+#if WITH_VERSE_VM
+		RepContext.ServerFindVObjectStubID = [this](Verse::VObject* VObj) -> FVersePredictsID
+		{
+			FVersePredictsID SelfID;
+			VObjectData.LockRW([&](FVObjectData& VObjects)
+			{
+				FVersePredictsID* MaybeSelfID = VObjects.ObjectIDFromVObjectStub.Find(VObj);
+				checkf(MaybeSelfID, TEXT("VObject %s not registered by reachability walk"),
+					*DebugStr(VObj));
+				SelfID = *MaybeSelfID;
+			});
+			return SelfID;
+		};
+#endif
+
+		RepContext.ServerGetObjectNetID = [this, &RepContext](FVersePredictsID ObjectCellID, UObject* Obj) -> FVerseObjectHeaderValue&
+		{
+			return GetObjectNetID(RepContext.ClientNode, ObjectCellID, Obj);
+		};
+
+		RepContext.DirtyCells = &DirtyCells;
+		RepContext.DeadCells = &DeadCells;
+		RepContext.Cells = &Node.Cells;
+		RepContext.NetRelevancyState = &NetRelevancy;
+
+		Rep()->ForEachReadyClient([&](FVersePredictsNode ClientNode)
+		{
+			RepContext.Clients.Add(ClientNode);
+		});
+
+		if (bGCRan)
+		{
+			UnlinkAndGatherDeadObjects();
+			bGCRan = false;
+		}
+
+		ComputeReachability(RepContext.Clients);
+
+		for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
+		{
+			UE::Net::FNetBitArray& ServerBits =
+				DirtyCells.DirtyBits[FVersePredictsNode::Server().Value][KindIdx];
+			if (!ServerBits.IsAnyBitSet())
+			{
+				continue;
+			}
+			uint32 ServerNumBits = ServerBits.GetNumBits();
+			RepContext.Clients.ForEach([&](FVersePredictsNode ClientNode)
+			{
+				UE::Net::FNetBitArray& ClientBits = DirtyCells.DirtyBits[ClientNode.Value][KindIdx];
+				ClientBits.SetNumBits(ServerNumBits);
+				ClientBits.Combine(ServerBits, UE::Net::FNetBitArrayBase::OrOp);
+			});
+			ServerBits.ClearAllBits();
+		}
+
+		for (auto& [CellID, VarMap] : DirtyCells.DirtyFields)
+		{
+			for (auto& [VarName, Nodes] : VarMap)
+			{
+				if (Nodes.Remove(FVersePredictsNode::Server()))
+				{
+					RepContext.Clients.ForEach([&](FVersePredictsNode ClientNode)
+					{
+						Nodes.Add(ClientNode);
+					});
+				}
+			}
+		}
+
+		int32 HeaderKind = int32(EPredictsKind::ObjectHeader);
+		int32 ObjectKind = int32(EPredictsKind::Object);
+		uint32 NumObjectSlots = Node.Cells.NumBitsOfKind(EPredictsKind::Object);
+		RepContext.Clients.ForEach([&](FVersePredictsNode ClientNode)
+		{
+			int32 ClientIdx = ClientNode.Value;
+
+			for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
+			{
+				RepContext.Sendable[ClientIdx][KindIdx] = &DirtyCells.DirtyBits[ClientIdx][KindIdx];
+			}
+
+			if (NumObjectSlots > 0)
+			{
+				DirtyCells.DirtyBits[ClientIdx][HeaderKind].SetNumBits(NumObjectSlots);
+				DirtyCells.DirtyBits[ClientIdx][ObjectKind].SetNumBits(NumObjectSlots);
+				ReachabilityCollector.ReachablePerClient[ClientIdx].SetNumBits(NumObjectSlots);
+				SendableHeaders[ClientIdx].SetNumBits(NumObjectSlots);
+				SendableObjects[ClientIdx].SetNumBits(NumObjectSlots);
+
+				UE::Net::FNetBitArray& Reachable = ReachabilityCollector.ReachablePerClient[ClientIdx];
+				SendableHeaders[ClientIdx].Set(
+					DirtyCells.DirtyBits[ClientIdx][HeaderKind], UE::Net::FNetBitArrayBase::AndOp, Reachable);
+				SendableObjects[ClientIdx].Set(
+					DirtyCells.DirtyBits[ClientIdx][ObjectKind], UE::Net::FNetBitArrayBase::AndOp, Reachable);
+			}
+
+			RepContext.Sendable[ClientIdx][HeaderKind] = &SendableHeaders[ClientIdx];
+			RepContext.Sendable[ClientIdx][ObjectKind] = &SendableObjects[ClientIdx];
+		});
+	}
+
+	void PostReplication()
+	{
+		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("PostReplicationHook"));
+
+		DeadCells.Empty();
+
+		for (auto It = DirtyCells.DirtyFields.CreateIterator(); It; ++It)
+		{
+			auto& [CellID, Vars] = *It;
+			for (auto VarIt = Vars.CreateIterator(); VarIt; ++VarIt)
+			{
+				auto& [VarName, Nodes] = *VarIt;
+				if (Nodes.IsEmpty())
+				{
+					VarIt.RemoveCurrent();
+				}
+			}
+			if (Vars.IsEmpty())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		NetRelevancy.Changes.Reset();
+	}
+};
+
+void FPredictsReachabilityCollector::ComputeReachability()
+{
+	for (const auto& [ObjectID, Clients] : Roots)
+	{
+		if (Clients.IsEmpty())
+		{
+			continue;
+		}
+		if (UObject* Obj = Server.Node.FindObjectWithID(ObjectID))
+		{
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("root %s %s"),
+				*DebugStr(ObjectID), *DebugStr(Obj));
+			Worklist.Push({Obj, Clients});
+		}
+	}
+
+	while (!Worklist.IsEmpty())
+	{
+		FWorkItem Item = Worklist.Pop();
+		Visit(Item.Object, Item.Clients);
+	}
+
+	PREDICTS_LOG(Verbose, FVersePredictsNode::Server(),
+		TEXT("%d reachable"), ReachablePerObject.Num());
+}
+
+void FPredictsReachabilityCollector::Visit(UObject* Object, FNodeSet IncomingClients)
+{
+	const FVersePredictsID CellID = Server.RegisterObject(Object, /* bMarkDirty = */ true);
+
+	FNodeSet RelevantClients = Server.GetRelevantClients(CellID, AllClients);
+	IncomingClients.Intersect(RelevantClients);
+
+	FNodeSet& AlreadyReachable = ReachablePerObject.FindOrAdd(CellID);
+
+	FNodeSet NewClients = IncomingClients;
+	NewClients.Remove(AlreadyReachable);
+	if (NewClients.IsEmpty())
+	{
+		return;
+	}
+
+	AlreadyReachable.Add(NewClients);
+
+	uint32 Slot = CellID.Seq();
+	NewClients.ForEach([&](FVersePredictsNode ClientNode)
+	{
+		VersePredictsNet::EnsureNumBits(ReachablePerClient[ClientNode.Value], Slot);
+		ReachablePerClient[ClientNode.Value].SetBit(Slot);
+	});
+
+	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("visit %s %s (%s)"),
+		*DebugStr(CellID), *DebugStr(Object), *Object->GetClass()->GetName());
+
+	CurrentClients = AlreadyReachable;
+	for (const UVerseClass* VerseClass = Cast<UVerseClass>(Object->GetClass());
+		 VerseClass != nullptr;
+		 VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass()))
+	{
+		for (const auto& [VarName, VarInfo] : VerseClass->PredictsVars)
+		{
+			if (FProperty* Prop = VerseClass->FindPropertyByName(VarInfo.PropertyName))
+			{
+				HandleField(Prop, Prop->ContainerPtrToValuePtr<void>(Object));
+			}
+		}
+	}
+}
+
+void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr)
+{
+	if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Prop))
+	{
+		if (UObject* Obj = ObjProp->GetObjectPropertyValue(ValuePtr))
+		{
+			Worklist.Push({Obj, CurrentClients});
+		}
+	}
+	else if (FOptionalProperty* OptProp = CastField<FOptionalProperty>(Prop))
+	{
+		if (OptProp->IsSet(ValuePtr))
+		{
+			const void* InnerPtr = OptProp->GetValuePointerForRead(ValuePtr);
+			HandleField(OptProp->GetValueProperty(), const_cast<void*>(InnerPtr));
+		}
+	}
+	else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(Prop))
+	{
+		FScriptArrayHelper ArrayHelper{ArrayProp, ValuePtr};
+		for (int32 Index = 0; Index < ArrayHelper.Num(); ++Index)
+		{
+			HandleField(ArrayProp->Inner, ArrayHelper.GetRawPtr(Index));
+		}
+	}
+	else if (FMapProperty* MapProp = CastField<FMapProperty>(Prop))
+	{
+		FScriptMapHelper MapHelper{MapProp, ValuePtr};
+		for (FScriptMapHelper::FIterator It = MapHelper.CreateIterator(); It; ++It)
+		{
+			HandleField(MapProp->KeyProp, MapHelper.GetKeyPtr(It.GetInternalIndex()));
+			HandleField(MapProp->ValueProp, MapHelper.GetValuePtr(It.GetInternalIndex()));
+		}
+	}
+#if WITH_VERSE_VM
+	else if (CastField<FVRestValueProperty>(Prop))
+	{
+		Verse::VRestValue* RestValue = static_cast<Verse::VRestValue*>(ValuePtr);
+		checkf(!RestValue->IsUninitialized(), TEXT("attempt to visit uninitialized FVRestValue %p"), RestValue);
+
+		Verse::VValue ActualValue = RestValue->GetRaw();
+		if (Verse::VRef* AsRef = ActualValue.DynamicCast<Verse::VRef>())
+		{
+			ActualValue = AsRef->Get(Verse::FAllocationContextPromise{});
+		}
+		if (UObject* Obj = ActualValue.ExtractUObject())
+		{
+			Worklist.Push({Obj, CurrentClients});
+		}
+		else if (Verse::VObject* VObj = ActualValue.DynamicCast<Verse::VObject>())
+		{
+			Server.RegisterVObjectStub(VObj);
+		}
+	}
+#endif
+}
+
+#if WITH_VERSE_VM
+struct FGlobalHeapCensus : Verse::FGlobalHeapCensusRoot
+{
+	void Add(IVersePredictsModule::FServerState& Server)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Servers.Add(&Server);
+	}
+
+	void Remove(IVersePredictsModule::FServerState& Server)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Servers.Remove(&Server);
+	}
+
+	void ConductCensus() override
+	{
+		UE::TUniqueLock Lock(Mutex);
+		for (IVersePredictsModule::FServerState* Server : Servers)
+		{
+			Server->ConductCensus();
+		}
+	}
+
+private:
+	UE::FTransactionallySafeRecursiveMutex Mutex;
+	TSet<IVersePredictsModule::FServerState*> Servers;
+};
+static Verse::TLazyInitialized<FGlobalHeapCensus> GHeapCensus;
+#endif
+
+IVersePredictsModule::FServerState::FServerState(IVersePredictsModule& Module)
+	: Node{FVersePredictsNode::Server(), Module}
+{
+#if WITH_VERSE_VM
+	UE_AUTORTFM_OPEN {
+		GHeapCensus->Add(*this);
+	};
+#endif
+}
+
+IVersePredictsModule::FServerState::~FServerState()
+{
+#if WITH_VERSE_VM
+	UE_AUTORTFM_OPEN {
+		GHeapCensus->Remove(*this);
+	};
+#endif
+}
+
+void IVersePredictsModule::FServerState::ComputeReachability(const FNodeSet& AllClients)
+{
+	/*
+		nb: objects/fields that become dirty while predicts-unreachable will stay dirty, and will
+		  then be replicated as usual if they become reachable again.
+
+		TODO: we need a more efficient representation of "is dirty?" for the newvm to optimize
+			  cases where there's a relatively small overlap between predicts-reachable data vs
+			  dirty data
+	 */
+
+	PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, TEXT("%hs"), __FUNCTION__);
+
+#if WITH_ENGINE
+	static constexpr bool bUseReachability = true;
+#else
+	const bool bUseReachability = TestEnv::bUseReachabilityBasedReplication;
+#endif
+
+	ReachabilityCollector.Reset(AllClients);
+
+	if (bUseReachability)
+	{
+		TSet<FVersePredictsID> SubscribedContexts;
+		for (const auto& [CellID, Cell] : Node.Cells.OfKind(EPredictsKind::Function))
+		{
+			ReachabilityCollector.AddRoot(Cell.Func.SelfID, AllClients);
+			ReachabilityCollector.AddRoot(Cell.Func.Context, AllClients);
+			SubscribedContexts.Add(Cell.Func.Context);
+		}
+		for (FVersePredictsID Context : SubscribedContexts)
+		{
+			if (auto* Roots = EventTriggerRoots.Find(Context))
+			{
+				for (FVersePredictsID Root : *Roots)
+				{
+					ReachabilityCollector.AddRoot(Root, AllClients);
+				}
+			}
+		}
+	}
+	else
+	{
+		auto AddDirtyRoots = [&](FVersePredictsNode ForNode)
+		{
+			// Walk both Header and Object dirty bits so that both newly registered
+			// objects (Header dirty) and field-updated objects (Object dirty) are roots.
+			DirtyCells.DirtyBits[ForNode.Value][int32(EPredictsKind::ObjectHeader)].ForAllSetBits(
+				[&](uint32 Slot)
+			{
+				FVersePredictsID HeaderID = Node.Cells.IDAt(EPredictsKind::ObjectHeader, Slot);
+				ReachabilityCollector.AddRoot(ObjectCellIDFrom(HeaderID), AllClients);
+			});
+			DirtyCells.DirtyBits[ForNode.Value][int32(EPredictsKind::Object)].ForAllSetBits(
+				[&](uint32 Slot)
+			{
+				ReachabilityCollector.AddRoot(Node.Cells.IDAt(EPredictsKind::Object, Slot), AllClients);
+			});
+		};
+		AddDirtyRoots(FVersePredictsNode::Server());
+		AllClients.ForEach(AddDirtyRoots);
+	}
+
+	ReachabilityCollector.ComputeReachability();
+}
+
+static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UObject* Outer)
+{
+	check(Class);
+
+	UObject* Obj = StaticAllocateObject(Class, Outer, NAME_None, RF_NoFlags);
+
+	// Do not initialize object properties.
+	EObjectInitializerOptions Options = EObjectInitializerOptions::None;
+
+	// Do not instance subobjects (though there should be none) or run class body blocks.
+	FObjectInstancingGraph InstanceGraph(Obj, EObjectInstancingGraphOptions::DisableInstancing);
+
+	(*Class->ClassConstructor)(FObjectInitializer(Obj, nullptr, Options, &InstanceGraph));
+
+	PREDICTS_LOG(VeryVerbose, Node, TEXT("new shell: %s"), *DebugStr(Obj));
+
+	return Obj;
+}
+
+struct IVersePredictsModule::FClientState final : public FGCObject
+{
+	explicit FClientState(FVersePredictsNode NodeID, IVersePredictsModule& Module)
+		: Node{NodeID, Module}
+	{
+	}
+
+	FClientState(const FClientState&) = delete;
+	FClientState(FClientState&&) = delete;
+	FClientState& operator=(const FClientState&) = delete;
+	FClientState& operator=(FClientState&&) = delete;
+
+	~FClientState()
+	{
+		if (AVersePredictsClientConnection* Conn = Connection.Get())
+		{
+			Conn->MarkStale();
+		}
+
+		for (auto It = Node.Module._ClientNodeFromContentScope.CreateIterator(); It; ++It)
+		{
+			if (It->Value == Node.NodeID)
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = Node.Module._NodeFromObject.CreateIterator(); It; ++It)
+		{
+			if (It->Value == Node.NodeID)
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = Node.Module._ClientNodeFromFuncContext.CreateIterator(); It; ++It)
+		{
+			if (It->Value == Node.NodeID)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	FNodeState Node;
+
+	TSharedPtr<verse::FContentScope> _CachedVerseScope;
+
+	TMap<FVersePredictsID, bool> ObjectRelevancy;
+	TSet<TObjectPtr<UObject>> KeepAliveObjects;
+
+	TWeakObjectPtr<UObject> WorldContext;
+	TWeakObjectPtr<AVersePredictsClientConnection> Connection;
+
+	using FFuncRegListenerDelegate = TMulticastDelegate<void(const FPredictsFuncRegistration&)>;
+	TMap<FVersePredictsID, FFuncRegListenerDelegate> FuncRegListeners;
+
+	void DispatchFuncRegistrations(const TArray<TPair<FVersePredictsID, FVerseFuncValue>>& FuncCells)
+	{
+		if (FuncRegListeners.IsEmpty())
+		{
+			return;
+		}
+		for (const auto& [FuncID, FuncVal] : FuncCells)
+		{
+			FFuncRegListenerDelegate* Delegate = FuncRegListeners.Find(FuncVal.Context);
+			if (!Delegate)
+			{
+				continue;
+			}
+			FPredictsCell* SelfCell = Node.Cells.Find(FuncVal.SelfID);
+			UObject* SelfObj = SelfCell ? SelfCell->Object.Obj.Get() : nullptr;
+			if (!SelfObj)
+			{
+				continue;
+			}
+			Delegate->Broadcast(FPredictsFuncRegistration{FuncID, SelfObj});
+		}
+	}
+
+	TSharedPtr<verse::FContentScope>& VerseScope()
+	{
+		if (!CachedVerseScopeIsValid())
+		{
+			_CachedVerseScope = verse::MakeContentScope(WorldContext.Get());
+
+#if WITH_VERSE_BPVM
+			// on clients, encountering an invalid object within a <predicts> content scope causes a
+			// silent abort instead of a visible runtime error. this behaviour exists because <predicts>
+			// objects may reference other managed or native objects that are not currently relevant to
+			// this client; these objects may have been destroyed or never instantiated by the
+			// replication system.
+			_CachedVerseScope->SetShouldRuntimeErrorOnNullObjectAccess(false);
+#endif
+
+			Node.Module._ClientNodeFromContentScope.Add(_CachedVerseScope.ToSharedRef(), Node.NodeID);
+		}
+
+		return _CachedVerseScope;
+	}
+	bool CachedVerseScopeIsValid()
+	{
+		return _CachedVerseScope
+			&& _CachedVerseScope->ShouldExecuteCodeWithThisScope()
+			&& _CachedVerseScope->GetWorldContext()
+			&& _CachedVerseScope->GetWorldContext() == WorldContext.Get();
+	}
+
+	UObject* RegisterObject(FVersePredictsID ObjectCellID, UObject* Obj)
+	{
+		check(IsValid(Obj));
+		if (!Node.FindObjectWithID(ObjectCellID))
+		{
+			Node.AssociateObjectWithID(Obj, ObjectCellID);
+		}
+		if (!KeepAliveObjects.Contains(Obj))
+		{
+			KeepAliveObjects.Add(Obj);
+		}
+		return Obj;
+	}
+
+	bool IsValidObject(FVersePredictsID SelfID)
+	{
+		return IsValidObject(Node.FindObjectWithID(SelfID));
+	}
+	bool IsValidObject(const UObject* Obj)
+	{
+		PREDICTS_LOG_SCOPE(VeryVerbose, Node.NodeID, TEXT("IsValidObject (%s)"), *DebugStr(Obj));
+
+		if (!::IsValid(Obj))
+		{
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> invalid (::IsValid returned `false`)"));
+			return false;
+		}
+
+		const FVersePredictsID* ObjSelfID = Node.IDFromObject.Find(Obj);
+		if (!ObjSelfID)
+		{
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (not a <predicts> object)"));
+			return true;
+		}
+
+		if (ObjSelfID->Kind() == EPredictsKind::VObjectStub)
+		{
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (vobject stub)"));
+			return true;
+		}
+
+		FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(*ObjSelfID));
+		if (!HeaderCell)
+		{
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> invalid (stale object)"));
+			return false;
+		}
+
+		const FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+		if (!Header.ManagedContext)
+		{
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, not managed)"));
+			return true;
+		}
+
+		const FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
+		check(Handler);
+		if (!Handler->ClientIsObjectValid)
+		{
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, managed, no ClientIsObjectValid impl)"));
+			return true;
+		}
+
+		{
+			check(WorldContext.Get());
+			check(Connection.Get());
+			TArray<uint8> EmptyManagedID;
+			FVersePredictsManagedObjectClient Info{
+				WorldContext.Get(), Connection->GetNetConnection(), Node.NodeID,
+				FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
+			if (!Handler->ClientIsObjectValid(Obj, Info))
+			{
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> invalid (<predicts> object, managed, ClientIsObjectValid() == `false`)"));
+				return false;
+			}
+		}
+
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, managed, ClientIsObjectValid() == `true`)"));
+		return true;
+	}
+
+	void UnlinkObject(FVersePredictsID DeadID, UObject* MaybeObj)
+	{
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("unlink %s (0x%p)"), *DebugStr(DeadID), MaybeObj);
+
+		if (UObject* Obj = MaybeObj)
+		{
+			KeepAliveObjects.Remove(Obj);
+			Node.IDFromObject.Remove(Obj);
+			Node.Module._NodeFromObject.Remove(Obj);
+		}
+		FuncRegListeners.Remove(DeadID);
+
+		Node.RemoveCell(DeadID);
+		ObjectRelevancy.Remove(DeadID);
+	}
+
+	void UnlinkCell(FVersePredictsID DeadID)
+	{
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("dead cell %s"), *DebugStr(DeadID));
+		switch (DeadID.Kind())
+		{
+		case EPredictsKind::Object:
+			UnlinkObject(DeadID, Node.FindObjectWithID(DeadID));
+			break;
+		case EPredictsKind::ObjectHeader:
+			// ObjectHeader death is handled via the Object cell's death
+			// (server sends both as dead; Object RemoveCell cleans up both)
+			break;
+		case EPredictsKind::Function:
+		case EPredictsKind::String:
+		case EPredictsKind::Class:
+			Node.RemoveCell(DeadID);
+			break;
+		}
+	}
+
+	UObject* TryLoadObject(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID)
+	{
+		PREDICTS_LOG_SCOPE(VeryVerbose, RepContext.ClientNode, TEXT("TryLoadObject %s"), *DebugStr(ObjectCellID));
+
+		if (UObject* Obj = Node.FindObjectWithID(ObjectCellID))
+		{
+			return Obj;
+		}
+
+		UObject* Outer = WorldContext.Get();
+		check(Outer);
+
+		if (ObjectCellID.Kind() == EPredictsKind::VObjectStub)
+		{
+			return RegisterObject(
+				ObjectCellID, ClientNewObjectShell(RepContext.ClientNode, UVerseClass::StaticClass(), Outer));
+		}
+
+		FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectCellID));
+		check(HeaderCell);
+		const FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+
+		if (!Header.ManagedContext)
+		{
+			return RegisterObject(
+				ObjectCellID,
+				ClientNewObjectShell(RepContext.ClientNode, Node.ResolveClass(Header.ClassCellID), Outer));
+		}
+
+		FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
+		check(Handler);
+
+		if (Handler->ClientFindObjectWithID)
+		{
+			check(Connection.IsValid());
+			TArray<uint8> EmptyManagedID;
+			FVersePredictsManagedObjectClient Info{
+				Outer, Connection->GetNetConnection(), RepContext.ClientNode,
+				FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
+			UObject* Obj = Handler->ClientFindObjectWithID(Info);
+			if (!Obj)
+			{
+				return nullptr;
+			}
+			if (!ensureMsgf(!Node.IDFromObject.Contains(Obj) || !::IsValid(Obj),
+							TEXT("managed object handler `%s` is reusing netid: %s"),
+							*Handler->Name, *DebugStr(ObjectCellID)))
+			{
+				return nullptr;
+			}
+			RegisterObject(ObjectCellID, Obj);
+			if (Handler->ClientSetObjectID)
+			{
+				DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
+			}
+			return Obj;
+		}
+
+		check(Handler->ClientSetObjectID);
+
+		UObject* Shell = ClientNewObjectShell(
+			RepContext.ClientNode, Node.ResolveClass(Header.ClassCellID), Outer);
+		RegisterObject(ObjectCellID, Shell);
+		DeferSetManagedObjectID(RepContext, ObjectCellID, Shell);
+		return Shell;
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, TEXT("AddReferencedObjects"));
+
+		Collector.AllowEliminatingReferences(false);
+		ON_SCOPE_EXIT { Collector.AllowEliminatingReferences(true); };
+
+		TArray<UObject*> DeadObjects;
+		for (auto It = KeepAliveObjects.CreateIterator(); It; ++It)
+		{
+			TObjectPtr<UObject>& Obj = *It;
+			if (!IsValidObject(Obj))
+			{
+				// nb: Obj is invalid (marked as garbage by UE) or no longer net-relevant, in which
+				//	   case keeping it alive might leak the object and its outer (eg. "world
+				//	   leaks"), so we skip it
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("skip %s"), *DebugStr(Obj));
+				DeadObjects.Add(Obj);
+				continue;
+			}
+
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("mark %s"), *DebugStr(Obj));
+			Collector.AddReferencedObject(Obj);
+		}
+
+		for (UObject* DeadObj : DeadObjects)
+		{
+			KeepAliveObjects.Remove(DeadObj);
+			if (const FVersePredictsID* DeadID = Node.IDFromObject.Find(DeadObj))
+			{
+				UnlinkObject(*DeadID, DeadObj);
+			}
+		}
+	}
+	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Client"); }
+
+	TOptional<FVersePredictsFunction> PredictsFuncFromFuncValue(const FVerseFuncValue& FuncVal)
+	{
+#if WITH_VERSE_BPVM
+		UObject* Obj = Node.FindObjectWithID(FuncVal.SelfID);
+		if (!IsValidObject(Obj))
+		{
+			return NullOpt;
+		}
+
+		UVerseClass* VerseClass = CastChecked<UVerseClass>(Obj->GetClass());
+
+		// in bpvm, <predicts> functions are automatically coerced when passed as arguments (e.g.
+		// SomeEvent.Subscribe(MyPredictsFunc)), but vvm does not do this. as a result, bpvm clients
+		// receive uncoerced function names and must map them to their coerced equivalents to preserve
+		// the correct calling convention.
+		FPredictsCell* NameCell = Node.Cells.Find(FuncVal.FuncNameStringID);
+		check(NameCell && NameCell->String);
+		FName FuncName{StringCast<TCHAR>(**NameCell->String).Get()};
+		if (const FName* ActualFuncName = VerseClass->PredictsCoercedFunctions.Find(FuncName))
+		{
+			FuncName = *ActualFuncName;
+		}
+
+		return {FVersePredictsFunction{VerseScope(), FVerseFunction{Obj, FuncName}}};
+#else
+		unimplemented();
+		return NullOpt;
+#endif
+	}
+
+	void ForEachPredictsFuncInContext(
+		FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
+	{
+		const TArray<FVersePredictsID>* FuncIDs = Node.FuncIDsByContext.Find(Context);
+		if (!FuncIDs)
+		{
+			return;
+		}
+		for (FVersePredictsID FuncID : *FuncIDs)
+		{
+			TOptional<FVersePredictsFunction> Func;
+			if (FPredictsCell* Cell = Node.Cells.Find(FuncID))
+			{
+				Func = PredictsFuncFromFuncValue(Cell->Func);
+			}
+			if (!Func)
+			{
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("skip invocation of %s; wrong context or invalid Self"),
+					*DebugStr(FuncID));
+				continue;
+			}
+
+			LoopBody(*Func);
+		}
+	}
+
+	void OnConnectionReady(UWorld* World, AVersePredictsClientConnection* InConnection)
+	{
+#if WITH_ENGINE
+		WorldContext = World;
+#else
+		WorldContext = GetTransientPackage();
+#endif
+		Connection = InConnection;
+		Connection->ClientObjectRelevancy = &ObjectRelevancy;
+	}
+
+	TOptional<FVersePredictsFunction> DebugFindPredictsFunc(FVersePredictsID FuncID)
+	{
+		FPredictsCell* Cell = Node.Cells.Find(FuncID);
+		if (!Cell || FuncID.Kind() != EPredictsKind::Function)
+		{
+			return NullOpt;
+		}
+		return PredictsFuncFromFuncValue(Cell->Func);
+	}
+
+	int32 NumPredictsFuncsInContext(FVersePredictsID Context)
+	{
+		const TArray<FVersePredictsID>* FuncIDs = Node.FuncIDsByContext.Find(Context);
+		return FuncIDs ? FuncIDs->Num() : 0;
+	}
+
+	void AbortContentScope()
+	{
+		check(_CachedVerseScope.Get());
+
+		PREDICTS_LOG(Verbose, Node.NodeID, TEXT("ClientAbortContentScope() called"));
+
+#if WITH_ENGINE
+		if (_CachedVerseScope->ShouldExecuteCodeWithThisScope())
+		{
+			_CachedVerseScope->Terminate();
+		}
+
+		if (FFrame* Frame = FFrame::GetThreadLocalTopStackFrame())
+		{
+			Frame->bAbortingExecution = true;
+		}
+
+		Verse::Stm::StmRollbackAll();
+#else
+		check(!TestEnv::bClientAborted);
+		TestEnv::bClientAborted = true;
+#endif
+	}
+
+	bool ShouldAbortOnAccessOf(const UObject* Obj)
+	{
+		if (verse::FContentScopeGuard::GetActiveScope() != _CachedVerseScope)
+		{
+			return false;
+		}
+
+		return !IsValidObject(Obj);
+	}
+
+	FVersePredictsTimer SetTimer(float SecondsBeforeFire, TFunction<void()> Func)
+	{
+		FVersePredictsTimer Timer;
+
+		Timer.Node = Node.NodeID;
+		IVersePredictsModule* ModulePtr = &Node.Module;
+
+#if WITH_ENGINE
+		ENSURE_OR_RETURN(GWorld, FVersePredictsTimer{});
+		Timer.World = GWorld;
+		GWorld->GetTimerManager().SetTimer(
+			Timer.Handle,
+			FTimerDelegate::CreateLambda([ModulePtr, Timer, Func = ::MoveTemp(Func)]()
+			{
+				FClientState* ClientState = ModulePtr->_Clients.Get(Timer.Node);
+				RETURN_UNLESS(ClientState);
+				ClientState->Node.PendingTimers.Remove(Timer);
+				Func();
+			}),
+			SecondsBeforeFire,
+			false /* not repeating */);
+#else
+		// in non-engine (test) builds there is no FTimerManager; enqueue a thunk that
+		// fires on the next RunPendingNextTickThunks pass and self-cancels by checking
+		// whether its PendingTimers entry is still present.
+		Timer.Handle.Handle = ++Node.NextTestTimerHandle;
+		Node.CallAfterNextTick(SecondsBeforeFire, [ModulePtr, Timer, Func = ::MoveTemp(Func)]()
+		{
+			FClientState* ClientState = ModulePtr->_Clients.Get(Timer.Node);
+			if (ClientState && ClientState->Node.PendingTimers.Remove(Timer) > 0)
+			{
+				Func();
+			}
+		});
+#endif
+
+		Node.PendingTimers.Add(Timer);
+		return Timer;
+	}
+
+	FVersePredictsTimer StartConfirmationTimer(TWeakObjectPtr<UObject> Scope, TFunction<void()> Func)
+	{
+		const float Timeout = 2;
+		return SetTimer(Timeout, [Scope = ::MoveTemp(Scope), Func = ::MoveTemp(Func)]()
+		{
+			if (Scope.IsValid())
+			{
+				Func();
+			}
+		});
+	}
+
+	void SetupReplicationContext(VersePredictsNet::FReplicationContext& RepContext)
+	{
+		RepContext.ClientTryLoadObject = [this, &RepContext](FVersePredictsID ObjectCellID)
+		{
+			return TryLoadObject(RepContext, ObjectCellID);
+		};
+
+		RepContext.ClientUnlinkCell = [this](FVersePredictsID DeadID)
+		{
+			UnlinkCell(DeadID);
+		};
+
+		RepContext.ClientIsValidObject = [this](FVersePredictsID SelfID)
+		{
+			return IsValidObject(SelfID);
+		};
+
+		RepContext.Cells = &Node.Cells;
+		RepContext.ClientObjectRelevancy = &ObjectRelevancy;
+		RepContext.ClientNodeFromFuncContext = &Node.Module._ClientNodeFromFuncContext;
+		RepContext.ClientFuncIDsByContext = &Node.FuncIDsByContext;
+
+		RepContext.ClientDeferSetManagedObjectID = [this, &RepContext](FVersePredictsID ObjectCellID, UObject* Obj)
+		{
+			DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
+		};
+
+		RepContext.ClientOnFuncCellsApplied = [this](const TArray<TPair<FVersePredictsID, FVerseFuncValue>>& FuncCells)
+		{
+			DispatchFuncRegistrations(FuncCells);
+		};
+	}
+
+	void DeferSetManagedObjectID(
+		VersePredictsNet::FReplicationContext& RepContext,
+		FVersePredictsID ObjectCellID,
+		UObject* Obj)
+	{
+		FVersePredictsID HeaderCellID = HeaderCellIDFrom(ObjectCellID);
+		RepContext.ClientPostReplicationThunks->Add(
+			[HeaderCellID, Obj, this]
+			{
+				check(IsValid(Obj));
+
+				FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellID);
+				if (!HeaderCell)
+				{
+					return;
+				}
+
+				UObject* Outer = WorldContext.Get();
+				UNetConnection* NetConn = Connection->GetNetConnection();
+#if WITH_ENGINE
+				if (!Outer || !NetConn)
+#else
+				if (!Outer)
+#endif
+				{
+					return;
+				}
+
+				const FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("calling ClientSetObjectID on %s"),
+							 *DebugStr(Obj));
+				TArray<uint8> EmptyManagedID;
+				FVersePredictsManagedObjectClient Info{
+					Outer, NetConn, Node.NodeID,
+					FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
+				FVersePredictsManagedObjectHandler& Handler =
+					Node.Module._ManagedObjectHandlers.FindChecked(Header.ManagedContext);
+				Handler.ClientSetObjectID(Obj, Info);
+			});
+	}
+};
+
+#if WITH_VERSEPROTOTYPES
+static const FWorldContext* GetWorldContextFor(const UObject* Obj)
+{
+	if (!Obj)
+	{
+		return nullptr;
+	}
+	const int32 PIEInstance = Obj->GetPackage()->GetPIEInstanceID();
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE && Context.PIEInstance == PIEInstance)
+		{
+			return &Context;
+		}
+	}
+	return nullptr;
+}
+#endif
+
+static bool IsClientWorld(UWorld* World)
+{
+#if WITH_ENGINE
+	check(World);
+	check(World->IsGameWorld());
+	return World->IsNetMode(NM_Client);
+#else
+	return FVersePredictsNode{TestEnv::NodeID}.IsClient();
+#endif
+}
+
+static bool IsServerWorld(UObject* WorldContext)
+{
+#if WITH_VERSEPROTOTYPES
+	const FWorldContext* Context = GetWorldContextFor(WorldContext);
+	return Context && Context->RunAsDedicated;
+#else
+	return !IsClientWorld(GWorld);
+#endif
+}
+
+static FProperty* VerseClassFPropertyFromFieldName(FVersePredictsNode Node, UVerseClass* Class, const FAnsiString& FieldName)
+{
+	check(Class);
+	const FPredictsVarInfo* VarInfo = Class->FindPredictsVar(FieldName);
+	checkf(VarInfo, TEXT("%s can't find FProperty for field `%hs` of class %s"), *DebugStr(Node), *FieldName, *DebugStr(Class));
+	FProperty* Prop = Class->FindPropertyByName(VarInfo->PropertyName);
+	check(Prop);
+	return Prop;
+}
+
+void IVersePredictsModule::ServerOnPlayerJoined(APlayerController* PC)
+{
+	RETURN_UNLESS(IsRunnable(PC));
+	Server()->OnPlayerJoined(PC);
+}
+
+void IVersePredictsModule::SetIsVkEditHook(TFunction<bool(UWorld*)>&& Hook)
+{
+	_IsVkEditHook = MoveTemp(Hook);
+}
+
+bool IVersePredictsModule::IsRunnable(const UObject* WorldContext) const
+{
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), false);
+
+#if WITH_ENGINE
+#if WITH_VERSEPROTOTYPES
+	return GetWorldContextFor(WorldContext) || GWorld;
+#else
+	return GWorld && GWorld->IsGameWorld();
+#endif
+#else
+	return true;
+#endif
+}
+
+void IVersePredictsModule::ResetAllDataAndCallbacks()
+{
+	if (_Server)
+	{
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("!!! ResetAllDataAndCallbacks"));
+		_Server->Reset();
+		delete _Server;
+		_Server = nullptr;
+	}
+
+	for (auto& [NodeID, ClientPtr] : _Clients.Nodes)
+	{
+		if (!ClientPtr)
+		{
+			continue;
+		}
+		PREDICTS_LOG(Verbose, FVersePredictsNode{NodeID}, TEXT("!!! ResetAllDataAndCallbacks"));
+		delete ClientPtr;
+	}
+	_Clients = {};
+
+#if !WITH_ENGINE
+	TestEnv::NodeID = FVersePredictsNode::Server();
+	TestEnv::bUseReachabilityBasedReplication = false;
+	TestEnv::bClientAborted = false;
+#endif
+}
+
+void IVersePredictsModule::StartupModule()
+{
+	ResetAllDataAndCallbacks();
+
+#if !WITH_ENGINE
+	TestEnv::TestingModule(); // to init various testing module state
+#endif
+
+	_PostGCDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([this]
+	{
+		check(IsInGameThread());
+		RETURN_UNLESS(_Server);
+		_Server->bGCRan = true;
+		if (_Server->_CachedRep)
+		{
+			_Server->_CachedRep->MarkDirty();
+		}
+	});
+}
+
+void IVersePredictsModule::ShutdownModule()
+{
+	GVersePredictsModule = nullptr;
+	_IsVkEditHook = {};
+	ResetAllDataAndCallbacks();
+	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(_PostGCDelegateHandle);
+}
+
+IVersePredictsModule& IVersePredictsModule::Get()
+{
+	if (GVersePredictsModule)
+	{
+		return *GVersePredictsModule;
+	}
+	UE_AUTORTFM_OPEN{
+		GVersePredictsModule = &FModuleManager::LoadModuleChecked<IVersePredictsModule>(TEXT("VersePredicts"));
+	};
+	return *GVersePredictsModule;
+}
+
+FVersePredictsTimer IVersePredictsModule::ClientSetTimer(
+	FVersePredictsNode Node, float SecondsBeforeFire, TFunction<void()> Func)
+{
+	RETURN_UNLESS(IsRunnable(), {});
+	ENSURE_OR_RETURN(Node.IsClient(), {});
+
+	return Client(Node)->SetTimer(SecondsBeforeFire, ::MoveTemp(Func));
+}
+
+FVersePredictsTimer IVersePredictsModule::ClientStartConfirmationTimer(
+	TWeakObjectPtr<UObject> Scope, TFunction<void()> Func)
+{
+	FVersePredictsNode* Node = _NodeFromObject.Find(Scope);
+	if (!Node)
+	{
+		return {};
+	}
+
+	return Client(*Node)->StartConfirmationTimer(::MoveTemp(Scope), ::MoveTemp(Func));
+}
+
+void IVersePredictsModule::ClientCancelTimer(FVersePredictsTimer& Timer)
+{
+	if (!Timer.Node.IsValid())
+	{
+		return;
+	}
+	if (!Timer.Node.IsClient())
+	{
+		PREDICTS_LOG(Warning, Timer.Node, TEXT("ignoring attempt to cancel a timer with a non-client Node"));
+		return;
+	}
+
+	FClientState* Client = _Clients.Get(Timer.Node);
+
+	if (!Client)
+	{
+		PREDICTS_LOG(Warning, Timer.Node, TEXT("ignoring attempt to cancel a timer without a valid client state"));
+		return;
+	}
+
+	Client->Node.CancelTimer(Timer);
+}
+
+bool IVersePredictsModule::ClientShouldAbortOnAccessOf(const UObject* Obj)
+{
+	if (!Verse::CVarPredictsEnabled.GetValueOnAnyThread())
+	{
+		return false;
+	}
+	if (!verse::FContentScopeGuard::IsActive())
+	{
+		return false;
+	}
+
+	const TSharedRef<verse::FContentScope>& ActiveScope = verse::FContentScopeGuard::GetActiveScope();
+	FVersePredictsNode* Node = _ClientNodeFromContentScope.Find(ActiveScope);
+	if (!Node)
+	{
+		return false;
+	}
+
+	FClientState* Client = _Clients.Get(*Node);
+	if (!Client)
+	{
+		return false;
+	}
+
+	return Client->ShouldAbortOnAccessOf(Obj);
+}
+
+void IVersePredictsModule::ClientAbortContentScope()
+{
+	check(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
+	check(!AutoRTFM::IsTransactional());
+
+	check(verse::FContentScopeGuard::IsActive());
+	const TSharedRef<verse::FContentScope>& ActiveScope = verse::FContentScopeGuard::GetActiveScope();
+	FVersePredictsNode* Node = _ClientNodeFromContentScope.Find(ActiveScope);
+	check(Node);
+
+	FClientState* Client = _Clients.Get(*Node);
+	check(Client);
+
+	check(ActiveScope == Client->_CachedVerseScope);
+
+	Client->AbortContentScope();
+}
+
+FVersePredictsID IVersePredictsModule::ServerRegisterPredictsFuncInternal(FVersePredictsID Context, FVerseFunction Function)
+{
+	RETURN_UNLESS(IsRunnable(), {});
+	ENSURE_OR_RETURN(IsServerWorld(GWorld), {});
+	return Server()->RegisterPredictsFunc(Context, ::MoveTemp(Function));
+}
+
+void IVersePredictsModule::ServerUnregisterPredictsFunc(FVersePredictsID FuncID)
+{
+	RETURN_UNLESS(IsRunnable());
+	ENSURE_OR_RETURN(IsServerWorld(GWorld));
+
+	Server()->UnregisterPredictsFunc(FuncID);
+}
+
+TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNetID(
+	FVersePredictsNode Node, const FVerseFuncValue& FuncVal)
+{
+	RETURN_UNLESS(IsRunnable(), NullOpt);
+	if (FClientState* ClientState = Client(Node))
+	{
+		return ClientState->PredictsFuncFromFuncValue(FuncVal);
+	}
+	return NullOpt;
+}
+
+void IVersePredictsModule::ClientForEachPredictsFuncInContext(
+	FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
+{
+	RETURN_UNLESS(IsRunnable());
+	if (FVersePredictsNode* Node = _ClientNodeFromFuncContext.Find(Context))
+	{
+		Client(*Node)->ForEachPredictsFuncInContext(Context, LoopBody);
+	}
+}
+
+int32 IVersePredictsModule::ClientNumPredictsFuncsInContext(FVersePredictsID Context)
+{
+	RETURN_UNLESS(IsRunnable(), 0);
+	if (FVersePredictsNode* Node = _ClientNodeFromFuncContext.Find(Context))
+	{
+		return Client(*Node)->NumPredictsFuncsInContext(Context);
+	}
+	return 0;
+}
+
+FDelegateHandle IVersePredictsModule::ClientAddPredictsFuncRegistrationListener(
+	UObject* ContextObject, FClientOnPredictsFuncRegistered Delegate)
+{
+	RETURN_UNLESS(IsRunnable(ContextObject), {});
+	FVersePredictsNode* Node = _NodeFromObject.Find(ContextObject);
+	checkf(Node && Node->IsClient(),
+		TEXT("ContextObject %s not registered on any client; must be called after (or from within) ClientSetObjectID"),
+		*DebugStr(ContextObject));
+	FClientState* ClientState = Client(*Node);
+	FVersePredictsID ContextID = ClientState->Node.IDFromObject.FindChecked(ContextObject);
+	FClientState::FFuncRegListenerDelegate& Entry = ClientState->FuncRegListeners.FindOrAdd(ContextID);
+	return Entry.Add(::MoveTemp(Delegate));
+}
+
+void IVersePredictsModule::ClientRemovePredictsFuncRegistrationListener(
+	UObject* ContextObject, FDelegateHandle Handle)
+{
+	RETURN_UNLESS(IsRunnable(ContextObject));
+	FVersePredictsNode* Node = _NodeFromObject.Find(ContextObject);
+	checkf(Node && Node->IsClient(),
+		TEXT("ContextObject %s not registered on any client; must be called after (or from within) ClientSetObjectID"),
+		*DebugStr(ContextObject));
+	FClientState* ClientState = Client(*Node);
+	FVersePredictsID ContextID = ClientState->Node.IDFromObject.FindChecked(ContextObject);
+	FClientState::FFuncRegListenerDelegate* Entry = ClientState->FuncRegListeners.Find(ContextID);
+	if (!Entry)
+	{
+		return;
+	}
+	Entry->Remove(Handle);
+	if (!Entry->IsBound())
+	{
+		ClientState->FuncRegListeners.Remove(ContextID);
+	}
+}
+
+TOptional<FVersePredictsFunction> IVersePredictsModule::DebugClientFindPredictsFunc(FVersePredictsID FuncID)
+{
+#if WITH_ENGINE
+	unimplemented();
+	return NullOpt;
+#else
+	const FVersePredictsNode Node = FVersePredictsNode{TestEnv::NodeID};
+
+	RETURN_UNLESS(IsRunnable(), {});
+	ENSURE_OR_RETURN(Node.IsClient(), {});
+
+	return Client(Node)->DebugFindPredictsFunc(FuncID);
+#endif
+}
+
+FVersePredictsID IVersePredictsModule::ServerRegisterObject(UObject* Obj)
+{
+	RETURN_UNLESS(IsRunnable(Obj), {});
+	RETURN_UNLESS(IsServerWorld(Obj), {});
+	return Server()->RegisterObject(Obj);
+}
+
+bool IVersePredictsModule::IsObjectRegistered(const UObject* Obj)
+{
+	RETURN_UNLESS(IsRunnable(Obj), false);
+	FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
+	if (!Node)
+	{
+		return false;
+	}
+	FNodeState* State = FindNodeState(*Node);
+	return State && nullptr != State->IDFromObject.Find(Obj);
+}
+
+bool IVersePredictsModule::IsClientObject(const UObject* Obj)
+{
+	RETURN_UNLESS(IsRunnable(Obj), false);
+	FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
+	if (!Node || !Node->IsClient())
+	{
+		return false;
+	}
+	FNodeState* State = FindNodeState(*Node);
+	return State && nullptr != State->IDFromObject.Find(Obj);
+}
+
+UObject* IVersePredictsModule::DebugFindObjectWithID(FVersePredictsID SelfID)
+{
+#if WITH_ENGINE
+	unimplemented();
+	return nullptr;
+#else
+	return NodeState(FVersePredictsNode{TestEnv::NodeID}).FindObjectWithID(SelfID);
+#endif
+}
+
+void IVersePredictsModule::DebugCallPendingNextTickFunctions()
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	NodeState(FVersePredictsNode{TestEnv::NodeID}).RunPendingNextTickThunks();
+#endif
+}
+
+bool IVersePredictsModule::DebugServerIsKnownClient(int32 NodeID)
+{
+	return Server()->Rep()->IsKnownClientConnection(FVersePredictsNode{NodeID});
+}
+
+void IVersePredictsModule::DebugRemoveClientWithID(int32 NodeID)
+{
+	Server()->Rep()->GetClientPlayer(FVersePredictsNode{NodeID})->MarkAsGarbage();
+}
+
+FVersePredictsID IVersePredictsModule::ObjectIdOf(const UObject* Obj)
+{
+	RETURN_UNLESS(IsRunnable(Obj), {});
+	FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
+	return Node ? NodeState(*Node).ObjectIdOf(Obj) : FVersePredictsID{};
+}
+
+void IVersePredictsModule::ServerAddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events)
+{
+	RETURN_UNLESS(IsRunnable());
+	RETURN_UNLESS(IsServerWorld(GWorld));
+	Server()->AddEventTriggers(Root, Events);
+}
+
+void IVersePredictsModule::ServerMarkObjectFieldDirty(UObject* Obj, const verse::string& FieldName)
+{
+	RETURN_UNLESS(IsRunnable(Obj));
+	RETURN_UNLESS(IsServerWorld(GWorld));
+
+	Server()->MarkObjectFieldDirty(Obj, FieldName);
+}
+
+void IVersePredictsModule::DebugSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant)
+{
+	if (_Server)
+	{
+		_Server->ServerSetObjectRelevancy(Obj, ClientNode, bRelevant);
+	}
+}
+
+void IVersePredictsModule::DebugNetModeOverrideServer()
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, TEXT("DEBUG NetModeOverrideServer()"));
+	TestEnv::NodeID = FVersePredictsNode::Server();
+#endif
+}
+
+
+void IVersePredictsModule::DebugNetModeOverrideClient(int32 ClientID)
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	FVersePredictsNode ClientNode{ClientID};
+	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, TEXT("DEBUG NetModeOverrideClient(%s)"),
+		*DebugStr(ClientNode));
+	TestEnv::NodeID = ClientNode;
+#endif
+}
+
+void IVersePredictsModule::DebugReplicateToClients()
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	Server()->DebugReplicateToClients();
+#endif
+}
+
+IVersePredictsModule::FServerState* IVersePredictsModule::Server()
+{
+	if (!_Server)
+	{
+		_Server = new FServerState{*this};
+	}
+	return _Server;
+}
+
+IVersePredictsModule::FClientState* IVersePredictsModule::Client(FVersePredictsNode NodeID)
+{
+	FClientState*& Result = _Clients.Get(NodeID);
+	if (!Result)
+	{
+		Result = new FClientState{NodeID, *this};
+	}
+	return Result;
+}
+
+FNodeState& IVersePredictsModule::NodeState(FVersePredictsNode NodeID)
+{
+	if (NodeID.IsServer())
+	{
+		return Server()->Node;
+	}
+	return Client(NodeID)->Node;
+}
+
+FNodeState* IVersePredictsModule::FindNodeState(FVersePredictsNode NodeID)
+{
+	if (NodeID.IsServer())
+	{
+		return _Server ? &_Server->Node : nullptr;
+	}
+	FClientState* Client = _Clients.Get(NodeID);
+	return Client ? &Client->Node : nullptr;
+}
+
+void IVersePredictsModule::WithManagedObjectHandler(
+	const FString& Context,
+	TFunction<void(FVersePredictsManagedObjectHandler&)> ConfigFunc)
+{
+	// nb: to avoid accidentally computing different hashes on different machines depending on the
+	//	   compiled-in representation of FString, we convert `Context` to UTF8 first, and use
+	//	   CityHash32 (instead of eg. GetTypeHash, which is not stable in that sense)
+	const FTCHARToUTF8 ContextUTF8{*Context};
+	const uint32 ContextHash = CityHash32(ContextUTF8.Get(), ContextUTF8.Length());
+	FVersePredictsManagedObjectHandler& Handler = _ManagedObjectHandlers.FindOrAdd(ContextHash);
+	Handler.Name = Context;
+	UE_LOGF(LogVersePredicts, Log, "config managed context `%ls` (hash: %u)", *Context, ContextHash);
+	ConfigFunc(Handler);
+	checkf(Handler.IsValid(), TEXT("native handler %s is misconfigured"), *Context);
+}
+
+bool IVersePredictsModule::IsNonVkEditClientScope(const TSharedPtr<verse::FContentScope>& Scope)
+{
+	if (!IsRunnable())
+	{
+		return false;
+	}
+#if WITH_ENGINE
+	if (!IsClientContentScope(Scope))
+	{
+		return false;
+	}
+	const UObject* WorldContext = Scope->GetWorldContext();
+	return WorldContext && !(_IsVkEditHook && _IsVkEditHook(WorldContext->GetWorld()));
+#else
+	return IsClientContentScope(Scope);
+#endif
+}
+
+bool IVersePredictsModule::IsClientContentScope(const TSharedPtr<verse::FContentScope>& Scope)
+{
+	if (!IsRunnable())
+	{
+		return false;
+	}
+	FVersePredictsNode* Node = _ClientNodeFromContentScope.Find(Scope.ToSharedRef());
+	return Node && Node->IsClient();
+}
+
+void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNodeID, AVersePredictsClientConnection* Connection)
+{
+	if (!IsValid(Connection))
+	{
+		UE_LOGF(LogVersePredicts, Warning, "OnClientConnectionReady called with null Connection");
+		return;
+	}
+
+	UWorld* World = Connection->GetWorld();
+	if (!IsValid(World))
+	{
+		UE_LOGF(LogVersePredicts, Warning,
+			   "OnClientConnectionReady called with Connection %p but null GetWorld()", Connection);
+		return;
+	}
+
+	if (CallerNodeID.IsServer())
+	{
+		Server()->OnClientConnectionReady(Connection);
+		return;
+	}
+
+	if (FClientState** Slot = _Clients.Nodes.Find(CallerNodeID.Value);
+		Slot && *Slot)
+	{
+		FClientState* ClientState = *Slot;
+		*Slot = nullptr;
+		delete ClientState;
+	}
+
+	Client(CallerNodeID)->OnConnectionReady(World, Connection);
+}
+
+FVersePredictsFunction::FVersePredictsFunction(const TSharedPtr<verse::FContentScope>& InScope,
+											   const FVerseFunction& InFunc)
+	: Scope{InScope}, Func{InFunc}
+{
+}
+
+IVersePredictsModule& VersePredicts()
+{
+	return IVersePredictsModule::Get();
+}
+
+void PredictsHooks::OnClientConnectionReady(FVersePredictsNode CallerNode, AVersePredictsClientConnection* Connection)
+{
+	if (!GVersePredictsModule)
+	{
+		return;
+	}
+	GVersePredictsModule->OnClientConnectionReady(CallerNode, Connection);
+}
+
+void PredictsHooks::CallAfterNextTick(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func)
+{
+	if (!GVersePredictsModule)
+	{
+		return;
+	}
+	FNodeState* NodePtr = GVersePredictsModule->FindNodeState(NodeID);
+	if (!NodePtr)
+	{
+		return;
+	}
+	NodePtr->CallAfterNextTick(Delay, ::MoveTemp(Func));
+}
+
+void PredictsHooks::RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes)
+{
+	if (!GVersePredictsModule)
+	{
+		return;
+	}
+	IVersePredictsModule& Module = *GVersePredictsModule;
+	if (Module._Server)
+	{
+		Module._Server->UnlinkDeadClients(DeadNodes);
+	}
+
+	DeadNodes.ForEach([&](FVersePredictsNode Node) {
+		if (IVersePredictsModule::FClientState*& Client = Module._Clients.Get(Node))
+		{
+			delete Client;
+			Client = nullptr;
+		}
+	});
+}
+
+void PredictsHooks::PreReplication(VersePredictsNet::FReplicationContext& RepContext)
+{
+	check(GVersePredictsModule);
+	IVersePredictsModule& Module = *GVersePredictsModule;
+
+	RepContext.GetFieldProperty = [RepContext = &RepContext](UClass* InClass, const FAnsiString& FieldName) -> FProperty*
+	{
+		UVerseClass* VerseClass = CastChecked<UVerseClass>(InClass);
+		return VerseClassFPropertyFromFieldName(RepContext->CallerNode, VerseClass, FieldName);
+	};
+
+	RepContext.GetObjectField = [Module = &Module, RepContext = &RepContext](
+		FVersePredictsID SelfID, const FAnsiString& FieldName, VersePredictsNet::FValueRef& Result)
+	{
+		UObject* Obj = Module->NodeState(RepContext->CallerNode).FindObjectWithID(SelfID);
+		if (!Obj)
+		{
+			return;
+		}
+		FProperty* Prop = VerseClassFPropertyFromFieldName(RepContext->CallerNode, Cast<UVerseClass>(Obj->GetClass()), FieldName);
+		check(Prop);
+		Result.Prop = Prop;
+		Result.Data = Prop->ContainerPtrToValuePtr<void>(Obj);
+	};
+
+	RepContext.FindObjectWithID = [Module = &Module, RepContext = &RepContext](FVersePredictsID SelfID) -> UObject*
+	{
+		check(SelfID.IsValid());
+		return Module->NodeState(RepContext->CallerNode).FindObjectWithID(SelfID);
+	};
+
+	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, TEXT("PreReplicationHook"));
+
+	if (RepContext.CallerNode.IsServer())
+	{
+		Module.Server()->SetupReplicationContext(RepContext);
+	}
+	else
+	{
+		Module.Client(RepContext.CallerNode)->SetupReplicationContext(RepContext);
+	}
+}
+
+void PredictsHooks::PostReplication(VersePredictsNet::FReplicationContext& RepContext)
+{
+	if (!RepContext.CallerNode.IsServer())
+	{
+		return;
+	}
+	check(GVersePredictsModule);
+	GVersePredictsModule->Server()->PostReplication();
+}
+
+IMPLEMENT_MODULE(IVersePredictsModule, VersePredicts)

@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class VerseNative : ModuleRules
+{
+	public VerseNative(ReadOnlyTargetRules Target) : base(Target)
+	{
+		IWYUSupport = IWYUSupport.KeepAsIsForNow;
+
+		bTreatAsEngineModule = true;
+
+		SetupVerse("/Verse.org", VerseScope.PublicAPI, VerseVNI.Disabled);
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Json",
+				"Projects",
+				"uLangUE",
+				"uLangCore",
+				"VerseVMCodeGen",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"CorePreciseFP",
+				"JsonUtilities",
+			}
+		);
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PublicDependencyModuleNames.Add("GameFeatures");
+			PrivateDependencyModuleNames.Add("Engine");
+		}
+
+		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
+		{
+			PublicDefinitions.Add("WITH_VERSE_COMPILER=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_VERSE_COMPILER=0");
+		}
+
+		PublicDefinitions.Add("WITH_VERSE_NATIVE=1");
+
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+	}
+}

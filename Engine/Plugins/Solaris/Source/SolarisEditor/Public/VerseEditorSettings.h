@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/DeveloperSettings.h"
+#include "CoreMinimal.h"
+#include "VerseEditorSettings.generated.h"
+
+#define UE_API SOLARISEDITOR_API
+
+/** Parameters for creating a verse file */
+UCLASS(MinimalAPI, config = EditorSettings)
+class UVerseEditorSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+public:
+	UE_API UVerseEditorSettings();
+
+	//~ UDeveloperSettings interface
+	UE_API virtual FName GetContainerName() const override;
+	UE_API virtual FName GetCategoryName() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
+
+	static UE_API void SetUseInsidersVSCodeIfAvailable(bool bValue);
+	static UE_API bool UseInsidersVSCodeIfAvailable();
+
+private:
+	UPROPERTY(config, EditAnywhere, Category = Code, meta = (DisplayName = "Use Insiders Version of VSCode (if available)"))
+	bool bUseInsidersVSCodeIfAvailable = false;
+};
+
+#undef UE_API

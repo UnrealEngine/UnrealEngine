@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+using System.IO; // for Path
+
+public class SolarisEditor : ModuleRules
+{
+	public SolarisEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"ProtoLem",
+				"SolarisLoadCompiler",
+				"VerseVMCodeGen",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"SolarisBridge",
+				"Solaris",
+				"VerseNative",
+				"VerseAssist",
+				"VerseWorkflowServer",
+
+				"uLangUE",
+				"uLangDigests",
+				"VerseCompiler",
+				"uLangCore",
+
+				"AssetTools",
+				"ApplicationCore",
+				"EditorFramework",
+				"UnrealEd",
+				"Engine",
+				"FileUtilities",
+				"InputCore",
+				"Slate",
+				"SlateCore",
+				
+				"MessageLog",
+				"JsonUtilities",
+				"Json",
+
+				"ClassViewer",
+				"ContentBrowser",
+				"ContentBrowserData",
+				"ContentBrowserAliasDataSource",
+				"ContentBrowserFileDataSource",
+				"ContentBrowserAssetDataSource",
+				"DetailCustomizations",
+				"DeveloperSettings",
+				"LevelEditor",
+				"Localization",
+				"ToolMenus",
+				"ToolWidgets",
+				"WorkspaceMenuStructure",
+				"Projects",
+				"SourceControl",
+				"AssetRegistry",
+				"XmlParser"
+			}
+		);
+
+		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
+		// This module needs AutoRTFM so disable the auto disable since its in a plugin.
+		// The call to the delegate `OnObjectPropertyChanged` calls into here.
+		bDisableAutoRTFMInstrumentation = false;
+	}
+}

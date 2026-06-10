@@ -1,0 +1,165 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "VersePredictsTypes.h"
+#include "VersePredictsNetTypes.h"
+
+#if WITH_ENGINE
+#include "Net/DataReplication.h"
+#else
+#include "VersePredictsTesting.h"
+#endif
+
+#include "VersePredictsReplication.generated.h"
+
+class FVersePredictsReplication
+{
+ public:
+	// server: schedules replication to clients
+	VERSEPREDICTS_API void MarkDirty();
+
+	VERSEPREDICTS_API void OnPlayerJoined(APlayerController* NetActor);
+	VERSEPREDICTS_API void OnClientConnectionReady(AVersePredictsClientConnection* Connection);
+
+	VERSEPREDICTS_API APlayerController* GetClientPlayer(FVersePredictsNode ClientNode);
+	VERSEPREDICTS_API UNetConnection* GetClientConnection(FVersePredictsNode ClientNode);
+	const TMap<uint32, FVersePredictsNode>& GetNodesByConnectionID() const { return NodeByConnectionID; }
+	VERSEPREDICTS_API bool HasClients();
+
+	template <typename FuncType>
+	void ForEachReadyClient(FuncType&& Func)
+	{
+		for (const auto& [ClientNode, Client] : AllClients)
+		{
+			if (Client.IsValid() && Client.State > FClientInfo::EState::WaitForConnection)
+			{
+				Func(ClientNode);
+			}
+		}
+	}
+
+	bool IsKnownClientConnection(FVersePredictsNode NodeID);
+
+#if !WITH_ENGINE
+	void AddReferencedObjects(FReferenceCollector& Collector);
+#endif
+
+private:
+	struct FClientInfo
+	{
+		enum class EState
+		{
+			WaitForConnection,
+			WaitForInitialSync,
+			HadInitialSync
+		};
+
+		TWeakObjectPtr<APlayerController> Player;
+		TWeakObjectPtr<AVersePredictsClientConnection> Connection;
+		EState State;
+
+		bool IsValid() const { return Player.IsValid() && Connection.IsValid(); }
+	};
+
+	struct FOutgoingPayload
+	{
+		FVersePredictsNode Node;
+		VersePredictsNet::FChunk Chunk;
+		VersePredictsNet::FChunk OOBChunk;
+		bool IsEmpty() const { return Chunk.Data.IsEmpty() && OOBChunk.Data.IsEmpty(); }
+	};
+
+	TArray<FOutgoingPayload> OutgoingPayloads;
+	bool bReplicating{false};
+	bool bAllClientsHadInitialSync{true};
+	TMap<FVersePredictsNode, FClientInfo> AllClients;
+	TMap<uint32, FVersePredictsNode> NodeByConnectionID;
+	VersePredictsNet::FNodeSet FreeClientIDs = [] {
+		VersePredictsNet::FNodeSet S;
+		S.SetAll(true);
+		S.Remove(FVersePredictsNode::Server());
+		return S;
+	}();
+
+	FClientInfo* FindClientForPlayer(APlayerController*);
+	void ServerReplicateToClients();
+	void ServerWriteOneOutgoingPayloadChunk(FArchive&, FOutgoingPayload&);
+	void ServerMakeOutgoingPayload(FOutgoingPayload&, VersePredictsNet::FReplicationContext&);
+	void ServerRemoveStaleClients();
+	int AllocClientID()
+	{
+		const FVersePredictsNode NewClient = FreeClientIDs.First();
+		checkf(NewClient.IsClient(), TEXT("VersePredicts: exceeded max clients"));
+		FreeClientIDs.Remove(NewClient);
+		return NewClient;
+	}
+};
+
+UCLASS(MinimalAPI)
+class AVersePredictsClientConnection final : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AVersePredictsClientConnection();
+
+	UFUNCTION(Client, Reliable)
+	void Client_ReceiveDataFromServer(const TArray<uint8>& Data);
+
+	virtual void OnRep_Owner() override;
+
+	void Server_SetNodeID(FVersePredictsNode NodeID);
+	FVersePredictsNode NodeID() const { return FVersePredictsNode{RawNodeID}; }
+
+	TMap<FVersePredictsID, bool>* ClientObjectRelevancy{nullptr};
+
+	UFUNCTION()
+	void OnRep_NodeID();
+
+	void MarkStale()
+	{
+		ClientObjectRelevancy = nullptr;
+		State = EState::Stale;
+	}
+
+private:
+	enum class EState
+	{
+		Connecting,
+		Connected,
+		Stale,
+	};
+
+	void TryRequestInitialSyncFromServer();
+	EState State{EState::Connecting};
+
+	UFUNCTION(Server, Reliable)
+	void Server_OnClientConnectionReady();
+
+	UPROPERTY(ReplicatedUsing=OnRep_NodeID)
+	int32 RawNodeID{FVersePredictsNode::InvalidID};
+
+	VersePredictsNet::FChunk PendingPayload;
+	VersePredictsNet::FChunk PendingOOBPayload;
+	VersePredictsNet::FPendingClientUpdate PendingClientUpdate;
+
+	VersePredictsNet::FChunk CurrentPayload;
+	TIndirectArray<TArray<uint8>> QueuedCompressedPayloads;
+	bool bRetryScheduled{false};
+
+	// reads one chunk from the archive into the given pending buffer.
+	// returns `true` when the last chunk has been received (data is ready to decompress).
+	static bool ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk);
+
+	void ClientHandleNetUpdate(FArchive* Ar);
+	void TryAdvancePayloadQueue();
+	void ApplyPendingClientUpdateTo(VersePredictsNet::FReplicationContext&);
+	virtual void BeginDestroy() override;
+
+#if WITH_ENGINE
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+#endif
+};

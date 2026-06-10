@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#if WITH_VERSE_BPVM
+#include "CoreMinimal.h"
+#include "Templates/SharedPointer.h"
+#include "Containers/Map.h"
+
+class UFunction;
+namespace uLang { class CSemanticProgram; class CFunction; class CTypeBase; }
+
+namespace SolarisIntrinsicMappings
+{
+	struct FSemanticFunctionMap
+	{
+		TMap<const uLang::CFunction*, UFunction*> DefaultFunctionMap;
+		TMap<const uLang::CFunction*, UFunction*> ArrayFunctionMap;
+		TMap<const uLang::CFunction*, UFunction*> StringFunctionMap;
+
+		UFunction* LookupSemanticUnrealFunction(const uLang::CFunction* SemanticFunction, const uLang::CTypeBase* ContextType) const;
+	};
+
+	FSemanticFunctionMap MakeSemanticToUnrealFunctionMap(const uLang::CSemanticProgram& Program);
+}
+#endif // WITH_VERSE_BPVM

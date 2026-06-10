@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Templates/Function.h"
+
+class FMapProperty;
+class FProperty;
+class FString;
+
+namespace Verse
+{
+namespace Stm
+{
+	// Should not be needed in correct code, but can be useful if something breaks.
+	// Will throw away any saved state.
+	void StmClear();
+
+	// Rollback everything, used when raising a verse runtime error.
+	// Included in the RAISE_VERSE_RUNTIME_ERROR macro
+	VERSENATIVE_API void StmRollbackAll();
+
+	// Can be used to verify that STM is empty.
+	VERSENATIVE_API bool IsStmEmpty();
+
+	// True if in a failure context, and hence may need to rollback later.
+	VERSENATIVE_API bool StmActive();
+
+	// Add the necessary data to restore this property in case of rollback.
+	// Call before first modification of the property.
+	// Noop if StmActive() returns false.
+	VERSENATIVE_API void StmSave(FProperty* Prop, void* Addr, bool bLocal);
+
+	// Need to keep track of when entering and leaving stack frames.
+	VERSENATIVE_API void StmEnterFrame();
+	// Information related to local variables are pruned when leaving a stack frame.
+	VERSENATIVE_API void StmLeaveFrame();
+
+	// Record a map add.  Upon rollback, the added `Key` is removed.
+	VERSENATIVE_API void MapPropertyAdd(const FMapProperty* MapProperty, const void* Map, void* Key, bool bLocal);
+
+	// Add callback that will be called in the case of rollback.
+	// Noop if StmActive() returns false.
+	VERSENATIVE_API void OnRollback(TFunction<void()>&& Rollback);
+
+	// Add callback that will be called in the case of commit.
+	// Immediately calls the function if StmActive() returns false.
+	VERSENATIVE_API void OnCommit(TFunction<void()>&& Commit);
+
+	// Record a persistent `var` `weak_map` write.  Upon the root transaction
+	// committing, a single `Updated` broadcast will occur containing all
+	// written `Path`/`Key` pairs if any call to `PersistentVarUpdated`
+	// occurred.
+	VERSENATIVE_API void PersistentVarUpdated(FString Path, FString RelativePath, const FMapProperty*, const void* Map, void* Key);
+}
+}

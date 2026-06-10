@@ -1,0 +1,1068 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SolarisRuntime.h"
+#include "AutoRTFM.h"
+#include "ISolarisRuntime.h"
+#include "SolarisCompiledPackageRegistry.h"
+#include "SolarisCVars.h"
+#include "SolarisUtilLibrary.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include "SolarisDebuggee.h"
+#include "VerseContentScope.h"
+#include "VerseDigest.h"
+#include "VerseDebugData.h"
+#include "Blueprint/BlueprintSupport.h"
+#include "Containers/VersePath.h"
+#include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
+#include "Serialization/PropertyLocalizationDataGathering.h"
+#include "ULangUEUtils.h"
+#include "UObject/IClassReinstancer.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/Package.h"
+#include "UObject/MetaData.h"
+#include "VerseVM/VVMInstantiationContext.h"
+
+#include "Modules/ModuleManager.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+
+#include "uLang/Common/Text/FilePathUtils.h"
+#include "uLang/SourceProject/VerseVersion.h"
+
+
+#if !WITH_VERSE_BPVM
+#include "VerseVM/VVMGlobalProgram.h"
+#endif
+
+#if WITH_VERSE_VM
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMContextImpl.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
+#include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMLocation.h"
+#include "VerseVM/VVMNativeProcedure.h"
+#include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMUniqueString.h"
+#endif
+
+DEFINE_LOG_CATEGORY_STATIC(LogSolarisRuntime, Log, All);
+
+/* FSolarisRuntime
+ *****************************************************************************/
+
+TCHAR const* const FSolarisRuntime::DigestName = TEXT("$Digest");
+TCHAR const* const FSolarisRuntime::EpicInternalDigestName = TEXT("$EpicInternalDigest");
+TCHAR const* const FSolarisRuntime::DebugDataName = TEXT("$DebugData");
+
+TCHAR const* FSolarisRuntime::GetVariantDigestName(EVerseDigestVariant Variant)
+{
+	switch(Variant)
+	{
+	case EVerseDigestVariant::PublicOnly: return DigestName;
+	case EVerseDigestVariant::PublicAndEpicInternal: return EpicInternalDigestName;
+	default: ULANG_UNREACHABLE();
+	}
+}
+
+FSolarisRuntime::FSolarisRuntime()
+{
+	OnContentPathDismountedHandle = FPackageName::OnContentPathDismounted().AddRaw(this, &FSolarisRuntime::OnContentPathDismounted);
+}
+
+FSolarisRuntime::~FSolarisRuntime()
+{
+	// Remove our listeners
+	if (OnContentPathDismountedHandle.IsValid())
+	{
+		FPackageName::OnContentPathDismounted().Remove(OnContentPathDismountedHandle);
+	}
+}
+
+UPackage* FSolarisRuntime::CreateUClassPackage(const TCHAR* UClassPackagePath)
+{
+	uint32 FlagsToClear = 0;
+	// TODO: (yiliang.siew) This is a stopgap measure to allow for references to be used between multiple libraries
+	// referencing Verse classes from different packages. What we actually want to do is have all access to asset
+	// referencing go through the Verse semantic analyzer (or at least some lightweight "accessibility checks only"
+	// version of it) to make sure that assets are actually allowed to be referenced in a given scenario, and encode the
+	// accessibility of each asset into its serialized cooked data somehow. This is currently overly-permissive since it
+	// will persist in the cooked data, rather than being context-sensitive to where the access is being requested from
+	// to this package.
+	if (ExternallyReferencablePackages.Contains(UClassPackagePath))
+	{
+		FlagsToClear = PKG_NotExternallyReferenceable;
+	}
+	return CreateNewUClassPackage(UClassPackagePath, FlagsToClear);
+}
+
+UPackage* FSolarisRuntime::CreateNewUClassPackage(const TCHAR* UClassPackagePath, const uint32 PackageFlagsToClear)
+{
+	// NOTE: (yiliang.siew) `CreatePackage` is poorly-named and actually does the equivalent of `FindOrCreatePackage`.
+	UPackage* Package = CreatePackage(UClassPackagePath);
+
+	// @TODO: SOL-997, this flag will need to be cleared for cooked assets
+	Package->SetPackageFlags(PKG_InMemoryOnly);
+
+	// @TODO: SOL-1175, this works around a crash when cooking any game on any platform.  During cooking, the Event Driven Loader (EDL)
+	// records when UObjects are requested for load (ENotifyRegistrationPhase::NRP_Added), when they're started (ENotifyRegistrationPhase::NRP_Started),
+	// and then when they're finished.  Using this information, it tries to order loading for maximum efficiency.  UClasses are special, because they have
+	// an associated CDO with them.  For Blueprint classes, the CDO is always ahead of its associated class in the linker table, meaning it is loaded first (NRP_Added),
+	// and then the UClass is loaded (NRP_Added).  When loading the UClass, it calls CreateDefaultObject(), which then attempts to serialize the CDO manually (NRP_Started).
+	//
+	// For Verse classes currently, we generate these classes and their CDOs at runtime.  So, the UClass gets created, and then it runs CreateDefaultObject().  Unlike the
+	// Blueprint case, the CDO hasn't been loaded because the class didn't exist on disk.  So, when UClass::CreateDefaultObject() tries to note the loading for EDL (with NRP_Started),
+	// the EDL code asserts because the NRP_Started event for the CDO happened before NRP_Added.  Native classes get around this in their binding code, where a struct helper manually
+	// fires the EDL events for NRP_Added for both the Class and the CDO.  Since Verse classes are not necessarily native, but are generated at runtime like native classes, we
+	// bypass the event behaviour with this package flag.
+	//
+	// This probably has ramifications for cooked games, and should be revisited when Verse supports cooked projects.  In the meantime, this is a surgical fix to prevent crashes
+	// and allow runtime classes to exist.  Note that EDL is strictly contained in CoreUObject, because nothing should ever mess with it.  UClasses are the exception in UObjects,
+	// but since they exist in CoreUObject unlike Verse class, we decided not to expose the EDL notifications publicly.  The intent is that you should never have to mess with it.
+	// NOTE:
+	// We're also going to mark the `UPackage`s that we generate during Verse compilation with this flag and have that
+	// flag carry over to the serialized cooked data (so that re-loading the already-cooked data still sees that this
+	// bit is set). In the cooker, we're going to check for the presence of this flag, and if so, treat it as as a new
+	// escape hatch from this check - it's been/was generated during Verse compilation during the cook, so treat it as
+	// if the package is going to be available as cooked data for the current platform that the current plugin reading
+	// it is using.
+	// 
+	// This will work for both UEFN and the Unreal cases (and even in the future, when Multi-Product-Builds are
+	// implemented that make cooking multiple plugins in a single DLC more accessible for licensees), because when
+	// licensees want to cook a DLC with multiple plugins that contain Verse in them that have dependencies between each
+	// other, the cooker will still treat them as needing to be included in the final cook output.
+	Package->SetPackageFlags(PKG_RuntimeGenerated);
+	Package->ClearPackageFlags(PackageFlagsToClear);
+
+	return Package;
+}
+
+UPackage* FSolarisRuntime::FindOrCreateMetadataPackage(const TCHAR* VersePackageName, const TCHAR* MetadataName)
+{
+	FString PackagePath = FString(Verse::Names::GetUPackagePath<TCHAR>(VersePackageName));
+	UPackage* Package = FindPackage(nullptr, *PackagePath);
+	if (Package == nullptr)
+	{
+		Package = ISolarisModule::Get().GetRuntime()->CreateUClassPackage(*PackagePath);
+	}
+	return Package;
+}
+
+bool FSolarisRuntime::IsFullyLinked() const
+{
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+	if (UObjectGenerator.IsValid())
+	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		if (!UObjectGenerator->IsFullyLinked())
+		{
+			return false;
+		}
+		UObjectGenerator.Reset();
+	}
+#endif
+
+	// Currently, only the compiler adds instances for reinstancing.
+	return ReinstancingQueue.IsEmpty();
+}
+
+#if WITH_VERSE_COMPILER
+bool FSolarisRuntime::TryLink(TArray<FSolDiagnostic>& OutDiagnostics, bool bRequireCompleteLink)
+{	
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+#if WITH_VERSE_BPVM
+	// Guard against recursive link attempts (likely to happen as a result of a ForceLinking() call, which can load modules).
+	if (!bIsLinking)
+	{
+		if (!UObjectGenerator.IsValid() || UObjectGenerator->Link(OutDiagnostics, Verse::FUObjectGenerator::ELinkMode::Try))
+		{
+			UE_LOGF(LogSolarisRuntime, Log, "Script linking completed successfully.");
+		}
+		else if (bRequireCompleteLink)
+		{
+			GetLinkStatus(OutDiagnostics);
+		}
+
+		// We batch up reinstancing tasks, as it's more optimal to run them all together.
+		ProcessReinstancingQueue();
+	}
+#else
+	// We batch up reinstancing tasks, as it's more optimal to run them all together.
+	ProcessReinstancingQueue();
+#endif
+
+	return IsFullyLinked();
+}
+#endif // WITH_VERSE_COMPILER
+
+#if WITH_VERSE_COMPILER
+void FSolarisRuntime::GetLinkStatus(TArray<FSolDiagnostic>& OutDiagnostics)
+{
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+#if WITH_VERSE_BPVM
+	if (UObjectGenerator.IsValid())
+	{
+		UObjectGenerator->GetLinkStatus(OutDiagnostics);
+	}
+#endif
+}
+#endif // WITH_VERSE_COMPILER
+
+#if WITH_VERSE_COMPILER
+bool FSolarisRuntime::ForceLinking(TArray<FSolDiagnostic>& OutDiagnostics)
+{
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+#if WITH_VERSE_BPVM
+	if (ensureAlways(!bIsLinking))
+	{
+		TGuardValue<bool> IsLinkingGuard(bIsLinking, true);
+		int32_t ErrorCount = 0;
+
+		{
+			int32 ErrorIndex = OutDiagnostics.Num();
+			if (UObjectGenerator.IsValid() && !UObjectGenerator->Link(OutDiagnostics, Verse::FUObjectGenerator::ELinkMode::Force))
+			{
+				++ErrorCount;
+				for (; ErrorIndex < OutDiagnostics.Num(); ++ErrorIndex)
+				{
+					UE_LOGF(LogSolarisRuntime, Error, "%ls", *OutDiagnostics[ErrorIndex].ToString());
+				}
+			}
+		}
+
+		ProcessReinstancingQueue();
+
+		if (ErrorCount > 0)
+		{
+			UE_LOGF(LogSolarisRuntime, Error, "Force linking completed with %d error(s).", ErrorCount);
+		}
+		else
+		{
+			UE_LOGF(LogSolarisRuntime, Log, "Force linking completed successfully.");
+		}
+
+		return (ErrorCount == 0);
+	}
+	else
+	{
+		UE_LOGF(LogSolarisRuntime, Warning, "Attempting to force-link when we're already in the process of doing that.");
+		return IsFullyLinked();
+	}
+#else
+	ProcessReinstancingQueue();
+	return IsFullyLinked();
+#endif
+}
+#endif // WITH_VERSE_COMPILER
+
+#if WITH_VERSE_COMPILER
+void FSolarisRuntime::DeleteAllLinkTasks()
+{
+#if WITH_VERSE_BPVM
+	UObjectGenerator.Reset();
+#endif
+}
+#endif // WITH_VERSE_COMPILER
+
+void FSolarisRuntime::AddExternallyReferencablePackageToAllowList(FName PackageMountPoint)
+{
+	ExternallyReferencablePackages.Add(PackageMountPoint);
+}
+
+void FSolarisRuntime::RemoveExternallyReferencablePackageFromAllowList(FName PackageMountPoint)
+{
+	ExternallyReferencablePackages.Remove(PackageMountPoint);
+}
+
+UObject* FSolarisRuntime::GetInstantiationOuter() const
+{
+	return verse::GetInstantiationOuter();
+}
+
+EObjectFlags FSolarisRuntime::GetInstantiationFlags() const
+{
+	return verse::GetInstantiationFlags();
+}
+
+void FSolarisRuntime::ReleasePackage(FName VersePackageName)
+{
+	UE_LOGF(LogSolarisRuntime, Verbose, "Releasing Verse package %ls.", *WriteToString<32>(VersePackageName));
+
+#if WITH_VERSE_BPVM
+	if (DebugDatabase)
+	{
+		// The VersePackageName of content packages is simply the name of the mount point
+		DebugDatabase->ReleasePackage(VersePackageName);
+	}
+
+	if (CompiledPackageRegistry)
+	{
+		CompiledPackageRegistry->ReleasePackage(VersePackageName);
+	}
+#else
+	AutoRTFM::UnreachableIfClosed();
+	if (Verse::GlobalProgram)
+	{
+		TUtf8StringBuilder<128> VersePackageNameUtf8;
+		VersePackageName.AppendString(VersePackageNameUtf8);
+		Verse::GlobalProgram->RemovePackage(Verse::FRunningContext(Verse::FRunningContextPromise{}), VersePackageNameUtf8);
+	}
+#endif
+}
+
+#if WITH_EDITORONLY_DATA
+#if WITH_VERSE_BPVM
+void FSolarisRuntime::GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf, FName VersePackageNameToFilterBy) const
+{
+	if (CompiledPackageRegistry)
+	{
+		CompiledPackageRegistry->GatherAllModuleScopedInstances(OutInstances, SubTypeOf, VersePackageNameToFilterBy);
+	}
+}
+
+void FSolarisRuntime::GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf /*=nullptr*/, FName VersePackageNameToFilterBy /*=NAME_None*/) const
+{
+	if (CompiledPackageRegistry)
+	{
+		CompiledPackageRegistry->GatherAllEditableClasses(OutClasses, SubTypeOf, VersePackageNameToFilterBy);
+	}
+}
+#endif // WITH_VERSE_BPVM
+
+bool FSolarisRuntime::HasRedirects(FName VersePackageName)
+{
+	EnsureCompiledPackageRegistryExists();
+
+	return CompiledPackageRegistry->HasRedirects(VersePackageName);
+}
+
+void FSolarisRuntime::AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->AddRedirects(VersePackageName, Redirects);
+}
+#endif // WITH_EDITORONLY_DATA
+
+void FSolarisRuntime::AddCompiledUPackage(UPackage* Package)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->AddCompiledUPackage(Package);
+}
+
+void FSolarisRuntime::SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->SetGeneratedTypes(VersePackageName, Types, Redirects);
+}
+
+#if WITH_VERSE_COMPILER
+void FSolarisRuntime::GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const
+{
+	if (CompiledPackageRegistry)
+	{
+		CompiledPackageRegistry->GatherAllGeneratedTypesForPackage(VersePackageName, OutGeneratedTypes);
+	}
+}
+
+UObject* FSolarisRuntime::GetDebugDataForPackage(FName VersePackageName) const
+{
+	if (DebugDatabase)
+	{
+		return DebugDatabase->GetDebugDataForPackage(VersePackageName);
+	}
+	return nullptr;
+}
+#endif // WITH_VERSE_COMPILER
+
+void FSolarisRuntime::AddEmptyPackage(FName VersePackageName)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->AddEmptyPackage(VersePackageName);
+}
+
+void FSolarisRuntime::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->AddDigest(VersePackageName, DigestCode, PackageProjectName, Variant, VerseVersion, DigestDependencyPackageNames);
+}
+
+void FSolarisRuntime::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->AddDigestNotes(VersePackageName, DigestNotes, Variant);
+}
+
+void FSolarisRuntime::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencies, const TSet<FSoftObjectPath>& InClassImports)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->AddManifest(VersePackageName, Manifest, InDependencies, InClassImports);
+}
+
+const uLang::CUTF8String* FSolarisRuntime::GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const
+{
+	return CompiledPackageRegistry ? CompiledPackageRegistry->GetDigestNotes(VersePackageName, Variant) : nullptr;
+}
+
+const uLang::FSolFingerprint& FSolarisRuntime::GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetLastBuildFingerprint(VersePackageName, BuildParams);
+}
+
+void FSolarisRuntime::SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->SetLastBuildFingerprint(VersePackageName, Fingerprint, BuildParams);
+}
+
+bool FSolarisRuntime::GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetAssetPackageExports(VersePackageName, OutAssetExports);
+}
+
+bool FSolarisRuntime::SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetAssetPackageExports(VersePackageName, AssetExports);
+}
+
+bool FSolarisRuntime::GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackageAssetDependencies(VersePackageName, OutAssetDependencies);
+}
+
+bool FSolarisRuntime::SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& AssetDependencies)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackageAssetDependencies(VersePackageName, AssetDependencies);
+}
+
+bool FSolarisRuntime::GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackageDependencies(VersePackageName, OutPluginDependencies);
+}
+
+bool FSolarisRuntime::SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackageDependencies(VersePackageName, PluginDependencies);
+}
+
+bool FSolarisRuntime::GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackagePreloadExports(VersePackageName, OutAssetExports);
+}
+
+bool FSolarisRuntime::SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackagePreloadExports(VersePackageName, AssetExports);
+}
+
+bool FSolarisRuntime::GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackagePreloadAssetDependencies(VersePackageName, OutPreloadDependencies);
+}
+
+bool FSolarisRuntime::SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackagePreloadAssetDependencies(VersePackageName, PreloadDependencies);
+}
+
+const uLang::CUTF8String* FSolarisRuntime::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
+{
+	return CompiledPackageRegistry ? CompiledPackageRegistry->GetManifest(VersePackageName, Dependencies, ClassImports) : nullptr;
+}
+
+void FSolarisRuntime::ResetDigests(FName VersePackageName)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->ResetDigests(VersePackageName);
+}
+
+void FSolarisRuntime::ResetManifest(FName VersePackageName)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->ResetManifest(VersePackageName);
+}
+
+#if WITH_VERSE_COMPILER
+
+TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName VersePackageName, EVerseDigestVariant Variant) const
+{
+#if WITH_VERSE_BPVM
+	if (UVerseDigest* DigestObject = CompiledPackageRegistry ? CompiledPackageRegistry->FindDigestObject(VersePackageName, Variant) : nullptr)
+	{
+		return FVersionedDigestCode{DigestObject->ProjectName, DigestObject->DigestCode, DigestObject->VerseVersion, DigestObject->DigestDependencyPackageNames };
+	}
+#else
+	// Sanity check that these can be converted simply by a cast
+	static_assert((int)EVerseDigestVariant::PublicAndEpicInternal == (int)Verse::EDigestVariant::PublicAndEpicInternal, "");
+	static_assert((int)EVerseDigestVariant::PublicOnly == (int)Verse::EDigestVariant::PublicOnly, "");
+
+	AutoRTFM::UnreachableIfClosed();
+	if (Verse::GlobalProgram)
+	{
+		Verse::VPackage* Package = Verse::GlobalProgram->LookupPackageByFName(VersePackageName);
+		if (Package)
+		{
+			const TOptional<Verse::FVersionedDigest>& DigestVariant = Package->DigestVariants[(int)Variant];
+			if (DigestVariant.IsSet())
+			{
+				const Verse::VArray* DigestCode = DigestVariant->Code.Get();
+				check(DigestCode);
+				// TODO: Pick project name based on package (UEFN project name for UEFN user packages)
+				return FVersionedDigestCode{
+					FApp::GetProjectName(),
+					TArray<uint8>(DigestCode->GetData<uint8>(), DigestCode->ByteLength()),
+					DigestVariant->EffectiveVerseVersion,
+					DigestVariant->DependencyPackageNames};
+			}
+		}
+	}
+#endif
+	return {};
+}
+
+void FSolarisRuntime::AllowCookedEpicInternalDigestForPackage(FName VersePackageName)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->AllowCookedEpicInternalDigestForPackage(VersePackageName);
+}
+
+void FSolarisRuntime::LoadAssetsRequiredByCompiler(TFunction<void(UObject* /*Loaded Assset*/)> AssetLoadedCallback)
+{
+#if WITH_VERSE_BPVM
+	TArray<int32> LoadRequestIds;
+	LoadRequestIds.Reserve(VersePackageAssetsMap.Num());
+	for (const TPair<FName, FVersePackageAssets>& PackageAssetsPair : VersePackageAssetsMap)
+	{
+		const FVersePackageAssets& AssetsToLoadForPackage = PackageAssetsPair.Value;
+		LoadRequestIds.Add(LoadGeneratedAssetAsync(UVerseDigest::StaticClass(), AssetsToLoadForPackage.DigestAsset.PackageName.ToString(), AssetsToLoadForPackage.DigestAsset.AssetName, AssetLoadedCallback));
+		LoadRequestIds.Reserve(LoadRequestIds.Num() + AssetsToLoadForPackage.GeneratedTypeAssets.Num());
+
+		for (const FVerseAsset& GeneratedTypeAsset : AssetsToLoadForPackage.GeneratedTypeAssets)
+		{
+			LoadRequestIds.Add(LoadGeneratedAssetAsync(FindObject<UClass>(GeneratedTypeAsset.AssetClassPath), GeneratedTypeAsset.PackageName.ToString(), GeneratedTypeAsset.AssetName, AssetLoadedCallback));
+		}
+	}
+	FlushAsyncLoading(LoadRequestIds);
+#else
+	// VerseVM servers do not yet have matching cooked packages, but also do not let the GC collect framework packages.
+	// For now, just rely on the framework having been compiled on server startup and kept around.
+	check(Verse::CVarForceCompileFramework.GetValueOnAnyThread());
+#endif
+}
+
+TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName VersePackageName) const
+{
+	TOptional<FVersionedDigestCode> VersionedDigest;
+	VersionedDigest = GetDigestCodeForPackage(VersePackageName, EVerseDigestVariant::PublicOnly);
+	if (!VersionedDigest.IsSet())
+	{
+		VersionedDigest = GetDigestCodeForPackage(VersePackageName, EVerseDigestVariant::PublicAndEpicInternal);
+	}
+	return VersionedDigest;
+}
+
+TOptional<FVersionedDigestCode> FSolarisRuntime::GetPublicAndEpicInternalDigestCodeForPackage(FName VersePackageName) const
+{
+	return GetDigestCodeForPackage(VersePackageName, EVerseDigestVariant::PublicAndEpicInternal);
+}
+
+// TODO: Are there meaningful differences between WITH_EDITORONLY_DATA and WITH_EDITOR definitions here?
+#if WITH_EDITORONLY_DATA
+
+void FSolarisRuntime::AddActiveDeadClass(UVerseClass* MissingClass)
+{
+	TWeakObjectPtr<UVerseClass>& ActiveDeadClass = ActiveDeadClasses.FindOrAdd(MissingClass->PreviousPathName);
+	ActiveDeadClass = MissingClass;
+}
+
+void FSolarisRuntime::ClearActiveDeadClasses()
+{
+	ActiveDeadClasses.Empty();
+}
+
+UVerseClass* FSolarisRuntime::FindActiveDeadClass(const FString& PathName)
+{
+	TWeakObjectPtr<UVerseClass>* ActiveDeadClass = ActiveDeadClasses.Find(PathName);
+	if (ActiveDeadClass)
+	{
+		return ActiveDeadClass->Get();
+	}
+	return nullptr;
+}
+
+// The localization processor regsiters by UClass type so we need to replace those mappings when we recompile the Verse code.
+void FSolarisRuntime::UpdateEditorClassReferences(const TMap<UClass*, UClass*>& OldClassToNewClass)
+{
+	// Replace any references to verse classes in the localization code
+	auto& LocCallbackMap = FPropertyLocalizationDataGatherer::GetTypeSpecificLocalizationDataObjectGatheringCallbacks();
+	for (auto& OldToNewClassPair : OldClassToNewClass)
+	{
+		FPropertyLocalizationDataGatherer::FLocalizationDataObjectGatheringCallback Callback;
+		if (LocCallbackMap.RemoveAndCopyValue(OldToNewClassPair.Key, Callback))
+		{
+			LocCallbackMap.Add(OldToNewClassPair.Value, Callback);
+		}
+	}
+}
+
+#endif // WITH_EDITORONLY_DATA
+
+#endif // WITH_VERSE_COMPILER
+
+Verse::EVersePackageCompiled FSolarisRuntime::IsCompiled(FName VersePackageName) const
+{
+#if WITH_VERSE_BPVM
+	return CompiledPackageRegistry ? CompiledPackageRegistry->IsCompiled(VersePackageName) : Verse::EVersePackageCompiled::None;
+#else
+	AutoRTFM::UnreachableIfClosed();
+	return Verse::GlobalProgram && Verse::GlobalProgram->LookupPackageByFName(VersePackageName) ? Verse::EVersePackageCompiled::Compiled : Verse::EVersePackageCompiled::None;
+#endif
+}
+
+int32 FSolarisRuntime::GetNumGeneratedTypesForPackage(FName VersePackageName) const
+{
+#if WITH_VERSE_BPVM
+	return CompiledPackageRegistry ? CompiledPackageRegistry->GetNumGeneratedTypesForPackage(VersePackageName) : 0;
+#else
+	AutoRTFM::UnreachableIfClosed();
+	if (Verse::GlobalProgram)
+	{
+		Verse::VPackage* Package = Verse::GlobalProgram->LookupPackageByFName(VersePackageName);
+		if (Package)
+		{
+			return Package->NumDefinitions();
+		}
+	}
+
+	return 0;
+#endif
+}
+
+int32 FSolarisRuntime::LoadGeneratedAssetAsync(UClass* TypeClass, const FString& PackageName, FName AssetName, FVerseAssetLoadedCallback AssetLoadedCallback /*= FVerseAssetLoadedCallback()*/)
+{
+	checkf(TypeClass, TEXT("LoadGeneratedAssetAsync requires a valid TypeClass"));
+	return LoadPackageAsync(PackageName, FLoadPackageAsyncDelegate::CreateLambda(
+		[WeakThis = AsWeak(), TypeClass, AssetName, AssetLoadedCallback](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+		{
+			if (Result == EAsyncLoadingResult::Succeeded)
+			{
+				UObject* LoadedType = StaticFindObject(TypeClass, LoadedPackage, *AssetName.ToString());
+				if (ensure(LoadedType && WeakThis.IsValid()))
+				{
+					TSharedPtr<FSolarisRuntime> SharedThis = WeakThis.Pin();
+					SharedThis->EnsureCompiledPackageRegistryExists();
+					SharedThis->CompiledPackageRegistry->Register(LoadedType);
+					if (AssetLoadedCallback)
+					{
+						AssetLoadedCallback(LoadedType);
+					}
+				}
+			}
+		}
+	));
+}
+
+void FSolarisRuntime::LoadAssetManifestPackageAsync(FName PackageName)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->LoadAssetManifestPackageAsync(PackageName,AsWeak());
+}
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+void FSolarisRuntime::SetObjectGenerator(TSharedRef<Verse::FUObjectGenerator> Generator, TArray<FSolDiagnostic>& OutDiagnostics)
+{
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+	if (IsFullyLinked())
+	{
+		UObjectGenerator = Generator.ToSharedPtr();
+	}
+	else
+	{
+		UObjectGenerator->GetLinkStatus(OutDiagnostics);
+	}
+}
+#endif // WITH_VERSE_COMPILER
+
+void FSolarisRuntime::SetProgramRevision(const uint32_t InProgramRevision)
+{
+	ProgramRevision = InProgramRevision;
+}
+
+void FSolarisRuntime::EnqueueReinstancingTask(UClass* OldClass, UVerseClass* NewClass)
+{
+	ensure(!NewClass->HasAnyClassFlags(CLASS_NewerVersionExists));
+	ReinstancingQueue.Add(OldClass, NewClass);
+}
+
+void FSolarisRuntime::ProcessReinstancingQueue()
+{
+	// Move ReinstancingQueue into a local so that once ReparentHierarchies broadcasts
+	// FCoreUObjectDelegates::OnObjectsReplaced, FVniTypeRegistration::IsSafeToExecute returns true.
+	// This does mean that IsFullyLinked will return true before reinstancing completes, but
+	// Scene Graph relies on running Verse code at the end of reinstancing in that delegate.
+	TMap<UClass*, UClass*> LocalReinstancingQueue = MoveTemp(ReinstancingQueue);
+
+#if WITH_EDITORONLY_DATA
+	if(LocalReinstancingQueue.Num() == 0)
+	{
+		return;
+	}
+
+	if(Reinstancer)
+	{
+		Reinstancer->DoReinstance(LocalReinstancingQueue);
+		Reinstancer.Reset();
+	}
+	else
+	{
+		FBlueprintSupport::ReparentHierarchies(LocalReinstancingQueue);
+	}
+
+#if WITH_VERSE_COMPILER
+	UpdateEditorClassReferences(LocalReinstancingQueue);
+#endif
+
+#endif // WITH_EDITORONLY_DATA
+}
+
+void FSolarisRuntime::OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath)
+{
+	// Attempt to remove any potentially existing debug data for this mount point
+	FName MountPointName(RootPath.StartsWith(TEXT("/")) ? RootPath.Mid(1, RootPath.Len() - 2) : RootPath);
+
+	ReleasePackage(MountPointName);
+}
+
+void FSolarisRuntime::EnsureCompiledPackageRegistryExists()
+{
+	if (!CompiledPackageRegistry)
+	{
+		// Deferred instantiation, since a FSolarisRuntime may be created too early in engine 
+		// initialization, and FGCObjects cannot be created before the UObject system is propped up
+		CompiledPackageRegistry.Reset(new FCompiledPackageRegistry());
+	}
+}
+
+void FSolarisRuntime::AllowDebugging(bool bAllow)
+{
+	if (bAllow)
+	{
+		// Make sure we got a debuggee
+		if (!Debuggee.IsValid())
+		{
+			Debuggee = MakeShared<FSolarisDebuggee>();
+		}
+	}
+	else
+	{
+		// Do not kill debuggee here as other objects might point to it
+		//Debuggee.Reset();
+	}
+}
+
+void FSolarisRuntime::DebugDataLoaded(FName VersePackageName, UVerseDebugData* DebugData)
+{
+	GetOrCreateDebugDatabase()->SetOrAddPackage(VersePackageName, DebugData);
+}
+
+#if WITH_VERSE_COMPILER
+
+void FSolarisRuntime::GatherAssetsRequiredByCompiler(TSet<FName>* InExcludeVersePackages /*= nullptr*/)
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	ensureMsgf(
+		!AssetRegistry.IsGathering(), TEXT("Attempted to iterate over the cooked data while the asset registry was still in the middle of iterating over plugin manifests! This could result in inaccurate results and indicates a race condition."));
+	TArray<FAssetData> DigestAssets;
+
+	// Reset the existing map to prevent accumulating assets each time this function is called
+	VersePackageAssetsMap.Empty();
+
+	// Setup Verse generated type filter
+	FARFilter ARFilter;
+	ARFilter.bRecursivePaths = true;
+	ARFilter.ClassPaths.Add(UVerseClass::StaticClass()->GetClassPathName());
+	ARFilter.ClassPaths.Add(UVerseEnum::StaticClass()->GetClassPathName());
+	ARFilter.ClassPaths.Add(UVerseStruct::StaticClass()->GetClassPathName());
+	ARFilter.ClassPaths.Add(UVerseDebugData::StaticClass()->GetClassPathName());
+	ARFilter.bIncludeOnlyOnDiskAssets = true;
+
+	// First gather all digests and then gather classes for all digest packages
+	AssetRegistry.GetAssetsByClass(UVerseDigest::StaticClass()->GetClassPathName(), DigestAssets);
+	for (const FAssetData& AssetData : DigestAssets)
+	{
+		EVersePackageType PackageType;
+		FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(AssetData.PackageName, &PackageType);
+		if (InExcludeVersePackages && InExcludeVersePackages->Contains(VersePackageName))
+		{
+			continue;
+		}
+
+		FName SearchPath;
+		if (PackageType == EVersePackageType::VNI)
+		{
+			SearchPath = AssetData.PackagePath;
+		}
+		else
+		{
+			SearchPath = *WriteToString<32>(TEXT("/"), VersePackageName);
+		}
+
+		FVersePackageAssets DelayedLoadAssets;
+		DelayedLoadAssets.DigestAsset = { AssetData.PackageName, AssetData.AssetName, AssetData.AssetClassPath };
+
+		// Update Verse generated type filter package path for this package 
+		ARFilter.PackagePaths.Reset();
+		ARFilter.PackagePaths.Add(SearchPath);
+
+		// Gather all Verse generated type assets in this package
+		TArray<FAssetData> GeneratedTypeAssets;
+		AssetRegistry.GetAssets(ARFilter, GeneratedTypeAssets);
+		DelayedLoadAssets.GeneratedTypeAssets.Reserve(GeneratedTypeAssets.Num());
+		for (const FAssetData& ClassAssetData : GeneratedTypeAssets)
+		{
+			DelayedLoadAssets.GeneratedTypeAssets.Add({ ClassAssetData.PackageName, ClassAssetData.AssetName, ClassAssetData.AssetClassPath });
+		}
+
+		VersePackageAssetsMap.Add(VersePackageName, DelayedLoadAssets);
+	}
+}
+
+
+void FSolarisRuntime::ResetDebugDatabase()
+{
+	// Destroy debug database
+	DebugDatabase.Reset();
+}
+
+bool FSolarisRuntime::HasDebugDatabase() const
+{
+	return DebugDatabase.IsValid();
+}
+
+#endif // WITH_VERSE_COMPILER
+
+void FSolarisRuntime::ReleaseDebugData(FName VersePackageName)
+{
+	if (DebugDatabase)
+	{
+		DebugDatabase->ReleasePackage(VersePackageName);
+	}
+}
+
+bool FSolarisRuntime::IsDebuggingAllowed() const
+{
+	return Debuggee.IsValid();
+}
+
+TSharedPtr<ISolarisDebuggee> FSolarisRuntime::GetDebuggee()
+{
+	if (Debuggee)
+	{
+		if (DebugDatabase)
+		{
+			Debuggee->SetDatabase(DebugDatabase);
+		}
+	}
+
+	return Debuggee;
+}
+
+TSharedPtr<FSolarisDebugDatabase> FSolarisRuntime::GetDebugDatabase()
+{
+	return DebugDatabase;
+}
+
+TSharedRef<FSolarisDebugDatabase> FSolarisRuntime::GetOrCreateDebugDatabase()
+{
+	if (!DebugDatabase)
+	{
+		DebugDatabase = MakeShared<FSolarisDebugDatabase>([this](FName VersePackageName)
+			{
+				UPackage* DebugDataPackage = FindOrCreateMetadataPackage(*VersePackageName.ToString(), DebugDataName);
+				UVerseDebugData* DebugData = NewObject<UVerseDebugData>(DebugDataPackage, UVerseDebugData::StaticClass(), DebugDataName, RF_Public);
+				DebugData->DebugData = MakeShared<FSolarisPackageDebugData>();
+				return DebugData;
+			});
+
+		// Update database in debuggee if it exists
+		GetDebuggee();
+	}
+
+	return DebugDatabase.ToSharedRef();
+}
+
+bool FSolarisRuntime::GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, FSolarisMapPathToClient&& MapPathToClient, const Verse::EDebugCallstackOptions Options)
+{
+#if WITH_VERSE_VM
+	Verse::FRunningContext RunningContext(Verse::FRunningContextPromise{});
+	if (const Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
+	{
+		return GetVVMDebugCallstack(RunningContext, *NativeFrame, Options, MoveTemp(AddDiagnosticEntry));
+	}
+	UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because a native frame couldn't be found.");
+#elif DO_BLUEPRINT_GUARD
+	if (DebugDatabase)
+	{
+		if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
+		{
+			if (BlueprintExceptionTracker->GetCurrentScriptStack().Num() > 0)
+			{
+				if (const FFrame* CurrentFrame = BlueprintExceptionTracker->GetCurrentScriptStack().Last())
+				{
+					return DebugDatabase->GetDebugCallstack(CurrentFrame, MoveTemp(MapPathToClient), Options, MoveTemp(AddDiagnosticEntry));
+				}
+			}
+		}
+	}
+	UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because no debug database was available.");
+#endif
+	return false;
+}
+
+#if WITH_EDITORONLY_DATA
+void FSolarisRuntime::StoreIdentities(const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult)
+{
+	if(!Verse::CVarFastReinstanceUnchangedClasses->GetBool())
+	{
+		return;
+	}
+
+	TArray<UClass*> Classes;
+	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
+	{
+		if(CompilationUnit->GetRole() == uLang::EPackageRole::External)
+		{
+			continue;
+		}
+
+		for (const uLang::CAstPackage* AstPackage : CompilationUnit->Packages())
+		{
+			FUtf8StringView PackageName = FULangConversionUtils::ULangStrToFUtf8StringView(AstPackage->_Name);
+			FString PackagePath = FString(Verse::Names::GetUPackagePath(PackageName));
+
+			UPackage* Package = FindPackage(nullptr, *PackagePath);
+			if (!Package)
+			{
+				continue;
+			}
+
+			ForEachObjectWithOuter(
+				Package,
+				[&Classes](UObject* Obj)
+				{
+					if(UClass* Class = Cast<UClass>(Obj))
+					{
+						Classes.Add(Class);
+					}
+				},
+				EGetObjectsFlags::IncludeNestedObjects,
+				RF_NewerVersionExists,
+				EInternalObjectFlags::Garbage);
+		}
+	}
+
+	// reinstance the classes - we create clones of the classes to own existing instances
+	Reinstancer = UE::Private::CreateClassReinstancer(Classes);
+	check(Reinstancer);
+}
+#endif
+
+#if WITH_VERSE_VM
+bool FSolarisRuntime::GetVVMDebugCallstack(
+	Verse::FRunningContext Context,
+	const Verse::FNativeFrame& TopNativeFrame,
+	Verse::EDebugCallstackOptions Options,
+	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry)
+{
+	int32 Depth = 0;
+	int32 MaxDepth = EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack)
+						? Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread()
+						: INT_MAX;
+
+	auto EmitFrame = [&Context, &AddDiagnosticEntry, &Depth, &MaxDepth](Verse::VUniqueString* Name, Verse::VUniqueString* FilePath, const Verse::FLocation* Location) {
+		if (Depth >= MaxDepth)
+		{
+			return;
+		}
+
+		FSolMethodDiagnosticLocus Entry;
+
+		if (Location)
+		{
+			int32 Line = static_cast<int32>(Location->Line);
+			Entry.Location.RowSpan = FIntPoint(Line, Line + 1);
+			Entry.Location.ColSpan = FIntPoint(1, 2); // Verse::FLocation only provides line, not column
+		}
+
+		if (FilePath && FilePath->Num() > 0)
+		{
+			Entry.Location.FilePath = FString(FilePath->AsStringView());
+		}
+
+		if (Name && Name->Num() > 0)
+		{
+			Entry.FunctionName = FString(Name->AsStringView());
+		}
+		else if (Entry.Location.FilePath.IsEmpty())
+		{
+			// If we don't have a name _or_ a location, there's nothing to report.
+			// (We could report 'unknown' here if this case ends up mattering.)
+			return;
+		}
+
+		switch (AddDiagnosticEntry(MoveTemp(Entry)))
+		{
+			case ESolarisAddDiagnosticResult::Terminate:
+				Depth = MaxDepth;
+				break;
+
+			case ESolarisAddDiagnosticResult::Continue:
+				++Depth;
+				break;
+
+			case ESolarisAddDiagnosticResult::Skipped:
+				// This frame should not be counted against the depth limit.
+				break;
+		}
+	};
+
+	auto OnVFrame = [Context, &EmitFrame](const Verse::FOp* CurrentOp, Verse::VFrame* Frame) {
+		EmitFrame(Frame->Procedure->Name.Get(), Frame->Procedure->FilePath.Get(), Frame->Procedure->GetLocation(*CurrentOp));
+	};
+
+	auto OnNativeFrame = [Context, &EmitFrame](const Verse::FNativeFrame* NativeFrame) {
+		if (const Verse::VNativeProcedure* Callee = NativeFrame->Callee)
+		{
+			EmitFrame(Callee->Name.Get(), /*FilePath*/nullptr, /*Location*/nullptr);
+		}
+	};
+
+	TopNativeFrame.WalkCallstackFrames(/*PC*/nullptr, /*Frame*/nullptr, /*Task*/nullptr, OnVFrame, OnNativeFrame);
+
+	return Depth > 0;
+}
+
+#endif // WITH_VERSE_VM
+

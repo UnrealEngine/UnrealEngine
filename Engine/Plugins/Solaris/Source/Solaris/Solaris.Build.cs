@@ -1,0 +1,124 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+using System.IO; // for Path
+
+public class Solaris : ModuleRules
+{
+	public Solaris(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AssetRegistry",
+				"Core",
+				"CorePreciseFP",
+				"CoreUObject",
+				"Projects",
+				"VerseInterface",
+				"uLangCore",
+				// NOTE: We explicitly exclude the Engine module, to facilitate the tLangVPL program dependency
+				//"Engine",
+				"VerseNative",
+				"VerseVMCodeGen",
+				"SolarisBridge",
+				"VersePredicts",
+				"VerseCompiler"
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Json",
+				"SolarisBridge",
+				"uLangDAP",
+				"uLangJSON",
+				"uLangUE"
+			}
+		);
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PublicDependencyModuleNames.Add("GameFeatures");
+			PrivateDependencyModuleNames.Add("Engine");
+		}
+
+		if (Target.bBuildWithEditorOnlyData)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"DerivedDataCache",
+					"uLangIdeSupport",
+					"uLangDigests",
+					"VerseCompiler"
+				}
+			);
+
+			PublicDefinitions.Add("WITH_VERSE_COMPILER=1");
+		}
+		else
+		{
+			if (Target.Type == TargetType.Server)
+			{
+				// Allow servers to compile Verse
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"uLangIdeSupport",
+						"uLangDigests",
+						"VerseCompiler"
+					}
+				);
+
+				PublicDefinitions.Add("WITH_VERSE_COMPILER=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("WITH_VERSE_COMPILER=0");
+			}
+			PrivateDependencyModuleNames.Add("AssetRegistry");
+		}
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"TargetPlatform",
+				}
+			);
+		}
+
+		SetupVerse();
+
+		// uLang is built and placed in Engine/Binaries/<Platform>/NotForLicensees. We need to check this location for runtime depends
+		string EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+		{
+			PrivateRuntimeLibraryPaths.Add(Path.Combine(EngineDir, "Restricted/NotForLicensees/Binaries", Target.Platform.ToString()));
+		}
+
+		if (Target.Type == TargetType.Program)
+		{
+			PublicDefinitions.Add("WITH_SOL_REFLECTION=0");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_SOL_REFLECTION=1");
+		}
+
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PublicDefinitions.Add("WITH_SOL_DISASSEMBLY=1");
+			PrivateDependencyModuleNames.Add("ScriptDisassembler");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_SOL_DISASSEMBLY=0");
+		}
+
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+	}
+}

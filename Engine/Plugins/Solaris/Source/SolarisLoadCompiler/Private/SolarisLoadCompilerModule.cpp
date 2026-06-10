@@ -1,0 +1,1382 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SolarisLoadCompilerModule.h"
+
+#if WITH_VERSE_COMPILER
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+
+#include "Containers/Utf8String.h"
+
+#include "Logging/LogMacros.h"
+
+#include "Misc/App.h"
+#include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
+
+#include "rapidjson/writer.h"
+
+#include "UObject/ICookInfo.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
+
+#include "uLang/CompilerPasses/CompilerTypes.h"
+#include "uLang/VerseLocalizationGen.h"
+#if WITH_EDITOR
+	#include "Interfaces/ITargetPlatform.h"
+	#include "Interfaces/ITargetPlatformManagerModule.h"
+#endif
+
+#include "ISolarisModule.h" // for MakeDevEnvironment(), GetPackageSource()
+#include "ISolarisRuntime.h"
+#include "ISolarisIde.h"
+#include "IVerseNativeModule.h"
+#include "SolarisCVars.h"
+#include "SolBuildResults.h"
+#include "SolBuildDiagnostic.h"
+#include "VerseExportMetadataLogging.h"
+#include "uLangVplModule.h"
+#include "VerseInteropTypes.h"
+#include "VersePackagePaths.h"
+#include "uLang/Toolchain/ProgramBuildManager.h"
+#include "uLang/Diagnostics/Glitch.h"
+#include "ULangUEUtils.h"
+#include "uLang/SourceProject/VerseVersion.h"
+#include "uLang/SourceProject/SourceProjectUtils.h"
+#include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VVMBuildDiagnostic.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogSolLoadCompiler, Log, All);
+
+/* FSolarisLoadCompilerModule
+ *****************************************************************************/
+
+namespace Private
+{
+	struct FSolBuildResultsFactory;
+}
+
+/**
+ * Individual module, as compile-on-load has to be explicitly timed (prior to 
+ * level/asset load/serialization), and of the module dependencies that this requires.
+ * This is a tickable object, because it implements a mini-state machine that handles orchestrating Verse builds
+ * cooperatively with the Asset Registry and GameFeaturePlugin systems.
+ */
+class FSolarisLoadCompilerModule final : public ISolarisLoadCompilerModule
+{
+	friend struct Private::FSolBuildResultsFactory;
+
+public:
+	FSolarisLoadCompilerModule();
+
+private:
+	//~ Begin IModuleInterface interface
+	AUTORTFM_DISABLE virtual void StartupModule() override;
+	AUTORTFM_DISABLE virtual void ShutdownModule() override;
+	//~ End IModuleInterface interface
+
+	//~ Begin ISolarisLoadCompilerModule interface
+	virtual void SetCurrentProject(const FString& ProjectName) override;
+	virtual FOnBuildStarted& OnBuildStarted() override { return BuildStarted_Delegate; }
+	virtual FOnBuildDiagnostic& OnBuildDiagnostic() override { return BuildDiagnostic_Delegate; }
+	virtual FOnBuildStatistic& OnBuildStatistic() override { return BuildStatistic_Delegate; }
+	virtual FOnBuildDiagnostic& OnBuildAssetsDigestDiagnostic() override { return BuildAssetsDigestDiagnostic_Delegate; }
+	virtual FOnBuildComplete& OnBuildComplete() override { return BuildComplete_Delegate; }
+	virtual FOnBuildStarted& OnBuildAssetDigestStarted() override { return BuildAssetDigestStarted_Delegate; }
+	virtual FOnBuildAssetDigestComplete& OnBuildAssetDigestComplete() override { return BuildAssetDigestComplete_Delegate; }
+	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override { return SourceProject; }
+	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) override;
+	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override;
+	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildAssetDigest() override;
+	virtual void ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) override;
+	virtual TSharedRef<FSolBuildResults> GetLastResults() const override;
+	virtual TSharedPtr<ISolarisRuntime> GetWorkingRuntime() const override;
+	virtual TSharedPtr<ISolarisIde> GetEditorIde() const override{ return EditorIde; }
+	virtual bool HasLinkOnLoadCompleted() const override { return bLinkOnLoadComplete; }
+	virtual bool HasAllModuleLoadingPhaseCompleted() const override { return ISolarisModule::Get().HaveAllModuleLoadingPhasesCompleted(); }
+	virtual TArray<FName> GetUsedPluginDependencies(const FName PluginName) const override;
+	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const override;
+	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override;
+	virtual void DenyBuilds() override;
+	virtual void AllowBuilds() override;
+	virtual bool IsBuildingAllowed() const override;
+	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& ProjectName) override;
+	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& ProjectName) override;
+	virtual void NotifyUseOfExperimentalFeature() override;
+	virtual void SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes) override;
+	virtual bool IsDiagnosticSuppressed(uint16 ReferenceCode) const override;
+	//~ End ISolarisLoadCompilerModule interface
+
+	AUTORTFM_DISABLE bool JitVniPackages(TArrayView<const FVniPackageDesc*> PackageDescs, IVerseNativeModule::EVniJitTask Task);
+	AUTORTFM_DISABLE void BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages = nullptr);
+	void DumpMissingEntitlements(const FSolBuildResults&);
+	void DumpMissingEntitlementsToFile(const FSolBuildResults&, const FString& FilePath);
+	void DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults);
+	void DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults);
+	AUTORTFM_DISABLE int32 BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages = nullptr);
+	AUTORTFM_DISABLE void BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults);
+	bool TryLink(const TSharedRef<FSolBuildResults>& BuildResults, bool bRequireCompleteLink);
+	void OnNewPluginMounted(IPlugin& InPlugin);
+	AUTORTFM_DISABLE void OnVersePluginDismounted(const IPlugin& InPlugin);
+
+	AUTORTFM_DISABLE TSharedPtr<FSolBuildResults> RunRecompileIncremental();
+	AUTORTFM_DISABLE void RunRecompileAll(const TArray<FString>& Args);
+	const TCHAR* GetCurrentProjectName() const;
+
+	FString CurrentProjectName;
+
+	TSharedPtr<ISolarisIde> EditorIde;
+	TSharedPtr<ISolIdeSourceProject> SourceProject;
+	TSharedPtr<ISolIdeSourceProject> SnapshotSourceProject;
+	
+#if WITH_EDITOR
+	FAutoConsoleCommand CompileCommand;
+	FDelegateHandle CookFinishedHandle;
+#endif
+
+	int32 LatestBuildId = VERSE_INVALID_BUILD_ID;
+	
+	/// This is used to reference count how many times Verse builds are being denied.
+	int32 NumOfBuildBarriers = 0;
+
+	/// A pointer to the internal state for the compiler diagnostics that is active for the current Verse build request.
+	TSharedPtr<FSolBuildResults> ActiveResults;
+
+	/// The previously-compiled diagnostics for a prior Verse build request.
+	TSharedRef<FSolBuildResults> LastResults;
+	
+	TArray<uint16> BuildDiagnosticsToSuppress;
+	FOnBuildStarted BuildStarted_Delegate;
+	FOnBuildDiagnostic BuildDiagnostic_Delegate;
+	FOnBuildStatistic BuildStatistic_Delegate;
+	FOnBuildDiagnostic BuildAssetsDigestDiagnostic_Delegate;
+	FOnBuildComplete BuildComplete_Delegate;
+	FOnBuildStarted BuildAssetDigestStarted_Delegate;
+	FOnBuildAssetDigestComplete BuildAssetDigestComplete_Delegate;
+	
+	bool bLinkOnLoadComplete = false;
+	/// This is set from outside of a Verse compile - it's indicating if there is anything in the level that makes use of an experimental definition.
+	bool bUsesNonVerseExperimentalDefinition = false;
+	// `true` if and only if DLCNAME command-line flag is specified AND a
+	// plugin matching that name has been mounted.
+	FString DLCPluginMounted;
+
+	TSharedPtr<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>> LocalizationInfo;
+	TSharedPtr<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>> StringInfo;
+};
+
+namespace Private
+{
+struct FSolBuildResultsFactory
+{
+	FSolBuildResultsFactory(FSolarisLoadCompilerModule& InCompiler, ESolBuildRequestType InBuildRequestType, ESolBuildRequestSync InBuildRequestSync)
+		: Compiler(InCompiler)
+		, BuildResults(MakeShared<FSolBuildResults>(Compiler, ++Compiler.LatestBuildId, InBuildRequestType, InBuildRequestSync))
+	{
+		ensureMsgf(!InCompiler.ActiveResults, TEXT("Encountered pre-existing active build result! This indicates that multiple compilations are happening concurrently without the prior build result being cleared first!"));
+		Compiler.LastResults = BuildResults;
+		Compiler.ActiveResults = BuildResults;
+
+		// Inform our listeners that we are about to start a build
+		if (InBuildRequestType == ESolBuildRequestType::Build)
+		{
+			Compiler.BuildStarted_Delegate.Broadcast(BuildResults);
+		}
+	}
+
+	~FSolBuildResultsFactory()
+	{
+		// Inform our listeners that the build has finished
+		if (Compiler.ActiveResults)
+		{
+			if (Compiler.ActiveResults->BuildRequestType == ESolBuildRequestType::Build)
+			{
+				Compiler.BuildComplete_Delegate.Broadcast(Get());
+			}
+			Compiler.ActiveResults.Reset();
+		}
+	}
+
+	TSharedRef<FSolBuildResults> Get() const
+	{
+		return BuildResults;
+	}
+
+private:
+	FSolarisLoadCompilerModule& Compiler;
+	TSharedRef<FSolBuildResults> BuildResults;
+};
+
+TFuture<TSharedRef<FSolBuildResults>> MakeFuture(TSharedRef<FSolBuildResults> BuildResults)
+{
+	return MakeFulfilledPromise<TSharedRef<FSolBuildResults>>(BuildResults).GetFuture();
+}
+}
+
+FSolarisLoadCompilerModule::FSolarisLoadCompilerModule()
+	: CurrentProjectName()
+#if WITH_EDITOR
+	, CompileCommand(TEXT("sol.CompileAll"),
+		TEXT("Compiles all known script files -- found across the project's content directories."),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSolarisLoadCompilerModule::RunRecompileAll))
+#endif
+	, LastResults(MakeShared<FSolBuildResults>())
+	, DLCPluginMounted("")
+{
+}
+
+void FSolarisLoadCompilerModule::StartupModule()
+{
+	ISolarisModule& SolarisModule = ISolarisModule::Get();
+#if WITH_EDITORONLY_DATA
+	IPluginManager& PluginManager = IPluginManager::Get();
+	PluginManager.OnNewPluginContentMounted().AddRaw(this, &FSolarisLoadCompilerModule::OnNewPluginMounted);
+	SolarisModule.OnVersePluginDismounted().AddRaw(this, &FSolarisLoadCompilerModule::OnVersePluginDismounted);
+#endif // WITH_EDITORONLY_DATA
+#if WITH_VERSE_COMPILER
+	SolarisModule.RegisterOnRequestVniJitDelegate(ISolarisModule::FOnRequestVniJit::CreateRaw(this, &FSolarisLoadCompilerModule::JitVniPackages));
+	SolarisModule.OnRequestVerseBuild().BindRaw(this, &FSolarisLoadCompilerModule::RunRecompileIncremental);
+#endif // WITH_VERSE_COMPILER
+
+	ESolIdeFlags IdeFlags = ESolIdeFlags::WithPackageUsage;
+	if (Verse::CVarUseAssetUsage.GetValueOnAnyThread())
+	{
+		IdeFlags |= ESolIdeFlags::WithAssetUsage;
+	}
+	// Publish-context only - skip the tree-walk during local UEFN edits.
+	if (IsRunningCookCommandlet() && Verse::CVarUseDefinitionUsageTelemetry.GetValueOnAnyThread())
+	{
+		IdeFlags |= ESolIdeFlags::WithDefinitionUsageTelemetry;
+	}
+	if (Verse::CVarUseExportMetadata.GetValueOnAnyThread())
+	{
+		IdeFlags |= ESolIdeFlags::WithVerseExportMetadata;
+		UE_LOG(LogVerseExportMetadata, Display,
+			TEXT("[VerseExportMetadataInjection] Enabled at startup via Verse.UseExportMetadata. ")
+			TEXT("Set the CVar to false and restart to disable."));
+	}
+	EditorIde = ISolarisModule::Get().MakeDevEnvironment({ IdeFlags });
+
+	IULangVplModule::Get().SetDevEnv(EditorIde.ToSharedRef());
+
+}
+
+void FSolarisLoadCompilerModule::ShutdownModule()
+{
+	if (ISolarisModule::IsAvailable())
+	{
+		ISolarisModule& SolarisModule = ISolarisModule::Get();
+#if WITH_EDITORONLY_DATA
+		SolarisModule.OnVersePluginMounted().RemoveAll(this);
+		SolarisModule.OnVersePluginDismounted().RemoveAll(this);
+#endif // WITH_EDITORONLY_DATA
+#if WITH_VERSE_COMPILER
+		SolarisModule.UnregisterOnRequestVniJitDelegate();
+		SolarisModule.OnRequestVerseBuild().Unbind();
+#endif	  // WITH_VERSE_COMPILER
+	}
+#if WITH_EDITOR
+	if (CookFinishedHandle.IsValid())
+	{
+		UE::Cook::FDelegates::CookFinished.Remove(CookFinishedHandle);
+		CookFinishedHandle.Reset();
+	}
+#endif
+	EditorIde.Reset();
+}
+
+void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
+{
+	CurrentProjectName = ProjectName;
+
+	const FString ProjectFilePath =
+		FPaths::Combine(FVersePackagePaths::GetDefaultVerseSnapshotSavedDir(GetCurrentProjectName()), GetCurrentProjectName())
+		+ FULangConversionUtils::ULangStrToFString(uLang::ProjectExt);
+
+	TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSnapshot = ISolarisModule::Get().GetProjectSource(
+		ProjectFilePath,
+		MakeNoLoggingIdeDiagnostics());
+	if (MaybeSnapshot)
+	{
+		SnapshotSourceProject = MaybeSnapshot.GetValue();
+		if (SourceProject)
+		{
+			ISolarisModule& SolarisModule = ISolarisModule::Get();
+			SolarisModule.CombineUserSnapshotWithBuiltInPackages(SourceProject.ToSharedRef(), SnapshotSourceProject.ToSharedRef());
+		}
+	}
+	else
+	{
+		SnapshotSourceProject.Reset();
+	}
+}
+
+TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params)
+{
+	// Return stateless future if there is nothing to do
+	if (NumOfBuildBarriers > 0)
+	{
+		return TFuture<TSharedRef<FSolBuildResults>>();
+	}
+
+	if (ISolarisModule::Get().IsVerseBuildCurrentlyDeferred())
+	{
+		UE_LOGF(LogSolLoadCompiler, Display,
+			"A request was made to execute a Verse build immediately, but there are already one or more Verse-enabled plugins being queued to be handled before a subsequent build operation "
+				 "will be executed. The Versebuild will still execute immediately, but this indicates potential for a race condition to occur!");
+	}
+
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Async);
+	BuildAllPackages(Factory.Get(), Params, AdditionalPackages);
+	return Private::MakeFuture(Factory.Get());
+}
+
+TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuild(FBuildParams Params)
+{
+	return RequestRebuildWithAdditionalPackages(nullptr, Params);
+}
+
+TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuildAssetDigest()
+{
+	// Return stateless future if there is nothing to do
+	if (NumOfBuildBarriers > 0)
+	{
+		return TFuture<TSharedRef<FSolBuildResults>>();
+	}
+
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::BuildAssetDigest, ESolBuildRequestSync::Async);
+	BuildAssetDigestInternal(Factory.Get());
+	return Private::MakeFuture(Factory.Get());
+}
+
+void FSolarisLoadCompilerModule::ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild)
+{
+	if (NumOfBuildBarriers > 0)
+	{
+		// TODO: (yiliang.siew) Should combine the build barriers with the scheduling setup as well.
+		// Right now we are dropping the callback to execute if this case gets hit, which matches the existing behaviour
+		// (where the build would be aborted anyway.)
+		return;
+	}
+
+	// First, check that all the queued operations for builds have already completed or if not, finish them.
+	ISolarisModule::Get().SetShouldScheduleBuild(true);
+	ISolarisModule::Get().TryHandlingDeferredPlugins(nullptr, MoveTemp(CallbackToExecuteAfterBuild));
+}
+
+TSharedRef<FSolBuildResults> FSolarisLoadCompilerModule::GetLastResults() const
+{
+	return LastResults;
+}
+
+TSharedPtr<ISolarisRuntime> FSolarisLoadCompilerModule::GetWorkingRuntime() const
+{
+	return ISolarisModule::Get().GetRuntime();
+}
+
+TArray<FName> FSolarisLoadCompilerModule::GetUsedPluginDependencies(const FName PluginName) const
+{
+	TArray<FName> PluginDependencies;
+	GetWorkingRuntime()->GetPackagePluginDependencies(PluginName, PluginDependencies);
+	return PluginDependencies;
+}
+
+TArray<FName> FSolarisLoadCompilerModule::GetUsedAssetDependencies(const FName PluginName) const
+{
+	TArray<FName> AssetsDependencies;
+	GetWorkingRuntime()->GetPackageAssetDependencies(PluginName, AssetsDependencies);
+	return AssetsDependencies;
+}
+
+TSet<FPrimaryAssetId> FSolarisLoadCompilerModule::GetPreloadAssetDependencies(const FName PluginName) const
+{
+	TSet<FPrimaryAssetId> PreloadDependencies;
+	GetWorkingRuntime()->GetPackagePreloadDependencies(PluginName, PreloadDependencies);
+	return PreloadDependencies;
+}
+
+void FSolarisLoadCompilerModule::DenyBuilds()
+{
+	++NumOfBuildBarriers;
+	return;
+}
+
+void FSolarisLoadCompilerModule::AllowBuilds()
+{
+	if (!ensure(--NumOfBuildBarriers >= 0))
+	{
+		NumOfBuildBarriers = 0;
+	}
+}
+
+bool FSolarisLoadCompilerModule::IsBuildingAllowed() const
+{
+	return NumOfBuildBarriers <= 0;
+}
+
+const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisLoadCompilerModule::GetLocalizationInfo(const uLang::CUTF8String& Name)
+{
+	if (!LocalizationInfo)
+	{
+		return nullptr;
+	}
+	return LocalizationInfo->Find(Name);
+}
+
+const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisLoadCompilerModule::GetStringInfo(const uLang::CUTF8String& Name)
+{
+	if (!StringInfo)
+	{
+		return nullptr;
+	}
+	return StringInfo->Find(Name);
+}
+
+bool FSolarisLoadCompilerModule::JitVniPackages(TArrayView<const FVniPackageDesc*> PackageDescs, IVerseNativeModule::EVniJitTask Task)
+{
+	ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+	TOptional<TGuardConsoleVariable<int32>> MaybeGuardUploadedAtFNVersion;
+	if (Verse::CVarForceCompileFramework.GetValueOnAnyThread())
+	{
+		for (const FVniPackageDesc* PackageDesc : PackageDescs)
+		{
+			check((PackageDesc->VerseScope != uLang::Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>));
+		}
+		MaybeGuardUploadedAtFNVersion.Emplace(TEXT("Verse.UploadedAtFNVersion"), VerseFN::UploadedAtFNVersion::Latest);
+	}
+
+	bool bSuccess = true;
+	if (Task == IVerseNativeModule::EVniJitTask::Build)
+	{
+		Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::JitVniPackage, ESolBuildRequestSync::Sync);
+
+		// Make a source project from the package and its dependencies
+		// Force load dependency modules
+		TSharedRef<ISolarisIdeDiagnostics> IdeDiagnostics = Factory.Get()->MakeBuildDiagnostics();
+		TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject = SolarisModule.CreateVniProjectSource(
+			GetCurrentProjectName(),
+			PackageDescs,
+			IdeDiagnostics);
+		if (!MaybeSourceProject)
+		{
+			return false;
+		}
+
+		// Mark existing packages as external so they will not be rebuilt
+		FSolIdeBuildSettings BuildSettings { .LinkSettings = uLang::SBuildParams::ELinkParam::Default, .bGenerateDigests = true, .bGenerateCode = true };
+		uLang::SBuildParams BuildParams {._bGenerateDigests = BuildSettings.bGenerateDigests, ._bGenerateCode = BuildSettings.bGenerateCode};
+		if (SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams))
+		{
+			// Compile
+			TSharedPtr<ISolarisIde> VniIde = SolarisModule.MakeDevEnvironment({});
+			VniIde->SetSourceProject(*MaybeSourceProject);
+			bSuccess = VniIde->BuildAll(BuildSettings, IdeDiagnostics);
+		}
+	}
+	else // Task == IVerseNativeModule::EVniJitTask::ReLink
+	{
+		Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::JitVniPackage, ESolBuildRequestSync::Sync);
+		bSuccess = TryLink(Factory.Get(), true);
+		ensureAlwaysMsgf(bSuccess, TEXT("Linking of VNI JIT compile failed but must succeed so they are immediately usable."));
+	}
+
+	return bSuccess;
+}
+
+static TOptional<uint8> GetExitOnVerseFailureReturnCode()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("ExitFailureOnVerseCompileFailure")))
+	{
+		return EXIT_FAILURE;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("ExitSuccessOnVerseCompileFailure")))
+	{
+		if (Verse::bExitFailureOnVerseCompileFailure)
+		{
+			return EXIT_FAILURE;
+		}
+		return EXIT_SUCCESS;
+	}
+	return {};
+}
+
+void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages /*= nullptr*/)
+{
+	const uint32 NumPackagesCompiled = BuildAllPackagesInternal(BuildResults, Params, AdditionalPackages);
+
+	if (Params.LinkMode != ELinkMode::Finish)
+	{
+		DumpMissingEntitlements(*BuildResults);
+		DumpCompileDiagnostics(BuildResults);
+		FString AssetDigestFileName;
+		FString PluginName;
+		if (FParse::Value(FCommandLine::Get(), TEXT("VerseAssetDigestFile="), AssetDigestFileName) &&
+			(FParse::Value(FCommandLine::Get(), TEXT("DLCNAME="), PluginName) || FParse::Value(FCommandLine::Get(), TEXT("FastCookPlugin="), PluginName)))
+		{
+			ISolarisModule& Module = ISolarisModule::Get();
+			FVerseProjectContainer Project;
+			Module.GetVersePackages(Project, [&PluginName](FVersePackageContainer& Package)
+			{
+				return
+					Package.Name == PluginName &&
+					Package.Settings.VerseScope == EVersePackageScope::PublicUser &&
+					Package.PackageType == EVersePackageType::Content;
+			});
+			const TArray<FVersePackageContainer>& Packages = Project.Packages;
+			if (!Packages.IsEmpty())
+			{
+				ULANG_ASSERT(Packages.Num() == 1);
+				const FVersePackageContainer& UserPackage = Packages[0];
+				FString AssetsPackageName(Verse::FPackageName::GetVersePackageNameForAssets(*UserPackage.Name));
+				TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
+				ULANG_ASSERT(Runtime);
+				if (TOptional<FVersionedDigestCode> DigestCode = Runtime->GetPublicAndEpicInternalDigestCodeForPackage(*AssetsPackageName))
+				{
+					if (!FFileHelper::SaveArrayToFile(DigestCode->Code, *AssetDigestFileName))
+					{
+						BuildResults->bSuccess = false;
+					}
+				}
+			}
+		}
+	}
+	
+	// Do not exit until after at least building DLC.  If DLC is not specified, don't exit here.
+	if (!DLCPluginMounted.IsEmpty())
+	{
+		// NOTE: (yiliang.siew) In the Content Worker, this should _always_ be indicative of a problem , because we're
+		// explicitly attempting to cook a given plugin (by virtue of passing the `DLCNAME` argument). Even if we later
+		// add functionality to know if a user GFP needs to be recompiled for incremental purposes by checking if the
+		// Verse sources have changed, we _always_ want to recook in the Content Worker regardless since the way we
+		// generate bytecode in general might have been updated, etc. that necessitates a re-cook anyway.
+		if (NumPackagesCompiled == 0)
+		{
+			// TODO: (yiliang.siew) Make this an error and block the content worker only if we know that the packages do contain Verse.
+			// Otherwise asset-only plugins (like for FAB assets) will incorrectly trigger this check.
+			UE_LOGF(LogSolLoadCompiler, Verbose, "Since no Verse packages were compiled, the user GameFeaturePlugin: %ls will not have any Verse cooked for it!", *DLCPluginMounted);
+		}
+
+		DumpErrors(BuildResults);
+
+		// Command line argument that forces the engine to exit if verse compilation fails. This is useful for processing commandlets like the cooker where it doesn't make sense
+		// to continue if the scripts have failed to compile
+		if (!BuildResults->bSuccess)
+		{
+			if (auto ReturnCode = GetExitOnVerseFailureReturnCode())
+			{
+				if (ReturnCode == EXIT_SUCCESS)
+				{
+					UE_LOGF(LogSolLoadCompiler, Display, "Forcing exit after Verse compilation failure due to command line parameter");
+				}
+				else
+				{
+					UE_LOGF(LogSolLoadCompiler, Error, "Forcing exit after Verse compilation failure due to command line parameter");
+				}
+				FPlatformMisc::RequestExitWithStatus(/*Force=*/ true, /*ReturnCode=*/ *ReturnCode);
+			}
+		}
+
+		// Command line argument that forces the engine to exit immediately after verse compilation completes. This is useful for cases where we are only interested in compiling
+		// verse and not continuing with subsequent processing. An example of this would be some kind of verse compilation test commandlet that just wants to create the
+		// generated class objects and then exit immediately.
+		if (FParse::Param(FCommandLine::Get(), TEXT("ExitAfterVerseCompile")))
+		{
+			if (!BuildResults->bSuccess)
+			{
+				UE_LOGF(LogSolLoadCompiler, Error, "Forcing exit after Verse compilation failure due to command line parameter -ExitAfterVerseCompile");
+				FPlatformMisc::RequestExitWithStatus(/*Force=*/ true, /*ReturnCode=*/ EXIT_FAILURE);
+			}
+			else
+			{
+				UE_LOGF(LogSolLoadCompiler, Display, "Forcing exit after successful Verse compilation due to command line parameter -ExitAfterVerseCompile");
+				FPlatformMisc::RequestExitWithStatus(/*Force=*/ true, /*ReturnCode=*/ EXIT_SUCCESS);
+			}
+		}
+	}
+}
+
+namespace {
+struct FArchiveUtf8Stream
+{
+	using Ch = FUtf8String::ElementType;
+
+	void Put(Ch Arg)
+	{
+		char Char = static_cast<char>(Arg);
+		Archive << Char;
+	}
+
+	void Flush()
+	{
+		Archive.Flush();
+	}
+
+	FArchive& Archive;
+};
+
+using FArchiveUtf8Writer = rapidjson::Writer<
+	FArchiveUtf8Stream,
+	rapidjson::UTF8<FArchiveUtf8Stream::Ch>,
+	rapidjson::UTF8<FArchiveUtf8Stream::Ch>,
+	rapidjson::CrtAllocator,
+	rapidjson::kWriteNanAndInfFlag>;
+}
+
+void FSolarisLoadCompilerModule::DumpMissingEntitlements(const FSolBuildResults& BuildResults)
+{
+	FString MissingEntitlementsPath;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("VerseMissingEntitlementsFile="), MissingEntitlementsPath))
+	{
+		return;
+	}
+	DumpMissingEntitlementsToFile(BuildResults, MissingEntitlementsPath);
+}
+
+void FSolarisLoadCompilerModule::DumpMissingEntitlementsToFile(const FSolBuildResults& BuildResults, const FString& MissingEntitlementsPath)
+{
+	TUniquePtr<FArchive> MissingEntitlementsArchive{IFileManager::Get().CreateFileWriter(*MissingEntitlementsPath, 0)};
+	if (!MissingEntitlementsArchive)
+	{
+		UE_LOGF(LogSolLoadCompiler, Error, "Failed to open '%ls' for writing.", *MissingEntitlementsPath);
+		return;
+	}
+	FArchiveUtf8Stream Stream{*MissingEntitlementsArchive};
+	FArchiveUtf8Writer Writer{Stream};
+	Writer.StartObject();
+	Writer.Key(UTF8TEXT("version"));
+	Writer.Int64(0);
+	Writer.Key(UTF8TEXT("missingEntitlements"));
+	Writer.StartArray();
+	for (const FUtf8String& MissingEntitlement : BuildResults.BuildStatistics.MissingEntitlements)
+	{
+		Writer.String(*MissingEntitlement, MissingEntitlement.Len());
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+	MissingEntitlementsArchive->Close();
+	if (MissingEntitlementsArchive->IsError())
+	{
+		UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': MissingEntitlementsArchive->IsError() == true.", *MissingEntitlementsPath);
+	}
+	if (MissingEntitlementsArchive->IsCriticalError())
+	{
+		UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': MissingEntitlementsArchive->IsCriticalError() == true.", *MissingEntitlementsPath);
+	}
+}
+
+void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults)
+{
+#if WITH_EDITOR
+	FString CompileDiagnosticsFileName;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("VerseCompileDiagnosticsFile="), CompileDiagnosticsFileName))
+	{
+		return;
+	}
+	// NOTE: (yiliang.siew) This ensures that we only add this on-finished-cooking lambda when we have actually compiled the project
+	// in question, so as to avoid writing out unrelated `CompileDiagnostics.json` files when we compile things like the `FortniteGame` project on startup,
+	// which does not include the sources that are actually being cooked.
+	// We also check for `bUsesNonVerseExperimentalDefinition`, which is set outside of the Verse compiler itself, so that we still write out
+	// this `CompileDiagnostics.json` file even if there are no Verse packages that were actually compiled, but instances of
+	// experimental classes are still present in the level that flip said bit.
+	if (DLCPluginMounted.IsEmpty())
+	{
+		return;
+	}
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+	// Defer writing out the compile diagnostics metadata file until cooking is complete.
+	// This give things other than Verse compilation a chance to call FSolarisLoadCompiler::NotifyUseOfExperimentalFeature.
+	if (CookFinishedHandle.IsValid())
+	{
+		// Replace any previously queued callback, so that we only write the file once with the latest data
+		UE::Cook::FDelegates::CookFinished.Remove(CookFinishedHandle);
+	}
+	CookFinishedHandle = UE::Cook::FDelegates::CookFinished.AddLambda(
+		[this,
+		 CompileDiagnosticsFileName = MoveTemp(CompileDiagnosticsFileName),
+		 NumPersistentWeakMaps = BuildResults->BuildStatistics.NumPersistentWeakMaps,
+		 NumEntitlementSubclasses = BuildResults->BuildStatistics.NumEntitlementSubclasses,
+		 UsedExperimentalDefinitions = BuildResults->BuildStatistics.UsedExperimentalDefinitions,
+		 UsedDeprecatedDefinitions = BuildResults->BuildStatistics.UsedDeprecatedDefinitions,
+		 UsedDiscontinuedDefinitions = BuildResults->BuildStatistics.UsedDiscontinuedDefinitions,
+		 NumPackagesCompiled = BuildResults->NumPackagesCompiled]
+		(UE::Cook::ICookInfo& CookInfo)
+		{
+			// Unregister ourselves so we only run once
+			ON_SCOPE_EXIT
+			{
+				UE::Cook::FDelegates::CookFinished.Remove(CookFinishedHandle);
+				CookFinishedHandle.Reset();
+			};
+
+			if (CookInfo.GetCookType() != UE::Cook::ECookType::ByTheBook)
+			{
+				return;
+			}
+			
+			TUniquePtr<FArchive> CompileDiagnosticsFile{IFileManager::Get().CreateFileWriter(*CompileDiagnosticsFileName, 0)};
+			if (!CompileDiagnosticsFile)
+			{
+				UE_LOGF(LogSolLoadCompiler, Error, "Failed to open '%ls' for writing.", *CompileDiagnosticsFileName);
+				return;
+			}
+
+			FArchiveUtf8Stream Stream{*CompileDiagnosticsFile};
+			FArchiveUtf8Writer Writer{Stream};
+			Writer.StartObject();
+			Writer.Key(UTF8TEXT("version"));
+			Writer.Int64(0);
+			Writer.Key(UTF8TEXT("numPersistentWeakMaps"));
+			Writer.Int64(NumPackagesCompiled > 0 ? NumPersistentWeakMaps : 0);
+			Writer.Key(UTF8TEXT("numProductSubclasses"));
+			Writer.Int64(NumPackagesCompiled > 0 ? NumEntitlementSubclasses : 0);
+			Writer.Key(UTF8TEXT("bUsesExperimentalDefinition"));
+			Writer.Bool(bUsesNonVerseExperimentalDefinition || !UsedExperimentalDefinitions.IsEmpty());
+			Writer.Key(UTF8TEXT("bUsesNonVerseExperimentalDefinition"));
+			Writer.Bool(bUsesNonVerseExperimentalDefinition);
+			Writer.Key(UTF8TEXT("usedVerseExperimentalDefinitions"));
+			Writer.StartArray();
+			for (const FUtf8String& UsedExperimentalDefinition : UsedExperimentalDefinitions)
+			{
+				Writer.String(*UsedExperimentalDefinition, UsedExperimentalDefinition.Len());
+			}
+			Writer.EndArray();
+			Writer.Key(UTF8TEXT("usedVerseDeprecatedDefinitions"));
+			Writer.StartArray();
+			for (const FUtf8String& UsedDeprecatedDefinition : UsedDeprecatedDefinitions)
+			{
+				Writer.String(*UsedDeprecatedDefinition, UsedDeprecatedDefinition.Len());
+			}
+			Writer.EndArray();
+			Writer.Key(UTF8TEXT("usedVerseDiscontinuedDefinitions"));
+			Writer.StartArray();
+			for (const FUtf8String& UsedDiscontinuedDefinition : UsedDiscontinuedDefinitions)
+			{
+				Writer.String(*UsedDiscontinuedDefinition, UsedDiscontinuedDefinition.Len());
+			}
+			Writer.EndArray();
+			Writer.EndObject();
+
+			// Always explicitly close to catch errors from flush/close
+			CompileDiagnosticsFile->Close();
+			if (CompileDiagnosticsFile->IsError())
+			{
+				UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': CompileDiagnosticsFile->IsError() == true.", *CompileDiagnosticsFileName);
+			}
+			if (CompileDiagnosticsFile->IsCriticalError())
+			{
+				UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': CompileDiagnosticsFile->IsCriticalError() == true.", *CompileDiagnosticsFileName);
+			}
+		});
+#endif // WITH_EDITOR
+}
+
+static void WriteIntPoint(auto& Writer, const FIntPoint& Arg)
+{
+	Writer.StartObject();
+	Writer.Key(UTF8TEXT("x"));
+	Writer.Int64(Arg.X);
+	Writer.Key(UTF8TEXT("y"));
+	Writer.Int64(Arg.Y);
+	Writer.EndObject();
+}
+
+static void WriteDiagnosticInfo(auto& Writer, const Verse::FDiagnosticInfo& Info)
+{
+	Writer.StartObject();
+	Writer.Key(UTF8TEXT("message"));
+	Writer.String(reinterpret_cast<const FUtf8String::ElementType*>(TCHAR_TO_UTF8(*Info.Message)));
+	Writer.EndObject();
+}
+
+static void WriteDiagnosticLocus(auto& Writer, const Verse::FDiagnosticLocus Locus)
+{
+	Writer.StartObject();
+	Writer.Key(UTF8TEXT("filePath"));
+	Writer.String(reinterpret_cast<const FUtf8String::ElementType*>(TCHAR_TO_UTF8(*Locus.FilePath)));
+	Writer.Key(UTF8TEXT("rowSpan"));
+	WriteIntPoint(Writer, Locus.RowSpan);
+	Writer.Key(UTF8TEXT("colSpan"));
+	WriteIntPoint(Writer, Locus.ColSpan);
+	Writer.EndObject();
+}
+
+void FSolarisLoadCompilerModule::DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults)
+{
+#if WITH_EDITOR
+	FString FileName;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("VerseErrorDiagnosticsFile="), FileName))
+	{
+		return;
+	}
+	if (DLCPluginMounted.IsEmpty())
+	{
+		return;
+	}
+	TUniquePtr<FArchive> Archive{IFileManager::Get().CreateFileWriter(*FileName, 0)};
+	if (!Archive)
+	{
+		UE_LOGF(LogSolLoadCompiler, Error, "Failed to open '%ls' for writing.", *FileName);
+		return;
+	}
+
+	FArchiveUtf8Stream Stream{*Archive};
+	FArchiveUtf8Writer Writer{Stream};
+	Writer.StartObject();
+	Writer.Key(UTF8TEXT("version"));
+	Writer.Int64(0);
+	Writer.Key(UTF8TEXT("errors"));
+	Writer.StartArray();
+	for (const FSolDiagnostic& Diagnostic : BuildResults->BuildDiagnostics)
+	{
+		if (!Diagnostic.IsBuildFailure())
+		{
+			continue;
+		}
+		Writer.StartObject();
+		Writer.Key(UTF8TEXT("info"));
+		WriteDiagnosticInfo(Writer, Diagnostic.Info);
+		Writer.Key(UTF8TEXT("location"));
+		WriteDiagnosticLocus(Writer, Diagnostic.Location);
+		Writer.EndObject();
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+
+	// Always explicitly close to catch errors from flush/close
+	Archive->Close();
+	if (Archive->IsError())
+	{
+		UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': Archive->IsError() == true.", *FileName);
+	}
+	if (Archive->IsCriticalError())
+	{
+		UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': Archive->IsCriticalError() == true.", *FileName);
+	}
+#endif // WITH_EDITOR
+}
+
+int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages /*= nullptr*/)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::BuildAllPackages);
+
+	if (NumOfBuildBarriers > 0)
+	{
+		BuildResults->bSuccess = false;
+		return 0;
+	}
+
+	ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+	// We're just finishing up a build that we started earlier
+	if (Params.LinkMode == ELinkMode::Finish)
+	{
+		check(SourceProject.IsValid());
+
+		BuildResults->bSuccess = TryLink(BuildResults, true);
+
+		if (BuildResults->bSuccess && SolarisModule.HaveAllModuleLoadingPhasesCompleted())
+		{
+			bLinkOnLoadComplete = true;
+		}
+
+		return 0;
+	}
+
+	// Below we may elide the build if there are no actual packages to compile, but it's still important that we
+	// Do some basic maintenance of the editor state. For example, we still want to update the BuildId since we've
+	// potentially already established the build number elsewhere and also fire both the build-startedand 
+	// build-completed delegates because there is a lot of unknown state changes that may live on the other side of
+	// the callbacks.
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	// NOTE: (yiliang.siew) If the previous build was from a rollback compile against an older Verse snapshot, perform the
+	// build fresh rather than relying on any cached artifacts.
+	if (GetLastResults()->bIsBuildFromSnapshot)
+	{
+		SolarisModule.InvalidateCachedAllVersePackages();
+	}
+
+	// Create project and handle errors that might occur
+	TSharedRef<ISolarisIdeDiagnostics> IdeDiagnostics = GetExitOnVerseFailureReturnCode() == EXIT_SUCCESS?
+		BuildResults->MakeBuildDiagnosticsLogAsSuccess() :
+		BuildResults->MakeBuildDiagnostics();
+	TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject = SolarisModule.CreateProjectSource(
+		GetCurrentProjectName(),
+		Params.BuildMode,
+		IdeDiagnostics,
+		AdditionalPackages);
+
+	if (!MaybeSourceProject)
+	{
+		// Inform our listeners that the project could not be created
+		UE_LOGF(LogSolLoadCompiler, Error, "Global Verse compile failed: Could not create project!");
+		BuildResults->bSuccess = false;
+		return 0;
+	}
+
+	// Store project and build if create was successful
+	SourceProject = *MaybeSourceProject;
+	const uLang::SBuildParams::ELinkParam LinkParam = Params.LinkMode == ELinkMode::Complete ? uLang::SBuildParams::ELinkParam::RequireComplete : uLang::SBuildParams::ELinkParam::Default;
+	
+	// NOTE: (yiliang.siew) Ensure that we always have a valid `ISolarisIde` pointer since the Verse Explorer
+	// requires it to initialize, and the tab for it can be left open in the UI layout on startup which does
+	// not require an incremental build when the editor launches.
+	check(EditorIde);
+
+	EditorIde->SetSourceProject(SourceProject.ToSharedRef());
+
+	// Mark existing packages as external so they will not be rebuilt
+	FSolIdeBuildSettings BuildSettings { .MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(), .MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread(), .LinkSettings = LinkParam, .bGenerateDigests = true, .bGenerateCode = true };
+	uLang::SBuildParams BuildParams { ._bGenerateDigests = BuildSettings.bGenerateDigests, ._bGenerateCode = BuildSettings.bGenerateCode };
+	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams, Params.BuildMode);
+	if (NumPackagesToCompile > 0)
+	{
+
+		// Before starting a new incremental build, make sure all previous link tasks complete first
+		ensureAlwaysMsgf(TryLink(BuildResults, true), TEXT("We're about to build a new set of Verse packages, but not all previous link tasks have successfully completed."));
+
+		BuildResults->bSuccess = EditorIde->BuildAll(BuildSettings, IdeDiagnostics);
+
+		if (BuildResults->bSuccess)
+		{
+			uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = EditorIde->GetBuildManager();
+			uLang::CUTF8String Name = BuildManager->GetSourceProject()->GetName();
+			if (!LocalizationInfo)
+			{
+				LocalizationInfo = MakeShared<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>>();
+			}
+			LocalizationInfo->Insert(Name, BuildManager->TakeLocalizationInfo());
+			if (!StringInfo)
+			{
+				StringInfo = MakeShared<uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>>>();
+			}
+			StringInfo->Insert(Move(Name), BuildManager->TakeStringInfo());
+		}
+		else
+		{
+			// Since the user code compilation failed at least lets generate the asset manifest
+			TSharedRef<ISolIdeSourceProject> CloneProject = SourceProject->MakeShallowCopy();
+
+			CloneProject->Filter((1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::Assets)) |
+				(1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::VNI)));
+
+			TSharedRef<ISolarisIde> TempIde = ISolarisModule::Get().MakeDevEnvironment({});
+
+			TempIde->SetSourceProject(CloneProject);
+
+			BuildSettings.LinkSettings = uLang::SBuildParams::ELinkParam::Skip;
+			BuildSettings.bGenerateCode = false;
+			BuildParams._bGenerateCode = false;
+
+			TSharedRef<ISolarisIdeDiagnostics> IdeAssetDiagnostics = BuildResults->MakeBuildAssetDiagnostics(true);
+			TempIde->BuildAll(BuildSettings, IdeAssetDiagnostics);
+		}
+
+		// Update the persistent source project, and populate with latest digests
+		SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams, Params.BuildMode);
+	}
+	else
+	{
+		BuildResults->bSuccess = true;
+		UE_LOGF(LogSolLoadCompiler, Display, "Global Verse compile finished: No packages found requiring compilation.");
+	}
+
+	// TODO: (yiliang.siew) Move this into the normal build statistics.
+	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
+
+	if (NumPackagesToCompile > 0)
+	{
+		// Log message with some info
+		UE_LOGF(LogSolLoadCompiler, Display, "Global Verse compile (%ls, %d packages compiled in %.1f ms) finished: %ls.", 
+			Params.BuildMode == ISolarisModule::EBuildMode::All ? TEXT("rebuild all") : TEXT("incremental"), 
+			NumPackagesToCompile, 
+			ElapsedTime * 1000.0, 
+			BuildResults->bSuccess ? TEXT("SUCCESS") : TEXT("FAILED"));
+
+		// Snapshots only need to run when scripts may change during process execution while in the editor.
+		if (GIsEditor && !IsRunningCommandlet())
+		{
+			if (BuildResults->bSuccess)
+			{
+				const FString SnapshotSourceBasePath = FVersePackagePaths::GetDefaultVerseSnapshotSavedDir(GetCurrentProjectName());
+				TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSnapshot = ISolarisModule::Get().CreateSnapshot(SourceProject.ToSharedRef(), SnapshotSourceBasePath);
+				if (MaybeSnapshot)
+				{
+					SnapshotSourceProject = MaybeSnapshot.GetValue();
+				}
+				else
+				{
+					UE_LOGF(LogSolLoadCompiler, Warning, "Failed to create source snapshot.");
+				}
+				BuildResults->NumPackagesCompiled = NumPackagesToCompile;
+			}
+			else
+			{
+				if (SnapshotSourceProject.IsValid()
+					&& !Verse::CVarDisableRollbackOnCompileFailure.GetValueOnAnyThread())
+				{
+					UE_LOGF(LogSolLoadCompiler, Display, "Attempting to rollback to last known good state...");
+					TSharedPtr<ISolarisIde> EditorIdeForRollback = ISolarisModule::Get().MakeDevEnvironment({});
+					EditorIdeForRollback->SetSourceProject(SnapshotSourceProject.ToSharedRef());
+					const FSolIdeBuildSettings Settings{
+						.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
+						.MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread()};
+					TSharedRef<ISolarisIdeDiagnostics> RollbackIdeDiagnostics = BuildResults->MakeBuildDiagnosticsLogOnly();
+					if (EditorIdeForRollback->BuildAll(Settings, RollbackIdeDiagnostics))
+					{
+						UE_LOGF(LogSolLoadCompiler, Display, "Rollback complete.");
+					}
+					else
+					{
+						SnapshotSourceProject.Reset();
+						UE_LOGF(LogSolLoadCompiler, Error, "Rollback failed. Continuing to work in editor may result in data loss.");
+					}
+					// NOTE: (yiliang.siew) We do not want the rollback build to indicate that future builds do not need to rebuild packages -
+					// they should always treat subsequent builds as needing to perform builds "clean" since the user packages most likely have
+					// entirely different sources.
+					BuildResults->bIsBuildFromSnapshot = true;
+				}
+				else
+				{
+					UE_LOGF(LogSolLoadCompiler, Error, "Rollback unavailable. Continuing to work in editor may result in data loss.");
+				}
+			}
+		}
+	}
+
+	// Since we require a complete link, bSuccess will only be true if linking completed
+	if (BuildResults->bSuccess && SolarisModule.HaveAllModuleLoadingPhasesCompleted() && Params.LinkMode == ELinkMode::Complete)
+	{
+		bLinkOnLoadComplete = true;
+		BuildResults->NumPackagesCompiled = NumPackagesToCompile;
+	}
+
+	return NumPackagesToCompile;
+}
+
+void FSolarisLoadCompilerModule::BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::BuildAssetDigestInternal);
+
+	if (NumOfBuildBarriers > 0)
+	{
+		BuildResults->bSuccess = false;
+		return;
+	}
+
+	// Below we may elide the build if there are no actual packages to compile, but it's still important that we
+	// Do some basic maintenance of the editor state. For example, we still want to update the BuildId since we've
+	// potentially already established the build number elsewhere and also fire both the build-startedand 
+	// build-completed delegates because there is a lot of unknown state changes that may live on the other side of
+	// the callbacks.
+
+	BuildAssetDigestStarted_Delegate.Broadcast(BuildResults);
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+	// Create project and handle errors that might occur
+	const EBuildMode BuildMode = EBuildMode::Incremental;
+	TSharedRef<ISolarisIdeDiagnostics> IdeDiagnostics = BuildResults->MakeBuildAssetDiagnostics(false);
+	TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject = SolarisModule.CreateProjectSource(GetCurrentProjectName(), BuildMode, IdeDiagnostics, nullptr);
+
+	if (!MaybeSourceProject)
+	{
+		// Inform our listeners that the project could not be created
+		UE_LOGF(LogSolLoadCompiler, Error, "Verse Asset Digest compile failed: Could not create project!");
+		BuildAssetDigestComplete_Delegate.Broadcast(BuildResults, nullptr);
+		BuildResults->bSuccess = false;
+		return;
+	}
+
+	TSharedRef<ISolarisIde> TempIde = SolarisModule.MakeDevEnvironment({});
+
+	// Store project and build if create was successful
+	TSharedRef<ISolIdeSourceProject> AssetDigestProject = *MaybeSourceProject;
+
+	AssetDigestProject->Filter((1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::Assets)) |
+		(1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::VNI)));
+
+	FSolIdeBuildSettings BuildSettings { .MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(), .LinkSettings = uLang::SBuildParams::ELinkParam::Skip, .bGenerateDigests = true, .bGenerateCode = false };
+	uLang::SBuildParams BuildParams { ._bGenerateDigests = BuildSettings.bGenerateDigests, ._bGenerateCode = BuildSettings.bGenerateCode };
+	
+	// Mark existing packages as external so they will not be rebuilt
+	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(AssetDigestProject, BuildParams, BuildMode);
+	BuildResults->bSuccess = true;
+
+	if (NumPackagesToCompile > 0)
+	{
+		TempIde->SetSourceProject(AssetDigestProject);
+
+		BuildResults->bSuccess = TempIde->BuildAll(BuildSettings, IdeDiagnostics);
+
+		// Update the project and populate with latest digests
+		SolarisModule.IncrementalizeProjectSource(AssetDigestProject, BuildParams, BuildMode);
+	}
+
+	BuildAssetDigestComplete_Delegate.Broadcast(BuildResults, AssetDigestProject);
+
+	return;
+}
+
+bool FSolarisLoadCompilerModule::TryLink(const TSharedRef<FSolBuildResults>& BuildResults, bool bRequireCompleteLink)
+{
+	ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+	if (SolarisModule.GetRuntime()->IsFullyLinked())
+	{
+		return true;
+	}
+
+	TArray<FSolDiagnostic> LinkErrors;
+
+	// We cannot guarantee that all associated C++ modules are loaded by now,
+	// so the best we can do is make an attempt at dynamic-linking
+	bool bFullyLinked = SolarisModule.GetRuntime()->TryLink(LinkErrors, bRequireCompleteLink);
+
+	// NOTE: This code doesn't use the delegates which also will generate default logging.  This could be a hole in our implementation
+	for (FSolDiagnostic& LinkError : LinkErrors)
+	{
+		BuildResults->BuildDiagnostics.Add(LinkError);
+		BuildDiagnostic_Delegate.Broadcast(BuildResults, LinkError);
+	}
+
+	return bFullyLinked;
+}
+
+void FSolarisLoadCompilerModule::OnNewPluginMounted(IPlugin& Plugin)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FSolarisLoadCompilerModule::OnNewPluginMounted");
+	FString DLCName;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DLCNAME="), DLCName) && Plugin.GetName() == DLCName)
+	{
+		DLCPluginMounted = DLCName;
+	}
+}
+
+void FSolarisLoadCompilerModule::OnVersePluginDismounted(const IPlugin& InPlugin)
+{
+	// A Verse plugin is being unloaded, purge compiled Verse code
+	TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+	Runtime->ReleasePackage(*InPlugin.GetName());
+
+	TStringBuilder<256> StringBuilder;
+	StringBuilder << InPlugin.GetName() << "/" << Verse::Names::GetAssetsSubPathForPackageName<TCHAR>();
+	
+	Runtime->ReleasePackage(StringBuilder.ToString());
+}
+
+TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RunRecompileIncremental()
+{
+	// A new Verse plugin has been loaded, incrementally recompile Verse
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Sync);
+	TSharedRef<FSolBuildResults> BuildResults = Factory.Get();
+	BuildAllPackages(BuildResults, {EBuildMode::Incremental});
+	return BuildResults.ToSharedPtr();
+}
+
+void FSolarisLoadCompilerModule::RunRecompileAll(const TArray<FString>&)
+{
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Sync);
+	BuildAllPackages(Factory.Get(), {});
+}
+
+const TCHAR* FSolarisLoadCompilerModule::GetCurrentProjectName() const
+{
+	return CurrentProjectName.IsEmpty() ? FApp::GetProjectName() : *CurrentProjectName;
+}
+
+void FSolarisLoadCompilerModule::NotifyUseOfExperimentalFeature()
+{
+	const bool bShouldDumpCompileDiagnostics = !bUsesNonVerseExperimentalDefinition;
+	bUsesNonVerseExperimentalDefinition = true;
+	if (bShouldDumpCompileDiagnostics)
+	{
+		DumpCompileDiagnostics(GetLastResults());
+	}
+}
+
+void FSolarisLoadCompilerModule::SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes)
+{
+	BuildDiagnosticsToSuppress = MoveTemp(ReferenceCodes);
+}
+
+bool FSolarisLoadCompilerModule::IsDiagnosticSuppressed(uint16 ReferenceCode) const
+{
+	return BuildDiagnosticsToSuppress.Contains(ReferenceCode);
+}
+
+#else // WITH_VERSE_COMPILER
+
+// Rudimentary version of FSolarisLoadCompilerModule implementation to satisfy ModuleManager in Client builds
+class FSolarisLoadCompilerModule : public ISolarisLoadCompilerModule
+{
+public:
+	FSolarisLoadCompilerModule()
+		: LastResults(MakeShared<FSolBuildResults>())
+	{
+	}
+
+private:
+
+	//~ Begin IModuleInterface interface
+	virtual void StartupModule() override
+	{
+	}
+	virtual void ShutdownModule() override
+	{
+	}
+	//~ End IModuleInterface interface
+
+	//~ Begin ISolarisLoadCompilerModule interface
+	virtual void SetCurrentProject(const FString& ProjectName) override
+	{
+	}
+	virtual FOnBuildStarted& OnBuildStarted() override
+	{
+		return BuildStarted_Delegate;
+	}
+	virtual FOnBuildDiagnostic& OnBuildDiagnostic() override
+	{
+		return BuildDiagnostic_Delegate;
+	}
+	virtual FOnBuildStatistic& OnBuildStatistic() override
+	{
+		return BuildStatistic_Delegate;
+	}
+	virtual FOnBuildDiagnostic& OnBuildAssetsDigestDiagnostic() override
+	{
+		return BuildAssetsDigestDiagnostic_Delegate;
+	}
+	virtual FOnBuildComplete& OnBuildComplete() override
+	{
+		return BuildComplete_Delegate;
+	}
+	virtual FOnBuildStarted& OnBuildAssetDigestStarted() override
+	{
+		return BuildAssetDigestStarted_Delegate;
+	}
+	virtual FOnBuildAssetDigestComplete& OnBuildAssetDigestComplete() override
+	{
+		return BuildAssetDigestComplete_Delegate;
+	}
+	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override
+	{
+		return SourceProject;
+	}
+	virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) override
+	{
+		return TFuture<TSharedRef<FSolBuildResults>>();
+	}
+	virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override
+	{
+		return TFuture<TSharedRef<FSolBuildResults>>();
+	}
+	virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildAssetDigest() override
+	{
+		return TFuture<TSharedRef<FSolBuildResults>>();
+	}
+	virtual void ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) override
+	{
+		return;
+	}
+	virtual TSharedRef<FSolBuildResults> GetLastResults() const override
+	{
+		return LastResults;
+	}
+	virtual TSharedPtr<ISolarisRuntime> GetWorkingRuntime() const override
+	{
+		return nullptr;
+	}
+	virtual TSharedPtr<ISolarisIde> GetEditorIde() const override 
+	{ 
+		return TSharedPtr<ISolarisIde>();
+	}
+	virtual bool HasLinkOnLoadCompleted() const override 
+	{ 
+		return false; 
+	}
+	virtual bool HasAllModuleLoadingPhaseCompleted() const override 
+	{ 
+		return false; 
+	}
+	virtual TArray<FName> GetUsedPluginDependencies(const FName PluginName) const override
+	{
+		return {};
+	}
+	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const override
+	{
+		return {};
+	}
+	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override
+	{
+		return {};
+	}
+	virtual void DenyBuilds() override
+	{
+	}
+	virtual void AllowBuilds() override
+	{
+	}
+	virtual bool IsBuildingAllowed() const override
+	{
+		return true;
+	}
+
+	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& ProjectName) override
+	{
+		return nullptr;
+	}
+
+	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& ProjectName) override
+	{
+		return nullptr;
+	}
+
+	virtual void NotifyUseOfExperimentalFeature() override
+	{
+	}
+
+	virtual void SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes) override
+	{
+	}
+
+	virtual bool IsDiagnosticSuppressed(uint16 ReferenceCode) const override
+	{
+		return true;
+	}
+	//~ End ISolarisLoadCompilerModule interface
+
+	TSharedPtr<ISolarisIde> EditorIde;
+	TSharedRef<FSolBuildResults> LastResults;
+	TSharedPtr<ISolIdeSourceProject> SourceProject;
+	TSharedPtr<ISolIdeSourceProject> SnapshotSourceProject;
+	FOnBuildStarted BuildStarted_Delegate;
+	FOnBuildDiagnostic BuildDiagnostic_Delegate;
+	FOnBuildStatistic BuildStatistic_Delegate;
+	FOnBuildDiagnostic BuildAssetsDigestDiagnostic_Delegate;
+	FOnBuildComplete BuildComplete_Delegate;
+	FOnBuildStarted BuildAssetDigestStarted_Delegate;
+	FOnBuildAssetDigestComplete BuildAssetDigestComplete_Delegate;
+};
+
+#endif // WITH_VERSE_COMPILER
+
+IMPLEMENT_MODULE(FSolarisLoadCompilerModule, SolarisLoadCompiler);
+

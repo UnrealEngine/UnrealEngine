@@ -1,0 +1,183 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
+#include "SolBuildResults.h"
+#include "IVersaTilesIde.h"
+#include "uLang/VerseLocalizationGen.h"
+#include "Async/Future.h"
+
+class IPlugin;
+class UVerseClass;
+
+class ISolarisEditorModule : public IModuleInterface
+{
+public:
+
+	static inline ISolarisEditorModule& Get()
+	{
+		return FModuleManager::LoadModuleChecked<ISolarisEditorModule>("SolarisEditor");
+	}
+
+	static inline bool IsModuleLoaded()
+	{
+		return FModuleManager::Get().IsModuleLoaded("SolarisEditor");
+	}
+
+	/**
+	 * Tell the editor's Verse compiler to switch to a new Verse project with the specified name
+	 * @note if the specified name is empty, it switches to the Verse project associated with the uproject
+	 */
+	virtual void SetCurrentProject(const FString& ProjectName) = 0;
+
+	/**
+	 * Update the Verse IDE
+	 * @param ProjectName Name of the Verse project the IDE must 
+	 * @param ProjectContentDirs Working directories in which Verse files can be edited
+	 */
+	virtual void UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs) = 0;
+
+	/**
+	* Gets the current Verse project name for the editor's Verse compiler
+	*/
+	virtual FString GetProjectName() const = 0;
+
+	/**
+	 * Get the current Verse project file path for the editor's Verse compiler
+	 */
+	virtual uLang::CUTF8String GetProjectFilePath() const = 0;
+
+	/**
+	* Gets the working directories for the current Verse project
+	* @note the first entry is the content directory of the root module of the project (if any)
+	*/
+	virtual TConstArrayView<uLang::CUTF8String> GetProjectContentDirs() const = 0;
+
+	/**
+	* Absolute path the editor will write the VS Code workspace file to
+	*/
+	virtual FString GetVSCodeWorkspaceFilePath() const = 0;
+
+	/**
+	* Inform Solaris editor that restrictive mode is enabled/disabled
+	*/
+	virtual void SetVKRestrictiveModeEnabled(bool bEnabled) = 0;
+	virtual bool GetVKRestrictiveModeEnabled() const = 0;
+
+	/**
+	 * Tell the editor module about the current permission roles the user has access to, and allow queries against them.
+	 */
+	virtual void SetValidPermissionRoles(TSet<FString> PermissionRoles) = 0;
+	virtual TSet<FString> GetValidPermissionRoles() const = 0;
+
+	/**
+	* Tell the editor module if the user has Epic developer permission, and allow to ask the question if the user has such permission.
+	*/
+	virtual void SetHasEpicDeveloperPermission(const bool bHasPermission) = 0;
+	virtual bool GetHasEpicDeveloperPermission() const = 0;
+
+	/**
+	 * Open a verse file in the preferred editor
+	 */
+	virtual bool EditVerseFile(const FString& InFilePath, const int32 InLine = 0, const int32 InCharacter = 0) const = 0;
+
+	/**
+	 * Open a verse file in the VSCode editor for a 3 way merge
+	 */
+	virtual bool MergeVerseFileInVSCode(const FString& InFilePath, const FString& InBasePath, const FString& InMinePath, const FString& InTheirsPath) const = 0;
+	
+	/**
+	* Attempts to open the current project's vscode workspace file
+	*/
+	virtual bool OpenCurrentVSCodeWorkspace() const = 0;
+
+	/** 
+	 * Opens a new `SDockTab` with Visual Verse that has the current project loaded.
+	 * 
+	 * @param OwnerWindow 	The window to parent the new tab to.
+	 * @param bSuccess 	This will be set to `true` if Visual Verse was loaded successfully, `false` otherwise.
+	 * @param InDisplayType   Set how this visual verse tab should configure itself
+	 * 
+	 * @return 			The new `SDockTab` object with the Visual Verse IDE in it.
+	 */
+	virtual TSharedRef<SDockTab> OpenVisualVerseTab(const TSharedPtr<SWindow> OwnerWindow, bool &bSuccess, uLang::EVersaTilesIdeLayout InDisplayType) = 0;
+
+	/** 
+	 * If the Visual Verse IDE is currently open, returns a shared pointer to it.
+	 * 
+	 * @return 	A shared pointer to the Visual Verse top-level IDE window if it is valid, or a `nullptr` otherwise.
+	 */
+	virtual TSharedPtr<IVersaTilesIde> GetVisualVerseIDE() = 0;
+
+	/**
+	 * Get a path to Visual Studio Code's `code` executable if an existing installation of VS Code is present on the current machine.
+	 *
+	 * @param bOutIsUserInstall			If the VS Code installation is installed only for the current user and not all users,
+	 *									this will be set to `true`. Can be set to `nullptr` if this information is not needed.
+	 *
+	 * @return							The full file path of the `code` executable if VS Code is determined to be instaslled,
+	 * 								or else an empty string if an existing VS Code installation cannot be found.
+	 */
+	virtual FString GetVSCodeExecutablePath(bool* bOutIsUserInstall = nullptr) const = 0;
+	virtual FString GetVPLExecutablePath() const = 0;
+
+	/**
+	 * Attempts to find a given UVerseClass within the current project and open its definition in VSCode.
+	 */
+	virtual void OpenVerseClassInCurrentProject(const UClass* VerseClass) const = 0;
+	virtual bool CanOpenVerseClassInCurrentProject(const UClass* VerseClass) const = 0;
+
+	/**
+	* Localization information 
+	*/
+	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& Name) = 0;
+
+	/**
+	* String information 
+	*/
+	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& Name) = 0;
+
+	enum class EBuildScriptsInstigator : uint8
+	{
+		/** This call to BuildScripts was instigated for reasons not under control of the user, eg, making sure Verse is up-to-date before validation */
+		Unspecified,
+		/** This call to BuildScripts was explicitly instigated by the user, eg, via the UI or a hotkey command */
+		User,
+	};
+
+	/**
+	 * Builds Verse scripts.  References to outdated classes are also removed.
+	 * 
+	 * @return true if the build succeeded before a timeout was reached.
+	 */
+	virtual bool BuildScripts(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) = 0;
+
+	/**
+	 * Get the last instigator that was used by a call to BuildScripts.
+	 */
+	virtual EBuildScriptsInstigator GetLastBuildScriptsInstigator() const = 0;
+
+	/**
+	 * Builds Assets digest.
+	 *
+	 * @return true if the build succeeded before a timeout was reached.
+	 */
+	virtual bool BuildAssetsDigest() = 0;
+
+	/** Waits for a requested rebuild's result for a set amount of time. Upon timeout displays a FMessageDialogue asking whether to wait again. Returns false if result is not ready. */
+	virtual bool WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const = 0;
+
+	DECLARE_MULTICAST_DELEGATE(FPreBuildScriptsEvent)
+	virtual FPreBuildScriptsEvent& OnPreBuildScripts() = 0;
+
+	DECLARE_MULTICAST_DELEGATE(FOnBuildScriptsButtonPressed)
+	virtual FOnBuildScriptsButtonPressed& OnBuildScriptsButtonPressed() = 0;
+
+	UE_DEPRECATED(5.5, "Use SetCurrentProject instead.")
+	void SetCurrentProjectName(const FString& ProjectName) { SetCurrentProject(ProjectName); }
+
+	UE_DEPRECATED(5.5, "Use UpdateVerseIde instead.")
+	SOLARISEDITOR_API void UpdateVisualVerseProjectContentPath(const FString& VerseContentPath, const FString& ProjectName);
+};

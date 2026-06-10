@@ -1,0 +1,583 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Must include its own header first
+#include "SolarisMathLibrary.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SolarisMathLibrary)
+
+#if WITH_VERSE_BPVM
+#include "Containers/UnrealString.h"
+#include "UObject/PropertyOptional.h"
+#include "PropertyReference.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseStm.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseClassVarProxy.h"
+#include "Templates/NonNullPointer.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/DynamicallyTypedValue.h"
+#include "UObject/Script.h"
+#include "UObject/VerseStringProperty.h"
+#include "uLang/Common/Misc/Arithmetic.h"
+#include "VerseInteropTypes.h"
+#include "VerseVM/VVMRuntimeError.h"
+
+
+#define DEFINE_FALLIBLE_BINARY_INTRINSIC(LibraryClass, OperandType, PropertyType, Predicate, Operation, Name, Message, ...) \
+	DEFINE_FUNCTION(LibraryClass::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_VAL_INITED(Lhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		PARAM_PASSED_BY_VAL_INITED(Rhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		P_FINISH; \
+		if (Predicate) \
+		{ \
+			OperandType Result; \
+			if (Operation(Lhs, Rhs, &Result)) \
+			{ \
+				*(TOptional<OperandType>*)RESULT_PARAM = TOptional<OperandType>{ (OperandType)Result }; \
+			} \
+			else \
+			{ \
+				RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, Message); \
+			} \
+		} \
+		else \
+		{ \
+			*(TOptional<OperandType>*)RESULT_PARAM = TOptional<OperandType>{}; \
+		} \
+	}
+
+#define DEFINE_FALLIBLE_BINARYEQUALS_INTRINSIC(LibraryClass, OperandType, PropertyType, Predicate, Operation, Name, Message) \
+	DEFINE_FUNCTION(LibraryClass::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_REF(Lhs, PropertyType, OperandType); \
+		FProperty* Property = Stack.MostRecentProperty; \
+		PARAM_PASSED_BY_VAL(Rhs, PropertyType, OperandType); \
+		P_FINISH; \
+		if (Predicate) \
+		{ \
+			OperandType Result; \
+			if (Operation(Lhs, Rhs, &Result)) \
+			{ \
+				::Verse::Stm::StmSave(Property, &Lhs, Property->GetOwnerUObject() == Stack.Node); \
+				Lhs = Result; \
+				*(TOptional<OperandType>*)RESULT_PARAM = TOptional<OperandType>{ Result }; \
+			} \
+			else \
+			{ \
+				RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, Message); \
+			} \
+		} \
+		else \
+		{ \
+			*(TOptional<OperandType>*)RESULT_PARAM = TOptional<OperandType>{}; \
+		} \
+	}
+
+#define DEFINE_OVERFLOW_UNARY_INTRINSIC(LibraryClass, ResultType, OperandType, PropertyType, Operation, Name, Message, ...) \
+	DEFINE_FUNCTION(USolarisMathLibrary_Int::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_VAL_INITED(Lhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		P_FINISH; \
+		ResultType Result; \
+		if (Operation(Lhs, &Result)) \
+		{ \
+			*(ResultType*)RESULT_PARAM = Result; \
+		} \
+		else \
+		{ \
+			RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, Message);	\
+		} \
+	}
+
+#define DEFINE_OVERFLOW_BINARY_INTRINSIC(LibraryClass, OperandType, PropertyType, Operation, Name, Message, ...) \
+	DEFINE_FUNCTION(USolarisMathLibrary_Int::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_VAL_INITED(Lhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		PARAM_PASSED_BY_VAL_INITED(Rhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		P_FINISH; \
+		OperandType Result; \
+		if (Operation(Lhs, Rhs, &Result)) \
+		{ \
+			*(OperandType*)RESULT_PARAM = (OperandType)Result; \
+		} \
+		else \
+		{ \
+			RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, Message); \
+		} \
+	}
+
+#define DEFINE_OVERFLOW_BINARYEQUALS_INTRINSIC(LibraryClass, OperandType, PropertyType, Operation, Name, Message) \
+	DEFINE_FUNCTION(USolarisMathLibrary_Int::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_REF(Lhs, PropertyType, OperandType); \
+		FProperty* Property = Stack.MostRecentProperty; \
+		PARAM_PASSED_BY_VAL(Rhs, PropertyType, OperandType); \
+		P_FINISH; \
+		OperandType Result; \
+		if (Operation(Lhs, Rhs, &Result)) \
+		{ \
+			::Verse::Stm::StmSave(Property, &Lhs, Property->GetOwnerUObject() == Stack.Node); \
+			Lhs = Result; \
+			*(OperandType*)RESULT_PARAM = Result; \
+		} \
+		else \
+		{ \
+			RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, Message); \
+		} \
+	}
+
+#define DEFINE_BINARYEQUALS_INTRINSIC(LibraryClass, OperandType, PropertyType, Operation, Name) \
+	DEFINE_FUNCTION(USolarisMathLibrary_Float::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_REF(Lhs, PropertyType, OperandType); \
+		FProperty* Property = Stack.MostRecentProperty; \
+		PARAM_PASSED_BY_VAL(Rhs, PropertyType, OperandType); \
+		P_FINISH; \
+		::Verse::Stm::StmSave(Property, &Lhs, Property->GetOwnerUObject() == Stack.Node); \
+		Lhs = Operation(Lhs, Rhs); \
+		*(OperandType*)RESULT_PARAM = Lhs; \
+	}
+
+#define DEFINE_COMPARISON_INTRINSIC(LibraryClass, OperandType, PropertyType, Predicate, Name, ...) \
+	DEFINE_FUNCTION(LibraryClass::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_VAL_INITED(Lhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		PARAM_PASSED_BY_VAL_INITED(Rhs, PropertyType, OperandType, ##__VA_ARGS__); \
+		P_FINISH; \
+        *static_cast<TOptional<OperandType>*>(RESULT_PARAM) = \
+            (Predicate \
+            ? TOptional<OperandType>{ Lhs } \
+            : TOptional<OperandType>{}); \
+	}
+
+DEFINE_OVERFLOW_UNARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, int64_t, FInt64Property, uLang::CheckedI64Negate, Negate, "integer negate overflow")
+DEFINE_OVERFLOW_UNARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, int64_t, FInt64Property, uLang::CheckedI64Abs, Abs, "integer abs overflow")
+
+DEFINE_OVERFLOW_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Add, Add, "integer add overflow")
+DEFINE_OVERFLOW_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Subtract, Subtract, "integer subtract overflow")
+DEFINE_OVERFLOW_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Multiply, Multiply, "integer multiply overflow")
+
+DEFINE_FUNCTION(USolarisMathLibrary_Int::execDivide)
+{
+	PARAM_PASSED_BY_VAL_INITED(Left, FInt64Property, int64);
+	PARAM_PASSED_BY_VAL_INITED(Right, FInt64Property, int64);
+	P_FINISH;
+	*static_cast<TOptional<FVerseRational>*>(RESULT_PARAM) = Right == 0? TOptional<FVerseRational>{} : TOptional<FVerseRational>{{Left, Right}};
+}
+
+DEFINE_OVERFLOW_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Add, AddEquals, "integer add overflow")
+DEFINE_OVERFLOW_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Subtract, SubtractEquals, "integer subtract overflow")
+DEFINE_OVERFLOW_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Multiply, MultiplyEquals, "integer multiply overflow")
+
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs >  Rhs, Greater)
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs >= Rhs, GreaterEqual)
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs <  Rhs, Less)
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs <= Rhs, LessEqual)
+
+DEFINE_FUNCTION(USolarisMathLibrary_Int::execCheckConstrainedInt)
+{
+	Stack.MostRecentProperty = nullptr;
+	PARAM_PASSED_BY_VAL_INITED(Min,   FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Max,   FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Value, FInt64Property, int64_t);
+
+	P_FINISH;
+	*static_cast<TOptional<int64_t>*>(RESULT_PARAM) = (Min <= Value && Value <= Max) ? Value : TOptional<int64_t>();
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Rational::execMakeRationalFromInt)
+{
+	PARAM_PASSED_BY_VAL_INITED(Int, FInt64Property, int64_t);
+	P_FINISH;
+	*static_cast<FVerseRational*>(RESULT_PARAM) = FVerseRational{Int, 1};
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Rational::execCeil)
+{
+	PARAM_PASSED_BY_VAL_INITED(Val, FStructProperty, FVerseRational);
+	P_FINISH;
+	if (auto Result = uLang::CheckedI64DivideAndRoundUp(Val.Numerator, Val.Denominator))
+	{
+		*static_cast<int64_t*>(RESULT_PARAM) = *Result;
+	}
+	else
+	{
+		RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_IntegerOverflow, "integer divide overflow");
+	}
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Rational::execFloor)
+{
+	PARAM_PASSED_BY_VAL_INITED(Val, FStructProperty, FVerseRational);
+	P_FINISH;
+	if (auto Result = uLang::CheckedI64DivideAndRoundDown(Val.Numerator, Val.Denominator))
+	{
+		*static_cast<int64_t*>(RESULT_PARAM) = *Result;
+	}
+	else
+	{
+		RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_IntegerOverflow, "integer divide overflow");
+	}
+}
+
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatGreater(Lhs, Rhs), Greater)
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatGreaterEqual(Lhs, Rhs), GreaterEqual)
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatLess(Lhs, Rhs), Less)
+DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatLessEqual(Lhs, Rhs), LessEqual)
+
+DEFINE_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatAdd, AddEquals)
+DEFINE_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatSubtract, SubtractEquals)
+DEFINE_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatMultiply, MultiplyEquals)
+DEFINE_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatDivide, DivideEquals)
+
+DEFINE_FUNCTION(USolarisMathLibrary_Float::execCheckConstrainedFloat)
+{
+	Stack.MostRecentProperty = nullptr;
+	PARAM_PASSED_BY_VAL_INITED(Min, FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Max, FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Value, FDoubleProperty, double);
+
+	P_FINISH;
+	int64_t ValueRank = uLang::CMath::FloatRanking(Value);
+	*static_cast<TOptional<double>*>(RESULT_PARAM) = (Min <= ValueRank && ValueRank <= Max) ? Value : TOptional<double>();
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execMakeLiteral)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* StringAddr = Stack.MostRecentPropertyAddress;
+	verse::string* ResultString = reinterpret_cast<verse::string*>(StringAddr);
+	FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	check(StringProperty);
+
+	ResultString->Reset();
+
+	// Expect a variable number of EX_StringConst arguments.
+	// The resulting string is created by joining them with '\0' characters in between.
+	while (*Stack.Code == EX_StringConst)
+	{
+		++Stack.Code;
+
+		int32 StringLength = 0;
+		const uint8* StringStart = Stack.Code;
+
+		while (*Stack.Code != '\0')
+		{
+			++Stack.Code;
+			++StringLength;
+		}
+		++Stack.Code; // skip null terminator
+
+		FUtf8StringView InputString((const char*)StringStart, StringLength);
+		*ResultString += InputString;
+
+		if (*Stack.Code == EX_StringConst)
+		{
+			UTF8CHAR ZeroSeparator[1] = {UTF8TEXT('\0')};
+			*ResultString += FUtf8StringView(ZeroSeparator, 1);
+		}
+	};
+
+	P_FINISH;
+}
+
+namespace {
+struct SChar8Link
+{
+	verse::char8 Value;
+	SChar8Link* Next;
+};
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execMake)
+{
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(nullptr);
+	void* StringAddress = Stack.MostRecentPropertyAddress;
+	verse::string& String = *static_cast<verse::string*>(StringAddress);
+	FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	check(StringProperty);
+	// Unroll one iteration to avoid special casing the first iteration.
+	if (*Stack.Code != EX_EndFunctionParms)
+	{
+		SChar8Link First;
+		Stack.StepCompiledIn(&First.Value, StringProperty->Inner->GetClass());
+		SChar8Link* Prev = &First;
+		std::size_t Length = 1;
+		for (; *Stack.Code != EX_EndFunctionParms; ++Length)
+		{
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable:6263)
+#endif
+			SChar8Link* Current = static_cast<SChar8Link*>(FMemory_Alloca_Aligned(sizeof(SChar8Link), alignof(SChar8Link)));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+			Stack.StepCompiledIn(&Current->Value, StringProperty->Inner->GetClass());
+			Prev->Next = Current;
+			Prev = Current;
+		}
+		String.Reset(Length);
+		{
+			SChar8Link* Current = &First;
+			for (std::size_t I = Length; I; --I)
+			{
+				String += FUtf8StringView(&Current->Value, 1);
+				Current = Current->Next;
+			}
+		}
+	}
+	P_FINISH;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execLength)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* StringAddr = Stack.MostRecentPropertyAddress;
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+
+	const verse::string* String = (const verse::string*)StringAddr;
+
+	P_FINISH;
+	*(int64*)RESULT_PARAM = String->Len();
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execConcat)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* LhsStringAddr = Stack.MostRecentPropertyAddress;
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* RhsStringAddr = Stack.MostRecentPropertyAddress;
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+
+	const verse::string* LhsString = (const verse::string*)LhsStringAddr;
+	const verse::string* RhsString = (const verse::string*)RhsStringAddr;
+
+	P_FINISH;
+
+	size_t SummedCount = static_cast<size_t>(LhsString->Len()) + static_cast<size_t>(RhsString->Len());
+	if (UNLIKELY(SummedCount > INT32_MAX))
+	{
+		RAISE_VERSE_RUNTIME_ERROR_CODE(Verse::ERuntimeDiagnostic::ErrRuntime_InvalidStringLength);
+		return;
+	}
+	*(verse::string*)RESULT_PARAM = FUtf8String(*LhsString) + *RhsString;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execConcatEquals)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* LhsStringAddr = Stack.MostRecentPropertyAddress;
+	FVerseStringProperty* LhsStringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	check(LhsStringProperty);
+
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* RhsStringAddr = Stack.MostRecentPropertyAddress;
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+
+	verse::string* LhsString = (verse::string*)LhsStringAddr;
+	const verse::string* RhsString = (const verse::string*)RhsStringAddr;
+
+	P_FINISH;
+
+	size_t SummedCount = static_cast<size_t>(LhsString->Len()) + static_cast<size_t>(RhsString->Len());
+	if (UNLIKELY(SummedCount > INT32_MAX))
+	{
+		RAISE_VERSE_RUNTIME_ERROR_CODE(Verse::ERuntimeDiagnostic::ErrRuntime_InvalidStringLength);
+		return;
+	}
+
+	if (AutoRTFM::IsTransactional())
+	{
+		*LhsString += *RhsString;
+	}
+	else
+	{
+		Verse::Stm::StmSave(LhsStringProperty, LhsStringAddr, LhsStringProperty->GetOwnerUObject() == Stack.Node);
+		*LhsString = FUtf8String(*LhsString) + *RhsString;
+	}
+
+	LhsStringProperty->CopySingleValue(RESULT_PARAM, LhsStringAddr);
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execCall)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* StringAddr = Stack.MostRecentPropertyAddress;
+	FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	check(StringProperty);
+
+	const verse::string* String = (const verse::string*)StringAddr;
+
+	P_GET_PROPERTY(FInt64Property, Index);
+
+	P_FINISH;
+	P_NATIVE_BEGIN;
+
+	Stack.MostRecentProperty = StringProperty->Inner;
+	FOptionalPropertyLayout ResultLayout(StringProperty->Inner);
+
+	if (auto* Proxy = CVerseClassVarProxy::FindProxyOf(StringAddr))
+	{
+		Proxy->AppendArg(Index);
+		Proxy->SetResultTypeOptionOf(StringProperty->Inner);
+		Stack.MostRecentPropertyAddress = Proxy->GetResultAddress();
+
+		void* ResultValuePointer = ResultLayout.MarkSetAndGetInitializedValuePointerToReplace(Proxy->GetResultAddress());
+		StringProperty->Inner->InitializeValue(ResultValuePointer);
+		if (RESULT_PARAM)
+		{
+			Proxy->MapTo(RESULT_PARAM);
+			StringProperty->Inner->CopySingleValue(RESULT_PARAM, Proxy->GetResultAddress());
+		}
+		return;
+	}
+
+	if (Index >= 0 && Index < String->Len())
+	{
+		using StringIndexType = decltype(String->Len());
+		const verse::char8* ElementPointer = &(*String)[IntCastChecked<StringIndexType>(Index)];
+		Stack.MostRecentPropertyAddress = (uint8*)ElementPointer;
+		if (RESULT_PARAM)
+		{
+			void* ResultValuePointer = ResultLayout.MarkSetAndGetInitializedValuePointerToReplace(RESULT_PARAM);
+			StringProperty->Inner->CopySingleValue(ResultValuePointer, ElementPointer);
+		}
+	}
+	else if (RESULT_PARAM)
+	{
+		ResultLayout.MarkUnset(RESULT_PARAM);
+	}
+	P_NATIVE_END;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execRefCall)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* StringAddr = Stack.MostRecentPropertyAddress;
+	FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	check(StringProperty);
+
+	const verse::string* String = (const verse::string*)StringAddr;
+
+	P_GET_PROPERTY(FInt64Property, Index);
+
+	P_FINISH;
+	P_NATIVE_BEGIN;
+
+	Stack.MostRecentProperty = StringProperty->Inner;
+	FReferencePropertyHelper ResultHelper;
+
+	if (auto* Proxy = CVerseClassVarProxy::FindProxyOf(StringAddr))
+	{
+		Proxy->AppendArg(Index);
+		Proxy->SetResultTypeReferenceTo(StringProperty->Inner);
+		Stack.MostRecentPropertyAddress = Proxy->GetResultAddress();
+
+		if (RESULT_PARAM)
+		{
+			Proxy->MapTo(RESULT_PARAM);
+			ResultHelper.Set(RESULT_PARAM, StringProperty->Inner, Stack.MostRecentPropertyAddress);
+		}
+
+		return;
+	}
+
+	if (Index >= 0 && Index < String->Len())
+	{
+		using StringIndexType = decltype(String->Len());
+		const verse::char8* ElementPointer = &(*String)[IntCastChecked<StringIndexType>(Index)];
+		Stack.MostRecentPropertyAddress = (uint8*)ElementPointer;
+		if (RESULT_PARAM)
+		{
+			ResultHelper.Set(RESULT_PARAM, StringProperty->Inner, Stack.MostRecentPropertyAddress);
+		}
+	}
+	else if (RESULT_PARAM)
+	{
+		ResultHelper.Set(RESULT_PARAM, StringProperty->Inner, nullptr);
+	}
+	P_NATIVE_END;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execUncheckedCall)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(nullptr);
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+	const verse::string* String = (const verse::string*)Stack.MostRecentPropertyAddress;
+	P_GET_PROPERTY(FInt64Property, Index);
+	P_FINISH;
+	P_NATIVE_BEGIN;
+	check(Index < String->Len());
+	using StringIndexType = decltype(String->Len());
+	*(verse::char8*)RESULT_PARAM = (*String)[IntCastChecked<StringIndexType>(Index)];
+	P_NATIVE_END;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execAdd)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(nullptr);
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+	verse::string* String = (verse::string*)Stack.MostRecentPropertyAddress;
+	P_GET_PROPERTY(FByteProperty, Character);
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+	*String += FUtf8StringView((const char*)&Character, 1);
+	P_NATIVE_END;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_String::execMove)
+{
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(nullptr);
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+	verse::string* Destination = (verse::string*)Stack.MostRecentPropertyAddress;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(nullptr);
+	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
+	verse::string* Source = (verse::string*)Stack.MostRecentPropertyAddress;
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+	*Destination = uLang::Move(*Source);
+	P_NATIVE_END;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Bool::execQuery)
+{
+	P_GET_UBOOL(Bool);
+	P_FINISH;
+	// It's weird, but because e?=:e, and :true=false, this should return false or fail.
+	*(TOptional<bool>*)RESULT_PARAM = Bool ? TOptional<bool>{false} : TOptional<bool>{};
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Option::execQuery)
+{
+	// Just pass through the option value. The fallible call ABI will do the actual work.
+	Stack.StepCompiledIn<FOptionalProperty>(RESULT_PARAM);
+	P_FINISH;
+}
+DEFINE_FUNCTION(USolarisMathLibrary_Option::execMake)
+{
+	P_GET_PROPERTY(FVerseDynamicProperty, Value);
+	P_FINISH;
+
+	*static_cast<TOptional<UE::FDynamicallyTypedValue>*>(RESULT_PARAM) = MoveTemp(Value);
+}
+#endif

@@ -1,0 +1,347 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VersePredictsVni.h"
+
+#include "IVersePredictsModule.h"
+#include "Modules/ModuleManager.h"
+#include "VersePredictsNetTypes.h"
+#include "VerseString.h"
+#include "VerseVM/VVMRuntimeError.h"
+
+#include "Templates/Casts.h"
+
+#if WITH_ENGINE
+#include "Net/Core/PushModel/PushModel.h"
+#include "Net/UnrealNetwork.h"
+#include "Engine/World.h"
+#endif
+
+#include "VersePredicts.Predicts.gen.ipp"
+
+struct VersePredictsCompilerIntrinsics
+{
+	static FVerseValue PredictsServerRegisterObject(const FVerseValue& AnyValue)
+	{
+#if WITH_VERSE_BPVM
+		UObject* Obj = AnyValue.AsUObjectChecked();
+		const FVersePredictsID& ObjectID = VersePredicts().ServerRegisterObject(Obj);
+		return FVerseValue{int64(ObjectID.Value)};
+#else
+		return FVerseValue{int64(FVersePredictsID{}.Value)};
+#endif
+	}
+
+	static void PredictsServerMarkObjectField(const FVerseValue& MaybeObj, const verse::string& Field)
+	{
+		UObject* Obj = MaybeObj.AsUObjectChecked();
+		VersePredicts().ServerMarkObjectFieldDirty(Obj, Field);
+	}
+};
+
+namespace verse::Predicts
+{
+	TOptional<EVerseTrue> PredictsIsRunningOnServer()
+	{
+#if WITH_ENGINE
+		check(GWorld);
+		check(GWorld->IsGameWorld());
+		if (GWorld->IsNetMode(NM_Client))
+		{
+			return {};
+		}
+#else
+		if (Verse::Predicts::Testing::NodeID)
+		{
+			return {};
+		}
+#endif
+
+		return TOptional<EVerseTrue>{EVerseTrue::Value};
+	}
+
+	FVerseValue PredictsServerRegisterObject(const FVerseValue& AnyValue)
+	{
+		return VersePredictsCompilerIntrinsics::PredictsServerRegisterObject(AnyValue);
+	}
+
+	void PredictsServerMarkObjectField(const FVerseValue& MaybeObj, const verse::string& Field)
+	{
+		return VersePredictsCompilerIntrinsics::PredictsServerMarkObjectField(MaybeObj, Field);
+	}
+
+	/// debugging/testing functions
+	void PredictsDebugServerMode()
+	{
+		VersePredicts().DebugNetModeOverrideServer();
+	}
+
+	void PredictsDebugAddClientWithID(int64 ClientID)
+	{
+#if WITH_ENGINE
+		unimplemented()
+#else
+		check(FVersePredictsNode{Verse::Predicts::Testing::NodeID}.IsServer());
+		if (VersePredicts().DebugServerIsKnownClient(ClientID))
+		{
+			return;
+		}
+
+		APlayerController* PC = NewObject<APlayerController>();
+		PC->PlayerId = ClientID;
+		VersePredicts().ServerOnPlayerJoined(PC);
+#endif
+	}
+
+	void PredictsDebugRemoveClientWithID(int64 ClientID)
+	{
+#if WITH_ENGINE
+		unimplemented()
+#else
+		check(FVersePredictsNode{Verse::Predicts::Testing::NodeID}.IsServer());
+		check(VersePredicts().DebugServerIsKnownClient(ClientID));
+		VersePredicts().DebugRemoveClientWithID(ClientID);
+#endif
+	}
+
+	TOptional<EVerseTrue> PredictsDebugClientMode(int64 NodeID)
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		if (Verse::Predicts::Testing::IsFrankenServer())
+		{
+			return TOptional<EVerseTrue>{EVerseTrue::Value};
+		}
+
+		if (!VersePredicts().DebugServerIsKnownClient(NodeID))
+		{
+			return NullOpt;
+		}
+
+		VersePredicts().DebugNetModeOverrideClient(NodeID);
+		return TOptional<EVerseTrue>{EVerseTrue::Value};
+#endif
+	}
+
+	TOptional<EVerseTrue> PredictsDebugIsFrankenServer()
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		return Verse::Predicts::Testing::IsFrankenServer()
+			? TOptional<EVerseTrue>{EVerseTrue::Value}
+			: NullOpt;
+#endif
+	}
+
+	TOptional<EVerseTrue> PredictsDebugIsFrankenTest()
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		namespace TestEnv = Verse::Predicts::Testing;
+		return TestEnv::GetTestMode() != TestEnv::ETestMode::ServerAndClient
+			? TOptional<EVerseTrue>{EVerseTrue::Value}
+			: NullOpt;
+#endif
+	}
+
+	TOptional<EVerseTrue> PredictsDebugIsFrankenClient()
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		return Verse::Predicts::Testing::IsFrankenClient()
+			? TOptional<EVerseTrue>{EVerseTrue::Value}
+			: NullOpt;
+#endif
+	}
+
+	void PredictsDebugUseReachabilityBasedReplication()
+	{
+#if WITH_ENGINE
+		unimplemented();
+#else
+		Verse::Predicts::Testing::bUseReachabilityBasedReplication = true;
+#endif
+	}
+
+	void PredictsDebugReplicateToClients()
+	{
+		VersePredicts().DebugReplicateToClients();
+	}
+
+	static TOptional<FVersePredictsID> DebugLookupObjectID(const FVerseValue& SomeValue)
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		if (UObject* Obj = SomeValue.ExtractUObject();
+			Obj && VersePredicts().IsObjectRegistered(Obj))
+		{
+			return VersePredicts().ObjectIdOf(Obj);
+		}
+		return NullOpt;
+#endif
+	}
+
+	TOptional<int64> PredictsDebugFindObjectID(const FVerseValue& SomeValue)
+	{
+		if (TOptional<FVersePredictsID> MaybeID = DebugLookupObjectID(SomeValue))
+		{
+			return {int64(MaybeID->Value)};
+		}
+		return NullOpt;
+	}
+
+	TOptional<int64> PredictsDebugGetObjectSeq(const FVerseValue& SomeValue)
+	{
+		if (TOptional<FVersePredictsID> MaybeID = DebugLookupObjectID(SomeValue))
+		{
+			return {int64(MaybeID->Seq())};
+		}
+		return NullOpt;
+	}
+
+	TOptional<int64> PredictsDebugGetObjectGen(const FVerseValue& SomeValue)
+	{
+		if (TOptional<FVersePredictsID> MaybeID = DebugLookupObjectID(SomeValue))
+		{
+			return {int64(MaybeID->Gen())};
+		}
+		return NullOpt;
+	}
+
+	TOptional<FVerseValue> PredictsDebugFindObject(const int64 ObjectID)
+	{
+		if (UObject* MaybeObj = VersePredicts().DebugFindObjectWithID(FVersePredictsID{ObjectID}))
+		{
+			return {FVerseValue{TObjectPtr<UObject>{MaybeObj}}};
+		}
+		return {};
+	}
+
+	TOptional<EVerseTrue> PredictsDebugNameObject(const FVerseValue& MaybeObj, const verse::string& Name)
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		UObject* Obj = MaybeObj.AsUObjectChecked();
+		const FVersePredictsID ObjID = VersePredicts().ServerRegisterObject(Obj);
+		Verse::Predicts::Testing::SetNameOfObjectWithID(FAnsiString{FUtf8StringView{&Name[0], Name.Len()}}, ObjID.Value);
+		return TOptional<EVerseTrue>{EVerseTrue::Value};
+#endif
+	}
+
+	// TODO: this function should only be callable in client mode, and its counterpart in server mode
+	TOptional<FVerseValue> PredictsDebugFindObjectNamed(const verse::string& Name)
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		FVersePredictsID SelfID = FVersePredictsID{Verse::Predicts::Testing::FindIDOfObjectNamed(FUtf8StringView{*Name, Name.Len()})};
+		if (UObject* Obj = VersePredicts().DebugFindObjectWithID(SelfID))
+		{
+			return TOptional<FVerseValue>{FVerseValue{TObjectPtr<UObject>{Obj}}};
+		}
+
+		return NullOpt;
+#endif
+	}
+
+	void PredictsDebugNameID(int64 ID, const verse::string& Name)
+	{
+#if !WITH_ENGINE
+		Verse::Predicts::Testing::SetNameOfObjectWithID(
+			FAnsiString{FUtf8StringView{&Name[0], Name.Len()}}, ID);
+#endif
+	}
+
+	TOptional<int64> PredictsDebugFindNamedID(const verse::string& Name)
+	{
+#if !WITH_ENGINE
+		int64 ID = Verse::Predicts::Testing::FindIDOfObjectNamed(FUtf8StringView{*Name, Name.Len()});
+		if (ID != 0)
+		{
+			return {ID};
+		}
+#endif
+		return NullOpt;
+	}
+
+	void PredictsDebugResetAllDataAndCallbacks()
+	{
+		VersePredicts().ResetAllDataAndCallbacks();
+	}
+
+	int64 PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)
+	{
+		return VersePredicts().ServerRegisterPredictsFunc(FVersePredictsID{Context}, F).Value;
+	}
+
+	void PredictsDebugUnregisterFunc(int64 FuncIDValue)
+	{
+		VersePredicts().ServerUnregisterPredictsFunc(FVersePredictsID{FuncIDValue});
+	}
+
+	bool PredictsDebugTryCallFunc(int64 FuncIDValue)
+	{
+		TOptional<FVersePredictsFunction> Func =
+			VersePredicts().DebugClientFindPredictsFunc(FVersePredictsID{FuncIDValue});
+		if (!Func)
+		{
+			return false;
+		}
+		Func->Invoke();
+		return true;
+	}
+
+	void PredictsDebugCallFunc(int64 FuncIDValue)
+	{
+		ULANG_ASSERT(PredictsDebugTryCallFunc(FuncIDValue));
+	}
+
+	TOptional<EVerseTrue> PredictsDebugIsObjectRegistered(const FVerseValue& MaybeObject)
+	{
+#if WITH_VERSE_BPVM && !WITH_ENGINE
+		UObject* Obj = MaybeObject.AsUObjectChecked();
+		return VersePredicts().IsObjectRegistered(Obj)
+			? TOptional<EVerseTrue>{EVerseTrue::Value}
+			: TOptional<EVerseTrue>{};
+#else
+		unimplemented();
+		return TOptional<EVerseTrue>{};
+#endif
+	}
+
+	void PredictsDebugGCPinObject(const FVerseValue& MaybeObject)
+	{
+		UObject* Obj = MaybeObject.AsUObjectChecked();
+		Obj->AddToRoot();
+	}
+
+	void PredictsDebugGCUnpinObject(const FVerseValue& MaybeObject)
+	{
+		UObject* Obj = MaybeObject.AsUObjectChecked();
+		Obj->RemoveFromRoot();
+	}
+
+	TOptional<EVerseTrue> PredictsDebugCheckClientAbortedContentScopeAndReset()
+	{
+#if WITH_ENGINE
+		unimplemented();
+		return NullOpt;
+#else
+		const bool bAborted = Verse::Predicts::Testing::bClientAborted;
+		Verse::Predicts::Testing::bClientAborted = false;
+		return bAborted ? TOptional<EVerseTrue>{EVerseTrue::Value} : NullOpt;
+#endif
+	}
+}

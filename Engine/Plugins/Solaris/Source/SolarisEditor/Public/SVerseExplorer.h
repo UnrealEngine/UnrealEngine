@@ -1,0 +1,304 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STreeView.h"
+#include "Widgets/Views/STableRow.h"
+#include "ISourceControlProvider.h"
+
+struct FVerseExplorerItem;
+class SInlineEditableTextBlock;
+
+// Delegate signatures for wiring to SolarisEditorModule
+DECLARE_DELEGATE_OneParam(FOnVerseExplorerFileAction, const FString& /*FilePath*/);
+DECLARE_DELEGATE(FOnVerseRebuildRequested);
+DECLARE_DELEGATE_TwoParams(FOnNewVerseTemplateRequested, const FString& /*Directory*/, FString& /*OutFilePath*/);
+DECLARE_DELEGATE(FOnInvalidateCachedPackages);
+DECLARE_DELEGATE_ThreeParams(FOnOpenWithVSCode, const FString& /*FilePath*/, int32 /*Line*/, int32 /*Column*/);
+
+/** Describes a workspace folder (content dir, asset dir, or digest package) */
+struct FVerseWorkspaceFolder
+{
+	/** Package name (e.g., "MyProject", "Fortnite") */
+	FString Name;
+
+	/** Absolute disk path to the folder */
+	FString DiskPath;
+
+	/** Verse module path (e.g., "/fortnite.com/devices") */
+	FString VersePath;
+
+	/** True if the folder's underlying source isn't user-editable (asset companions, missing on-disk source) */
+	bool bIsReadOnly = false;
+
+	bool operator==(const FVerseWorkspaceFolder& Other) const
+	{
+		return Name == Other.Name && DiskPath == Other.DiskPath && VersePath == Other.VersePath && bIsReadOnly == Other.bIsReadOnly;
+	}
+};
+
+/**
+ * VerseExplorer v2.0 — A self-contained Verse file explorer widget.
+ *
+ * Displays a hierarchical file tree of .verse and .vmodule files from the
+ * Asset Registry and workspace package directories. Subscribes to AR events
+ * directly and keeps itself up-to-date without external refresh calls.
+ */
+class SVerseExplorer : public SCompoundWidget
+{
+	friend struct FVerseExplorerAutomationAccess;
+
+public:
+	SLATE_BEGIN_ARGS(SVerseExplorer) {}
+		/** Called after a file is created or deleted, to trigger a build-after-AR-confirmation */
+		SLATE_EVENT(FOnVerseExplorerFileAction, OnFileAction)
+
+		/** Called when user explicitly requests a Verse rebuild */
+		SLATE_EVENT(FOnVerseRebuildRequested, OnRebuildRequested)
+
+		/** Called when creating a new verse file — shows template picker, returns file path */
+		SLATE_EVENT(FOnNewVerseTemplateRequested, OnNewTemplateRequested)
+
+		/** Called to invalidate cached verse packages */
+		SLATE_EVENT(FOnInvalidateCachedPackages, OnInvalidateCachedPackages)
+
+		/** Called when user double-clicks a file or selects "Open in VS Code" */
+		SLATE_EVENT(FOnOpenWithVSCode, OnOpenWithVSCode)
+	SLATE_END_ARGS()
+
+	SOLARISEDITOR_API void Construct(const FArguments& InArgs);
+	SOLARISEDITOR_API virtual ~SVerseExplorer();
+
+	// -- Public API called by SolarisEditorModule --
+
+	/** Sets the project name displayed on the root tree item */
+	SOLARISEDITOR_API void SetProjectName(const FString& InProjectName);
+
+	/**
+	 * Sets all workspace folders and triggers a full tree rebuild.
+	 * Folders are stored in the order provided by the caller; ordering is the
+	 * caller's responsibility (CSourceProjectWriter::GetWorkspaceDesc).
+	 *
+	 * @param InFolders     All workspace folders from WorkspaceDesc._Folders, in display order
+	 * @param InContentDirs User content dir disk paths (determines editability)
+	 */
+	SOLARISEDITOR_API void SetWorkspaceFolders(
+		const TArray<FVerseWorkspaceFolder>& InFolders,
+		const TArray<FString>& InContentDirs);
+
+	/** Returns the disk paths of all currently selected items */
+	SOLARISEDITOR_API TArray<FString> GetSelectedItemPaths() const;
+
+private:
+	// -- Tree building --
+
+	/** Rebuild the entire tree from workspace folders */
+	void RebuildTree();
+
+	/** Build tree items for a single content directory root (uses Asset Registry) */
+	TSharedPtr<FVerseExplorerItem> BuildTreeForContentDir(const FString& ContentDir);
+
+	/** Find or create intermediate directory items along a path */
+	TSharedPtr<FVerseExplorerItem> FindOrCreateDirectoryItem(
+		const TSharedPtr<FVerseExplorerItem>& Root,
+		const FString& RelativePath);
+
+	/** Launch a background filesystem scan and splice discovered subdirectories and verse/vmodule files into the tree */
+	void KickAsyncFilesystemScan(
+		const TSharedPtr<FVerseExplorerItem>& FolderItem,
+		const FString& DiskDir,
+		const FString& PackagePath);
+
+	struct FScannedFsNode
+	{
+		FString Name;
+		FString DiskPath;
+		FString PackagePath;
+		bool bIsFolder = false;
+		bool bIsModule = false;
+		TArray<TUniquePtr<FScannedFsNode>> Children;
+	};
+
+	static void ScanFsEntriesRecursive(const FString& DiskDir, const FString& PackagePath, TArray<TUniquePtr<FScannedFsNode>>& Out);
+	static void SpliceScannedNodesIntoTree(const TSharedPtr<FVerseExplorerItem>& Parent, const TArray<TUniquePtr<FScannedFsNode>>& Scanned);
+
+	/** Mark read-only flags and sort children in a single recursive pass */
+	void PostProcessTreeRecursive(const TSharedPtr<FVerseExplorerItem>& Item);
+
+	// -- STreeView callbacks --
+
+	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FVerseExplorerItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	void OnGetChildren(TSharedPtr<FVerseExplorerItem> Item, TArray<TSharedPtr<FVerseExplorerItem>>& OutChildren);
+	void OnItemDoubleClicked(TSharedPtr<FVerseExplorerItem> Item);
+	void OnExpansionChanged(TSharedPtr<FVerseExplorerItem> Item, bool bIsExpanded);
+	TSharedPtr<SWidget> OnContextMenuOpening();
+
+	// -- Drag and drop (move items between folders) --
+
+	FReply OnRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TWeakPtr<FVerseExplorerItem> WeakItem);
+	TOptional<EItemDropZone> OnRowCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FVerseExplorerItem> TargetItem);
+	FReply OnRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FVerseExplorerItem> TargetItem);
+
+	// -- Search & filter --
+
+	void OnSearchTextChanged(const FText& InText);
+	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type CommitType);
+	FText GetSearchText() const { return SearchText; }
+	ECheckBoxState GetHideEmptyDirsCheckState() const;
+	void OnHideEmptyDirsToggled(ECheckBoxState NewState);
+
+	/** Returns true if the item should be shown given current search/filter state */
+	bool PassesFilter(const TSharedPtr<FVerseExplorerItem>& Item) const;
+
+	/** Returns true if the item or any descendant matches the search query */
+	bool HasMatchingDescendant(const TSharedPtr<FVerseExplorerItem>& Item) const;
+
+	/** Find the first item (file, module, or directory) matching the search query */
+	TSharedPtr<FVerseExplorerItem> FindFirstMatchingItem(const TSharedPtr<FVerseExplorerItem>& Item) const;
+
+	// -- Context menu actions --
+
+	void ContextMenu_CreateVerseFile(TSharedPtr<FVerseExplorerItem> ParentItem);
+	void ContextMenu_CreateModule(TSharedPtr<FVerseExplorerItem> ParentItem);
+	void ContextMenu_Rename(TSharedPtr<FVerseExplorerItem> Item);
+	void OnRenameCommitted(const FText& NewText, ETextCommit::Type CommitType, TWeakPtr<FVerseExplorerItem> WeakItem);
+	void ContextMenu_Delete(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_OpenInFileExplorer(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_OpenWithDefaultEditor(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_CopyPath(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_ExpandAll(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_CollapseAll(TSharedPtr<FVerseExplorerItem> Item);
+
+	/** Core rename logic without confirmation dialogs. Returns true on success. */
+	bool ExecuteRename(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName);
+
+	/** Core move logic (no confirmation). Moves Item into DestDir. Returns true on success. */
+	bool ExecuteMove(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
+
+	/** Shared move primitive: disk move + Asset Registry notify + tree rebuild. Returns true on success. */
+	bool PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath);
+
+	/** Resolve a drop target to the directory the payload would move into (a file resolves to its parent). */
+	TSharedPtr<FVerseExplorerItem> ResolveDropTargetDir(const TSharedPtr<FVerseExplorerItem>& Target) const;
+
+	/** Returns true if Source can be moved into DestDir; otherwise sets OutReason. */
+	bool CanMoveItemInto(const TSharedPtr<FVerseExplorerItem>& Source, const TSharedPtr<FVerseExplorerItem>& DestDir, FText& OutReason) const;
+
+	/** Shows the "moving/renaming breaks Verse references" confirmation. Returns true if the user confirmed. */
+	bool ConfirmVersePathBreakingChange();
+
+	/** Core delete logic without confirmation dialogs. Returns true on success. */
+	bool ExecuteDelete(const TSharedPtr<FVerseExplorerItem>& Item);
+
+	/** Remove an item from its parent, notify AR, invalidate packages, and refresh tree */
+	void NotifyItemRemoved(const TSharedPtr<FVerseExplorerItem>& Item);
+
+	// -- SCC context menu actions --
+
+	void ExecuteSCCOperation(const TSharedPtr<FVerseExplorerItem>& Item, const FSourceControlOperationRef& InOperation);
+	void ContextMenu_SCCCheckout(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_SCCAdd(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_SCCDelete(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_SCCRevert(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_SCCDiff(TSharedPtr<FVerseExplorerItem> Item);
+	void ContextMenu_SCCRefresh(TSharedPtr<FVerseExplorerItem> Item);
+
+	// -- Asset Registry event handlers --
+
+	void OnVerseFileAdded(FName FilePath);
+	void OnVerseFileRemoved(FName FilePath);
+
+	// -- Source control event handlers --
+
+	void OnSourceControlStateChanged();
+	void OnSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider);
+
+	// -- Icon helpers --
+
+	const FSlateBrush* GetIconForItem(const TSharedPtr<FVerseExplorerItem>& Item) const;
+	const FSlateBrush* GetSCCIconForItem(const TSharedPtr<FVerseExplorerItem>& Item) const;
+
+	// -- Expansion state --
+
+	void RestoreExpansionState();
+	void PersistExpansionStateToSettings();
+
+	/** Recursively expand or collapse an item and all of its descendant directories */
+	void SetExpansionRecursive(const TSharedPtr<FVerseExplorerItem>& Item, bool bExpanded);
+
+	// -- Helpers --
+
+	/** Get the disk path for a directory item (for file creation) */
+	FString GetDiskPathForDirectory(const TSharedPtr<FVerseExplorerItem>& Item) const;
+
+	/** Check if a path is under any of the project content dirs */
+	bool IsPathInContentDirs(const FString& Path) const;
+
+	// -- Members --
+
+	/** The tree view widget */
+	TSharedPtr<STreeView<TSharedPtr<FVerseExplorerItem>>> TreeView;
+
+	/** Root items of the tree (one per content dir) */
+	TArray<TSharedPtr<FVerseExplorerItem>> RootItems;
+
+	/** All workspace folders to display (sorted: content dirs first, then digests) */
+	TArray<FVerseWorkspaceFolder> WorkspaceFolders;
+
+	/** User content directory disk paths (for sorting and editability checks) */
+	TArray<FString> ContentDirs;
+
+	/** Project name displayed on the root tree item */
+	FString ProjectName;
+
+	/** ProjectName applied by the last RebuildTree (used by SetWorkspaceFolders to detect no-op pushes) */
+	FString LastBuiltProjectName;
+
+	/** Current search filter text */
+	FText SearchText;
+
+	/** Whether to hide directories with no .verse descendants */
+	bool bHideEmptyDirs = false;
+
+	/** Expanded paths, ordered oldest-first by expansion; the source of truth restored across rebuilds */
+	TArray<FName> ExpandedPaths;
+
+	/** Maximum number of expanded paths persisted to settings; the newest are kept, older ones dropped */
+	static constexpr int32 MaxPersistedExpandedPaths = 50;
+
+	/** Whether expansion state has ever been saved (distinguishes first load from user-collapsed-everything) */
+	bool bHasSavedExpansionState = false;
+
+	/** True once the user has changed expansion state this session; gates the destructor disk write */
+	bool bExpansionStateDirty = false;
+
+	/** When true, expansion changes are transient (e.g. search auto-expand) and are not tracked for persistence */
+	bool bSuppressExpansionPersist = false;
+
+	/** Whether a deferred rebuild has been requested (from AR events) */
+	bool bRebuildRequested = false;
+
+	/** Timer handle for deferred rebuild */
+	TSharedPtr<FActiveTimerHandle> RebuildTimerHandle;
+
+	/** AR event delegate handles */
+	FDelegateHandle OnVerseAddedHandle;
+	FDelegateHandle OnVerseRemovedHandle;
+
+	/** SCC delegate handles */
+	FDelegateHandle SourceControlStateChangedHandle;
+	FDelegateHandle SourceControlProviderChangedHandle;
+
+	// -- Delegate storage --
+
+	FOnVerseExplorerFileAction OnFileAction;
+	FOnVerseRebuildRequested OnRebuildRequested;
+	FOnNewVerseTemplateRequested OnNewTemplateRequested;
+	FOnInvalidateCachedPackages OnInvalidateCachedPackages;
+	FOnOpenWithVSCode OnOpenWithVSCode;
+
+	/** Map from item path to inline editable text block for rename support */
+	TMap<FName, TSharedPtr<SInlineEditableTextBlock>> InlineEditableTextBlocks;
+};

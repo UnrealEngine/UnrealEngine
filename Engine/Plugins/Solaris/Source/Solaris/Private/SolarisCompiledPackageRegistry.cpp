@@ -1,0 +1,731 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SolarisCompiledPackageRegistry.h"
+#include "SolarisCVars.h"
+#include "SolarisRuntime.h"
+#include "UObject/MetaData.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseDigest.h"
+
+#if WITH_ENGINE
+#include "GameFeaturesSubsystem.h"
+#endif // WITH_ENGINE
+
+DEFINE_LOG_CATEGORY_STATIC(LogSolarisCompiledPackageRegistry, Log, All);
+
+constexpr static int GetDigestVariantIndex(EVerseDigestVariant Variant)
+{
+	switch (Variant)
+	{
+	case EVerseDigestVariant::PublicOnly: return 0;
+	case EVerseDigestVariant::PublicAndEpicInternal: return 1;
+	default: ULANG_UNREACHABLE();
+	}
+}
+
+FCompiledPackageRegistry::FCompiledPackageRegistry()
+{
+	Packages.Reserve(32);
+}
+
+void FCompiledPackageRegistry::AddEmptyPackage(FName VersePackageName)
+{
+	Packages.FindOrAdd(VersePackageName);
+}
+
+void FCompiledPackageRegistry::AddCompiledUPackage(UPackage* Package)
+{
+	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(Package->GetFName());
+	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
+	const bool bWasLoaded = Package->HasAnyFlags(RF_WasLoaded);
+	check(bWasLoaded || !CompiledPackage.bWasLoaded); // Don't allow a change of heart
+	CompiledPackage.bWasLoaded = bWasLoaded;
+	ForEachObjectWithOuter(Package, [this, &CompiledPackage, &VersePackageName](UObject* GeneratedType)
+	{
+		Register(VersePackageName, CompiledPackage, GeneratedType);
+	}, EGetObjectsFlags::None);
+}
+
+void FCompiledPackageRegistry::Register(UObject* GeneratedType)
+{
+	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(GeneratedType->GetOutermost()->GetFName());
+	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
+	Register(VersePackageName, CompiledPackage, GeneratedType);
+}
+
+void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType)
+{
+	CompiledPackage.Register(GeneratedType);
+
+	if (UVerseDigest* NewDigest = Cast<UVerseDigest>(GeneratedType))
+	{
+		if (NewDigest->ManifestCode.Num() > 0)
+		{
+			AssetsPackages.FindOrAdd(VersePackageName).SetFromDigest(NewDigest);
+		}
+	}
+}
+
+void FCompiledPackageRegistry::SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects)
+{
+	UE_LOGF(LogSolarisCompiledPackageRegistry, Log, "FCompiledPackageRegistry::SetGeneratedTypes(%ls, %i types, %i redirects)",
+		*VersePackageName.ToString(),
+		Types.Num(),
+		Redirects.Num());
+
+	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
+	CompiledPackage.ReleaseGeneratedTypes(VersePackageName);
+	for (UObject* Type : Types)
+	{
+		Register(VersePackageName, CompiledPackage, Type);
+	}
+	CompiledPackage.Redirects = Redirects;
+	FCoreRedirects::AddRedirectList(CompiledPackage.Redirects, VersePackageName.ToString());
+}
+
+void FCompiledPackageRegistry::AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects)
+{
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (ensureMsgf(CompiledPackage != nullptr, TEXT("External Verse package %s was included in a build before being loaded"), *VersePackageName.ToString()))
+	{
+		if (ensureMsgf(CompiledPackage->Redirects.IsEmpty(), TEXT("Redirects for external Verse package %s have already been registered"), *VersePackageName.ToString()))
+		{
+			CompiledPackage->Redirects = Redirects;
+			FCoreRedirects::AddRedirectList(CompiledPackage->Redirects, VersePackageName.ToString());
+		}
+	}
+}
+
+void FCompiledPackageRegistry::FCompiledPackage::Register(UObject* GeneratedType)
+{
+	// Don't add default objects.  We get these when loading packages
+	if (GeneratedType->HasAllFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	// If it's a digest, store it in a special place
+	if (UVerseDigest* NewDigest = Cast<UVerseDigest>(GeneratedType))
+	{
+		Digests[GetDigestVariantIndex(NewDigest->Variant)] = NewDigest;
+		
+		if (Verse::bProcessPreloadAttributes)
+		{
+			// Digests are the authority for preload data on cooked packages, so grab them now
+			PreloadExports.Empty();
+			for (FPreloadAssetSet& PreloadSet : NewDigest->PreloadableAssets)
+			{
+				PreloadExports.Add(PreloadSet.VersePath, PreloadSet.PreloadAssets);
+				TSet<FPrimaryAssetId>& AssetIds = PreloadExports.FindOrAdd(PreloadSet.VersePath);
+				AssetIds.Append(PreloadSet.PreloadAssets);
+			}
+		}
+		return;
+	}
+
+	RetainedObjects.Add(GeneratedType);
+}
+
+void FCompiledPackageRegistry::FCompiledPackage::ReleaseGeneratedTypes(FName VersePackageName)
+{
+	UE_LOGF(LogSolarisCompiledPackageRegistry, Log, "ReleaseGeneratedTypes(%ls) releasing %i retained objects from %ls package.",
+		*VersePackageName.ToString(),
+		RetainedObjects.Num(),
+		bWasLoaded ? TEXT("loaded") : TEXT("non-loaded"));
+
+	bWasLoaded = false;
+	RetainedObjects.Reset();
+	FCoreRedirects::RemoveRedirectList(Redirects, VersePackageName.ToString());
+}
+
+#if WITH_EDITORONLY_DATA && WITH_VERSE_BPVM
+void FCompiledPackageRegistry::FCompiledPackage::GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf /*= nullptr*/) const
+{
+	for (UObject* Obj : RetainedObjects)
+	{
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Obj))
+		{
+			if (VerseClass->IsVerseModule())
+			{
+				// Module scoped instances live on the CDO
+				UObject* CDO = VerseClass->GetDefaultObject();
+				check(CDO);
+
+				for (TFieldIterator<FObjectProperty> It(VerseClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+				{
+					UVerseClass* PropertyClass = Cast<UVerseClass>(It->PropertyClass);
+					// Is this an interface? (interfaces use UObject as PropertyClass)
+					if (It->PropertyClass == UObject::StaticClass())
+					{
+						static const FName NAME_ObjectMustImplement(TEXT("ObjectMustImplement"));
+						FString VerseClassPath = It->GetOwnerProperty()->GetMetaData(NAME_ObjectMustImplement);
+						if (!VerseClassPath.IsEmpty())
+						{
+							// We know that only one class path is stored in the metadata, so go ahead and look it up
+							UVerseClass* InterfaceClass = FindObject<UVerseClass>(nullptr, *VerseClassPath);
+							if (ensure(InterfaceClass)) // The code generator must ensure there's proper ObjectMustImplement metadata in WITH_EDITORONLY_DATA builds
+							{
+								PropertyClass = InterfaceClass;
+							}
+						}
+					}
+
+					// We are just interested in Verse classes
+					if (!PropertyClass)
+					{
+						continue;
+					}
+
+					// Filter by desired subtype if provided
+					// IMPORTANT: We filter the PropertyClass of the property, NOT the class of the instance itself
+					// This is because we're looking for instances that would be compatible with the definition in a static sense, NOT that happen to be compatible with the assigned value
+					if (SubTypeOf)
+					{
+						if (!PropertyClass->IsChildOf(SubTypeOf) && !PropertyClass->ImplementsInterface(SubTypeOf))
+						{
+							continue;
+						}
+					}
+
+					// We found a match!
+					const UE::Core::FVersePath ModuleVersePath = VerseClass->GetVersePath();
+					if (ModuleVersePath.IsValid())
+					{
+						const FString VerseName = Verse::Names::UEPropToVerseName(It->GetFName());
+						UE::Core::FVersePath InstanceVersePath;
+						if (UE::Core::FVersePath::TryMake(InstanceVersePath, ModuleVersePath.ToString() / VerseName))
+						{
+							OutInstances.Add({ InstanceVersePath, PropertyClass, It->GetObjectPropertyValue_InContainer(CDO) });
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void FCompiledPackageRegistry::FCompiledPackage::GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf /* = nullptr*/) const
+{
+	for (UObject* Obj : RetainedObjects)
+	{
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Obj))
+		{
+			if (!VerseClass->IsVerseModule() && !VerseClass->HasAnyClassFlags(CLASS_Interface | CLASS_Abstract))
+			{
+				// Filter by desired subtype if provided
+				if (SubTypeOf)
+				{
+					if (!VerseClass->IsChildOf(SubTypeOf) && !VerseClass->ImplementsInterface(SubTypeOf))
+					{
+						continue;
+					}
+				}
+
+				// Check if this class is editable
+				bool bEditable = true;
+				if (!VerseClass->IsConcrete())
+				{
+					for (const FProperty* Property = VerseClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
+					{
+						// If there's any property that has no default and is also not editable, we can't use it
+						if ((Property->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm)
+						{
+							bEditable = false;
+							break;
+						}
+					}
+				}
+
+				if (bEditable)
+				{
+					// We found a match!
+					OutClasses.Add(VerseClass);
+				}
+			}
+		}
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
+int32 FCompiledPackageRegistry::GetNumGeneratedTypesForPackage(FName VersePackageName) const
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	return CompiledPackage ? CompiledPackage->RetainedObjects.Num() : 0;
+}
+
+Verse::EVersePackageCompiled FCompiledPackageRegistry::IsCompiled(FName VersePackageName) const
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return Verse::EVersePackageCompiled::None;
+	}
+	return CompiledPackage->RetainedObjects.IsEmpty()
+		? Verse::EVersePackageCompiled::None
+		: (CompiledPackage->bWasLoaded ? Verse::EVersePackageCompiled::Loaded : Verse::EVersePackageCompiled::Compiled);
+}
+
+void FCompiledPackageRegistry::ReleasePackage(FName VersePackageName)
+{
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (CompiledPackage)
+	{
+		CompiledPackage->ReleaseGeneratedTypes(VersePackageName);
+		Packages.Remove(VersePackageName);
+	}
+}
+
+void FCompiledPackageRegistry::GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (CompiledPackage)
+	{
+		OutGeneratedTypes.Append(CompiledPackage->RetainedObjects);
+	}
+}
+
+#if WITH_EDITORONLY_DATA
+bool FCompiledPackageRegistry::HasRedirects(FName VersePackageName) const
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	return CompiledPackage ? CompiledPackage->Redirects.Num() > 0 : false;
+}
+
+#if WITH_VERSE_BPVM
+void FCompiledPackageRegistry::GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf /*= nullptr*/, FName VersePackageNameToFilterBy /*= NAME_None*/) const
+{
+	if (VersePackageNameToFilterBy != NAME_None)
+	{
+		const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageNameToFilterBy);
+		if (CompiledPackage)
+		{
+			CompiledPackage->GatherAllModuleScopedInstances(OutInstances, SubTypeOf);
+		}
+	}
+	else
+	{
+		for (const TPair<FName, FCompiledPackage>& CompiledPackage : Packages)
+		{
+			CompiledPackage.Value.GatherAllModuleScopedInstances(OutInstances, SubTypeOf);
+		}
+	}
+}
+
+void FCompiledPackageRegistry::GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf /* = nullptr*/, FName VersePackageNameToFilterBy /*=NAME_None*/) const
+{
+	if (VersePackageNameToFilterBy != NAME_None)
+	{
+		const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageNameToFilterBy);
+		if (CompiledPackage)
+		{
+			CompiledPackage->GatherAllEditableClasses(OutClasses, SubTypeOf);
+		}
+	}
+	else
+	{
+		for (const TPair<FName, FCompiledPackage>& CompiledPackage : Packages)
+		{
+			CompiledPackage.Value.GatherAllEditableClasses(OutClasses, SubTypeOf);
+		}
+	}
+}
+#endif // WITH_VERSE_BPVM
+#endif // WITH_EDITORONLY_DATA
+
+void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
+{
+	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
+	TObjectPtr<UVerseDigest>& VariantDigest = CompiledPackage.Digests[GetDigestVariantIndex(Variant)];
+	if (!VariantDigest)
+	{
+		FString VersePackageNameStr = VersePackageName.ToString();
+		TCHAR const* VariantDigestName = FSolarisRuntime::GetVariantDigestName(Variant);
+		FString DigestObjectName;
+		UPackage* DigestPackage; 
+
+		const FString VerseMountPoint = Verse::FPackageName::GetMountPointName(*VersePackageNameStr);
+		DigestPackage = FSolarisRuntime::FindOrCreateMetadataPackage(*VersePackageNameStr, VariantDigestName);
+		DigestObjectName = VariantDigestName;
+		VariantDigest = NewObject<UVerseDigest>(DigestPackage, UVerseDigest::StaticClass(), *DigestObjectName, RF_Public);
+		VariantDigest->Variant = Variant;
+	}
+	VariantDigest->DigestCode.SetNumUninitialized(DigestCode.ByteLen());
+	FMemory::Memcpy(&VariantDigest->DigestCode[0], DigestCode.AsUTF8(), DigestCode.ByteLen());
+	VariantDigest->ProjectName = PackageProjectName;
+	VariantDigest->VerseVersion = VerseVersion;
+	VariantDigest->DigestDependencyPackageNames = DigestDependencyPackageNames;
+
+	if (Verse::bProcessPreloadAttributes)
+	{
+		VariantDigest->PreloadableAssets.Empty();
+		for (TPair<FString, TSet<FPrimaryAssetId>> Entry : CompiledPackage.PreloadExports)
+		{
+			FPreloadAssetSet PreloadSet;
+			PreloadSet.VersePath = Entry.Key;
+			PreloadSet.PreloadAssets = Entry.Value;
+			VariantDigest->PreloadableAssets.Emplace(MoveTemp(PreloadSet));
+		}
+	}
+
+	TSet<uLang::CUTF8String> Dependencies;
+	TSet<FSoftObjectPath> ClassImports;
+
+	if (const uLang::CUTF8String* ManifestCode = GetManifest(VersePackageName, &Dependencies, &ClassImports))
+	{
+		VariantDigest->ManifestCode.SetNumUninitialized(ManifestCode->ByteLen());
+		FMemory::Memcpy(&VariantDigest->ManifestCode[0], ManifestCode->AsUTF8(), ManifestCode->ByteLen());
+
+		for (const uLang::CUTF8String& Dep : Dependencies)
+		{
+			FManifestDependency& DepCopy = VariantDigest->DependencyPackages.AddDefaulted_GetRef();
+			DepCopy.Dependency.SetNumUninitialized(Dep.ByteLen());
+			FMemory::Memcpy(&DepCopy.Dependency[0], Dep.AsUTF8(), Dep.ByteLen());
+		}
+
+		VariantDigest->ClassImports = ClassImports;
+	}
+}
+
+void FCompiledPackageRegistry::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant)
+{
+	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
+	CompiledPackage.DigestNotes[GetDigestVariantIndex(Variant)] = DigestNotes;
+}
+
+const uLang::CUTF8String* FCompiledPackageRegistry::GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		int VariantIndex = GetDigestVariantIndex(Variant);
+
+		if (!CompiledPackage->DigestNotes[VariantIndex].IsEmpty())
+		{
+			return &CompiledPackage->DigestNotes[VariantIndex];
+		}
+	}
+
+	return nullptr;
+}
+
+void FCompiledPackageRegistry::ResetDigests(FName VersePackageName)
+{
+	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		constexpr int PublicIndex = GetDigestVariantIndex(EVerseDigestVariant::PublicOnly);
+		constexpr int PublicAndEpicInternalIndex = GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal);
+		CompiledPackage->Digests[PublicIndex] = nullptr;
+		CompiledPackage->DigestNotes[PublicIndex].Reset();
+		CompiledPackage->Digests[PublicAndEpicInternalIndex] = nullptr;
+		CompiledPackage->DigestNotes[PublicAndEpicInternalIndex].Reset();
+	}
+}
+
+const uLang::FSolFingerprint& FCompiledPackageRegistry::GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		// Prefer the code generation fingerprint compared to the digest since we typically generate 
+		// both code and digests at the same time, but it is common to only generate digests and not code
+		if (BuildParams._bGenerateCode)
+		{
+			return CompiledPackage->CodeGenerationFingerprint;
+		}
+		else if (BuildParams._bGenerateDigests)
+		{
+			return CompiledPackage->DigestGenerationFingerprint;
+		}
+	}
+	return uLang::FSolFingerprint::Zero;
+}
+
+void FCompiledPackageRegistry::SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams)
+{
+	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		if (BuildParams._bGenerateDigests)
+		{
+			CompiledPackage->DigestGenerationFingerprint= Fingerprint;
+		}
+		if (BuildParams._bGenerateCode)
+		{
+			CompiledPackage->CodeGenerationFingerprint = Fingerprint;
+		}
+	}
+}
+
+bool FCompiledPackageRegistry::GetAssetPackageExports(FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutAssetExports = CompiledPackage->AssetExports;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetAssetPackageExports(FName VersePackageName, const FVersePathAssetPathMap& AssetExports)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->AssetExports = AssetExports;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutAssetDependencies = CompiledPackage->AssetDependencies;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& AssetDependencies)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->AssetDependencies = AssetDependencies;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetPackageDependencies(const FName VersePackageName, TArray<FName>& OutPackageDependencies) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutPackageDependencies = CompiledPackage->PackageDependencies;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackageDependencies(const FName VersePackageName, const TArray<FName>& PackageDependencies)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PackageDependencies = PackageDependencies;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetPackagePreloadExports(FName VersePackageName, FVersePathPreloadPathMap& OutPreloadExports)
+{
+	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutPreloadExports = CompiledPackage->PreloadExports;
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackagePreloadExports(FName VersePackageName, const FVersePathPreloadPathMap& PreloadExports)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PreloadExports = PreloadExports;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetPackagePreloadAssetDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadAssetDependencies) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutPreloadAssetDependencies = CompiledPackage->PreloadAssetDependencies;
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackagePreloadAssetDependencies(FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadAssetDependencies)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PreloadAssetDependencies = PreloadAssetDependencies;
+
+	return bDidPackageExist;
+}
+
+void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports)
+{
+	FAssetsPackage& CompiledPackage = AssetsPackages.FindOrAdd(VersePackageName);
+	CompiledPackage.Manifest = Manifest;
+	CompiledPackage.DependencyPackages = InDependencyPackages;
+	CompiledPackage.ClassImports = InClassImports;
+}
+
+const uLang::CUTF8String* FCompiledPackageRegistry::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
+{
+	if (FAssetsPackage* CompiledPackage = FindAssetsPackage(VersePackageName))
+	{
+		if (!CompiledPackage->Manifest.IsEmpty())
+		{
+			if (Dependencies)
+			{
+				*Dependencies = CompiledPackage->DependencyPackages;
+			}
+
+			if (ClassImports)
+			{
+				*ClassImports = CompiledPackage->ClassImports;
+			}
+
+			return &CompiledPackage->Manifest;
+		}
+	}
+
+	return nullptr;
+}
+
+void FCompiledPackageRegistry::ResetManifest(FName VersePackageName)
+{
+	if (FAssetsPackage* CompiledPackage = FindAssetsPackage(VersePackageName))
+	{
+		CompiledPackage->Manifest.Reset();
+	}
+}
+
+#if WITH_VERSE_COMPILER
+UVerseDigest* FCompiledPackageRegistry::FindDigestObject(FName VersePackageName, EVerseDigestVariant Variant) const
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return nullptr;
+	}
+	return CompiledPackage->Digests[GetDigestVariantIndex(Variant)];
+}
+
+void FCompiledPackageRegistry::AllowCookedEpicInternalDigestForPackage(FName VersePackageName)
+{
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	int DigestVariantIndex = GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal);
+	if (ensure(CompiledPackage && CompiledPackage->Digests[DigestVariantIndex]))
+	{
+		ensure(Verse::FPackageName::GetPackageType(*VersePackageName.ToString()) == EVersePackageType::VNI); // This works only for VNI packages
+		UVerseDigest* Digest = CompiledPackage->Digests[DigestVariantIndex];
+		Digest->ClearFlags(RF_Transient);
+	}
+}
+#endif // WITH_VERSE_COMPILER
+
+void FCompiledPackageRegistry::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (TPair<FName,FCompiledPackage>& Package : Packages)
+	{
+		Collector.AddReferencedObjects(Package.Value.RetainedObjects);
+		for (TObjectPtr<UVerseDigest>& Digest : Package.Value.Digests)
+		{
+			Collector.AddReferencedObject(Digest);
+		}
+	}
+}
+
+FString FCompiledPackageRegistry::GetReferencerName() const
+{
+	return TEXT("FCompiledPackageRegistry");
+}
+
+void FCompiledPackageRegistry::LoadAssetManifestPackageAsync(FName PackageName, TWeakPtr<FSolarisRuntime> SolarisRuntime)
+{
+	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(PackageName);
+	FAssetsPackage& AssetsPackage = AssetsPackages.FindOrAdd(VersePackageName);
+
+	AssetsPackage.LoadRequestId = LoadPackageAsync(*PackageName.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
+		[SolarisRuntime](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+		{
+			TSharedPtr<FSolarisRuntime> SharedRuntime = SolarisRuntime.Pin();
+
+			if (SharedRuntime)
+			{
+				SharedRuntime->CompiledPackageRegistry->FinishAsyncLoadManifestPackage(LoadedPackageName, LoadedPackage, Result);
+			}
+		}
+	));
+}
+
+void FCompiledPackageRegistry::FinishAsyncLoadManifestPackage(FName LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+{
+	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(LoadedPackageName);
+	FAssetsPackage& AssetsPackage = *AssetsPackages.Find(VersePackageName);
+
+	if (Result == EAsyncLoadingResult::Succeeded)
+	{
+		if (UVerseDigest* LoadedDigest = FindObject<UVerseDigest>(LoadedPackage, FSolarisRuntime::DigestName))
+		{
+			AssetsPackage.SetFromDigest(LoadedDigest);
+		}
+	}
+
+	AssetsPackage.LoadRequestId = INDEX_NONE;
+}
+
+FCompiledPackageRegistry::FAssetsPackage* FCompiledPackageRegistry::FindAssetsPackage(FName VersePackageName)
+{
+	if (FAssetsPackage* Package = AssetsPackages.Find(VersePackageName))
+	{
+		if (Package->IsAsyncLoading())
+		{
+			FlushAsyncLoading(Package->LoadRequestId);
+		}
+
+		ensure(!Package->IsAsyncLoading());
+
+		return Package;
+	}
+
+	return nullptr;
+}
+
+void FCompiledPackageRegistry::FAssetsPackage::SetFromDigest(const UVerseDigest* Digest)
+{
+	Manifest = uLang::CUTF8StringView(reinterpret_cast<const char*>(Digest->ManifestCode.GetData()), Digest->ManifestCode.Num());
+
+	DependencyPackages.Empty();
+	for (const FManifestDependency& Dep : Digest->DependencyPackages)
+	{
+		DependencyPackages.Add(uLang::CUTF8StringView(reinterpret_cast<const char*>(Dep.Dependency.GetData()), Dep.Dependency.Num()));
+	}
+
+	ClassImports = Digest->ClassImports;
+}
