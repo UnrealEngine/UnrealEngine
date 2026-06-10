@@ -841,6 +841,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 	{
 		FIntPoint DebugAuxTextureExtent { 1, 1 };
 		EPixelFormat DebugAuxTextureFormat = PF_R32_UINT;
+		FClearValueBinding DebugAuxClearValue = FClearValueBinding::None;
 
 		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
 		if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
@@ -848,12 +849,14 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 			DebugAuxTextureExtent.X = 2 * FMath::Max<uint32>((Config.Extent.X + 1) / 2, 1); // The size is time 2 since left side is QuadDescriptor, and right side QuadComplexity.
 			DebugAuxTextureExtent.Y =     FMath::Max<uint32>((Config.Extent.Y + 1) / 2, 1);
 		}
-		else if (DebugViewMode == DVSM_ShadowCasters)
+		else if (DebugViewMode == DVSM_FarShadowCasters	|| (DebugViewMode == DVSM_ShadowCasters && Config.ShadingPath != EShadingPath::Mobile))
 		{
+			// DVSM_ShadowCasters is a no-op on mobile (VSM unavailable) so don't allocate DebugAux texture
 			DebugAuxTextureExtent = Config.Extent;
+			DebugAuxClearValue = FClearValueBinding::Black;
 		}
 
-		const FRDGTextureDesc DebugAuxTextureDesc(FRDGTextureDesc::Create2D(DebugAuxTextureExtent, DebugAuxTextureFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV));
+		const FRDGTextureDesc DebugAuxTextureDesc(FRDGTextureDesc::Create2D(DebugAuxTextureExtent, DebugAuxTextureFormat, DebugAuxClearValue, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV));
 		SceneTextures.DebugAux = GraphBuilder.CreateTexture(DebugAuxTextureDesc, TEXT("DebugAuxTexture"));
 	}
 #endif

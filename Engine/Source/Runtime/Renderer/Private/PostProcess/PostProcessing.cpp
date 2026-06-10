@@ -97,6 +97,7 @@
 #include "PostProcess/PostProcessVisualizeLevelInstance.h"
 #include "PostProcess/PostProcessVisualizeLocalExposure.h"
 #include "PostProcess/PostProcessVisualizeNanite.h"
+#include "PostProcess/PostProcessVisualizeShadowCasters.h"
 #include "PostProcess/PostProcessVisualizeVirtualTexture.h"
 #include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
@@ -2472,8 +2473,39 @@ void AddDebugViewPostProcessingPasses(
 			break;
 		}
 		case DVSM_ShadowCasters:
-		case DVSM_FarShadowCasters:
+		{
+			FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
+			if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
+			{
+				FVisualizeShadowCastersInputs PassInputs;
+				PassInputs.OverrideOutput = OverrideOutput;
+				PassInputs.SceneColor = SceneColor;
+				PassInputs.DebugAuxTexture = DebugAuxTexture;
+				PassInputs.NaniteVisBuffer64 = NaniteRasterResults ? NaniteRasterResults->VisBuffer64 : nullptr;
+				PassInputs.NaniteVisibleClustersSWHW = NaniteRasterResults ? NaniteRasterResults->VisibleClustersSWHW : nullptr;
+				PassInputs.NanitePageConstants = NaniteRasterResults ? NaniteRasterResults->PageConstants : FIntVector4(ForceInitToZero);
+				PassInputs.VirtualShadowMap = VirtualShadowMapArray ? VirtualShadowMapArray->GetUniformBuffer(ViewIndex) : nullptr;
+				SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
+			}
 			break;
+		}
+		case DVSM_FarShadowCasters:
+		{
+			FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
+			if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
+			{
+				FVisualizeShadowCastersInputs PassInputs;
+				PassInputs.OverrideOutput = OverrideOutput;
+				PassInputs.SceneColor = SceneColor;
+				PassInputs.DebugAuxTexture = DebugAuxTexture;
+				PassInputs.NaniteVisBuffer64 = NaniteRasterResults ? NaniteRasterResults->VisBuffer64 : nullptr;
+				PassInputs.NaniteVisibleClustersSWHW = NaniteRasterResults ? NaniteRasterResults->VisibleClustersSWHW : nullptr;
+				PassInputs.NanitePageConstants = NaniteRasterResults ? NaniteRasterResults->PageConstants : FIntVector4(ForceInitToZero);
+				PassInputs.bFarShadowCasters = true;
+				SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
+			}
+			break;
+		}
 		case DVSM_StreamingDeficit:
 		{
 			FLODColorationLegendInputs PassInputs{};
@@ -3765,6 +3797,21 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassInputs.bUseMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
 
 		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, nullptr, PassInputs);
+	}
+#endif
+
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+	if (DebugViewShaderMode == DVSM_FarShadowCasters)
+	{
+		FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
+		if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
+		{
+			FVisualizeShadowCastersInputs PassInputs;
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.DebugAuxTexture = DebugAuxTexture;
+			PassInputs.bFarShadowCasters = true;
+			SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
+		}
 	}
 #endif
 

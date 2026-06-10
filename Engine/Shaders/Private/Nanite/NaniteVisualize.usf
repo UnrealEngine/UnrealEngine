@@ -3,6 +3,7 @@
 #include "../Common.ush"
 #include "../ShaderPrint.ush"
 #include "../SceneData.ush"
+#include "../DebugVisualizationCommon.ush"
 #include "../DeferredShadingCommon.ush"
 #include "../ColorMap.ush"
 #include "../Visualization.ush"
@@ -669,18 +670,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_FAR_SHADOW_CASTERS)
 		{
-			if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_FAR_SHADOW) != 0u)
-			{
-				// Meshes with far shadow option selected get tinted green 
-				// Matches implementation in VisualizeFarShadowCasters(...) in DebugViewModePixelShader.usf
-				Result = float3(0.0, 0.7, 0.0);
-			}
-			else
-			{
-				// / Meshes that are not tagged with far shadow option selected get tinted grey
-				// Just like above, it matches VisualizeFarShadowCasters(...) in DebugViewModePixelShader.usf
-				Result = float3(0.35, 0.35, 0.35);
-			}
+			Result = GetFarShadowCasterColor(PrimitiveData);
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_DISPLACEMENT_SCALE)
 		{

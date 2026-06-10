@@ -5339,41 +5339,6 @@ class FDesaturatePS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FDesaturatePS, "/Engine/Private/VirtualShadowMaps/Desaturate.usf", "DesaturatePS", SF_Pixel);
 
-class FDrawShadowCastersFalseColor : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDrawShadowCastersFalseColor);
-	SHADER_USE_PARAMETER_STRUCT(FDrawShadowCastersFalseColor, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, DebugAuxTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, DebugAuxTextureViewport)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, SceneColorTextureViewport)
-		SHADER_PARAMETER(FScreenTransform, ViewportUVToDebugAuxTextureUV)
-		SHADER_PARAMETER(FScreenTransform, ViewportUVToSceneColorTextureUV)
-
-		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
-			DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("NANITE_USE_VIEW_UNIFORM_BUFFER"), 1);
-		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FDrawShadowCastersFalseColor, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapShadowCasterColor.usf", "MainPS", SF_Pixel);
-
 class FShadowCasterBoundsVS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FShadowCasterBoundsVS);
@@ -5577,8 +5542,7 @@ void FVirtualShadowMapArray::RenderShadowCasterBounds(FRDGBuilder& GraphBuilder,
 bool FVirtualShadowMapArray::IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const
 {
 #if VSM_ENABLE_VISUALIZATION
-	EDebugViewShaderMode DebugViewShaderMode = View.Family->GetDebugViewShaderMode();
-	bool bIsEnabled = View.Family->EngineShowFlags.VisualizeVirtualShadowMap || DebugViewShaderMode == EDebugViewShaderMode::DVSM_ShadowCasters;
+	bool bIsEnabled = View.Family->EngineShowFlags.VisualizeVirtualShadowMap;
 
 	if (CacheManager)
 	{
@@ -5626,74 +5590,14 @@ FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(
 
 	const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
 
-	FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
-
-	bool VisualizeShadowCasters = View.Family->GetDebugViewShaderMode() == EDebugViewShaderMode::DVSM_ShadowCasters && HasBeenProduced(DebugAuxTexture);
-	bool VisualizeVSM = 
+	bool VisualizeVSM =
 		View.Family->EngineShowFlags.VisualizeVirtualShadowMap
 		&& VisualizationData.IsActive()
 		&& IsAllocated()
 		&& ViewIndex < ViewDebugData.Num()
 		&& ViewDebugData[ViewIndex].VisualizationOutput != nullptr;
 
-	if (VisualizeShadowCasters)
-	{
-		if (Pass == EVSMVisualizationPostPass::PreEditorPrimitives)
-		{
-			FRDGTextureRef SceneColorInput = SceneColor.Texture;
-			
-			if (SceneColorInput == Output.Texture)
-			{
-				FRDGTextureRef SceneColorCopy = GraphBuilder.CreateTexture(SceneColorInput->Desc, TEXT("SceneColorCopy"));
-				AddCopyTexturePass(GraphBuilder, SceneColorInput, SceneColorCopy);
-				SceneColorInput = SceneColorCopy;
-			}
-
-			const FScreenPassTextureViewport DebugAuxTextureViewport(DebugAuxTexture);
-			const FScreenPassTextureViewport SceneColorTextureViewport(SceneColorInput);
-
-			TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-			TShaderMapRef<FDrawShadowCastersFalseColor> DrawShadowCastersFalseColorPixelShader(View.ShaderMap);
-
-			FDrawShadowCastersFalseColor::FParameters* Parameters = GraphBuilder.AllocParameters<FDrawShadowCastersFalseColor::FParameters>();
-			Parameters->View = View.GetShaderParameters();
-			Parameters->VirtualShadowMap = GetUniformBuffer(ViewIndex);
-			Parameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
-
-			Parameters->DebugAuxTexture = DebugAuxTexture;
-			Parameters->SceneColorTexture = SceneColorInput;
-
-			Parameters->DebugAuxTextureViewport = GetScreenPassTextureViewportParameters(DebugAuxTextureViewport);
-			Parameters->SceneColorTextureViewport = GetScreenPassTextureViewportParameters(SceneColorTextureViewport);
-
-			Parameters->ViewportUVToDebugAuxTextureUV = FScreenTransform::ChangeTextureBasisFromTo(
-				DebugAuxTextureViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
-
-			Parameters->ViewportUVToSceneColorTextureUV = FScreenTransform::ChangeTextureBasisFromTo(
-				SceneColorTextureViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
-
-			Parameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ENoAction);
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawShadowCastersFalseColor"), View, OutputViewport, OutputViewport, VertexShader, DrawShadowCastersFalseColorPixelShader, Parameters, EScreenPassDrawFlags::None);
-		}
-		else
-		{
-			FString HeaderLabel = "Shadow Casters";
-
-			FVector2f LegendAnchorPosition = FVector2f(OutputViewport.Rect.Min.X + 8, OutputViewport.Rect.Max.Y - 100);
-			FVector2f LegendSize = FVector2f(100.0f, 30.0f);
-			TArray<FVisualizationDataLegendEntry, SceneRenderingAllocator> LegendEntries
-			{
-				FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersStatic","Static, Not Invalidating"), FLinearColor(0, 1, 0)}, 
-				FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersStaticInvalidating","Static, Invalidating"), FLinearColor(1, 0, 0)},
-				FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamic","Dynamic, Not Invalidating"), FLinearColor(0, 1, 1)}, 
-				FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamicInvalidating","Dynamic, Invalidating"), FLinearColor(0.5f, 0, 0.5f)}, 
-				FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamicUnknown","Dynamic, Maybe Invalidating"), FLinearColor(0, 0, 1)}, 
-				FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersContact","Contact Shadow"), FLinearColor(1, 1, 0)}, 
-			};
-			AddLegendCanvasPass(GraphBuilder, View, OutputTarget, HeaderLabel, LegendAnchorPosition, LegendSize, LegendEntries);
-		}
-	}
-	else if (VisualizeVSM)
+	if (VisualizeVSM)
 	{
 		int ActiveModeId = VisualizationData.GetActiveModeID();
 		const FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
