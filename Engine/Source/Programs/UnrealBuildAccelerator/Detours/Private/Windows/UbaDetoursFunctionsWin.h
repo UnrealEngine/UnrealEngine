@@ -84,6 +84,7 @@
 	DETOURED_FUNCTION(CreateFileMappingW) \
 	DETOURED_FUNCTION(OpenFileMappingW) \
 	DETOURED_FUNCTION(MapViewOfFile) \
+	DETOURED_FUNCTION(MapViewOfFile3) \
 	DETOURED_FUNCTION(MapViewOfFileEx) \
 	DETOURED_FUNCTION(FlushViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFile) \
@@ -365,7 +366,6 @@
 	DETOURED_FUNCTION(IsProcessorFeaturePresent) \
 	DETOURED_FUNCTION(VirtualAlloc2) \
 	DETOURED_FUNCTION(VirtualAlloc2FromApp) \
-	DETOURED_FUNCTION(MapViewOfFile3) \
 	DETOURED_FUNCTION(UnmapViewOfFile2) \
 	DETOURED_FUNCTION(GetModuleHandleW) \
 	DETOURED_FUNCTION(GetStartupInfoW) \

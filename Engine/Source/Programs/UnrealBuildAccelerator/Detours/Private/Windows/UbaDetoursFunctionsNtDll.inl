@@ -2404,6 +2404,12 @@ NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 	}
 
 	auto res = True_NtDeviceIoControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+
+	#if UBA_DEBUG_LOG_ENABLED
+	if (IoControlCode == 0x1211b) // Spammy IOCTL_AFD_RIO in RadLink.exe
+		return res;
+	#endif
+
 	DEBUG_LOG_TRUE(L"NtDeviceIoControlFile", L"(0x%x) %llu (%s) -> %s", IoControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
