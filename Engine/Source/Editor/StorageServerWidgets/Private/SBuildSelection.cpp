@@ -27,6 +27,7 @@
 #include "String/ParseTokens.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -35,6 +36,7 @@
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
@@ -53,6 +55,15 @@ namespace UE::BuildSelection::Internal
 		const FName ColCategory = TEXT("Category");
 		const FName ColCreated = TEXT("Created");
 	}
+
+	// Shared state for one fan-out of per-namespace build-list queries: a results-plus-status
+	// entry per namespace, plus the outstanding-query countdown. Lives here (in the consumer)
+	// so the per-query FIoStatus stays out of the shared Zen FBuildState.
+	struct FBuildListQueryState
+	{
+		std::atomic<uint32> PendingQueries = 0;
+		TArray<FBuildStateWithStatus> QueryState;
+	};
 
 	static FText FormatRelativeTime(const FDateTime& InTime)
 	{
@@ -202,6 +213,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	PreBuildTransfer = InArgs._PreBuildTransfer;
 	PreOplogBuildTransfer = InArgs._PreOplogBuildTransfer;
 	OnBuildTransferStarted = InArgs._OnBuildTransferStarted;
+	FailureSupportMessage = InArgs._FailureSupportMessage;
 
 	BuildGroupSortByColumn = FBuildGroupIds::ColCreated;
 	BuildGroupSortMode = EColumnSortMode::Descending;
@@ -234,11 +246,15 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 
 	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		ServiceInstance->OnRefreshNamespacesAndBucketsComplete().AddSPLambda(this, [this]()
+		ServiceInstance->OnRefreshNamespacesAndBucketsComplete().AddSPLambda(this, [this](const FIoStatus& Status)
 			{
+				FText FailureMessage = Status.IsOk()
+					? FText()
+					: FText::Format(LOCTEXT("BuildSelection_NamespacesRefreshFailed", "Failed to retrieve namespaces and buckets: {0}"), FText::FromString(Status.ToString()));
 				ExecuteOnGameThread(UE_SOURCE_LOCATION,
-					[this]
+					[this, FailureMessage = MoveTemp(FailureMessage)]() mutable
 					{
+						NamespacesRefreshFailureMessage = MoveTemp(FailureMessage);
 						bHasCompletedInitialRefresh.store(true, std::memory_order_relaxed);
 						RebuildLists();
 					});
@@ -255,6 +271,93 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		.Padding(0, 0, 0, 0)
 		[
 			GetGridPanel()
+		]
+
+		// Build-list status line + support message live OUTSIDE the grid panel: that panel
+		// is disabled (greyed and non-interactive) whenever the namespace/bucket set is
+		// empty — which is true both while the initial namespace/bucket fetch is in flight
+		// and when a refresh fails. Keeping the status here means "Loading..." is visible
+		// across the WHOLE load lifecycle (namespace fetch + build-list query), the failure
+		// text stays legible, and clicks on the support hyperlink aren't swallowed.
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Bottom)
+		.Padding(10, 3, 10, 0)
+		[
+			SNew(SHorizontalBox)
+
+			// Spinner shown only while loading (namespace/bucket fetch or build-list query).
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0, 0, 6, 0)
+			[
+				SNew(SCircularThrobber)
+					.Radius(8.0f)
+					.Visibility_Lambda([this]()
+					{
+						const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty();
+						const bool bLoading = !bHasFailure && (IsRefreshing() || BuildListRefreshesInProgress);
+						return bLoading ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					.AutoWrapText(true)
+					.ColorAndOpacity_Lambda([this]() -> FSlateColor
+					{
+						const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty();
+						return bHasFailure ? FSlateColor(FStyleColors::Error) : FSlateColor::UseForeground();
+					})
+					.Text_Lambda([this]() -> FText
+					{
+						// Precedence: a failed namespace/bucket refresh is the most fundamental
+						// failure (without buckets no build list can be retrieved), then a failed
+						// build-list query, then the in-progress states, then the result count.
+						if (!NamespacesRefreshFailureMessage.IsEmpty())
+						{
+							return NamespacesRefreshFailureMessage;
+						}
+						if (!BuildListFailureMessage.IsEmpty())
+						{
+							return BuildListFailureMessage;
+						}
+						// IsRefreshing() covers the initial namespace/bucket fetch (and user-
+						// instigated refreshes); BuildListRefreshesInProgress covers the build-
+						// list query that follows. Either means we're still loading.
+						if (IsRefreshing() || BuildListRefreshesInProgress)
+						{
+							return LOCTEXT("BuildSelection_ResultLoading", "Loading...");
+						}
+						return FText::Format(LOCTEXT("BuildSelection_ResultDescription", "{0} {0}|plural(one=item,other=items)"), FText::AsNumber(PresentedBuildGroups.Num()));
+					})
+			]
+		]
+
+		// Config-driven support message (may contain a hyperlink to a support channel),
+		// shown beneath the failure status only while a failure is current and a message
+		// has been configured by the host.
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Bottom)
+		.Padding(10, 0, 10, 3)
+		[
+			SNew(SRichTextBlock)
+				.Text(FailureSupportMessage)
+				.AutoWrapText(true)
+				.Visibility_Lambda([this]()
+				{
+					const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty();
+					return (bHasFailure && !FailureSupportMessage.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				+ SRichTextBlock::HyperlinkDecorator(TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateStatic(&SBuildSelection::OnSupportLinkClicked))
 		]
 	];
 }
@@ -330,9 +433,16 @@ void SBuildSelection::Refresh(TUniqueFunction<void()> OnComplete)
 		// build groups, projects, streams, and platforms from the new state.
 		// We chain through the per-call completion to flip bUserRefreshInFlight
 		// back off, then invoke the caller-provided OnComplete.
+
+		// Clear any prior failure messages as the new refresh begins, so the footer
+		// shows "Loading..." while it's in flight rather than the stale failure text
+		// from the previous attempt (these are only cleared on *completion* otherwise).
+		NamespacesRefreshFailureMessage = FText();
+		BuildListFailureMessage = FText();
+
 		bUserRefreshInFlight.store(true, std::memory_order_relaxed);
 		ServiceInstance->RefreshNamespacesAndBuckets(
-			[this, OnComplete = MoveTemp(OnComplete)]() mutable
+			[this, OnComplete = MoveTemp(OnComplete)](const FIoStatus& /*Status*/) mutable
 			{
 				ExecuteOnGameThread(UE_SOURCE_LOCATION,
 					[this, OnComplete = MoveTemp(OnComplete)]() mutable
@@ -357,6 +467,14 @@ bool SBuildSelection::IsRefreshing() const
 {
 	return !bHasCompletedInitialRefresh.load(std::memory_order_relaxed)
 		|| bUserRefreshInFlight.load(std::memory_order_relaxed);
+}
+
+void SBuildSelection::OnSupportLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata)
+{
+	if (const FString* Url = Metadata.Find(TEXT("href")))
+	{
+		FPlatformProcess::LaunchURL(**Url, nullptr, nullptr);
+	}
 }
 
 void SBuildSelection::EnforceTargetedBuildActionOnGroup()
@@ -419,6 +537,9 @@ void SBuildSelection::RebuildLists()
 	using namespace UE::BuildSelection::Internal;
 
 	BuildListRefreshesInProgress.fetch_add(1);
+	// Clear any prior build-list failure as a fresh retrieval begins, so a stale
+	// error doesn't linger across the reload.
+	BuildListFailureMessage = FText();
 	StreamList.Empty();
 	ProjectList.Empty();
 	BuildTypeList.Empty();
@@ -637,7 +758,7 @@ void SBuildSelection::RebuildLists()
 			}
 		}
 
-		TSharedPtr<FListBuildsState> PendingQueryState = MakeShared<FListBuildsState>();
+		TSharedPtr<FBuildListQueryState> PendingQueryState = MakeShared<FBuildListQueryState>();
 		PendingQueryState->PendingQueries = NamespacesToQuery.Num();
 		PendingQueryState->QueryState.SetNum(NamespacesToQuery.Num());
 		uint32 QueryIndex = 0;
@@ -649,11 +770,20 @@ void SBuildSelection::RebuildLists()
 			ServiceInstance->ListBuildsAcrossBuckets(Namespace, BucketRegex, FCbObject(),
 			[this, QueryIndex, Namespace = FString(Namespace),
 				ExpectedBuildRefreshGeneration = BuildRefreshGeneration.load(), PendingQueryState]
-			(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
+			(TIoStatusOr<FBuildServiceInstance::FListBuildsResult>&& Result) mutable
 				{
-					FBuildState& NewBuildState = PendingQueryState->QueryState[QueryIndex];
-					NewBuildState.Namespace = MoveTemp(Namespace);
-					NewBuildState.Results = MoveTemp(Results);
+					if (!Result.IsOk())
+					{
+						UE_LOGF(LogBuildSelection, Warning, "Failed to list builds for namespace '%ls': %ls", *Namespace, *Result.Status().ToString());
+					}
+					// Capture this query's status before ConsumeValueOrDie() (which resets it).
+					const FIoStatus QueryStatus = Result.Status();
+					FBuildServiceInstance::FListBuildsResult Data = Result.IsOk() ? Result.ConsumeValueOrDie() : FBuildServiceInstance::FListBuildsResult{};
+
+					FBuildStateWithStatus& NewBuildState = PendingQueryState->QueryState[QueryIndex];
+					NewBuildState.State.Namespace = MoveTemp(Namespace);
+					NewBuildState.State.Results = MoveTemp(Data.BuildRecords);
+					NewBuildState.Status = QueryStatus;
 
 					if (--PendingQueryState->PendingQueries == 0)
 					{
@@ -661,11 +791,24 @@ void SBuildSelection::RebuildLists()
 						if (ExpectedBuildRefreshGeneration == BuildRefreshGeneration)
 						{
 							// Expected generation is the current generation
-							RegenerateBuildGroups(*PendingQueryState);
+							RegenerateBuildGroups(PendingQueryState->QueryState);
+
+							// Surface the first failed namespace query (if any) in the footer.
+							FText FailureMessage;
+							for (const FBuildStateWithStatus& BuildState : PendingQueryState->QueryState)
+							{
+								if (!BuildState.Status.IsOk())
+								{
+									FailureMessage = FText::Format(LOCTEXT("BuildSelection_BuildListFailed", "Failed to retrieve build list: {0}"), FText::FromString(BuildState.Status.ToString()));
+									break;
+								}
+							}
 
 							ExecuteOnGameThread(UE_SOURCE_LOCATION,
-								[this]
+								[this, FailureMessage = MoveTemp(FailureMessage)]() mutable
 								{
+									BuildListFailureMessage = MoveTemp(FailureMessage);
+
 									EnforceTargetedBuildActionOnGroup();
 									PostViewFilterChange();
 									BuildListRefreshesInProgress.fetch_sub(1);
@@ -696,7 +839,7 @@ void SBuildSelection::RebuildLists()
 	}
 }
 
-void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState)
+void SBuildSelection::RegenerateBuildGroups(TArrayView<UE::BuildSelection::Internal::FBuildStateWithStatus> QueryStates)
 {
 	using namespace UE::Zen::Build;
 	using namespace UE::BuildSelection::Internal;
@@ -744,8 +887,9 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 	};
 
 	TMap<FString, TSharedPtr<FBuildGroup>> KeyedGroups;
-	for (FBuildState& BuildState : ListBuildsState.QueryState)
+	for (FBuildStateWithStatus& BuildStateWithStatus : QueryStates)
 	{
+		FBuildState& BuildState = BuildStateWithStatus.State;
 		for (FBuildServiceInstance::FBuildRecord& BuildRecord : BuildState.Results)
 		{
 			FString CommitIdentifier = BuildRecord.GetCommitIdentifier();
@@ -2494,24 +2638,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 				)
 		]
-	];
-
-	Panel->AddSlot()
-	.Padding(FMargin(ColumnMargin, 3, ColumnMargin, 0))
-	.AutoHeight()
-	.HAlign(HAlign_Fill)
-	.VAlign(VAlign_Bottom)
-	[
-		SNew(STextBlock)
-			.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-			.Text_Lambda([this]()
-			{
-				if (BuildListRefreshesInProgress)
-				{
-					return LOCTEXT("BuildSelection_ResultLoading", "Loading...");
-				}
-				return FText::Format(LOCTEXT("BuildSelection_ResultDescription", "{0} {0}|plural(one=item,other=items)"), FText::AsNumber(PresentedBuildGroups.Num()));
-			})
 	];
 
 	Panel->AddSlot()

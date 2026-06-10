@@ -13,6 +13,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
+#include "IO/IoStatus.h"
 #include "Misc/MonotonicTime.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
@@ -118,6 +119,16 @@ public:
 		TArray<FBuildFile> Files;
 	};
 
+	struct FListBuildsResult
+	{
+		TArray<FBuildRecord> BuildRecords;
+	};
+
+	struct FListBuildContentsResult
+	{
+		TMap<FString, FBuildPart> BuildContents;
+	};
+
 	struct FBuildTransfer
 	{
 	public:
@@ -148,9 +159,9 @@ public:
 	};
 
 	typedef TUniqueFunction<void(EConnectionState, EConnectionFailureReason)> FOnConnectionComplete;
-	typedef TUniqueFunction<void()> FOnRefreshNamespacesAndBucketsComplete;
-	typedef TUniqueFunction<void(TArray<FBuildRecord>&& ListBuildRecords)> FOnListBuildsComplete;
-	typedef TUniqueFunction<void(TMap<FString, FBuildPart>&& BuildContents)> FOnListBuildContentsComplete;
+	typedef TUniqueFunction<void(const FIoStatus& /*Status*/)> FOnRefreshNamespacesAndBucketsComplete;
+	typedef TUniqueFunction<void(TIoStatusOr<FListBuildsResult>&&)> FOnListBuildsComplete;
+	typedef TUniqueFunction<void(TIoStatusOr<FListBuildContentsResult>&&)> FOnListBuildContentsComplete;
 
 
 	UE_API FBuildServiceInstance();
@@ -168,7 +179,7 @@ public:
 	[[nodiscard]] UE_API EConnectionState GetConnectionState() const;
 	[[nodiscard]] UE_API FAnsiStringView GetEffectiveDomain() const;
 
-	[[nodiscard]] TMulticastDelegateRegistration<void()>& OnRefreshNamespacesAndBucketsComplete() { return RefreshNamespacesAndBucketsComplete; }
+	[[nodiscard]] TMulticastDelegateRegistration<void(const FIoStatus& /*Status*/)>& OnRefreshNamespacesAndBucketsComplete() { return RefreshNamespacesAndBucketsComplete; }
 
 	inline const TMultiMap<FString, FString>& GetNamespacesAndBuckets() const { return NamespacesAndBuckets; }
 
@@ -216,7 +227,7 @@ private:
 	FString AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const;
 	bool InvokeZenUtilitySync(FStringView CommandlineArgs, FString* Output = nullptr);
 	void InvokeZenUtility(FStringView CommandlineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete);
-	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete);
+	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete, const FIoStatus& Status);
 	
 	void RecordAcquireAccessTokenEvent(bool Succeeded, const FString& MessageString = {});
 	void RecordConnectionEvent(bool Succeeded, const FString& MessageString = {});
@@ -226,7 +237,7 @@ private:
 	void KickBuildTransferThread();
 	void BuildTransferThreadLoop();
 
-	TMulticastDelegate<void()> RefreshNamespacesAndBucketsComplete;
+	TMulticastDelegate<void(const FIoStatus& /*Status*/)> RefreshNamespacesAndBucketsComplete;
 	std::atomic<EConnectionState> ConnectionState = EConnectionState::NotStarted;
 
 	FCriticalSection AccessCs;

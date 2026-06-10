@@ -3,6 +3,8 @@
 #include "BuildSelectionInternal.h"
 #include "Misc/Paths.h"
 
+DEFINE_LOG_CATEGORY(LogBuildSelection);
+
 namespace UE::BuildSelection::Internal
 {
 
@@ -49,4 +51,4 @@ bool ReadSetting(const FStringView InKeyName, FString& OutValue)
 	return ReadSetting(TEXT(""), InKeyName, OutValue);
 }
 
-} // namespace UE::Zen::Build
+} // namespace UE::BuildSelection::Internal

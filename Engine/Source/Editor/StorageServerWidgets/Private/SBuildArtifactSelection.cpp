@@ -21,7 +21,6 @@
 #include "Dialog/DialogCommands.h"
 #include "Dialog/SCustomDialog.h"
 
-
 namespace
 {
 	FString GetOpenFileTempRoot()
@@ -667,11 +666,17 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 					FString BuildIdString = FString(WriteToString<64>(Artifact->BuildRecord.BuildId));
 					TWeakPtr<SBuildArtifactContentsViewer> WeakViewer = Viewer;
 					ServiceInstance->ListBuildContents(Namespace, Artifact->BuildRecord.BucketId, BuildIdString,
-						[WeakViewer](TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>&& BuildContents)
+						[WeakViewer, BuildIdString](TIoStatusOr<UE::Zen::Build::FBuildServiceInstance::FListBuildContentsResult>&& Result)
 						{
+							if (!Result.IsOk())
+							{
+								UE_LOGF(LogBuildSelection, Warning, "Failed to list build contents for build '%ls': %ls", *BuildIdString, *Result.Status().ToString());
+							}
+							UE::Zen::Build::FBuildServiceInstance::FListBuildContentsResult Data = Result.IsOk() ? Result.ConsumeValueOrDie() : UE::Zen::Build::FBuildServiceInstance::FListBuildContentsResult{};
+
 							if (TSharedPtr<SBuildArtifactContentsViewer> Viewer = WeakViewer.Pin())
 							{
-								Viewer->QueueContents(MoveTemp(BuildContents));
+								Viewer->QueueContents(MoveTemp(Data.BuildContents));
 							}
 						});
 
