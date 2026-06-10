@@ -108,7 +108,10 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 		((bCanChangeReference			? 1 : 0) << 0) |
 		((bCanCycleNavigationData		? 1 : 0) << 1) |
 		((bIsUsingPlayerActor			? 1 : 0) << 2) |
-		((bReferenceTooFarFromNavData	? 1 : 0) << 3);
+		((bReferenceTooFarFromNavData	? 1 : 0) << 3) |
+		((bHasAdaptiveStats				? 1 : 0) << 4) |
+		((bAdaptivePreserveTiles		? 1 : 0) << 5) |
+		((bAdaptiveInitialScanComplete	? 1 : 0) << 6);
 
 	Ar << Flags;
 
@@ -116,6 +119,24 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 	bCanCycleNavigationData		= (Flags & (1 << 1)) != 0;
 	bIsUsingPlayerActor			= (Flags & (1 << 2)) != 0;
 	bReferenceTooFarFromNavData = (Flags & (1 << 3)) != 0;
+	bHasAdaptiveStats			= (Flags & (1 << 4)) != 0;
+	bAdaptivePreserveTiles		= (Flags & (1 << 5)) != 0;
+	bAdaptiveInitialScanComplete = (Flags & (1 << 6)) != 0;
+
+	// Stat counts are only meaningful when progressive build is on.
+	if (bHasAdaptiveStats)
+	{
+		Ar << AdaptiveGridTileCount;
+		Ar << AdaptiveBuiltCount;
+		Ar << AdaptiveNotBuiltCount;
+		Ar << AdaptiveFrontierCount;
+		Ar << AdaptivePendingCount;
+		Ar << AdaptiveBuildingCount;
+		Ar << AdaptiveActiveCount;
+		Ar << AdaptiveFrozenCount;
+		Ar << AdaptiveDeferredDirtyCount;
+		Ar << AdaptiveInitialScanCursor;
+	}
 }
 
 void FGameplayDebuggerCategory_Navmesh::CollectData(APlayerController* OwnerPC, AActor* DebugActor)
@@ -231,6 +252,32 @@ void FGameplayDebuggerCategory_Navmesh::CollectData(APlayerController* OwnerPC, 
 		{
 			DataPack.NavDataName = NavData->GetFName().ToString();
 		}
+
+#if WITH_RECAST
+		// Progressive-build / hybrid-invoker stats, gathered on the authority and replicated. Independent of the tile
+		// render gather below, so the panel shows even when the reference is far from any built tile.
+		DataPack.bHasAdaptiveStats = false;
+		if (const ARecastNavMesh* RecastNavData = Cast<const ARecastNavMesh>(NavData))
+		{
+			FAdaptiveNavMeshBuildStats AdaptiveStats;
+			if (RecastNavData->GetAdaptiveBuildStats(AdaptiveStats))
+			{
+				DataPack.bHasAdaptiveStats = true;
+				DataPack.AdaptiveGridTileCount = AdaptiveStats.GridTileCount;
+				DataPack.AdaptiveBuiltCount = AdaptiveStats.BuiltCount;
+				DataPack.AdaptiveNotBuiltCount = AdaptiveStats.NotBuiltCount;
+				DataPack.AdaptiveFrontierCount = AdaptiveStats.FrontierCount;
+				DataPack.AdaptivePendingCount = AdaptiveStats.PendingCount;
+				DataPack.AdaptiveBuildingCount = AdaptiveStats.BuildingCount;
+				DataPack.AdaptiveActiveCount = AdaptiveStats.ActiveCount;
+				DataPack.AdaptiveFrozenCount = AdaptiveStats.FrozenCount;
+				DataPack.AdaptiveDeferredDirtyCount = AdaptiveStats.DeferredDirtyCount;
+				DataPack.AdaptiveInitialScanCursor = AdaptiveStats.InitialScanCursor;
+				DataPack.bAdaptivePreserveTiles = AdaptiveStats.bPreserveTiles;
+				DataPack.bAdaptiveInitialScanComplete = AdaptiveStats.bInitialScanComplete;
+			}
+		}
+#endif // WITH_RECAST
 	}
 
 	CollectNavigationData(NavSys, NavData, RefPawn);
@@ -333,6 +380,11 @@ void FGameplayDebuggerCategory_Navmesh::DrawData(APlayerController* OwnerPC, FGa
 		CanvasContext.Printf(TEXT("Navigation Data: {silver}%s%s"), *DataPack.NavDataName, DataPack.bReferenceTooFarFromNavData ? TEXT(" (too far from navmesh)") : TEXT(""));
 	}
 
+	if (DataPack.bHasAdaptiveStats)
+	{
+		DrawAdaptiveBuildStats(CanvasContext);
+	}
+
 	if (DataPack.bCanCycleNavigationData)
 	{
 		CanvasContext.Printf(TEXT("[{yellow}%s{white}]: Cycle NavData"), *GetInputHandlerDescription(1));
@@ -347,6 +399,65 @@ void FGameplayDebuggerCategory_Navmesh::DrawData(APlayerController* OwnerPC, FGa
 		*GetInputHandlerDescription(2),
 		DataPack.LockedReferenceLocation != FNavigationSystem::InvalidLocation ? *FString::Printf(TEXT("Locked at %s"), *DataPack.LockedReferenceLocation.ToString()) : TEXT("Not Locked") );
 
+}
+
+void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebuggerCanvasContext& CanvasContext) const
+{
+	const int32 TrackedTiles = DataPack.AdaptiveBuiltCount + DataPack.AdaptiveNotBuiltCount;
+	const float CoveragePercent = TrackedTiles > 0 ? (100.f * DataPack.AdaptiveBuiltCount / TrackedTiles) : 0.f;
+
+	CanvasContext.Printf(TEXT("{green}Progressive build: ON{white}  (grid %d tiles)"), DataPack.AdaptiveGridTileCount);
+	CanvasContext.Printf(TEXT("Built: {green}%d{white}  (%.1f%% coverage)   NotBuilt: %d"), DataPack.AdaptiveBuiltCount, CoveragePercent, DataPack.AdaptiveNotBuiltCount);
+	CanvasContext.Printf(TEXT("Frontier: {yellow}%d{white}   Pending: {orange}%d{white}   Building: {red}%d{white} (submitted tasks)"),
+		DataPack.AdaptiveFrontierCount, DataPack.AdaptivePendingCount, DataPack.AdaptiveBuildingCount);
+
+	if (DataPack.bAdaptivePreserveTiles)
+	{
+		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Frozen: {cyan}%d{white}   Deferred-dirty: {magenta}%d"),
+			DataPack.AdaptiveActiveCount, DataPack.AdaptiveFrozenCount, DataPack.AdaptiveDeferredDirtyCount);
+	}
+	else
+	{
+		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Preserve tiles: OFF (no frozen tiles)"), DataPack.AdaptiveActiveCount);
+	}
+
+	if (DataPack.bAdaptiveInitialScanComplete)
+	{
+		CanvasContext.Printf(TEXT("Initial scan: {green}complete"));
+	}
+	else
+	{
+		CanvasContext.Printf(TEXT("Initial scan: {yellow}running{white} (cursor %d / %d)"), DataPack.AdaptiveInitialScanCursor, DataPack.AdaptiveGridTileCount);
+	}
+
+	// Single stacked coverage bar: built | building | pending | frontier | notbuilt.
+	if (TrackedTiles > 0)
+	{
+		static constexpr int32 BarWidth = 40;
+
+		// Generator-queue counts aren't bounded by TrackedTiles, so each segment takes only the space still
+		// remaining: bar stays exactly BarWidth wide and every width non-negative (FString::ChrN asserts on negatives).
+		int32 Remaining = BarWidth;
+		auto Segment = [TrackedTiles, &Remaining](int32 Count)
+		{
+			const int32 Width = FMath::Clamp(FMath::RoundToInt(static_cast<float>(BarWidth) * Count / TrackedTiles), 0, Remaining);
+			Remaining -= Width;
+			return Width;
+		};
+		const int32 BuiltSeg = Segment(DataPack.AdaptiveBuiltCount);
+		const int32 BuildingSeg = Segment(DataPack.AdaptiveBuildingCount);
+		const int32 PendingSeg = Segment(DataPack.AdaptivePendingCount);
+		const int32 FrontierSeg = Segment(DataPack.AdaptiveFrontierCount);
+		// NotBuilt and rounding slack fill whatever space is left.
+		const int32 NotBuiltSeg = Remaining;
+
+		CanvasContext.Printf(TEXT("[{green}%s{red}%s{orange}%s{yellow}%s{grey}%s{white}]"),
+			*FString::ChrN(BuiltSeg, TEXT('#')),
+			*FString::ChrN(BuildingSeg, TEXT('#')),
+			*FString::ChrN(PendingSeg, TEXT('#')),
+			*FString::ChrN(FrontierSeg, TEXT('#')),
+			*FString::ChrN(NotBuiltSeg, TEXT('.')));
+	}
 }
 
 void FGameplayDebuggerCategory_Navmesh::OnDataPackReplicated(int32 DataPackId)

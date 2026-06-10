@@ -36,6 +36,9 @@ protected:
 	AIMODULE_API virtual void CollectNavigationData(const UNavigationSystemV1* NavSys, const ANavigationData* NavData, const FVector& RefLocation);
 	AIMODULE_API void RetrieveRelativeTilesToDisplay(TArray<FIntPoint>& OutTileDelta);
 
+	/** Draws the replicated progressive-build / hybrid-invoker tile stats. */
+	void DrawAdaptiveBuildStats(FGameplayDebuggerCanvasContext& CanvasContext) const;
+
 	struct FRepData
 	{
 		void Serialize(FArchive& Ar);
@@ -48,6 +51,19 @@ protected:
 		int32 NumSuspendedDirtyAreas = 0;
 		int32 NumRunningTasks = 0;
 		int32 NumRemainingTasks = 0;
+
+		// Progressive-build / hybrid-invoker tile stats (only valid when bHasAdaptiveStats is set).
+		int32 AdaptiveGridTileCount = 0;
+		int32 AdaptiveBuiltCount = 0;
+		int32 AdaptiveNotBuiltCount = 0;
+		int32 AdaptiveFrontierCount = 0;
+		int32 AdaptivePendingCount = 0;
+		int32 AdaptiveBuildingCount = 0;
+		int32 AdaptiveActiveCount = 0;
+		int32 AdaptiveFrozenCount = 0;
+		int32 AdaptiveDeferredDirtyCount = 0;
+		int32 AdaptiveInitialScanCursor = 0;
+
 		bool bCanChangeReference = false;
 		bool bCanCycleNavigationData = false;
 		bool bIsUsingPlayerActor = false;
@@ -55,6 +71,9 @@ protected:
 		bool bIsNavBuildLocked = false;
 		bool bIsNavOctreeLocked = false;
 		bool bIsNavDataRebuildingSuspended = false;
+		bool bHasAdaptiveStats = false;
+		bool bAdaptivePreserveTiles = false;
+		bool bAdaptiveInitialScanComplete = false;
 	};
 
 	FNavMeshSceneProxyData NavmeshRenderData;

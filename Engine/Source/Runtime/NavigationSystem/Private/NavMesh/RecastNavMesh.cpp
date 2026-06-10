@@ -1622,6 +1622,60 @@ TSet<FIntPoint>& ARecastNavMesh::GetActiveTileSet()
 	return MyGenerator->ActiveTileSet;
 }
 
+bool ARecastNavMesh::GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats) const
+{
+	OutStats = FAdaptiveNavMeshBuildStats();
+
+	// No generator (e.g. Static runtime generation in a game world) or feature off: nothing to report.
+	const FRecastNavMeshGenerator* MyGenerator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());
+	if (!MyGenerator || !bEnableProgressiveBuild)
+	{
+		return false;
+	}
+
+	// Build/NotBuilt counts come from the dense per-tile state cache. The grid extent and the state array are kept in
+	// sync by UpdateTileStateGridExtent; if they ever diverge the coverage % and "grid N tiles" line would disagree.
+	OutStats.GridTileCount = TileGridExtent.Num();
+	ensureMsgf(TileStateGrid.Num() == OutStats.GridTileCount, TEXT("TileStateGrid (%d) out of sync with grid extent (%d)"), 
+		TileStateGrid.Num(), OutStats.GridTileCount);
+
+	// Grid not yet established (bounds not computed at startup): no meaningful stats, keep the panel hidden.
+	if (OutStats.GridTileCount == 0)
+	{
+		return false;
+	}
+
+	for (const uint8 RawState : TileStateGrid)
+	{
+		const ENavMeshTileBuildState State = static_cast<ENavMeshTileBuildState>(RawState);
+		if (State == ENavMeshTileBuildState::Built)
+		{
+			++OutStats.BuiltCount;
+		}
+		else if (State == ENavMeshTileBuildState::NotBuilt)
+		{
+			++OutStats.NotBuiltCount;
+		}
+	}
+
+	OutStats.FrontierCount = CoverageFrontier.Num();
+
+	// Generator-side queues and sets.
+	OutStats.PendingCount = MyGenerator->PendingDirtyTiles.Num();
+	OutStats.BuildingCount = MyGenerator->RunningDirtyTiles.Num();
+	OutStats.ActiveCount = MyGenerator->ActiveTileSet.Num();
+
+	// ExistingTileSet is a superset that already includes the active tiles, so frozen = existing - active.
+	OutStats.FrozenCount = FMath::Max(0, MyGenerator->ExistingTileSet.Num() - MyGenerator->ActiveTileSet.Num());
+	OutStats.DeferredDirtyCount = MyGenerator->DeferredDirtyTileSet.Num();
+
+	OutStats.InitialScanCursor = MyGenerator->InitialFrontierScanCursor;
+	OutStats.bInitialScanComplete = MyGenerator->bInitialFrontierScanComplete != 0;
+	OutStats.bPreserveTiles = MyGenerator->ShouldPreserveExistingTiles();
+
+	return true;
+}
+
 void ARecastNavMesh::LogRecastTile(const TCHAR* Caller, const FName& Prefix, const FName& OperationName, const dtNavMesh& DetourMesh, const int32 TileX, const int32 TileY, const int32 LayerIndex, const dtTileRef TileRef) const
 {
 	UE_LOGF(LogNavigation, VeryVerbose, "%ls> %ls Tile (%d,%d:%d), %ls TileId: %d, Salt: %d, TileRef: 0x%llx (%ls)",
