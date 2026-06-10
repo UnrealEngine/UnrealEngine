@@ -346,6 +346,11 @@ public:
 	CHAOSCACHING_API void EndRecord(FCacheUserToken& InOutToken);
 
 	/**
+	 * Override the recorded extent for externally-stored caches (e.g. USD) whose true frame range is not reflected in the binary tracks.
+	 */
+	CHAOSCACHING_API void SetExternalRecordedRange(uint32 InNumFrames, float InDuration);
+
+	/**
 	 * Initialise the cache for playback, may not take any actual action on the cache but
 	 * will provide the caller with a valid cache user token if it is safe to continue with playback
 	 */
@@ -369,6 +374,9 @@ public:
 	 * Gets the recorded duration of the cache
 	 */
 	CHAOSCACHING_API float GetDuration() const;
+
+	/** Gets the start time (first recorded frame time) of the cache. */
+	float GetStartTime() const { return MinTime; }
 
 	/**
 	 * Evaluate the cache with the specified parameters, returning the evaluated results

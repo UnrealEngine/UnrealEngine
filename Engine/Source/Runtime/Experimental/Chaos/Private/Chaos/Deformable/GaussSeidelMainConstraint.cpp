@@ -516,10 +516,12 @@ namespace Chaos::Softs
 
 		CurrentIt ++;
 
+		LastFailureCount = ParticleFailureCounter.load(std::memory_order_relaxed);
+
 	#if WITH_EDITOR
-		if (ParticleFailureCounter.load(std::memory_order_relaxed) > 0)
+		if (LastFailureCount > 0)
 		{
-			UE_LOGF(LogDeformableGaussSeidelMainConstraint, Warning, "%d Particle(s) are skipped because of too large dx size", ParticleFailureCounter.load(std::memory_order_relaxed));
+			UE_LOGF(LogDeformableGaussSeidelMainConstraint, Warning, "%d Particle(s) are skipped because of too large dx size", LastFailureCount);
 		}
 #endif
 	}

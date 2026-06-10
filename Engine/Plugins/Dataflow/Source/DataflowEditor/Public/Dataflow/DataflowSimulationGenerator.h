@@ -59,6 +59,9 @@ namespace UE::Dataflow
 
 		/** Boolean to check if we should restart the simulation in the range */
 		bool bRestartSimulation = false;
+
+		/** Boolean to check if recording should stop at the first non-finite (exploded) frame */
+		bool bStopCacheOnNonFinite = false;
 	};
 
 	/** Async simulation resource that will be used while simulating */

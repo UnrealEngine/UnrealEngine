@@ -57,6 +57,12 @@ void FDataflowSimulationTask::DoWork()
 
 			// Finish the frame
 			TaskManager->SimulationResource->FinishFrame();
+
+			// Stop early if an observed adapter exploded after this kept frame.
+			if (TaskManager->CacheManager && TaskManager->CacheManager->ShouldStopRecording())
+			{
+				break;
+			}
 		}
 		else
 		{
@@ -91,6 +97,7 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 		CacheManager->ReadRestartData();
 		DataflowManager->ReadRestartData();
 	}
+	CacheManager->SetStopCacheOnNonFinite(SimulationTask->GetTask().bStopCacheOnNonFinite);
 	CacheManager->SetObservedComponentProperties(CacheManager->CacheMode);
 	// Init the cache manager
 	CacheManager->BeginEvaluate();
@@ -227,6 +234,7 @@ void FDataflowSimulationGenerator::StartGenerateSimulation()
 	TaskManager->SimulationTask->GetTask().TaskManager = TaskManager;
 	TaskManager->SimulationTask->GetTask().bAsyncCaching = CacheParams.bAsyncCaching;
 	TaskManager->SimulationTask->GetTask().bRestartSimulation = CacheParams.bRestartSimulation;
+	TaskManager->SimulationTask->GetTask().bStopCacheOnNonFinite = CacheParams.bStopCacheOnNonFinite;
 	FVector2f TimeRange = CacheParams.bRestartSimulation ? CacheParams.RestartTimeRange : CacheParams.TimeRange;
 	TaskManager->StartTime = FDateTime::UtcNow();
 	TaskManager->AllocateSimulationResource(TimeRange, CacheParams.FrameRate,
@@ -343,6 +351,9 @@ void FDataflowSimulationGenerator::RequestGeneratorAction(EDataflowGeneratorActi
 
 void FDataflowSimulationGenerator::FreeTaskResource(bool bCancelled)
 {
+	// Capture the outcome before FreeSimulationResource tears down the cache manager and world.
+	const bool bExploded = !bCancelled && TaskManager->CacheManager && TaskManager->CacheManager->ShouldStopRecording();
+
 	TaskManager->AsyncNotification->SetProgressText(LOCTEXT("Finishing", "Finishing, please wait"));
 	TaskManager->FreeSimulationResource();
 	const FDateTime CurrentTime = FDateTime::UtcNow();
@@ -351,14 +362,22 @@ void FDataflowSimulationGenerator::FreeTaskResource(bool bCancelled)
 	{
 		// TODO : save the result to the chaos cache collection
 	}
+
+	const int32 FramesDone = TaskManager->NumSimulatedFrames.load(); // recorded frames (the Dt=0 preroll records nothing)
+	const int32 TotalFrames = TaskManager->NumFrames;
 	if (bCancelled)
 	{
-		TaskManager->AsyncNotification->SetProgressText(LOCTEXT("Cancelled", "Cancelled"));
+		TaskManager->AsyncNotification->SetProgressText(FText::Format(LOCTEXT("CancelledAtFrame", "Cancelled at frame {0} / {1}"), FramesDone, TotalFrames));
+		TaskManager->AsyncNotification->SetComplete(false);
+	}
+	else if (bExploded)
+	{
+		TaskManager->AsyncNotification->SetProgressText(FText::Format(LOCTEXT("TerminatedExploded", "Terminated at frame {0} / {1} - simulation exploded (non-finite / runaway dx)"), FramesDone, TotalFrames));
 		TaskManager->AsyncNotification->SetComplete(false);
 	}
 	else
 	{
-		TaskManager->AsyncNotification->SetProgressText(LOCTEXT("Finished", "Finished"));
+		TaskManager->AsyncNotification->SetProgressText(FText::Format(LOCTEXT("CompletedFrames", "Completed {0} frames"), FramesDone));
 		TaskManager->AsyncNotification->SetComplete(true);
 	}
 	TaskManager.Reset();

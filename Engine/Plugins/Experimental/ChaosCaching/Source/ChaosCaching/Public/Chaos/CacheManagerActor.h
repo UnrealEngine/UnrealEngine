@@ -350,6 +350,9 @@ public:
 	void SetRestartTimeRange(float InRestartTimeStart, float InRestartTimeEnd) {
 		RestartTimeStart = InRestartTimeStart; RestartTimeEnd = InRestartTimeEnd;
 	};
+	void SetStopCacheOnNonFinite(bool InbStopCacheOnNonFinite) { bStopCacheOnNonFinite = InbStopCacheOnNonFinite; };
+	/** Whether an observed adapter has requested that recording stop early (e.g. the simulation exploded). */
+	bool ShouldStopRecording() const { return bStopRecordingRequested; };
 	void SetIsSimulating(bool InbIsSimulating) { bIsSimulating = InbIsSimulating; };
 	/** sets state for all observed components at the restart time. */
 	CHAOSCACHING_API void ReadRestartData();
@@ -477,8 +480,11 @@ private:
 	float PreviousStartTime;
 
 	bool bRestartSimulation = false; // if restart for a specified time range
-	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd]
 	float RestartTimeEnd = -TNumericLimits<float>::Max();
+
+	bool bStopCacheOnNonFinite = false; // if set, stop recording when an observed adapter produces a non-finite frame
+	bool bStopRecordingRequested = false; // set during recording when an observed adapter requests an early stop
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
