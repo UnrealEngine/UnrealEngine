@@ -194,6 +194,7 @@ void UPCGTexture2DArrayDataProvider::Reset()
 	Super::Reset();
 
 	bInitializeFromDataCollection = false;
+	bHasInputData = true;
 	BindingInfo = {};
 }
 
@@ -230,7 +231,8 @@ void UPCGTexture2DArrayDataProvider::InitializeFromDataCollection(UPCGDataBindin
 
 	if (InputTaggedData.IsEmpty())
 	{
-		UE_LOGF(LogPCG, Warning, "UPCGTexture2DArrayDataProvider::InitializeFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+		bHasInputData = false;
+		UE_LOGF(LogPCG, Verbose, "UPCGTexture2DArrayDataProvider::InitializeFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
 	}
 	else
 	{

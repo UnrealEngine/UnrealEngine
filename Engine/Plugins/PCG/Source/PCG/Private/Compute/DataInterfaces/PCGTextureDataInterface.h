@@ -78,6 +78,7 @@ public:
 
 	//~ Begin UPCGComputeDataProvider Interface
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	virtual bool ShouldExecute(const UPCGDataBinding* InBinding) const override { return bHasInputData; }
 	//~ End UPCGComputeDataProvider Interface
 
 	const TArray<FPCGTextureBindingInfo>& GetBindingInfos() const { return BindingInfos; }
@@ -93,6 +94,7 @@ public:
 	TArray<FPCGTextureInfo> TextureInfos;
 	bool bInitializeFromDataCollection = false;
 	bool bSingleData = false;
+	bool bHasInputData = true;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy

@@ -227,6 +227,7 @@ void UPCGTextureDataProvider::Reset()
 	TextureInfos.Empty();
 	bInitializeFromDataCollection = false;
 	bSingleData = false;
+	bHasInputData = true;
 }
 
 bool UPCGTextureDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -275,6 +276,12 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 	const TArray<FPCGTaggedData> InputTaggedData = InBinding->GetInputDataCollection().GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 	const int32 SRVCapacity = bSingleData ? 1 : PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS;
 	bool bWarnedOverflow = false;
+
+	if (InputTaggedData.IsEmpty())
+	{
+		bHasInputData = false;
+		UE_LOGF(LogPCG, Verbose, "UPCGTextureDataProvider::BuildInfosFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+	}
 
 	for (int I = 0; I < InputTaggedData.Num(); ++I)
 	{

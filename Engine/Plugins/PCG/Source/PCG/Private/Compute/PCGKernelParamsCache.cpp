@@ -399,10 +399,6 @@ void FPCGKernelParamsCache::CacheOverridableParamDataIndices(FPCGContext* InCont
 							TArray<TPair<FPCGKernelOverridableParam, int32>>& OverridableParamDataIndicesArray = OverridableParamDataIndices.FindOrAdd(KernelIndex);
 							OverridableParamDataIndicesArray.Emplace(OverridableParam, OverridableParamDataIndex);
 						}
-						else
-						{
-							PCG_KERNEL_VALIDATION_WARN(InContext, Kernel->GetSettings(), FText::Format(LOCTEXT("NoOverrideDataFound", "No data found on connected override pin '{0}'."), FText::FromName(OverridableParam.Label)));
-						}
 					}
 				}
 			}
