@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 					"UAFControlRig",
 					"UAFUncookedOnly",
 					"UAFAnimGraphUncookedOnly",
+					"UAFAnimNodeEditor",
 				}
 			);
 		}

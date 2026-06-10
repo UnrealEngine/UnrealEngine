@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::UAF::ControlRig::Editor
 {
@@ -16,6 +17,8 @@ public:
 private:
 	FDelegateHandle OnNodeDblClickDelegateHandle;
 
+	FTopLevelAssetPath ControlRigBPClassPath;
+	FTopLevelAssetPath ControlRigAssetClassPath;
 };
 
 } // end namespace

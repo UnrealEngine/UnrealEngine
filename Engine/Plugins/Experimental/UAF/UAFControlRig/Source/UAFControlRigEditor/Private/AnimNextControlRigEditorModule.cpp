@@ -10,12 +10,16 @@
 #include "IAnimNextEditorModule.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextEdGraphNode.h"
+#include "ControlRigBlueprintLegacy.h"
 #include "IWorkspaceEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Class.h"
 #include "Editor/EditorEngine.h"
 #include "K2Node.h"
+#include "UAFAnimNodeDescFactory.h"
+#include "UAFAnimNodeDescFactory.h"
 #include "Animation/Skeleton.h"
+#include "UAF/AnimNodes/UAFControlRigNode.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -92,6 +96,30 @@ void FAnimNextControlRigEditorModule::StartupModule()
 				}
 			}
 		}));
+	
+	ControlRigBPClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFControlRigDesc, UControlRigBlueprint>(
+		[](UControlRigBlueprint* ControlRig)
+			{
+				FUAFControlRigDesc ControlRigDesc;
+				ControlRigDesc.SetControlRigReference(ControlRig->GetControlRigAssetReference());
+				if (TSoftObjectPtr<UObject> Skeleton = ControlRig->GetSourceHierarchyImport())
+				{
+					ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton.Get()));
+				}
+				return ControlRigDesc;
+			});
+	
+	ControlRigAssetClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFControlRigDesc, UControlRigRuntimeAsset>(
+	[](UControlRigRuntimeAsset* ControlRig)
+		{
+			FUAFControlRigDesc ControlRigDesc;
+			ControlRigDesc.SetControlRigReference(ControlRig->GetControlRigAssetReference());
+			if (TSoftObjectPtr<UObject> Skeleton = ControlRig->GetSourceHierarchyImport())
+			{
+				ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton.Get()));
+			}
+			return ControlRigDesc;
+		});
 }
 
 void FAnimNextControlRigEditorModule::ShutdownModule()
@@ -102,6 +130,9 @@ void FAnimNextControlRigEditorModule::ShutdownModule()
 
 		AnimNextEditorModule.UnregisterNodeDblClickHandler(OnNodeDblClickDelegateHandle);
 	}
+	
+	FUAFAnimNodeDataFactory::UnregisterAsset(ControlRigBPClassPath);
+	FUAFAnimNodeDataFactory::UnregisterAsset(ControlRigAssetClassPath);
 }
 
 } // end namespace
