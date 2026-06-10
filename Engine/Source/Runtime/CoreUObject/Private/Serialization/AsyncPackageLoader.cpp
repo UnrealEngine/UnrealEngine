@@ -716,8 +716,11 @@ void NotifyRegistrationComplete()
 
 void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects)
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
-	GetAsyncPackageLoader().NotifyUnreachableObjects(UnreachableObjects);
+	if (GPackageLoader)
+	{
+		LLM_SCOPE(ELLMTag::AsyncLoading);
+		GPackageLoader->NotifyUnreachableObjects(UnreachableObjects);
+	}
 }
 
 double GFlushAsyncLoadingTime = 0.0;
