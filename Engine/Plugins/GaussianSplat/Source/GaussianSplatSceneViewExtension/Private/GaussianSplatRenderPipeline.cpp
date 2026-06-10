@@ -15,6 +15,7 @@
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "BlueNoise.h"
 
 DECLARE_GPU_STAT(GaussianSplat);
 
@@ -49,6 +50,38 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatGPUDrivenPipeline(
 	TEXT("Enables GPU-Driven Pipeline (default = 0)"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarGaussianSplatBlueNoise(
+	TEXT("r.GaussianSplat.BlueNoise"),
+	1,
+	TEXT("Determines if Blue Noise is used (default = 1)"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatDepth(
+	TEXT("r.GaussianSplat.Depth"),
+	0,
+	TEXT("Determines if Gaussian Splats write to the depth buffer:\n")
+	TEXT("0 = off (default)\n")
+	TEXT("1 = enabled, using a single pass with MRT: depth written with color\n")
+	TEXT("2 = enabled, using multiple passes: depth + color"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatDepthFormat(
+	TEXT("r.GaussianSplat.DepthFormat"),
+	1,
+	TEXT("Backing format for depth, when Multiple Render Targets is selected:\n")
+	TEXT("0 = 8-bit unorm\n")
+	TEXT("1 = 16-bit unorm (default)\n")
+	TEXT("2 = 16-bit floating point\n")
+	TEXT("3 = 32-bit floating point\n"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatVelocity(
+	TEXT("r.GaussianSplat.Velocity"),
+	0,
+	TEXT("Write into the scene velocity buffer (default = 0)\n")
+	TEXT("Velocity writes require depth writes to also be enabled"),
+	ECVF_RenderThreadSafe);
+
 namespace
 {
 	int32 GetTileSize()
@@ -64,6 +97,39 @@ namespace
 	bool IsDebug()
 	{
 		return CVarGaussianSplatDebug.GetValueOnRenderThread() != 0;
+	}
+
+	enum class EGaussianSplatDepthMode : uint8
+	{
+		Off = 0,
+		MRT = 1,
+		MultiPass = 2
+	};
+
+	EGaussianSplatDepthMode GetDepthMode()
+	{
+		return static_cast<EGaussianSplatDepthMode>(FMath::Clamp(CVarGaussianSplatDepth.GetValueOnRenderThread(), 0, 2));
+	}
+
+	bool IsBlueNoiseEnabled()
+	{
+		return CVarGaussianSplatBlueNoise.GetValueOnRenderThread() != 0;
+	}
+
+	EPixelFormat GetDepthFormat()
+	{
+		switch (CVarGaussianSplatDepthFormat.GetValueOnRenderThread())
+		{
+		case 0:  return PF_G8;
+		case 1:  return PF_G16;
+		case 2:  return PF_R16F;
+		default: return PF_R32_FLOAT;
+		}
+	}
+
+	bool IsVelocityEnabled()
+	{
+		return CVarGaussianSplatVelocity.GetValueOnRenderThread() != 0;
 	}
 }
 
@@ -493,13 +559,28 @@ class FHardwareRasterizeGaussianSplatPS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FHardwareRasterizeGaussianSplatPS);
 	SHADER_USE_PARAMETER_STRUCT(FHardwareRasterizeGaussianSplatPS, FGlobalShader);
 
+	class FWriteDepth : SHADER_PERMUTATION_BOOL("WRITE_DEPTH");
+	class FUseBlueNoise : SHADER_PERMUTATION_BOOL("USE_BLUE_NOISE");
+	using FPermutationDomain = TShaderPermutationDomain<FWriteDepth, FUseBlueNoise>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return !IsMobilePlatform(Parameters.Platform);
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			return false;
+		}
+		// Blue Noise is only conditionally used when stochastic depth is also active
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (!PermutationVector.Get<FWriteDepth>() && PermutationVector.Get<FUseBlueNoise>())
+		{
+			return false;
+		}
+		return true;
 	}
 };
 
@@ -512,6 +593,57 @@ END_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER(FHardwareRasterizeGaussianSplatVS, "/Plugin/GaussianSplat/Private/GaussianSplatHardwareRasterize.usf", "MainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FHardwareRasterizeGaussianSplatPS, "/Plugin/GaussianSplat/Private/GaussianSplatHardwareRasterize.usf", "MainPS", SF_Pixel);
+
+// Resolves the stochastic splat-depth target into scene depth (writes SV_Depth).
+class FGaussianSplatResolveDepthPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FGaussianSplatResolveDepthPS);
+	SHADER_USE_PARAMETER_STRUCT(FGaussianSplatResolveDepthPS, FGlobalShader);
+
+	class FWriteVelocity : SHADER_PERMUTATION_BOOL("WRITE_VELOCITY");
+	using FPermutationDomain = TShaderPermutationDomain<FWriteVelocity>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DepthTexture)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return !IsMobilePlatform(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FGaussianSplatResolveDepthPS, "/Plugin/GaussianSplat/Private/GaussianSplatHardwareRasterize.usf", "MainPS_ResolveDepth", SF_Pixel);
+
+class FHardwareRasterizeStochasticDepthPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FHardwareRasterizeStochasticDepthPS);
+	SHADER_USE_PARAMETER_STRUCT(FHardwareRasterizeStochasticDepthPS, FGlobalShader);
+
+	class FUseBlueNoise : SHADER_PERMUTATION_BOOL("USE_BLUE_NOISE");
+	class FWriteVelocity : SHADER_PERMUTATION_BOOL("WRITE_VELOCITY");
+	using FPermutationDomain = TShaderPermutationDomain<FUseBlueNoise, FWriteVelocity>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return !IsMobilePlatform(Parameters.Platform);
+	}
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FHardwareRasterizeStochasticDepthPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHardwareRasterizeGaussianSplatVS::FParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHardwareRasterizeStochasticDepthPS::FParameters, PS)
+	RDG_BUFFER_ACCESS(DrawIndirectArgs, ERHIAccess::IndirectArgs)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER(FHardwareRasterizeStochasticDepthPS, "/Plugin/GaussianSplat/Private/GaussianSplatHardwareRasterize.usf", "MainPS_StochasticDepth", SF_Pixel);
 
 FIntPoint CalcTileDimension(const FSceneView& View)
 {
@@ -536,6 +668,7 @@ void RasterizeHardware(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
 	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef SceneVelocityTexture,
 	uint32 NumSplats,
 	FRDGBufferRef ShadedGaussianSplatBuffer,
 	const FScreenPassRenderTarget& Output,
@@ -666,10 +799,32 @@ void RasterizeHardware(
 			});
 	}
 
+	const EGaussianSplatDepthMode DepthMode = GetDepthMode();
+	const bool bWriteVelocity = IsVelocityEnabled()
+		&& DepthMode != EGaussianSplatDepthMode::Off
+		&& SceneVelocityTexture != nullptr
+		&& EnumHasAnyFlags(SceneVelocityTexture->Desc.Flags, TexCreate_RenderTargetable);
+
+	FRDGTextureRef DepthTexture = nullptr;
+	if (DepthMode == EGaussianSplatDepthMode::MRT)
+	{
+		const FRDGTextureDesc SplatDepthDesc = FRDGTextureDesc::Create2D(
+			Output.Texture->Desc.Extent,
+			GetDepthFormat(),
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		DepthTexture = GraphBuilder.CreateTexture(SplatDepthDesc, TEXT("GaussianSplat.SplatDepth"));
+	}
+
 	// Rasterization
 	{
+		bool bWriteDepthAsMRT = (DepthMode == EGaussianSplatDepthMode::MRT);
 		TShaderMapRef<FHardwareRasterizeGaussianSplatVS> VertexShader(GetGlobalShaderMap(View.GetShaderPlatform()));
-		TShaderMapRef<FHardwareRasterizeGaussianSplatPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+
+		FHardwareRasterizeGaussianSplatPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FHardwareRasterizeGaussianSplatPS::FWriteDepth>(bWriteDepthAsMRT);
+		PermutationVector.Set<FHardwareRasterizeGaussianSplatPS::FUseBlueNoise>(bWriteDepthAsMRT && IsBlueNoiseEnabled());
+		TShaderMapRef<FHardwareRasterizeGaussianSplatPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
 
 		FHardwareRasterizeGaussianSplatPassParameters* PassParameters = GraphBuilder.AllocParameters<FHardwareRasterizeGaussianSplatPassParameters>();
 		{
@@ -677,7 +832,12 @@ void RasterizeHardware(
 			PassParameters->VS.ShadedGaussianSplatBuffer = GraphBuilder.CreateSRV(ShadedGaussianSplatBuffer);
 			PassParameters->VS.SortedIndexBuffer = GraphBuilder.CreateSRV(GPUSortValuesBuffer[SortedBufferIndex], PF_R32_UINT);
 			PassParameters->PS.View = View.ViewUniformBuffer;
+			PassParameters->PS.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ColorLoadAction);
+			if (bWriteDepthAsMRT)
+			{
+				PassParameters->RenderTargets[1] = FRenderTargetBinding(DepthTexture, ERenderTargetLoadAction::EClear);
+			}
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthRead_StencilNop);
 
 			// Optional GPU-Driven Pipeline binding
@@ -688,14 +848,26 @@ void RasterizeHardware(
 			RDG_EVENT_NAME("GaussianSplat.HardwareRasterize"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, bGpuDrivenPipeline, NumSplats, VertexShader, PixelShader, ViewRect = Output.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[PassParameters, bGpuDrivenPipeline, bWriteDepthAsMRT, NumSplats, VertexShader, PixelShader, ViewRect = Output.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-				// Color uses standard premultiplied alpha-over; alpha multiplies transmittances
-				// (Dst.a = Dst.a * (1 - Src.a)) to match UE SceneColor convention.
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
+				// RT0: premultiplied alpha OVER
+				// RT1: stochastic depth MAX
+				if (bWriteDepthAsMRT)
+				{
+					GraphicsPSOInit.BlendState = TStaticBlendState<
+						CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha,
+						CW_RED,  BO_Max, BF_One, BF_One, BO_Max, BF_One, BF_One
+					>::GetRHI();
+				}
+				else
+				{
+					GraphicsPSOInit.BlendState = TStaticBlendState<
+						CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha
+					>::GetRHI();
+				}
 				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_GreaterEqual>::GetRHI();
 				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
@@ -717,6 +889,92 @@ void RasterizeHardware(
 				else
 				{
 					// 2 triangles (triangle strip, 4 vertices) per splat instance
+					RHICmdList.DrawPrimitive(0, 2, NumSplats);
+				}
+			}
+		);
+	}
+
+	if (DepthMode == EGaussianSplatDepthMode::MRT)
+	{
+		FGaussianSplatResolveDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGaussianSplatResolveDepthPS::FParameters>();
+		PassParameters->DepthTexture = DepthTexture;
+		if (bWriteVelocity)
+		{
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneVelocityTexture, ERenderTargetLoadAction::ELoad);
+		}
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+		FGaussianSplatResolveDepthPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FGaussianSplatResolveDepthPS::FWriteVelocity>(bWriteVelocity);
+		TShaderMapRef<FGaussianSplatResolveDepthPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
+		FRHIBlendState* BlendState = nullptr;
+		FRHIRasterizerState* RasterizerState = nullptr;
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			GetGlobalShaderMap(View.GetShaderPlatform()),
+			RDG_EVENT_NAME("GaussianSplat.ResolveDepth"),
+			PixelShader,
+			PassParameters,
+			Output.ViewRect,
+			BlendState,
+			RasterizerState,
+			TStaticDepthStencilState<true, CF_GreaterEqual>::GetRHI());
+	}
+	else if (DepthMode == EGaussianSplatDepthMode::MultiPass)
+	{
+		TShaderMapRef<FHardwareRasterizeGaussianSplatVS> VertexShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+
+		FHardwareRasterizeStochasticDepthPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FHardwareRasterizeStochasticDepthPS::FUseBlueNoise>(IsBlueNoiseEnabled());
+		PermutationVector.Set<FHardwareRasterizeStochasticDepthPS::FWriteVelocity>(bWriteVelocity);
+		TShaderMapRef<FHardwareRasterizeStochasticDepthPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
+
+		FHardwareRasterizeStochasticDepthPassParameters* PassParameters = GraphBuilder.AllocParameters<FHardwareRasterizeStochasticDepthPassParameters>();
+		{
+			PassParameters->VS.View = View.ViewUniformBuffer;
+			PassParameters->VS.ShadedGaussianSplatBuffer = GraphBuilder.CreateSRV(ShadedGaussianSplatBuffer);
+			PassParameters->VS.SortedIndexBuffer = GraphBuilder.CreateSRV(GPUSortValuesBuffer[SortedBufferIndex], PF_R32_UINT);
+			PassParameters->PS.View = View.ViewUniformBuffer;
+			PassParameters->PS.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
+			if (bWriteVelocity)
+			{
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneVelocityTexture, ERenderTargetLoadAction::ELoad);
+			}
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+			PassParameters->DrawIndirectArgs = DrawIndirectArgs;
+		}
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("GaussianSplat.StochasticDepth"),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[PassParameters, NumSplats, VertexShader, PixelShader, ViewRect = Output.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				FGraphicsPipelineStateInitializer GraphicsPSOInit;
+				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_GreaterEqual>::GetRHI();
+				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+				GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+				RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+
+				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+				if (PassParameters->DrawIndirectArgs != nullptr)
+				{
+					PassParameters->DrawIndirectArgs->MarkResourceAsUsed();
+					RHICmdList.DrawPrimitiveIndirect(PassParameters->DrawIndirectArgs->GetIndirectRHICallBuffer(), 0);
+				}
+				else
+				{
 					RHICmdList.DrawPrimitive(0, 2, NumSplats);
 				}
 			}
@@ -916,7 +1174,8 @@ static void RenderProxyInternal(
 	const FGaussianSplatRenderProxy& RenderProxy,
 	FRHITexture* ProxyLUTRHI,
 	const FScreenPassRenderTarget& Output,
-	FRDGTextureRef SceneDepthTexture)
+	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef SceneVelocityTexture)
 {
 	const bool bHWRaster = GaussianSplat::IsHardwareRasterization();
 	const bool bProxyUsesInverseTC = ProxyLUTRHI != nullptr;
@@ -1014,10 +1273,11 @@ static void RenderProxyInternal(
 	if (bHWRaster)
 	{
 		const ERenderTargetLoadAction ColorLoadAction = bProxyUsesInverseTC ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
-		RasterizeHardware(GraphBuilder, View, SceneDepthTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer, ColorLoadAction);
+		RasterizeHardware(GraphBuilder, View, SceneDepthTexture, SceneVelocityTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer, ColorLoadAction);
 	}
 	else
 	{
+		// TODO: Missing indirect dispatch and depth + velocity support
 		RasterizeTiledCompute(GraphBuilder, View, NumSplats, ShadedGaussianSplatBuffer, RasterTarget);
 	}
 
@@ -1059,7 +1319,8 @@ void GaussianSplat::Render(
 	const FSceneView& View,
 	TConstArrayView<FGaussianSplatRenderItem> RenderItems,
 	const FScreenPassRenderTarget& Output,
-	FRDGTextureRef SceneDepthTexture)
+	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef SceneVelocityTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GaussianSplat, "GaussianSplat");
 
@@ -1070,6 +1331,6 @@ void GaussianSplat::Render(
 
 	for (const FGaussianSplatRenderItem& Item : RenderItems)
 	{
-		RenderProxyInternal(GraphBuilder, View, *Item.Proxy, Item.InverseToneCurveLUTRHI, Output, SceneDepthTexture);
+		RenderProxyInternal(GraphBuilder, View, *Item.Proxy, Item.InverseToneCurveLUTRHI, Output, SceneDepthTexture, SceneVelocityTexture);
 	}
 }
