@@ -546,7 +546,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 	TArray<IoStoreZenQuery::FCloudBuild> QueryBuilds;
 	FString ErrorMessage;
 
-	if (!IoStoreZenQuery::QueryBuilds(ZenExePath, OidcExePath, ProxyUrl, Namespace, MatchingBuckets, QueryBuilds, ErrorMessage))
+	if (!IoStoreZenQuery::QueryBuilds(ZenExePath, OidcExePath, ProxyUrl, Namespace, MatchingBuckets, /*MaxBuildsPerBucket=*/0, QueryBuilds, ErrorMessage))
 	{
 		UE_LOGF(LogTemp, Warning, "Failed to query builds: %ls", *ErrorMessage);
 		if (StatusTextBlock.IsValid())

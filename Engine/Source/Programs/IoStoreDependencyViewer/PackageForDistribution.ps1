@@ -268,6 +268,13 @@ if ($IncludeZenTools) {
             Write-Host "  [SKIP] zen.exe not found at: $ZenExePath" -ForegroundColor Yellow
         }
     }
+
+    # OidcToken.exe is intentionally NOT bundled. When launched via UGS, the tool
+    # receives -projectdir=<workspace> and FindOidcTokenExePath() (Priority 3,
+    # IoStoreConfigHelpers.cpp) resolves it from <workspace>/Engine/Binaries/DotNET/
+    # OidcToken/win-x64/OidcToken.exe — which UGS has already synced. Bundling
+    # would add ~37 MB to the zip for no functional gain.
+
     Write-Host ""
 } else {
     Write-Host "Zen.exe not included (IncludeZenTools=false)" -ForegroundColor Yellow

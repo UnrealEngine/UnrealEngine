@@ -262,6 +262,7 @@ bool QueryNamespaces(const FString& ZenExePath, const FString& OidcExePath, cons
 
 bool QueryBuilds(const FString& ZenExePath, const FString& OidcExePath, const FString& ProxyUrl,
 	const FString& Namespace, const TArray<FString>& Buckets,
+	int32 MaxBuildsPerBucket,
 	TArray<FCloudBuild>& OutBuilds, FString& OutError)
 {
 	if (Namespace.IsEmpty())
@@ -296,6 +297,23 @@ bool QueryBuilds(const FString& ZenExePath, const FString& OidcExePath, const FS
 	const int32 MaxConsecutiveFailures = 10;
 	int32 ConsecutiveFailures = 0;
 
+	// If caller wants more than zen's default (~500) per bucket, write a query JSON
+	// once and pass it via --query-path on every bucket call. Format matches the
+	// schema in Engine/Source/Developer/Zen/Private/BuildServerInterface.cpp.
+	FString QueryFilePath;
+	if (MaxBuildsPerBucket > 0)
+	{
+		QueryFilePath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("builds_query_"), TEXT(".json"));
+		const FString QueryJson = FString::Printf(
+			TEXT("{\"query\":{},\"options\":{\"max\":%d,\"limit\":50000}}"),
+			MaxBuildsPerBucket);
+		if (!FFileHelper::SaveStringToFile(QueryJson, *QueryFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			OutError = FString::Printf(TEXT("Failed to write query JSON to %s"), *QueryFilePath);
+			return false;
+		}
+	}
+
 	// Query each bucket
 	for (int32 BucketIdx = 0; BucketIdx < Buckets.Num(); ++BucketIdx)
 	{
@@ -312,6 +330,11 @@ bool QueryBuilds(const FString& ZenExePath, const FString& OidcExePath, const FS
 			*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
 			*IoStoreConfig::EscapeCommandLineArgument(TempResultPath)
 		);
+		if (!QueryFilePath.IsEmpty())
+		{
+			Command += FString::Printf(TEXT(" --query-path \"%s\""),
+				*IoStoreConfig::EscapeCommandLineArgument(QueryFilePath));
+		}
 
 		FString Result;
 		int32 ExitCode = RunZenCommand(ZenExePath, Command, Result);
@@ -417,6 +440,11 @@ bool QueryBuilds(const FString& ZenExePath, const FString& OidcExePath, const FS
 		}
 
 		IFileManager::Get().Delete(*TempResultPath);
+	}
+
+	if (!QueryFilePath.IsEmpty())
+	{
+		IFileManager::Get().Delete(*QueryFilePath);
 	}
 
 	// Convert map to array and sort by CL number (descending - newest first)
@@ -576,6 +604,7 @@ bool QueryBuildsToJson(
 	const FString& ProxyUrl,
 	const FString& Namespace,
 	const FString& BucketFilter,
+	int32 MaxBuildsPerBucket,
 	TArray<FCloudBuild>& OutBuilds,
 	FString& OutJsonString,
 	FString& OutError)
@@ -609,7 +638,7 @@ bool QueryBuildsToJson(
 		}
 	}
 
-	if (!QueryBuilds(ZenExePath, OidcExePath, ProxyUrl, Namespace, BucketsToQuery, OutBuilds, OutError))
+	if (!QueryBuilds(ZenExePath, OidcExePath, ProxyUrl, Namespace, BucketsToQuery, MaxBuildsPerBucket, OutBuilds, OutError))
 	{
 		return false;
 	}

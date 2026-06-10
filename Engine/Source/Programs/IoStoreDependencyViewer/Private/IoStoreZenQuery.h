@@ -106,6 +106,9 @@ namespace IoStoreZenQuery
 	 * @param ProxyUrl - Cloud host URL
 	 * @param Namespace - Namespace to query
 	 * @param Buckets - Buckets to query (each generates a separate zen.exe call)
+	 * @param MaxBuildsPerBucket - Per-bucket result cap passed to zen via options.max.
+	 *                             0 = use zen's server default (~500). Pass a larger
+	 *                             value to reach builds older than the most-recent 500.
 	 * @param OutBuilds - Populated on success
 	 * @param OutError - Error description if returns false
 	 * @return true if at least one build was found
@@ -116,6 +119,7 @@ namespace IoStoreZenQuery
 		const FString& ProxyUrl,
 		const FString& Namespace,
 		const TArray<FString>& Buckets,
+		int32 MaxBuildsPerBucket,
 		TArray<FCloudBuild>& OutBuilds,
 		FString& OutError
 	);
@@ -157,6 +161,7 @@ namespace IoStoreZenQuery
 	 * @param ProxyUrl - Cloud host URL
 	 * @param Namespace - Namespace to query
 	 * @param BucketFilter - If non-empty, query only this bucket; otherwise discover all buckets
+	 * @param MaxBuildsPerBucket - Per-bucket result cap. 0 = zen's server default (~500).
 	 * @param OutBuilds - Populated with the raw build list (caller can filter/post-process)
 	 * @param OutJsonString - Serialized JSON string with {"builds": [...]} format
 	 * @param OutError - Error description if returns false
@@ -168,6 +173,7 @@ namespace IoStoreZenQuery
 		const FString& ProxyUrl,
 		const FString& Namespace,
 		const FString& BucketFilter,
+		int32 MaxBuildsPerBucket,
 		TArray<FCloudBuild>& OutBuilds,
 		FString& OutJsonString,
 		FString& OutError
