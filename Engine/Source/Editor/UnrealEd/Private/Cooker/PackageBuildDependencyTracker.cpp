@@ -207,8 +207,6 @@ static bool ShouldSkipDependency(const UObject* Object)
 	return false;
 }
 
-static FName NAME_EngineTransient(TEXT("/Engine/Transient"));
-
 void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects)
 {
 	const int32 Count = Objects.Num();
