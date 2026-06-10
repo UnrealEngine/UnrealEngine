@@ -5,10 +5,7 @@
 #include "GeometryTypes.h"
 #include "UObject/NameTypes.h"
 #include "TransformTypes.h"
-#include "DynamicMesh/DynamicMeshAttributeSet.h"
-#include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
-#include "Misc/TVariant.h"
-#include "Polygroups/PolygroupUtil.h"
+#include "Dataflow/Transfer/AttributeProxies.h"
 
 // Forward declarations
 class FProgressCancel;
@@ -38,390 +35,13 @@ struct FClosestSample
 	/** Barycentric coordinates of the closest point relative to the vertices of TriID. */
 	FVector3d Bary = FVector3d::ZeroVector;
 };
-	
-/**
- * Proxy that transfers a single named skin-weight attribute from a source FDynamicMesh3 to a target mesh.
- * Weights are blended using barycentric interpolation over the source triangle found at each target vertex.
- * Optionally remaps bone indices when the source and target skeletons differ.
- *
- * @experimental Available since UE 5.8; the API may change without notice.
- */
-struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while under active development.") FSkinWeightsProxy
-{
-	/**
-	 * Configuration options for FSkinWeightsProxy.
-	 */
-	struct FSkinWeightsProxyOptions
-	{
-		FSkinWeightsProxyOptions()
-			: MaxNumInfluences(AnimationCore::MaxInlineBoneWeightCount)
-			, bNormalizeToOne(true)
-		{}
 
-		/** Maximum number of bone influences kept per vertex after blending. Excess influences are pruned. */
-		const int32 MaxNumInfluences = AnimationCore::MaxInlineBoneWeightCount;
-		/**
-		 * Maps each source bone index to its bone name.
-		 * Must be provided (together with TargetBoneToIndex) when transferring across skeletons with different index layouts.
-		 * May be empty when source and target share identical bone indices.
-		 */
-		TArray<FName> SourceIndexToBone;
-		/**
-		 * Maps each bone name to its index in the target skeleton.
-		 * Must be provided (together with SourceIndexToBone) when transferring across skeletons with different index layouts.
-		 * May be empty when source and target share identical bone indices.
-		 */
-		TMap<FName, FBoneIndexType> TargetBoneToIndex;
-		/** If true, blended weights are renormalized to sum to 1 after interpolation and remapping. */
-		bool bNormalizeToOne = true;
-	};
-
-	/**
-	 * Constructs a proxy bound to the given source skin-weight attribute.
-	 *
-	 * @param InAttribute  Source attribute to read from. Must not be null.
-	 * @param InDstName    Name of the attribute to write on the destination mesh.
-	 * @param InOptions    Optional configuration controlling bone remapping and normalization.
-	 */
-	FSkinWeightsProxy(
-		const FDynamicMeshVertexSkinWeightsAttribute* InAttribute,
-		const FName InDstName,
-		const FSkinWeightsProxyOptions& InOptions = FSkinWeightsProxyOptions())
-		: SrcAttribute(InAttribute)
-		, DstName(InDstName)
-		, Options(InOptions)
-	{
-		check(SrcAttribute);
-	}
-
-	/**
-	 * Looks up or creates the named skin-weight attribute on InDstMesh.
-	 * If the attribute already exists it is reused; otherwise a new one is allocated and attached.
-	 *
-	 * @param InDstMesh  Destination mesh to query/modify.
-	 * @return true on success, false if the attribute could not be created.
-	 */
-	bool GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh)
-	{
-		FDynamicMeshAttributeSet* DstAttributes = InDstMesh.Attributes();
-		DstAttribute = DstAttributes->GetSkinWeightsAttribute(DstName);
-		if (!DstAttribute)
-		{
-			DstAttribute = new FDynamicMeshVertexSkinWeightsAttribute(&InDstMesh);
-			DstAttributes->AttachSkinWeightsAttribute(DstName, DstAttribute);
-		}
-		return DstAttribute != nullptr;
-	}
-
-	/**
-	 * Blends the skin weights of the three triangle vertices using BaryWeights, optionally remaps
-	 * bone indices from the source skeleton to the target skeleton, and writes the result to VertexID.
-	 * Must be called after GetOrCreateDestAttribute.
-	 *
-	 * @param VertexID     Target mesh vertex to write the blended weights to.
-	 * @param Triangle     Indices of the three source mesh vertices forming the enclosing triangle.
-	 * @param BaryWeights  Barycentric blend weights (sum to 1) for the three triangle vertices.
-	 */
-	void Transfer(const int32 VertexID, const FIndex3i& Triangle, const FVector3f& BaryWeights) const
-	{
-		using namespace AnimationCore;
-
-		FBoneWeights Weight1, Weight2, Weight3;
-		SrcAttribute->GetValue(Triangle[0], Weight1);
-		SrcAttribute->GetValue(Triangle[1], Weight2);
-		SrcAttribute->GetValue(Triangle[2], Weight3);
-
-		FBoneWeightsSettings BlendSettings;
-		BlendSettings.SetNormalizeType(Options.bNormalizeToOne ? EBoneWeightNormalizeType::Always : EBoneWeightNormalizeType::None);
-		BlendSettings.SetBlendZeroInfluence(true);
-		BlendSettings.SetMaxWeightCount(Options.MaxNumInfluences);
-
-		FBoneWeights Weights = FBoneWeights::Blend(Weight1, Weight2, Weight3, BaryWeights[0], BaryWeights[1], BaryWeights[2], BlendSettings);
-
-		// TODO: Blend method can potentially skip applying renormalization and prunning weights to match MaxNumInfluences
-		// using the BlendSettings so force renormalization. Remove this once FBoneWeights::Blend is fixed.
-		Weights.Renormalize(BlendSettings);
-
-		// Check if we need to remap the indices
-		if (!Options.SourceIndexToBone.IsEmpty() && !Options.TargetBoneToIndex.IsEmpty())
-		{
-			FBoneWeightsSettings BoneSettings;
-			BoneSettings.SetNormalizeType(EBoneWeightNormalizeType::None);
-
-			FBoneWeights MappedWeights;
-
-			for (int32 WeightIdx = 0; WeightIdx < Weights.Num(); ++WeightIdx)
-			{
-				const FBoneWeight& BoneWeight = Weights[WeightIdx];
-
-				FBoneIndexType FromIdx = BoneWeight.GetBoneIndex();
-				uint16 FromWeight = BoneWeight.GetRawWeight();
-
-				checkSlow(FromIdx < Options.SourceIndexToBone.Num());
-				if (FromIdx < Options.SourceIndexToBone.Num())
-				{
-					FName BoneName = Options.SourceIndexToBone[FromIdx];
-					if (Options.TargetBoneToIndex.Contains(BoneName))
-					{
-						FBoneIndexType ToIdx = Options.TargetBoneToIndex[BoneName];
-						FBoneWeight MappedBoneWeight(ToIdx, FromWeight);
-						MappedWeights.SetBoneWeight(MappedBoneWeight, BoneSettings);
-					}
-					else
-					{
-						UE_LOGF(LogGeometry, Error, "FTransferBoneWeights: Bone name %ls does not exist in the target mesh.", *BoneName.ToString());
-					}
-				}
-			}
-
-			if (MappedWeights.Num() == 0)
-			{
-				// If no bone mappings were found, add a single entry for the root bone
-				MappedWeights.SetBoneWeight(FBoneWeight(0, 1.0f), FBoneWeightsSettings());
-			}
-			else if (Weights.Num() != MappedWeights.Num() && Options.bNormalizeToOne)
-			{
-				// In case some of the bones were not mapped we need to renormalize
-				MappedWeights.Renormalize(FBoneWeightsSettings());
-			}
-
-			Weights = MappedWeights;
-		}
-
-		DstAttribute->SetValue(VertexID, Weights);
-	}
-
-	/** Read-only pointer to the source skin-weight attribute. */
-	const FDynamicMeshVertexSkinWeightsAttribute* SrcAttribute = nullptr;
-	/** Pointer to the destination attribute on the target mesh; populated by GetOrCreateDestAttribute. */
-	FDynamicMeshVertexSkinWeightsAttribute* DstAttribute = nullptr;
-	/** Name used to look up or create the destination attribute on the target mesh. */
-	FName DstName = NAME_None;
-	/** Options supplied at construction time. */
-	FSkinWeightsProxyOptions Options;
-};
-
-/**
- * Proxy that transfers a single named morph-target delta attribute from a source FDynamicMesh3 to a target mesh.
- * Per-vertex position deltas are blended via barycentric interpolation over the enclosing source triangle.
- *
- * @experimental Available since UE 5.8; the API may change without notice.
- */
-struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while under active development.") FMorphTargetProxy
-{
-	/**
-	 * Constructs a proxy bound to the given source morph-target attribute.
-	 *
-	 * @param InAttribute  Source attribute to read from. Must not be null.
-	 * @param InDstName    Name of the morph-target attribute to write on the destination mesh.
-	 */
-	FMorphTargetProxy(const FDynamicMeshMorphTargetAttribute* InAttribute, const FName InDstName)
-		: SrcAttribute(InAttribute)
-		, DstName(InDstName)
-	{
-		check(SrcAttribute);
-	}
-
-	/**
-	 * Looks up or creates the named morph-target attribute on InDstMesh.
-	 *
-	 * @param InDstMesh  Destination mesh to query/modify.
-	 * @return true on success, false if the attribute could not be created.
-	 */
-	bool GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh)
-	{
-		FDynamicMeshAttributeSet* DstAttributes = InDstMesh.Attributes();
-		DstAttribute = DstAttributes->GetMorphTargetAttribute(DstName);
-		if (!DstAttribute)
-		{
-			DstAttribute = new FDynamicMeshMorphTargetAttribute(&InDstMesh);
-			DstAttributes->AttachMorphTargetAttribute(DstName, DstAttribute);
-		}
-		return DstAttribute != nullptr;
-	}
-
-	/**
-	 * Linearly interpolates the morph-target position deltas of the three triangle vertices using BaryWeights
-	 * and writes the resulting delta to VertexID on the destination attribute.
-	 * Must be called after GetOrCreateDestAttribute.
-	 *
-	 * @param VertexID     Target mesh vertex to write the interpolated delta to.
-	 * @param Triangle     Indices of the three source mesh vertices forming the enclosing triangle.
-	 * @param BaryWeights  Barycentric blend weights (sum to 1) for the three triangle vertices.
-	 */
-	void Transfer(const int32 VertexID, const FIndex3i& Triangle, const FVector3f& BaryWeights) const
-	{
-		FVector3f Delta1, Delta2, Delta3;
-		SrcAttribute->GetValue(Triangle[0], Delta1);
-		SrcAttribute->GetValue(Triangle[1], Delta2);
-		SrcAttribute->GetValue(Triangle[2], Delta3);
-
-		const float Alpha = BaryWeights[0], Beta = BaryWeights[1], Theta  = BaryWeights[2];
-		const FVector3f Delta(
-			Alpha * Delta1[0] + Beta * Delta2[0] + Theta * Delta3[0],
-			Alpha * Delta1[1] + Beta * Delta2[1] + Theta * Delta3[1],
-			Alpha * Delta1[2] + Beta * Delta2[2] + Theta * Delta3[2]);
-
-		DstAttribute->SetValue(VertexID, Delta);
-	}
-
-	/** Read-only pointer to the source morph-target attribute. */
-	const FDynamicMeshMorphTargetAttribute* SrcAttribute = nullptr;
-	/** Pointer to the destination attribute on the target mesh; populated by GetOrCreateDestAttribute. */
-	FDynamicMeshMorphTargetAttribute* DstAttribute = nullptr;
-
-	/** Name used to look up or create the destination attribute on the target mesh. */
-	FName DstName = NAME_None;
-};
-
-/**
- * Variant holding any per-vertex attribute proxy.
- * FTransferAttributes stores an array of these to dispatch transfers across different attribute types without virtual dispatch.
- */
-using FVertexProxy = TVariant<
-	FSkinWeightsProxy,
-	FMorphTargetProxy
->;
-
-/**
- * Proxy that copies a single named polygroup layer from source triangles to matching target triangles.
- * Polygroup values are discrete integer labels, so no interpolation is performed; the value of the
- * closest source triangle is assigned directly.
- *
- * @experimental Available since UE 5.8; the API may change without notice.
- */
-struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while under active development.") FPolygroupProxy
-{
-	/**
-	 * Constructs a proxy bound to the given source polygroup attribute.
-	 *
-	 * @param InAttribute  Source attribute to read from. Must not be null.
-	 * @param InDstName    Name of the polygroup layer to write on the destination mesh.
-	 */
-	FPolygroupProxy(const FDynamicMeshPolygroupAttribute* InAttribute, const FName InDstName)
-		: SrcAttribute(InAttribute)
-		, DstName(InDstName)
-	{
-		check(SrcAttribute);
-	}
-
-	/**
-	 * Finds the named polygroup layer on InDstMesh, or appends a new layer if it does not exist.
-	 *
-	 * @param InDstMesh  Destination mesh to query/modify.
-	 * @return true on success, false if the layer could not be found or created.
-	 */
-	bool GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh)
-	{
-		FDynamicMeshAttributeSet* DstAttributes = InDstMesh.Attributes();
-		DstAttribute = FindPolygroupLayerByName(InDstMesh, DstName);
-		if (!DstAttribute)
-		{
-			int32 TargetLayerIdx = DstAttributes->NumPolygroupLayers();
-			DstAttributes->SetNumPolygroupLayers(TargetLayerIdx + 1);
-			DstAttribute = DstAttributes->GetPolygroupLayer(TargetLayerIdx);
-			DstAttribute->SetName(DstName);
-		}
-		return DstAttribute != nullptr;
-	}
-
-	/**
-	 * Copies the polygroup value from SrcTriangleID on the source attribute to DstTriangleID on the
-	 * destination attribute. Must be called after GetOrCreateDestAttribute.
-	 *
-	 * @param SrcTriangleID  Triangle index on the source mesh to read the group value from.
-	 * @param DstTriangleID  Triangle index on the destination mesh to write the group value to.
-	 */
-	void Transfer(const int32 SrcTriangleID, const int32 DstTriangleID) const
-	{
-		DstAttribute->SetValue(DstTriangleID, SrcAttribute->GetValue(SrcTriangleID));
-	}
-
-	/** Read-only pointer to the source polygroup attribute. */
-	const FDynamicMeshPolygroupAttribute* SrcAttribute = nullptr;
-	/** Pointer to the destination attribute on the target mesh; populated by GetOrCreateDestAttribute. */
-	FDynamicMeshPolygroupAttribute* DstAttribute = nullptr;
-	/** Name used to look up or create the destination polygroup layer on the target mesh. */
-	FName DstName = NAME_None;
-};
-
-/**
- * Proxy that copies a single named triangle-label attribute from source triangles to matching target triangles.
- * Labels are discrete values so no interpolation is performed.
- *
- * @experimental Available since UE 5.8; the API may change without notice.
- */
-struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while under active development.") FTriangleLabelProxy
-{
-	/**
-	 * Constructs a proxy bound to the given source triangle-label attribute.
-	 *
-	 * @param InAttribute  Source attribute to read from. Must not be null.
-	 * @param InDstName    Name of the triangle-label attribute to write on the destination mesh.
-	 */
-	FTriangleLabelProxy(const FDynamicMeshTriangleLabelAttribute* InAttribute, const FName InDstName)
-		: SrcAttribute(InAttribute)
-		, DstName(InDstName)
-	{
-		check(SrcAttribute);
-	}
-
-	/**
-	 * Looks up or creates the named triangle-label attribute on InDstMesh.
-	 *
-	 * @param InDstMesh  Destination mesh to query/modify.
-	 * @return true on success, false if the attribute could not be created.
-	 */
-	bool GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh)
-	{
-		FDynamicMeshAttributeSet* DstAttributes = InDstMesh.Attributes();
-		DstAttribute = DstAttributes->FindTriangleLabelAttribute(DstName);
-		if (!DstAttribute)
-		{
-			DstAttribute = new FDynamicMeshTriangleLabelAttribute(&InDstMesh);
-			DstAttributes->AttachTriangleLabelAttribute(DstName, DstAttribute);
-		}
-		return DstAttribute != nullptr;
-	}
-
-	/**
-	 * Copies the label value from SrcTriangleID on the source attribute to DstTriangleID on the
-	 * destination attribute. Must be called after GetOrCreateDestAttribute.
-	 *
-	 * @param SrcTriangleID  Triangle index on the source mesh to read the label from.
-	 * @param DstTriangleID  Triangle index on the destination mesh to write the label to.
-	 */
-	void Transfer(const int32 SrcTriangleID, const int32 DstTriangleID) const
-	{
-		DstAttribute->SetValue(DstTriangleID, SrcAttribute->GetValue(SrcTriangleID));
-	}
-
-	/** Read-only pointer to the source triangle-label attribute. */
-	const FDynamicMeshTriangleLabelAttribute* SrcAttribute = nullptr;
-	/** Pointer to the destination attribute on the target mesh; populated by GetOrCreateDestAttribute. */
-	FDynamicMeshTriangleLabelAttribute* DstAttribute = nullptr;
-	/** Name used to look up or create the destination triangle-label attribute on the target mesh. */
-	FName DstName = NAME_None;
-};
-
-/**
- * Variant holding any per-triangle attribute proxy.
- * FTransferAttributes stores an array of these to dispatch transfers across different attribute types without virtual dispatch.
- */
-using FTriangleProxy = TVariant<
-	FPolygroupProxy,
-	FTriangleLabelProxy
->;
-	
 /**
  * Transfers vertex and/or triangle attributes from one mesh (source) to another (target).
  *
  * This class generalizes FTransferBoneWeights to support arbitrary attribute types including skin weights, morph targets, polygroups,
  * and triangle labels.
  * Attributes to transfer are registered as proxy objects (FVertexProxy / FTriangleProxy) before calling TransferAttributesToMesh.
- *
- * The current implementation uses the ClosestPointOnSurface algorithm. An Inpaint fallback is planned but not yet exposed.
- * Most configuration members are private and will be progressively exposed as the API matures.
  *
  * @experimental Available since UE 5.8; the API may change without notice.
  */
@@ -478,9 +98,19 @@ public:
 	{
 		TriangleProxies.Emplace(FTriangleProxy(TInPlaceType<T>(), Forward<ArgTypes>(Args)...));
 	}
-	
-private:
-	
+
+	/**
+	 * Optional subset of target mesh vertices to transfer weights to.
+	 * If left empty, skin weights will be transferred to all target mesh vertices.
+	 */
+	TArray<int32> TargetVerticesSubset;
+
+	/**
+	 * Optional subset of target mesh triangles to consider during triangle-level attribute transfer.
+	 * If empty, all triangles in the target mesh are processed.
+	 */
+	TArray<int32> TargetTrianglesSubset;
+
 	/** Set this to be able to cancel the running operation. */
 	FProgressCancel* Progress = nullptr;
 
@@ -531,7 +161,7 @@ private:
 	bool bUseIntrinsicLaplacian = false;
 
 	/** 
-	 * Optional mask where if ForceInpaint[VertexID] != 0 we want to force the colors for the vertex to be computed  
+	 * Optional mask where if ForceInpaint[VertexID] != 0 we want to force the value for the vertex to be computed  
 	 * automatically.
 	 * 
 	 * @note Only used when TransferMethod == ETransferMethod::Inpaint.
@@ -539,21 +169,11 @@ private:
 	 */
 	TArray<float> ForceInpaint;
 
-	/** 
-	 * Optional subset of target mesh vertices to transfer weights to.
-	 * If left empty, skin weights will be transferred to all target mesh vertices.
-	 */
-	TArray<int32> TargetVerticesSubset;
+private:
 
 	/** Ordered list of vertex-level attribute proxies (skin weights, morph targets) to be applied during transfer. */
 	TArray<FVertexProxy> VertexProxies;
-	
-	/**
-	 * Optional subset of target mesh triangles to consider during triangle-level attribute transfer.
-	 * If empty, all triangles in the target mesh are processed.
-	 */
-	TArray<int32> TargetTrianglesSubset;
-	
+
 	/** Ordered list of triangle-level attribute proxies (polygroups, triangle labels) to be applied during transfer. */
 	TArray<FTriangleProxy> TriangleProxies;
 	
@@ -605,9 +225,20 @@ private:
 	 *
 	 * @param InOutTargetMesh          Mesh being modified.
 	 * @param InTargetMeshNormals      Per-vertex normals for the target mesh, used for normal-angle filtering.
-	 * @return false if the operation was cancelled, true otherwise.
+	 * @return true on success, false if the operation was cancelled or an error occurred.
 	 */
 	bool TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals);
+
+	/**
+	 * Drives the inpaint transfer for vertex proxies: seeds known values with the closest-point match, then
+	 * smoothly interpolates values for the unmatched vertices via the shared InpaintVertexValues solver.
+	 * Called internally by TransferAttributesToMesh when TransferMethod == Inpaint.
+	 *
+	 * @param InOutTargetMesh      Mesh being modified.
+	 * @param InTargetMeshNormals  Per-vertex normals for the target mesh, used for normal-angle filtering.
+	 * @return true on success, false if the operation was cancelled or an error occurred (matches TransferUsingClosestPoint's convention).
+	 */
+	bool TransferUsingInpaint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals);
 
 	/**
 	 * Iterates over target vertices (or TargetVerticesSubset), finds the closest source surface point for each,
