@@ -121,7 +121,7 @@ DECLARE_CYCLE_STAT(TEXT("RHI Thread Execute"),                 STAT_RHIThreadExe
 uint32 GRenderThreadIdle[ERenderThreadIdleTypes::Num] = { 0 };
 
 /** How many cycles the from sampling input to the frame being flipped. */
-uint64 GInputLatencyTime = 0;
+std::atomic<uint64> GInputLatencyTime = 0;
 
 FRHICommandListExecutor GRHICommandList;
 
