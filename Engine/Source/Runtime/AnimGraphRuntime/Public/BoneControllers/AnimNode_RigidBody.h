@@ -377,14 +377,9 @@ private:
 	ANIMGRAPHRUNTIME_API void UpdateWorldGeometry(const UWorld& World, const USkeletalMeshComponent& SKC);
 	ANIMGRAPHRUNTIME_API void UpdateWorldForces(const FTransform& ComponentToWorld, const FTransform& RootBoneTM, const float DeltaSeconds);
 
-	ANIMGRAPHRUNTIME_API void InitializeNewBodyTransformsDuringSimulation(FComponentSpacePoseContext& Output, const FTransform& ComponentTransform, const FTransform& BaseBoneTM);
-
 	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
 	// representing each one of them to the sim.
 	ANIMGRAPHRUNTIME_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
-
-	// Update the sim-space transforms of all cloth collider objects.
-	ANIMGRAPHRUNTIME_API void UpdateClothColliderObjects(const FTransform& SpaceTransform);
 
 	// Gather nearby world objects and add them to the sim
 	ANIMGRAPHRUNTIME_API void CollectWorldObjects();

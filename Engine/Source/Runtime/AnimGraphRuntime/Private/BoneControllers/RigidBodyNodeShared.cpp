@@ -451,4 +451,50 @@ void UpdateWorldForces(
 	}
 }
 
+//======================================================================================================================
+void InitializeNewBodyTransformsDuringSimulation(
+	TArrayView<const FOutputBoneData>           OutputBoneData,
+	TArrayView<FBodyAnimData>                   BodyAnimData,
+	TArrayView<ImmediatePhysics::FActorHandle*> Bodies,
+	const ESimulationSpace                      SimulationSpace,
+	FComponentSpacePoseContext&                 Output,
+	const FTransform&                           ComponentTransform,
+	const FTransform&                           BaseBoneTM)
+{
+	for (const FOutputBoneData& OutputData : OutputBoneData)
+	{
+		const int32 BodyIndex = OutputData.BodyIndex;
+		FBodyAnimData& BodyData = BodyAnimData[BodyIndex];
+		if (!BodyData.bBodyTransformInitialized)
+		{
+			BodyData.bBodyTransformInitialized = true;
+
+			// If we have a parent body, we need to grab relative transforms to it.
+			if (OutputData.ParentBodyIndex != INDEX_NONE)
+			{
+				ensure(BodyAnimData[OutputData.ParentBodyIndex].bBodyTransformInitialized);
+
+				FTransform BodyRelativeTransform = FTransform::Identity;
+				for (const FCompactPoseBoneIndex& CompactBoneIndex : OutputData.BoneIndicesToParentBody)
+				{
+					const FTransform& LocalSpaceTM = Output.Pose.GetLocalSpaceTransform(CompactBoneIndex);
+					BodyRelativeTransform = BodyRelativeTransform * LocalSpaceTM;
+				}
+
+				const FTransform WSBodyTM = BodyRelativeTransform * Bodies[OutputData.ParentBodyIndex]->GetWorldTransform();
+				Bodies[BodyIndex]->InitWorldTransform(WSBodyTM);
+				BodyAnimData[BodyIndex].RefPoseLength = static_cast<float>(BodyRelativeTransform.GetLocation().Size());
+			}
+			// If we don't have a parent body, then we can just grab the incoming pose in component space.
+			else
+			{
+				const FTransform& ComponentSpaceTM = Output.Pose.GetComponentSpaceTransform(OutputData.CompactPoseBoneIndex);
+				const FTransform BodyTM = ConvertCSTransformToSimSpace(SimulationSpace, ComponentSpaceTM, ComponentTransform, BaseBoneTM);
+
+				Bodies[BodyIndex]->InitWorldTransform(BodyTM);
+			}
+		}
+	}
+}
+
 } // namespace UE::Anim::RigidBody
