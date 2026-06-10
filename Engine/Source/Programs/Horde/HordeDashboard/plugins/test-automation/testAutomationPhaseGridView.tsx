@@ -53,6 +53,7 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
     }, [group, context]);
 
     context.subscribeFilteredPhases();
+    errorsCaught?.size && testIssueHandler.subscribeToIndexUpdate();
     
     return <div ref={(ref) => { group.componentRef = ref; }} style={{width: '100%', height: '100%' }}>
                 <Stack horizontal verticalAlign="center" style={{cursor: "pointer", height: '100%' }}>                
@@ -763,7 +764,9 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
     const interruptedEnabled = !!metaSelectorContext.interruptedCursor?.length;
     const warningEnabled = !!metaSelectorContext.warningCursor?.length;
 
-    const knownIssueCount = testIssueHandler.getAllIssuesByTestId(testId).length;
+    const knownIssueCount = useMemo(
+        () => testIssueHandler.getAllIssuesByTestId(testId).filter(i => i.errorFingerprints.some(f => metaSelectorContext.phaseGroups.some(g => g.errorFingerprints?.has(f)))).length
+        , [testId, testIssueHandler.indexUpdated, metaSelectorContext.phaseGroupsUpdated]);
 
     const localListStyles = useMemo(() => {
         const styles = structuredClone(listStyles);

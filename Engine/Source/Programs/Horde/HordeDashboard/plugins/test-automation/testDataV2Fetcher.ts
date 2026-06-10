@@ -83,11 +83,7 @@ class TestIssueProxyV2 extends TestIssueProxy {
             this._storage = storage;
         }
         if (!!this._storage && !!this._item.id) {
-            this._storage.testIssues.set(this._item.id, this);
-            this._item.phases?.forEach(phase => {
-                this._storage?.testIssuesByTestId.get(phase.testId).add(this._item!.id!);
-                this._storage?.testIssuesByPhaseId.get(phase.phaseId).add(this._item!.id!);
-            });
+            this._storage.indexTestIssue(this);
         }
     }
 
@@ -129,39 +125,23 @@ class TestIssueProxyV2 extends TestIssueProxy {
         const changes = this.diffPatch(newEntry);
 
         try {
-            if (!!changes.link) {
-                const response = await patchTestIssueLink(changes.link, this._item.id);
-                newEntry.id = response.issueId;
+            if (!!changes.unlink && !!this._item.id) {
+                const response = await patchTestIssueUnlink(changes.unlink, this._item.id);
 
-                // handle indexing
-                if (!!newEntry.id) {
-                    this._storage?.testIssues.set(newEntry.id, this);
-                    changes.link.phases?.forEach(phase => {
-                        this._storage?.testIssuesByTestId.get(phase.testId).add(newEntry!.id!);
-                        this._storage?.testIssuesByPhaseId.get(phase.phaseId).add(newEntry!.id!);
-                    });
+                this._storage?.unindexTestIssue(this, changes.unlink.phases);
+
+                if (!response.issueId) {
+                    this._item = new TestIssue(this._item.errorFingerprints);
+                    // issue removed from DB, skip link changes anyway
+                    return true;
                 }
             }
-            if (!!changes.unlink && !!this._item.id) {
-                const response = await patchTestIssueUnlink(changes.unlink, this._item.id)
-                if (!response.issueId) {
-                    // issue deleted on the DB, create a new transient TestIssue instance localy
-                    this._storage?.testIssues.delete(this._item.id); // handle unindexing
-                    newEntry = new TestIssue(this._item.errorFingerprints);
+            if (!!changes.link) {
+                const response = await patchTestIssueLink(changes.link, this._item.id);
+                if (this._item.id !== response.issueId) {
+                    console.debug("Test Issue id from response does not match local id. It should not have happend.")
                 }
-
-                // handle unindexing
-                if (!!this._item.id) {
-                    const touchedTestIds = new Set<string>();
-                    changes.unlink.phases?.forEach(phase => {
-                        touchedTestIds.add(phase.testId);
-                        this._storage?.testIssuesByPhaseId.get(phase.phaseId).delete(this._item!.id!);
-                    });
-                    touchedTestIds.difference(new Set(newEntry.phases?.map(p => p.testId)))
-                        .forEach(testId => {
-                            this._storage?.testIssuesByTestId.get(testId).delete(this._item!.id!);
-                        });
-                }
+                this.indexToStorage();
             }
         } catch(reason) {
             console.debug(`Failed to post test issue changes: ${reason}`);

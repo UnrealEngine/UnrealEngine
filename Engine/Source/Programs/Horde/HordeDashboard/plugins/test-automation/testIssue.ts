@@ -225,9 +225,8 @@ export class MapSet<U> {
 
 export interface ITestIssueData {
 
-    testIssuesByTestId: MapSet<TestIssueId>;
-    testIssuesByPhaseId: MapSet<TestIssueId>;
-    testIssues: Map<TestIssueId, TestIssueProxy>;
+    indexTestIssue(issue: TestIssueProxy);
+    unindexTestIssue(issue: TestIssueProxy, phases?: { testId: TestId; phaseId: PhaseId }[]);
 
 }
 
@@ -370,6 +369,51 @@ class TestIssueHandler implements ITestIssueData {
                 }
             });
         return output;
+    }
+
+    indexTestIssue(issue: TestIssueProxy) {
+        if (!issue.id) {
+            console.error("Issue has no id");
+            return;
+        }
+        this.testIssues.set(issue.id!, issue);
+        issue.phases?.forEach(phase => {
+            this.testIssuesByTestId.get(phase.testId).add(issue.id!);
+            this.testIssuesByPhaseId.get(phase.phaseId).add(issue.id!);
+        });
+        this.setIndexUpdated();
+    }
+
+    unindexTestIssue(issue: TestIssueProxy, phases: { testId: TestId; phaseId: PhaseId }[]) {
+        if (!issue.id) {
+            console.error("Issue has no id");
+            return;
+        }
+        if (!issue.phases?.length) {
+            // completely remove only if issue has no phase
+            this.testIssues.delete(issue.id);
+        }
+        const touchedTestIds = new Set<string>();
+        phases?.forEach(phase => {
+            touchedTestIds.add(phase.testId);
+            this.testIssuesByPhaseId.get(phase.phaseId).delete(issue.id!);
+        });
+        touchedTestIds.difference(new Set(issue.phases?.map(p => p.testId)))
+            .forEach(testId => {
+                this.testIssuesByTestId.get(testId).delete(issue.id!);
+            });
+        this.setIndexUpdated();
+    }
+
+    @observable
+    indexUpdated: number = 0;
+
+    @action
+    private setIndexUpdated() {
+        this.indexUpdated++;
+    }
+    subscribeToIndexUpdate() {
+        if (this.indexUpdated) { }
     }
 
     @observable
