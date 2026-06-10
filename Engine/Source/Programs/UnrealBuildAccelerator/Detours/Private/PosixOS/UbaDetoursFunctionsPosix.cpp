@@ -4013,7 +4013,7 @@ namespace uba
 	}
 
 	#if UBA_DEBUG_LOG_ENABLED
-	void WriteDebug(const void* data, u32 dataLen)
+	void WriteDebugInner(const void* data, u32 dataLen)
 	{
 		int t = errno;
 

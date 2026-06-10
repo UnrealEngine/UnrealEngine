@@ -106,11 +106,14 @@ namespace uba
 
 	#if UBA_DEBUG_LOG_ENABLED
 	extern FileHandle g_debugFile;
+	extern Futex& g_debugLogMutex;
 	extern StringBuffer<MaxPath>& g_debugLogPath;
 	inline bool isLogging() { return g_debugFile != InvalidFileHandle; }
 	struct LogScope { LogScope(); ~LogScope(); void Flush(); };
 	void WriteDebugLogWithPrefix(const char* prefix, LogScope& scope, const tchar* command, const tchar* format, ...);
 	void WriteDebugLog(const tchar* format, ...);
+	void WriteDebugInner(const void* data, u32 dataLen); // Raw writer (platform-defined). Caller MUST hold g_debugLogMutex.
+	void WriteDebug(const void* data, u32 dataLen);      // Locked public wrapper around WriteDebugInner.
 	void FlushDebugLog();
 	#endif
 	#if UBA_DEBUG_VALIDATE
