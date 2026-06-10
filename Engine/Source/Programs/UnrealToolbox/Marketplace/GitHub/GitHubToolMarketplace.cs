@@ -29,6 +29,9 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public event Action? OnStateChanged;
 
+		/// <inheritdoc/>
+		public bool IsConfigured => Settings.Marketplaces.Count > 0;
+
 		/// <summary>
 		/// Current marketplace settings.
 		/// </summary>

@@ -261,13 +261,13 @@ namespace UnrealToolbox
 
 		public event Action? OnUpdateReady;
 
-		public SelfUpdateService(IHordeClientProvider hordeClientProvider, ILogger<SelfUpdateService> logger, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
+		public SelfUpdateService(IHordeClientProvider hordeClientProvider, ILogger<SelfUpdateService> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
 		{
 			_hordeClientProvider = hordeClientProvider;
 			_backgroundTask = new BackgroundTask(CheckForUpdatesAsync);
 			_logger = logger;
-			_telemetry = telemetry ?? new NullToolboxTelemetry();
-			_telemetryEventBuilder = telemetryEventBuilder ?? new ToolboxTelemetryEventBuilder(_telemetry.SessionId, "unknown", "unknown");
+			_telemetry = telemetry;
+			_telemetryEventBuilder = telemetryEventBuilder;
 		}
 
 		public void Start()

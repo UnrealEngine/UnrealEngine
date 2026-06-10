@@ -15,14 +15,20 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog : IToolCatalog, IAsyncDisposable
 	{
+		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation);
+		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind);
+
 		readonly List<IToolMarketplace> _marketplaces;
 		readonly ILogger _logger;
+		readonly IToolboxTelemetry _telemetry;
+		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
 		readonly object _workerThreadLockObject = new object();
 		readonly AsyncEvent _updateEvent;
 		readonly BackgroundTask _updateTask;
 		readonly AsyncEvent _cleanupEvent;
 		readonly BackgroundTask _cleanupTask;
 		readonly SemaphoreSlim _msiSemaphore;
+		readonly TaskCompletionSource<ToolCatalogRefreshSummary> _initialRefreshCompletion = new TaskCompletionSource<ToolCatalogRefreshSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		readonly SynchronizationContext? _mainThreadSynchronizationContext;
 
@@ -35,6 +41,7 @@ namespace UnrealToolbox
 		bool _autoUpdate = true;
 
 		public event Action? OnItemsChanged;
+		public Task<ToolCatalogRefreshSummary> InitialRefreshTask => _initialRefreshCompletion.Task;
 
 		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions { AllowTrailingCommas = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
@@ -86,10 +93,12 @@ namespace UnrealToolbox
 			_updateEvent.Pulse();
 		}
 
-		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger)
+		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
+			_telemetry = telemetry;
+			_telemetryEventBuilder = telemetryEventBuilder;
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
@@ -346,12 +355,27 @@ namespace UnrealToolbox
 			}
 		}
 
-		static void RunTool(Item item)
+		void RunTool(Item item)
 		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
 			CurrentToolDeploymentInfo? current = item._mainThreadState.Current;
-			if (current?.Config.RunCommand != null)
+			if (current?.Config.RunCommand == null)
+			{
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				return;
+			}
+
+			try
 			{
 				current.Config.RunCommand.Launch(current.Dir.FullName);
+				RecordToolLaunch(item, current, success: true, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.None);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to launch tool {ToolId}: {Message}", item.Id, ex.Message);
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 			}
 		}
 
@@ -386,6 +410,8 @@ namespace UnrealToolbox
 
 		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
 		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			bool isUpdate = item._state.Current != null;
 			try
 			{
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
@@ -394,19 +420,26 @@ namespace UnrealToolbox
 				DirectoryReference.CreateDirectory(toolDir);
 				await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
 
-				await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
+				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
 
 				await SaveStateAsync(cancellationToken);
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult);
 			}
 			catch (OperationCanceledException)
 			{
 				_logger.LogInformation("Marketplace deployment cancelled");
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false));
 			}
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Error updating. View Log for info.", deploymentInfo, ShowLogLink: true) });
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ClassifyErrorKind(ex), null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false));
+			}
+			finally
+			{
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 			}
 		}
 
@@ -431,13 +464,15 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
+		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
 		{
 			ToolConfig toolConfig = LoadToolConfig(toolDir);
+			ToolboxTelemetryInstallKind installKind = GetInstallKind(item, toolConfig);
+			int? exitCode = null;
 
 			if (!await UninstallInternalAsync(item, cancellationToken))
 			{
-				return;
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, null, installKind, toolConfig.RequiresElevation);
 			}
 
 			if (toolConfig.InstallCommand != null)
@@ -445,13 +480,13 @@ namespace UnrealToolbox
 				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "Running install actions...", deploymentInfo);
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 
-				int exitCode = await RunCommandAsync(item.Id.ToString(), toolConfig.InstallCommand, toolDir.FullName, 
+				exitCode = await RunCommandAsync(item.Id.ToString(), toolConfig.InstallCommand, toolDir.FullName, 
 					toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
 				if (exitCode != 0)
 				{
 					pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode})", deploymentInfo, ShowLogLink: true);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
-					return;
+					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, exitCode, installKind, toolConfig.RequiresElevation);
 				}
 			}
 			else if (OperatingSystem.IsWindows() && !String.IsNullOrEmpty(item._state.MsiProductId))
@@ -476,18 +511,18 @@ namespace UnrealToolbox
 					{
 						pending = new PendingToolDeploymentInfo(true, $"MSI file not found", deploymentInfo);
 						UpdateStateAndNotify(item, state => state with { Pending = pending });
-						return;
+						return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MissingFile, null, installKind, toolConfig.RequiresElevation);
 					}
 
 					ToolCommand installCommand = new ToolCommand { FileName = "msiexec.exe" };
 					installCommand.Arguments = new List<string> { "/I", msiFile.FullName };
 
-					int exitCode = await RunCommandAsync(item.Id.ToString(), installCommand, toolDir.FullName, 
+					exitCode = await RunCommandAsync(item.Id.ToString(), installCommand, toolDir.FullName, 
 						toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
 					if (exitCode != 0 || !IsMsiInstalled(item._state.MsiProductId))
 					{
 						UpdateStateAndNotify(item, state => state with { Pending = null });
-						return;
+						return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MsiFailed, exitCode, installKind, toolConfig.RequiresElevation);
 					}
 				}
 				finally
@@ -498,6 +533,60 @@ namespace UnrealToolbox
 
 			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
 			UpdateStateAndNotify(item, state => state with { Pending = null, Current = current });
+			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, exitCode, installKind, toolConfig.RequiresElevation);
+		}
+
+		void RecordToolOperation(Item item, ToolDeploymentInfo deploymentInfo, bool isUpdate, long durationMs, ToolOperationResult result)
+		{
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["toolId"] = item.Id.ToString(),
+				["deploymentId"] = deploymentInfo.Id.ToString(),
+				["sourceKind"] = GetSourceKind(item._state.MarketplaceSource),
+				["installKind"] = result.InstallKind,
+				["success"] = result.Success,
+				["durationMs"] = durationMs,
+				["errorKind"] = result.ErrorKind,
+				["exitCode"] = result.ExitCode,
+				["requiresElevation"] = result.RequiresElevation,
+			};
+
+			string eventName = isUpdate ? ToolboxTelemetryEventNames.ToolUpdateCompleted : ToolboxTelemetryEventNames.ToolInstallCompleted;
+			_telemetry.Record(_telemetryEventBuilder.Create(eventName, properties));
+		}
+
+		void RecordToolLaunch(Item item, CurrentToolDeploymentInfo? deploymentInfo, bool success, long durationMs, ToolboxTelemetryErrorKind errorKind)
+		{
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["toolId"] = item.Id.ToString(),
+				["deploymentId"] = deploymentInfo?.Id.ToString(),
+				["sourceKind"] = GetSourceKind(item._mainThreadSource),
+				["success"] = success,
+				["durationMs"] = durationMs,
+				["errorKind"] = errorKind,
+				["launchKind"] = deploymentInfo?.Config.RunCommand != null ? ToolboxTelemetryLaunchKind.Command : ToolboxTelemetryLaunchKind.Manual,
+			};
+
+			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.ToolLaunchHandoffCompleted, properties));
+		}
+
+		static ToolboxTelemetryInstallKind GetInstallKind(Item item, ToolConfig toolConfig)
+		{
+			if (item.Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+			{
+				return ToolboxTelemetryInstallKind.Local;
+			}
+			if (toolConfig.InstallCommand != null)
+			{
+				return ToolboxTelemetryInstallKind.Command;
+			}
+			if (OperatingSystem.IsWindows() && !String.IsNullOrEmpty(item._state.MsiProductId))
+			{
+				return ToolboxTelemetryInstallKind.Msi;
+			}
+
+			return ToolboxTelemetryInstallKind.DownloadOnly;
 		}
 
 		static bool IsMsiInstalled(string msiProductId)
@@ -899,14 +988,17 @@ namespace UnrealToolbox
 
 					try
 					{
-						await PollForUpdatesOnceAsync(cancellationSource.Token);
+						ToolCatalogRefreshSummary refreshSummary = await PollForUpdatesOnceAsync(cancellationSource.Token);
+						_initialRefreshCompletion.TrySetResult(refreshSummary);
 					}
 					catch (OperationCanceledException)
 					{
+						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
 					}
 					catch (Exception ex)
 					{
 						_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
+						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Failed(ToolboxTelemetryErrorKind.Unknown));
 					}
 					finally
 					{
@@ -921,21 +1013,52 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task PollForUpdatesOnceAsync(CancellationToken cancellationToken)
+		async Task<ToolCatalogRefreshSummary> PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
-			Task<IReadOnlyList<MarketplaceTool>>[] pollTasks = _marketplaces.Select(marketplace => PollMarketplaceAsync(marketplace, cancellationToken)).ToArray();
-			IReadOnlyList<MarketplaceTool>[] marketplaceResults = await Task.WhenAll(pollTasks);
-			List<MarketplaceTool> marketplaceTools = marketplaceResults.SelectMany(tools => tools).ToList();
+			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
+			int successCount = 0;
+			int failureCount = 0;
+			ToolboxTelemetryErrorKind firstErrorKind = ToolboxTelemetryErrorKind.None;
+			Task<MarketplacePollResult>[] pollTasks = _marketplaces.Select(marketplace => PollMarketplaceAsync(marketplace, cancellationToken)).ToArray();
+			MarketplacePollResult[] pollResults = await Task.WhenAll(pollTasks);
+
+			foreach (MarketplacePollResult pollResult in pollResults)
+			{
+				marketplaceTools.AddRange(pollResult.Tools);
+				if (pollResult.Success)
+				{
+					successCount++;
+				}
+				else
+				{
+					failureCount++;
+					if (firstErrorKind == ToolboxTelemetryErrorKind.None)
+					{
+						firstErrorKind = pollResult.ErrorKind;
+					}
+				}
+			}
 
 			SetMarketplaceTools(marketplaceTools);
 			InjectLocalTools();
+			return ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
 		}
 
-		async Task<IReadOnlyList<MarketplaceTool>> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)
+		async Task<MarketplacePollResult> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)
 		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			if (!marketplace.IsConfigured)
+			{
+				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), 0, ToolboxTelemetryErrorKind.None);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None);
+			}
+
 			try
 			{
-				return await marketplace.GetToolsAsync(cancellationToken);
+				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
+				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None);
+
+				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -943,9 +1066,75 @@ namespace UnrealToolbox
 			}
 			catch (Exception ex)
 			{
+				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
 				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
-				return Array.Empty<MarketplaceTool>();
+				RecordCatalogRefresh(marketplace, success: false, GetElapsedMilliseconds(stopwatch), 0, errorKind);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind);
 			}
+		}
+
+		void RecordCatalogRefresh(IToolMarketplace marketplace, bool success, long durationMs, int returnedToolCount, ToolboxTelemetryErrorKind errorKind)
+		{
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["sourceKind"] = GetSourceKind(marketplace),
+				["sourceConfigured"] = marketplace.IsConfigured,
+				["success"] = success,
+				["durationMs"] = durationMs,
+				["returnedToolCount"] = returnedToolCount,
+				["errorKind"] = errorKind,
+			};
+
+			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.CatalogRefreshCompleted, properties));
+			if (!success)
+			{
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+			}
+		}
+
+		static long GetElapsedMilliseconds(Stopwatch stopwatch)
+		{
+			return Math.Max(0, stopwatch.ElapsedMilliseconds);
+		}
+
+		static ToolboxTelemetrySourceKind GetSourceKind(IToolMarketplace marketplace)
+		{
+			return marketplace switch
+			{
+				HordeToolMarketplace => ToolboxTelemetrySourceKind.Horde,
+				GitHubToolMarketplace => ToolboxTelemetrySourceKind.GitHub,
+				UnrealGameSyncMarketplace => ToolboxTelemetrySourceKind.UnrealGameSync,
+				_ => ToolboxTelemetrySourceKind.Unknown,
+			};
+		}
+
+		static ToolboxTelemetrySourceKind GetSourceKind(ToolSourceInfo? source)
+		{
+			return source?.Kind switch
+			{
+				ToolSourceKind.Horde => ToolboxTelemetrySourceKind.Horde,
+				ToolSourceKind.GitHub => ToolboxTelemetrySourceKind.GitHub,
+				ToolSourceKind.UnrealGameSync => ToolboxTelemetrySourceKind.UnrealGameSync,
+				_ => ToolboxTelemetrySourceKind.Unknown,
+			};
+		}
+
+		static ToolboxTelemetryErrorKind ClassifyErrorKind(Exception ex)
+		{
+			if (ex is TimeoutException || ex is TaskCanceledException)
+			{
+				return ToolboxTelemetryErrorKind.Timeout;
+			}
+			if (ex is HttpRequestException)
+			{
+				return ToolboxTelemetryErrorKind.Network;
+			}
+			if (ex is System.Security.Authentication.InvalidCredentialException || ex is UnauthorizedAccessException)
+			{
+				return ToolboxTelemetryErrorKind.Auth;
+			}
+
+			return ToolboxTelemetryErrorKind.Unknown;
 		}
 
 		void InjectLocalTools()

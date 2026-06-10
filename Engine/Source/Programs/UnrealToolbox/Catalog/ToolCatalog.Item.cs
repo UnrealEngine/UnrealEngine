@@ -94,7 +94,7 @@ namespace UnrealToolbox
 				=> _catalog.QueueUninstall(this);
 
 			public void Run()
-				=> RunTool(this);
+				=> _catalog.RunTool(this);
 		}
 	}
 }

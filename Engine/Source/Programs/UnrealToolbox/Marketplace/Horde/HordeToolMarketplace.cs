@@ -22,6 +22,9 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public event Action? OnStateChanged;
 
+		/// <inheritdoc/>
+		public bool IsConfigured => true;
+
 		public HordeToolMarketplace(IHordeClientProvider hordeClientProvider, ILogger<HordeToolMarketplace> logger)
 		{
 			_hordeClientProvider = hordeClientProvider;

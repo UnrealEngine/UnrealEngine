@@ -136,7 +136,7 @@ namespace UnrealToolbox.Tests
 			{
 				["durationMs"] = @"C:\Users\someone",
 				["success"] = new InvalidOperationException("token=secret"),
-				["toolCount"] = new[] { "one", "two" },
+				["returnedToolCount"] = new[] { "one", "two" },
 				["sourceKind"] = new Uri("https://example.invalid/source"),
 			};
 
@@ -166,15 +166,30 @@ namespace UnrealToolbox.Tests
 			Dictionary<string, object?> properties = new()
 			{
 				["durationMs"] = float.NaN,
-				["toolCount"] = double.PositiveInfinity,
+				["returnedToolCount"] = double.PositiveInfinity,
 				["uptimeSeconds"] = 12.5,
 			};
 
 			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
 
 			Assert.False(redactedProperties.ContainsKey("durationMs"));
-			Assert.False(redactedProperties.ContainsKey("toolCount"));
+			Assert.False(redactedProperties.ContainsKey("returnedToolCount"));
 			Assert.Equal(12.5, Assert.IsType<double>(redactedProperties["uptimeSeconds"]));
+		}
+
+		[Fact]
+		public void RedactorKeepsPendingUpdateStateNamedForShutdownBoundary()
+		{
+			Dictionary<string, object?> properties = new()
+			{
+				["pendingUpdateOnClose"] = true,
+				["pendingUpdateApplied"] = true,
+			};
+
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
+
+			Assert.Equal(true, redactedProperties["pendingUpdateOnClose"]);
+			Assert.False(redactedProperties.ContainsKey("pendingUpdateApplied"));
 		}
 
 		[Fact]

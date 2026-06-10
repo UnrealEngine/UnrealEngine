@@ -30,6 +30,9 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public event Action? OnStateChanged;
 
+		/// <inheritdoc/>
+		public bool IsConfigured => true;
+
 		/// <summary>
 		/// Deploy settings for this marketplace.
 		/// </summary>

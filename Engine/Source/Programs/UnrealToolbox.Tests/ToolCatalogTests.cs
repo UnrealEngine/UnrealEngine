@@ -37,8 +37,12 @@ namespace UnrealToolbox.Tests
 			SynchronizationContext.SetSynchronizationContext(_previousSyncContext);
 		}
 
-		static ToolCatalog CreateCatalog()
-			=> new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance);
+		static ToolCatalog CreateCatalog(params IToolMarketplace[] marketplaces)
+		{
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder);
+		}
 
 		static CurrentToolDeploymentInfo MakeCurrent(string version = "1.0")
 		{
@@ -94,6 +98,8 @@ namespace UnrealToolbox.Tests
 			public event Action? OnStateChanged;
 #pragma warning restore CS0067
 
+			public bool IsConfigured => true;
+
 			public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 			{
 				_onStarted();
@@ -127,7 +133,7 @@ namespace UnrealToolbox.Tests
 
 			ToolId firstId = new ToolId("parallel-first");
 			ToolId secondId = new ToolId("parallel-second");
-			ToolCatalog catalog = new ToolCatalog(new IToolMarketplace[] { firstMarketplace, secondMarketplace }, NullLogger<ToolCatalog>.Instance);
+			ToolCatalog catalog = CreateCatalog(firstMarketplace, secondMarketplace);
 			TaskCompletionSource catalogUpdated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			catalog.OnItemsChanged += () =>
 			{
