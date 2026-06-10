@@ -172,7 +172,7 @@ static int64 FindUObjectPacket(const FLinkerLoad& Linker)
 	return AuxSpan.Offset;
 }
 
-static FLoadingHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
+static FLoadingHooks* BeginHooks(UPTRINT Key)
 {
 	FLinkerLoad& Linker = *(FLinkerLoad*)Key;
 	int64 PacketOffset = FindUObjectPacket(Linker);
@@ -182,17 +182,17 @@ static FLoadingHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
 		return nullptr;
 	}
 
-	Archive = Linker.GetLoader_Unsafe();
+	FArchive* Loader = Linker.GetLoader_Unsafe();
 
-	int64 RestorePos = Archive->Tell();
-	Archive->Seek(PacketOffset);
+	int64 RestorePos = Loader->Tell();
+	Loader->Seek(PacketOffset);
 
 	FLoadingHooks* Hooks = new FLoadingHooks();
 	FName EmptyName;
 	TPair<FSensitiveName, FSensitiveName> NameRemap{FSensitiveName(EmptyName), FSensitiveName(EmptyName)};
 	Hooks->OnBegin(Linker, NameRemap, {});
 
-	Archive->Seek(RestorePos);
+	Loader->Seek(RestorePos);
 
 	GHooksMap.Add(Key, Hooks);	
 	return Hooks;
@@ -224,14 +224,13 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
-	Archive = Linker->GetLoader_Unsafe();
 	UPTRINT Key = UPTRINT(Linker);
 	FLoadingHooks* Hooks;
 
 	FScopeLock Lock(&GHooksMapLock);
 
 	FLoadingHooks** Lookup = GHooksMap.Find(Key);	
-	Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
+	Hooks = (Lookup == nullptr) ? BeginHooks(Key) : *Lookup;
 	Lock.Unlock();
 
 	if (Hooks == nullptr)
@@ -264,15 +263,14 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 		return true;
 	}
 
-	const FLinkerLoad* Linker = Object->GetLinker();
+	FLinkerLoad* Linker = Object->GetLinker();
 	check(Linker != nullptr);
-	FArchive* Archive = Linker->GetLoader_Unsafe();
 
 	FScopeLock Lock(&GHooksMapLock);
 
 	UPTRINT Key = UPTRINT(Linker);
 	FLoadingHooks** Lookup = GHooksMap.Find(Key);
-	FLoadingHooks* Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
+	FLoadingHooks* Hooks = (Lookup == nullptr) ? BeginHooks(Key) : *Lookup;
 	Lock.Unlock();
 
 	// hooks not in use?
@@ -281,7 +279,7 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 		return false;
 	}
 	
-	bool bRet = Hooks->OnSerializeObject(*Archive, Object);
+	bool bRet = Hooks->OnSerializeObject(*Linker, Object);
 	if (Hooks->IsDone())
 	{
 		EndHooks(Key, Hooks);
