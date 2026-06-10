@@ -53,7 +53,7 @@ namespace EpicGames.Core.Telemetry
 			}
 			catch (HttpRequestException e)
 			{
-				Log.Logger.LogWarning("GetAsync: failed to retrieve {EndPoint}: {Message}", endPoint, e.Message);
+				Log.Logger.LogInformation("GetAsync: failed to retrieve {EndPoint}: {Message}", endPoint, e.Message);
 				return new T();
 			}
 		}
