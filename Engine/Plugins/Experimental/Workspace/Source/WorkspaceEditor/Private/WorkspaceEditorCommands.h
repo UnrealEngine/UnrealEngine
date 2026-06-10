@@ -20,5 +20,16 @@ namespace UE::Workspace
 		TSharedPtr<FUICommandInfo> Open;
 	};
 
+	class FWorkspaceOutlinerCommands : public TCommands<FWorkspaceOutlinerCommands>
+	{
+	public:
+		FWorkspaceOutlinerCommands();
+		virtual void RegisterCommands() override;
+
+		TSharedPtr<FUICommandInfo> ExpandAll;
+		TSharedPtr<FUICommandInfo> CollapseAll;
+		TSharedPtr<FUICommandInfo> CollapseAllExceptSelected;
+	};
+
 }  // namespace UE::Workspace
 

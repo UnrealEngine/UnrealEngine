@@ -22,6 +22,10 @@ void FOutlinerCommands::RegisterCommands()
 	
 	UI_COMMAND(ExpandEntries, "Expand Entries", "Expands entries in the current selection.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CollapseEntries, "Collapse Entries", "Collapses entries in the current selection.", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(ExpandAllEntries, "Expand All", "Expands every entry in the outliner.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::X));
+	UI_COMMAND(CollapseAllEntries, "Collapse All", "Collapses every entry in the outliner.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::C));
+	UI_COMMAND(CollapseEntriesExceptSelected, "Collapse All Except Selected", "Collapses every entry except the ancestor path leading to the current selection.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::E));
 }
 }
 

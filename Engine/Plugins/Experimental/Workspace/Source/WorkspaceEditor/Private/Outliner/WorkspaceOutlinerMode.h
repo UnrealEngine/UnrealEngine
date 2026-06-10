@@ -42,6 +42,11 @@ namespace UE::Workspace
 		bool CanDeleteItem(const ISceneOutlinerTreeItem& Item) const;
 		void Rename() const;
 
+		void ExpandAll() const;
+		void CollapseAll() const;
+		void CollapseAllExceptSelected() const;
+		bool CanCollapseAllExceptSelected() const;
+
 		void OpenItems(TArrayView<const FSceneOutlinerTreeItemPtr> Items) const;
 
 		void OnAssetRegistryAssetUpdate(const FAssetData& AssetData) const;

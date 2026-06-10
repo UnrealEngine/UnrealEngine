@@ -54,6 +54,7 @@ FWorkspaceEditorContext::FWorkspaceEditorContext(const TSharedRef<IWorkspaceEdit
 void FWorkspaceEditorModule::StartupModule()
 {
 	FWorkspaceAssetEditorCommands::Register();
+	FWorkspaceOutlinerCommands::Register();
 	
 	TSharedPtr<FWorkspaceAssetReferenceOutlinerItemDetails> ReferenceItemDetails = MakeShareable<FWorkspaceAssetReferenceOutlinerItemDetails>(new FWorkspaceAssetReferenceOutlinerItemDetails());
 	RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FWorkspaceOutlinerAssetReferenceItemData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(ReferenceItemDetails));

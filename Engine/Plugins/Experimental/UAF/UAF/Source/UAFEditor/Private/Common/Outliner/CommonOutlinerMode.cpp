@@ -469,6 +469,22 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanCollapseEntries)
 	);
 
+	CommandList->MapAction(
+		FOutlinerCommands::Get().ExpandAllEntries,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ExpandAllEntries)
+	);
+
+	CommandList->MapAction(
+		FOutlinerCommands::Get().CollapseAllEntries,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CollapseAllEntries)
+	);
+
+	CommandList->MapAction(
+		FOutlinerCommands::Get().CollapseEntriesExceptSelected,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CollapseEntriesExceptSelected),
+		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanCollapseEntriesExceptSelected)
+	);
+
 	RegisterToolMenus();
 }
 
@@ -741,7 +757,7 @@ bool FCommonOutlinerMode::CanCollapseEntries() const
 		{
 			if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
 			{
-				if ((ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>()) 
+				if ((ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>())
 					&& SceneOutliner->IsItemExpanded(ItemPtr))
 				{
 					return true;
@@ -749,10 +765,94 @@ bool FCommonOutlinerMode::CanCollapseEntries() const
 			}
 		}
 	}
-	
+
 	return false;
 }
-	
+
+void FCommonOutlinerMode::ExpandAllEntries() const
+{
+	if (SceneOutliner)
+	{
+		SceneOutliner->ExpandAll();
+	}
+}
+
+void FCommonOutlinerMode::CollapseAllEntries() const
+{
+	if (SceneOutliner)
+	{
+		SceneOutliner->CollapseAll();
+	}
+}
+
+void FCommonOutlinerMode::CollapseEntriesExceptSelected() const
+{
+	if (SceneOutliner == nullptr)
+	{
+		return;
+	}
+
+	TSet<FSceneOutlinerTreeItemPtr> SelectedSet;
+	TSet<FSceneOutlinerTreeItemPtr> ItemPathsToRoots;
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : Selection.SelectedItems)
+	{
+		if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
+		{
+			SelectedSet.Add(ItemPtr);
+			ItemPathsToRoots.Add(ItemPtr);
+			FSceneOutlinerTreeItemPtr ParentItem = SceneOutliner->FindParent(*ItemPtr);
+			while (ParentItem.IsValid())
+			{
+				ItemPathsToRoots.Add(ParentItem);
+				ParentItem = SceneOutliner->FindParent(*ParentItem);
+			}
+		}
+	}
+
+	TSet<FSceneOutlinerTreeItemPtr> ExpandedItems;
+	SceneOutliner->GetTree().GetExpandedItems(ExpandedItems);
+	for (const FSceneOutlinerTreeItemPtr& Expanded : ExpandedItems)
+	{
+		if (ItemPathsToRoots.Contains(Expanded))
+		{
+			continue;
+		}
+
+		const bool bIsDescendantOfSelection = [this, &Expanded, &SelectedSet]() -> bool
+		{
+			FSceneOutlinerTreeItemPtr ParentItem = SceneOutliner->FindParent(*Expanded);
+			while (ParentItem.IsValid())
+			{
+				if (SelectedSet.Contains(ParentItem))
+				{
+					return true;
+				}
+				ParentItem = SceneOutliner->FindParent(*ParentItem);
+			}
+			return false;
+		}();
+
+		if (!bIsDescendantOfSelection)
+		{
+			SceneOutliner->SetItemExpansion(Expanded, false);
+		}
+	}
+
+	if (Selection.SelectedItems.Num() > 0)
+	{
+		if (const FSceneOutlinerTreeItemPtr First = Selection.SelectedItems[0].Pin())
+		{
+			SceneOutliner->GetTreeView()->RequestNavigateToItem(First);
+		}
+	}
+}
+
+bool FCommonOutlinerMode::CanCollapseEntriesExceptSelected() const
+{
+	return SceneOutliner && SceneOutliner->GetSelection().Num() > 0;
+}
+
 SCommonOutliner* FCommonOutlinerMode::GetOutliner() const
 {
 	return static_cast<SCommonOutliner*>(SceneOutliner);
@@ -857,6 +957,9 @@ void FCommonOutlinerMode::RegisterToolMenus()
 
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().ExpandEntries, MenuContext->WeakCommandList.Pin());
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().ExpandAllEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseAllEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntriesExceptSelected, MenuContext->WeakCommandList.Pin());
 					
 					// Top-level: Find References (no submenu) — opens the dedicated Find tab seeded with the
 					// selected item's name as search text.

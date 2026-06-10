@@ -77,6 +77,9 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 					CommonSection.AddMenuEntryWithCommandList(FWorkspaceAssetEditorCommands::Get().Open, MenuContext->WeakCommandList.Pin());
 					CommonSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Delete, MenuContext->WeakCommandList.Pin(), LOCTEXT("RemoveLabel", "Remove"), LOCTEXT("RemoveTooltip", "Remove current selection"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Minus"));
 					CommonSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Rename, MenuContext->WeakCommandList.Pin());
+					CommonSection.AddMenuEntryWithCommandList(FWorkspaceOutlinerCommands::Get().ExpandAll, MenuContext->WeakCommandList.Pin());
+					CommonSection.AddMenuEntryWithCommandList(FWorkspaceOutlinerCommands::Get().CollapseAll, MenuContext->WeakCommandList.Pin());
+					CommonSection.AddMenuEntryWithCommandList(FWorkspaceOutlinerCommands::Get().CollapseAllExceptSelected, MenuContext->WeakCommandList.Pin());
 					// TODO JDB more possible actions? (find in content browser?)
 
 					const bool bSelectionContainsValidAssetPath = MenuContext->SelectedExports.Num() && MenuContext->SelectedExports.ContainsByPredicate([](const FWorkspaceOutlinerItemExport& Export)
@@ -375,10 +378,26 @@ void FWorkspaceOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutC
 		FCanExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::CanDelete)
 	);
 	
-	CommandList->MapAction( 
-		FGenericCommands::Get().Rename, 
+	CommandList->MapAction(
+		FGenericCommands::Get().Rename,
 		FExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::Rename),
 		FCanExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::CanRename)
+	);
+
+	CommandList->MapAction(
+		FWorkspaceOutlinerCommands::Get().ExpandAll,
+		FExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::ExpandAll)
+	);
+
+	CommandList->MapAction(
+		FWorkspaceOutlinerCommands::Get().CollapseAll,
+		FExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::CollapseAll)
+	);
+
+	CommandList->MapAction(
+		FWorkspaceOutlinerCommands::Get().CollapseAllExceptSelected,
+		FExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::CollapseAllExceptSelected),
+		FCanExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::CanCollapseAllExceptSelected)
 	);
 }
 
@@ -607,6 +626,90 @@ void FWorkspaceOutlinerMode::OnAssetRegistryAssetUpdate(const FAssetData& AssetD
 {
 	SceneOutliner->FullRefresh();
 }
-}	
+
+void FWorkspaceOutlinerMode::ExpandAll() const
+{
+	if (SceneOutliner)
+	{
+		SceneOutliner->ExpandAll();
+	}
+}
+
+void FWorkspaceOutlinerMode::CollapseAll() const
+{
+	if (SceneOutliner)
+	{
+		SceneOutliner->CollapseAll();
+	}
+}
+
+void FWorkspaceOutlinerMode::CollapseAllExceptSelected() const
+{
+	if (SceneOutliner == nullptr)
+	{
+		return;
+	}
+
+	TSet<FSceneOutlinerTreeItemPtr> SelectedSet;
+	TSet<FSceneOutlinerTreeItemPtr> ItemPathsToRoots;
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : Selection.SelectedItems)
+	{
+		if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
+		{
+			SelectedSet.Add(ItemPtr);
+			ItemPathsToRoots.Add(ItemPtr);
+			FSceneOutlinerTreeItemPtr ParentItem = SceneOutliner->FindParent(*ItemPtr);
+			while (ParentItem.IsValid())
+			{
+				ItemPathsToRoots.Add(ParentItem);
+				ParentItem = SceneOutliner->FindParent(*ParentItem);
+			}
+		}
+	}
+
+	TSet<FSceneOutlinerTreeItemPtr> ExpandedItems;
+	SceneOutliner->GetTree().GetExpandedItems(ExpandedItems);
+	for (const FSceneOutlinerTreeItemPtr& Expanded : ExpandedItems)
+	{
+		if (ItemPathsToRoots.Contains(Expanded))
+		{
+			continue;
+		}
+
+		const bool bIsDescendantOfSelection = [this, &Expanded, &SelectedSet]() -> bool
+		{
+			FSceneOutlinerTreeItemPtr ParentItem = SceneOutliner->FindParent(*Expanded);
+			while (ParentItem.IsValid())
+			{
+				if (SelectedSet.Contains(ParentItem))
+				{
+					return true;
+				}
+				ParentItem = SceneOutliner->FindParent(*ParentItem);
+			}
+			return false;
+		}();
+
+		if (!bIsDescendantOfSelection)
+		{
+			SceneOutliner->SetItemExpansion(Expanded, false);
+		}
+	}
+
+	if (Selection.SelectedItems.Num() > 0)
+	{
+		if (const FSceneOutlinerTreeItemPtr First = Selection.SelectedItems[0].Pin())
+		{
+			SceneOutliner->GetTreeView()->RequestNavigateToItem(First);
+		}
+	}
+}
+
+bool FWorkspaceOutlinerMode::CanCollapseAllExceptSelected() const
+{
+	return SceneOutliner && SceneOutliner->GetSelection().Num() > 0;
+}
+}
 
 #undef LOCTEXT_NAMESPACE // "FWorkspaceOutlinerMode"
