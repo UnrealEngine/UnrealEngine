@@ -9,18 +9,21 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches a generic C# exception
 	/// </summary>
-	class ExceptionEventMatcher : ILogEventMatcher
+	partial class ExceptionEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new(@"^\s*Unhandled Exception: ");
-		static readonly Regex s_atPattern = new(@"^\s*at ");
+		[GeneratedRegex(@"^\s*Unhandled Exception: ")]
+		private static partial Regex UnhandledExceptionRegex();
+
+		[GeneratedRegex(@"^\s*at ")]
+		private static partial Regex AtRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_pattern))
+			if (cursor.IsMatch(UnhandledExceptionRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
-				while (builder.Current.IsMatch(1, s_atPattern))
+				while (builder.Current.IsMatch(1, AtRegex()))
 				{
 					builder.MoveNext();
 				}

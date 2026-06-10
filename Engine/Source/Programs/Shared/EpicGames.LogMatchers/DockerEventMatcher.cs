@@ -9,20 +9,23 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for docker errors
 	/// </summary>
-	class DockerEventMatcher : ILogEventMatcher
+	partial class DockerEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_noSpacePattern = new(": no space left on device$");
-		static readonly Regex s_updateAlternativesPattern = new(@"^update-alternatives: warning:");
+		[GeneratedRegex(": no space left on device$")]
+		private static partial Regex NoSpaceRegex();
+
+		[GeneratedRegex(@"^update-alternatives: warning:")]
+		private static partial Regex UpdateAlternativesRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_noSpacePattern))
+			if (cursor.IsMatch(NoSpaceRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.Systemic_OutOfDiskSpace);
 			}
-			if (cursor.IsMatch(s_updateAlternativesPattern))
+			if (cursor.IsMatch(UpdateAlternativesRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Information, KnownLogEvents.Systemic_Docker);

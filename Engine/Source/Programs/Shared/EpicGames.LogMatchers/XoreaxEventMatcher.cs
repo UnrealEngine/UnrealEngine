@@ -6,58 +6,80 @@ using Microsoft.Extensions.Logging;
 
 namespace EpicGames.LogMatchers
 {
-	class XoreaxEventMatcher : ILogEventMatcher
+	partial class XoreaxEventMatcher : ILogEventMatcher
 	{
 		public const string PropertyName = "name";
 		public const string PropertyAgent = "agent";
 		public const string PropertyDuration = "duration";
 		public const string PropertyStartTime = "startTime";
 
-		static readonly Regex s_buildService = new(@"\(BuildService.exe\) is not running");
+		[GeneratedRegex(@"\(BuildService.exe\) is not running")]
+		private static partial Regex BuildServiceRegex();
 
-		static readonly Regex s_xgConsole = new(@"BUILD FAILED: (.*)xgConsole\.exe(.*)");
+		[GeneratedRegex(@"BUILD FAILED: (.*)xgConsole\.exe(.*)")]
+		private static partial Regex XgConsoleRegex();
 
-		static readonly Regex s_buildSystemError = new(@"^\s*--------------------Build System Error");
-		static readonly Regex s_buildSystemErrorEnd = new(@"^(\s*)--------------------");
+		[GeneratedRegex(@"^\s*--------------------Build System Error")]
+		private static partial Regex BuildSystemErrorRegex();
 
-		static readonly Regex s_buildSystemWarning = new(@"^\s*--------------------Build System Warning[- ]");
-		static readonly Regex s_buildSystemWarningNext = new(@"^(\s*)([^ ].*):");
+		[GeneratedRegex(@"^(\s*)--------------------")]
+		private static partial Regex BuildSystemErrorEndRegex();
 
-		static readonly Regex s_buildSystemWarningSummary = new(@"^\d+ build system warning\(s\):");
-		static readonly Regex s_buildSystemWarningSummaryNext = new(@"^(\s*-\s*)([^ ].*)");
+		[GeneratedRegex(@"^\s*--------------------Build System Warning[- ]")]
+		private static partial Regex BuildSystemWarningRegex();
 
-		static readonly Regex s_cacheWarning = new(@"^\s*WARNING: \d+ items \([^\)]*\) removed from the cache due to reaching the cache size limit");
-		static readonly Regex s_cacheWarning2 = new(@"^\s*WARNING: Several items removed from the cache due to reaching the cache size limit");
-		static readonly Regex s_cacheWarning3 = new(@"^\s*WARNING: The Build Cache is close to full");
+		[GeneratedRegex(@"^(\s*)([^ ].*):")]
+		private static partial Regex BuildSystemWarningNextRegex();
+
+		[GeneratedRegex(@"^\d+ build system warning\(s\):")]
+		private static partial Regex BuildSystemWarningSummaryRegex();
+
+		[GeneratedRegex(@"^(\s*-\s*)([^ ].*)")]
+		private static partial Regex BuildSystemWarningSummaryNextRegex();
+
+		[GeneratedRegex(@"^\s*WARNING: \d+ items \([^\)]*\) removed from the cache due to reaching the cache size limit")]
+		private static partial Regex CacheWarningRegex();
+
+		[GeneratedRegex(@"^\s*WARNING: Several items removed from the cache due to reaching the cache size limit")]
+		private static partial Regex CacheWarning2Regex();
+
+		[GeneratedRegex(@"^\s*WARNING: The Build Cache is close to full")]
+		private static partial Regex CacheWarning3Regex();
+
+		[GeneratedRegex("Failed to connect to Coordinator")]
+		private static partial Regex FailedToConnectCoordinatorRegex();
+
+		[GeneratedRegex("Failed to connect to Primary Coordinator")]
+		private static partial Regex FailedToConnectPrimaryCoordinatorRegex();
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_cacheWarning) || cursor.IsMatch(s_cacheWarning2) || cursor.IsMatch(s_cacheWarning3))
+			if (cursor.IsMatch(CacheWarningRegex()) || cursor.IsMatch(CacheWarning2Regex()) || cursor.IsMatch(CacheWarning3Regex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.Systemic_Xge_CacheLimit);
 			}
 
-			if (cursor.IsMatch(s_buildService))
+			if (cursor.IsMatch(BuildServiceRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.Systemic_Xge_ServiceNotRunning);
 			}
 
-			if (cursor.IsMatch(s_xgConsole))
+			if (cursor.IsMatch(XgConsoleRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.Systemic_Xge_BuildFailed);
 			}
 
-			if (cursor.IsMatch(s_buildSystemError))
+			if (cursor.IsMatch(BuildSystemErrorRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				builder.MoveNext();
 
 				for (int idx = 0; idx < 100; idx++)
 				{
-					if (builder.Current.IsMatch(idx, s_buildSystemErrorEnd))
+					if (builder.Current.IsMatch(idx, BuildSystemErrorEndRegex()))
 					{
 						builder.MoveNext(idx);
 						break;
@@ -67,17 +89,17 @@ namespace EpicGames.LogMatchers
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.Systemic_Xge);
 			}
 
-			if (cursor.IsMatch(s_buildSystemWarning))
+			if (cursor.IsMatch(BuildSystemWarningRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
-				if (builder.Next.TryMatch(s_buildSystemWarningNext, out Match? prefix))
+				if (builder.Next.TryMatch(BuildSystemWarningNextRegex(), out Match? prefix))
 				{
 					builder.MoveNext();
 
 					string message = prefix.Groups[2].Value;
 
 					EventId eventId = KnownLogEvents.Systemic_Xge;
-					if (Regex.IsMatch(message, "Failed to connect to Coordinator") || Regex.IsMatch(message, "Failed to connect to Primary Coordinator"))
+					if (FailedToConnectCoordinatorRegex().IsMatch(message) || FailedToConnectPrimaryCoordinatorRegex().IsMatch(message))
 					{
 						eventId = KnownLogEvents.Systemic_Xge_Standalone;
 					}
@@ -92,17 +114,17 @@ namespace EpicGames.LogMatchers
 				}
 			}
 
-			if (cursor.IsMatch(s_buildSystemWarningSummary))
+			if (cursor.IsMatch(BuildSystemWarningSummaryRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
-				if (builder.Next.TryMatch(s_buildSystemWarningSummaryNext, out Match? prefix))
+				if (builder.Next.TryMatch(BuildSystemWarningSummaryNextRegex(), out Match? prefix))
 				{
 					builder.MoveNext();
 
 					string message = prefix.Groups[2].Value;
 
 					EventId eventId = KnownLogEvents.Systemic_Xge;
-					if (Regex.IsMatch(message, "Failed to connect to Primary Coordinator"))
+					if (FailedToConnectPrimaryCoordinatorRegex().IsMatch(message))
 					{
 						eventId = KnownLogEvents.Systemic_Xge_Standalone;
 					}

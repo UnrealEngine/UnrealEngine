@@ -12,7 +12,7 @@ namespace EpicGames.LogMatchers
 	/// stamps KnownLogEvents.Verse_Build so VerseBuildIssueHandler can produce file-scoped
 	/// Horde issues.
 	/// </summary>
-	class VerseBuildEventMatcher : ILogEventMatcher
+	partial class VerseBuildEventMatcher : ILogEventMatcher
 	{
 		const string Prefix = @"^\s*LogVerseBuild:\s+(?<severity>Error|Warning):\s+";
 
@@ -33,13 +33,16 @@ namespace EpicGames.LogMatchers
 				@"(?<maxline>\d+),(?<maxcolumn>\d+)" +
 			@"\)";
 
-		static readonly Regex s_pattern = new(Prefix);
-		static readonly Regex s_patternWithFile = new($"{Prefix}{FilePattern}{LocationPattern}");
+		[GeneratedRegex(Prefix)]
+		private static partial Regex PatternRegex();
+
+		[GeneratedRegex(Prefix + FilePattern + LocationPattern)]
+		private static partial Regex PatternWithFileRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
 		{
-			if (input.TryMatch(s_pattern, out Match? severityMatch))
+			if (input.TryMatch(PatternRegex(), out Match? severityMatch))
 			{
 				LogLevel level = severityMatch.Groups["severity"].Value.Equals("Warning", System.StringComparison.Ordinal)
 					? LogLevel.Warning
@@ -48,7 +51,7 @@ namespace EpicGames.LogMatchers
 				LogEventBuilder builder = new(input);
 				builder.Annotate(severityMatch.Groups["severity"], LogEventMarkup.Severity);
 
-				if (input.TryMatch(s_patternWithFile, out Match? fileMatch))
+				if (input.TryMatch(PatternWithFileRegex(), out Match? fileMatch))
 				{
 					builder.AnnotateSourceFile(fileMatch.Groups["file"], "");
 					builder.TryAnnotate(fileMatch.Groups["line"], LogEventMarkup.LineNumber);

@@ -10,27 +10,29 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches compile errors and annotates with the source file path and revision
 	/// </summary>
-	class ContentEventMatcher : ILogEventMatcher
+	partial class ContentEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_errorWarningPattern = new("Error:|Warning:");
+		[GeneratedRegex("Error:|Warning:")]
+		private static partial Regex ErrorWarningRegex();
 
-		static readonly Regex s_pattern = new(
+		[GeneratedRegex(
 			@"^\s*" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"(?<channel>[a-zA-Z0-9]+):\s+" +
 			@"(?<severity>Error:|Warning:)\s+" +
 			@"(?:\[AssetLog\] )?" +
 			@"(?<asset>(?:[a-zA-Z]:)?[^:]+(?:.uasset|.umap)):\s*" +
-			@"(?<message>.*)");
+			@"(?<message>.*)")]
+		private static partial Regex PatternRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
 		{
 			// Do the match in two phases so we can early out if the strings "error" or "warning" are not present. The patterns before these strings can
 			// produce many false positives, making them very slow to execute.
-			if (input.IsMatch(s_errorWarningPattern))
+			if (input.IsMatch(ErrorWarningRegex()))
 			{
-				Match? match = s_pattern.Match(input.CurrentLine!);
+				Match? match = PatternRegex().Match(input.CurrentLine!);
 				if (match.Success)
 				{
 					LogEventBuilder builder = new(input);

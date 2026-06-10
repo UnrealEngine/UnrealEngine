@@ -9,13 +9,22 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for engine crashes
 	/// </summary>
-	class CrashEventMatcher : ILogEventMatcher
+	partial class CrashEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_exitCodePattern = new(@"ExitCode=(3|139|255)(?!\d)");
+		[GeneratedRegex(@"ExitCode=(3|139|255)(?!\d)")]
+		private static partial Regex ExitCodeRegex();
 
-		static readonly Regex s_appErrorPattern = new(@"^\s*[A-Za-z]+: Error: appError called: ");
+		[GeneratedRegex(@"^\s*[A-Za-z]+: Error: appError called: ")]
+		private static partial Regex AppErrorRegex();
 
-		static readonly Regex s_assertionFailedPattern = new(@"^Assertion failed: ");
+		[GeneratedRegex(@"^Assertion failed: ")]
+		private static partial Regex AssertionFailedRegex();
+
+		[GeneratedRegex("[Ee]rror:")]
+		private static partial Regex ErrorRegex();
+
+		[GeneratedRegex("[Ww]arning:")]
+		private static partial Regex WarningRegex();
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -38,12 +47,12 @@ namespace EpicGames.LogMatchers
 				// match so the parser waits for more data rather than falling through line-by-line.
 				return builder.ToMatch(LogEventPriority.BelowNormal, GetLogLevel(cursor), KnownLogEvents.Engine_Crash, isComplete: false);
 			}
-			if (cursor.IsMatch(s_appErrorPattern))
+			if (cursor.IsMatch(AppErrorRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.Engine_AppError);
 			}
-			if (cursor.IsMatch(s_assertionFailedPattern))
+			if (cursor.IsMatch(AssertionFailedRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.Engine_AssertionFailed);
@@ -59,7 +68,7 @@ namespace EpicGames.LogMatchers
 			}
 
 			Match? match;
-			if (cursor.TryMatch(s_exitCodePattern, out match))
+			if (cursor.TryMatch(ExitCodeRegex(), out match))
 			{
 				LogEventBuilder builder = new(cursor);
 				builder.Annotate("exitCode", match.Groups[1]);
@@ -68,16 +77,13 @@ namespace EpicGames.LogMatchers
 			return null;
 		}
 
-		static readonly Regex s_errorPattern = new("[Ee]rror:");
-		static readonly Regex s_warningPattern = new("[Ww]arning:");
-
 		static LogLevel GetLogLevel(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(0, s_errorPattern))
+			if (cursor.IsMatch(0, ErrorRegex()))
 			{
 				return LogLevel.Error;
 			}
-			else if (cursor.IsMatch(0, s_warningPattern))
+			else if (cursor.IsMatch(0, WarningRegex()))
 			{
 				return LogLevel.Warning;
 			}

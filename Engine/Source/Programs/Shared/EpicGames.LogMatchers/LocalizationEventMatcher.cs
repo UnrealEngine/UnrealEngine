@@ -9,24 +9,26 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches events formatted as UE log channel output by the localization commandlet
 	/// </summary>
-	class LocalizationEventMatcher : ILogEventMatcher
+	partial class LocalizationEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new(
+		[GeneratedRegex(
 			@"^(\s*)" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"(?<channel>LogLocTextHelper|LogGatherTextFromSourceCommandlet):\s*" +
 			@"(?<severity>Error|Warning|Display):\s+" +
 			@"(?<file>([a-zA-Z]:)?[^:/\\]*[/\\][^:]+[^\)])" +
 			@"(?:\((?<line>\d+)\))?" +
-			@":");
+			@":")]
+		private static partial Regex PatternRegex();
 
-		static readonly Regex s_trailingPattern = new(@": See conflicting location\.\s*$");
+		[GeneratedRegex(@": See conflicting location\.\s*$")]
+		private static partial Regex TrailingRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
 		{
 			Match? match;
-			if (input.TryMatch(s_pattern, out match))
+			if (input.TryMatch(PatternRegex(), out match))
 			{
 				LogLevel level = match.Groups["severity"].Value switch
 				{
@@ -38,7 +40,7 @@ namespace EpicGames.LogMatchers
 				LogEventBuilder builder = new(input);
 				Annotate(builder, match);
 
-				if (builder.IsNextLineAligned() && builder.Next.TryMatch(s_pattern, out match) && builder.Next.IsMatch(s_trailingPattern))
+				if (builder.IsNextLineAligned() && builder.Next.TryMatch(PatternRegex(), out match) && builder.Next.IsMatch(TrailingRegex()))
 				{
 					builder.MoveNext();
 					Annotate(builder, match);

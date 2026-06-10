@@ -6,31 +6,39 @@ using System.Text.RegularExpressions;
 
 namespace EpicGames.LogMatchers
 {
-	class SystemicEventMatcher : ILogEventMatcher
+	partial class SystemicEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_ddc = new(@"^\s*LogDerivedDataCache: Warning:");
+		[GeneratedRegex(@"^\s*LogDerivedDataCache: Warning:")]
+		private static partial Regex DdcRegex();
 
-		static readonly Regex s_pdbUtil = new(@"^\s*ERROR: Error: EC_OK");
-		static readonly Regex s_pdbUtilSuffix = new(@"^\s*ERROR:\s*$");
+		[GeneratedRegex(@"^\s*ERROR: Error: EC_OK")]
+		private static partial Regex PdbUtilRegex();
 
-		static readonly Regex s_roboMerge = new(@"RoboMerge\/gates.*already locked on Commit Server by buildmachine");
+		[GeneratedRegex(@"^\s*ERROR:\s*$")]
+		private static partial Regex PdbUtilSuffixRegex();
 
-		static readonly Regex s_hostDown = new(@"ERROR: System\.IO\.IOException: Host is down");
+		[GeneratedRegex(@"RoboMerge\/gates.*already locked on Commit Server by buildmachine")]
+		private static partial Regex RoboMergeRegex();
 
-		static readonly Regex s_missingFileList = new(@"^\s*ERROR: Missing local or shared file list.*\.xml");
+		[GeneratedRegex(@"ERROR: System\.IO\.IOException: Host is down")]
+		private static partial Regex HostDownRegex();
 
-		static readonly Regex s_ubaCacheResponseTimeout = new(@"UbaCache (.*) - Timed out after .* waiting for message response from server");
+		[GeneratedRegex(@"^\s*ERROR: Missing local or shared file list.*\.xml")]
+		private static partial Regex MissingFileListRegex();
+
+		[GeneratedRegex(@"UbaCache (.*) - Timed out after .* waiting for message response from server")]
+		private static partial Regex UbaCacheResponseTimeoutRegex();
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			if (cursor.IsMatch(s_ddc))
+			if (cursor.IsMatch(DdcRegex()))
 			{
 				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.Systemic_SlowDDC);
 			}
-			if (cursor.IsMatch(s_pdbUtil))
+			if (cursor.IsMatch(PdbUtilRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
-				while (builder.Next.IsMatch(s_pdbUtilSuffix))
+				while (builder.Next.IsMatch(PdbUtilSuffixRegex()))
 				{
 					builder.MoveNext();
 				}
@@ -38,12 +46,12 @@ namespace EpicGames.LogMatchers
 			}
 			if (cursor.Contains("failed to submit"))
 			{
-				if (cursor.CurrentLineNumber != cursor.MatchForwardsLimited(cursor.CurrentLineNumber, s_roboMerge, 5))
+				if (cursor.CurrentLineNumber != cursor.MatchForwardsLimited(cursor.CurrentLineNumber, RoboMergeRegex(), 5))
 				{
 					return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Low, LogLevel.Information, KnownLogEvents.Systemic_RoboMergeGateLocked);
 				}
 			}
-			if (cursor.IsMatch(s_hostDown))
+			if (cursor.IsMatch(HostDownRegex()))
 			{
 				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Low, LogLevel.Information, KnownLogEvents.Systemic_HostDownIOException);
 			}
@@ -52,12 +60,12 @@ namespace EpicGames.LogMatchers
 				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.Systemic_MissingXgeControlWorker);
 			}
 
-			if (cursor.IsMatch(s_missingFileList))
+			if (cursor.IsMatch(MissingFileListRegex()))
 			{
 				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.Systemic_MissingFileList);
 			}
 
-			if (cursor.IsMatch(s_ubaCacheResponseTimeout))
+			if (cursor.IsMatch(UbaCacheResponseTimeoutRegex()))
 			{
 				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.High, LogLevel.Warning, KnownLogEvents.Systemic_UbaCacheResponseTimeout);
 			}

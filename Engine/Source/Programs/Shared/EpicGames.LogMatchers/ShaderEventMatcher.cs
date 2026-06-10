@@ -12,7 +12,7 @@ namespace EpicGames.LogMatchers
 	/// Also detects "Failed to compile Material" warnings and extracts the material path
 	/// to enable grouping by material in the issue handler.
 	/// </summary>
-	class ShaderEventMatcher : ILogEventMatcher
+	partial class ShaderEventMatcher : ILogEventMatcher
 	{
 		const string Prefix = @"^\s*LogShaderCompilers: (?<severity>Error|Warning): ";
 
@@ -37,22 +37,28 @@ namespace EpicGames.LogMatchers
 		/// </summary>
 		const string MaterialPattern = @"Failed to compile Material (?<material>/[^\s]+)";
 
-		static readonly Regex s_pattern = new(Prefix);
-		static readonly Regex s_patternWithFile = new($"{Prefix}{FilePattern}(?:\\({LinePattern}\\))?:");
-		static readonly Regex s_materialPattern = new(MaterialPattern);
+		[GeneratedRegex(Prefix)]
+		private static partial Regex PatternRegex();
+
+		[GeneratedRegex(Prefix + FilePattern + @"(?:\(" + LinePattern + @"\))?:")]
+		private static partial Regex PatternWithFileRegex();
+
+		[GeneratedRegex(MaterialPattern)]
+		private static partial Regex MaterialRegex();
 
 		// Matches continuation lines that are part of the same shader error:
 		// - Lines starting with whitespace (indented content, error details)
 		// - "Validation failed" messages
 		// - Windows file paths like "D:\build\..." (shader source file references)
 		// - "Internal Error!" messages from shader compiler
-		static readonly Regex s_content = new(@"^(?:\s+|Validation failed|[A-Za-z]:[/\\]|Internal Error!)");
+		[GeneratedRegex(@"^(?:\s+|Validation failed|[A-Za-z]:[/\\]|Internal Error!)")]
+		private static partial Regex ContentRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
 		{
 			Match? match;
-			if (input.TryMatch(s_pattern, out match))
+			if (input.TryMatch(PatternRegex(), out match))
 			{
 				LogLevel level = GetLogLevelFromSeverity(match);
 
@@ -60,7 +66,7 @@ namespace EpicGames.LogMatchers
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
 
 				Match? fileMatch;
-				if (input.TryMatch(s_patternWithFile, out fileMatch))
+				if (input.TryMatch(PatternWithFileRegex(), out fileMatch))
 				{
 					builder.AnnotateSourceFile(fileMatch.Groups["file"], "");
 					builder.TryAnnotate(fileMatch.Groups["line"], LogEventMarkup.LineNumber);
@@ -72,14 +78,14 @@ namespace EpicGames.LogMatchers
 				string? currentLine = input.CurrentLine;
 				if (currentLine != null)
 				{
-					Match materialMatch = s_materialPattern.Match(currentLine);
+					Match materialMatch = MaterialRegex().Match(currentLine);
 					if (materialMatch.Success)
 					{
 						builder.AddProperty("material", materialMatch.Groups["material"].Value);
 					}
 				}
 
-				while (builder.Next.IsMatch(s_content))
+				while (builder.Next.IsMatch(ContentRegex()))
 				{
 					builder.MoveNext();
 				}

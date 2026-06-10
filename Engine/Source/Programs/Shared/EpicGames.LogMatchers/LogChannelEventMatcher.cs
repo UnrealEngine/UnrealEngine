@@ -9,34 +9,40 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches events formatted as UE log channel output
 	/// </summary>
-	class LogChannelEventMatcher : ILogEventMatcher
+	partial class LogChannelEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new(
+		[GeneratedRegex(
 			@"^(\s*)" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"(?<channel>[a-zA-Z_][a-zA-Z0-9_]*):\s*" +
 			@"(?<severity>Error|Warning|Display): "
-		);
+		)]
+		private static partial Regex PatternRegex();
 
-		static readonly Regex s_callstackLine = new(@"\[Callstack\]");
-		static readonly Regex s_crashHeader = new(@"=== Critical error: ===|=== Handled ensure: ===");
+		[GeneratedRegex(@"\[Callstack\]")]
+		private static partial Regex CallstackLineRegex();
+
+		[GeneratedRegex(@"=== Critical error: ===|=== Handled ensure: ===")]
+		private static partial Regex CrashHeaderRegex();
 
 		// Extracts the assertion/ensure condition and filename for platform-agnostic hashing
-		static readonly Regex s_assertPattern = new(
-			@"(?<type>Assertion failed|Ensure condition failed): (?<condition>.+?)\s+\[File:(?:.*[/\\])?(?<file>[^\]]+)\]");
+		[GeneratedRegex(
+			@"(?<type>Assertion failed|Ensure condition failed): (?<condition>.+?)\s+\[File:(?:.*[/\\])?(?<file>[^\]]+)\]")]
+		private static partial Regex AssertRegex();
 
 		// Matches blank log channel lines like "LogWindows: Error:" that UE appends as padding after crash output
-		static readonly Regex s_blankChannelLine = new(
+		[GeneratedRegex(
 			@"^(\s*)" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"[a-zA-Z_][a-zA-Z0-9_]*:\s*" +
 			@"(?:Error|Warning|Display):\s*$"
-		);
+		)]
+		private static partial Regex BlankChannelLineRegex();
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
 		{
-			if (input.TryMatch(s_pattern, out Match? match))
+			if (input.TryMatch(PatternRegex(), out Match? match))
 			{
 				if (input.Contains("There is not enough space on the disk."))
 				{
@@ -55,7 +61,7 @@ namespace EpicGames.LogMatchers
 				};
 
 				// Crash header with callstack: consume header + context + all [Callstack] frames + trailing blank lines
-				if (s_crashHeader.IsMatch(input.CurrentLine ?? ""))
+				if (CrashHeaderRegex().IsMatch(input.CurrentLine ?? ""))
 				{
 					int callstackOffset = -1;
 					for (int i = 1; i <= 20; i++)
@@ -81,7 +87,7 @@ namespace EpicGames.LogMatchers
 						{
 							if (input.TryGetLine(j, out string? intermediateLine))
 							{
-								Match assertMatch = s_assertPattern.Match(intermediateLine);
+								Match assertMatch = AssertRegex().Match(intermediateLine);
 								if (assertMatch.Success)
 								{
 									string summary = $"{assertMatch.Groups["type"].Value}: {assertMatch.Groups["condition"].Value.Trim()} [{assertMatch.Groups["file"].Value}]";
@@ -93,11 +99,11 @@ namespace EpicGames.LogMatchers
 
 						// Skip directly to the first [Callstack] line using the known offset
 						builder.MoveNext(callstackOffset - 1);
-						while (builder.Next.IsMatch(s_callstackLine))
+						while (builder.Next.IsMatch(CallstackLineRegex()))
 						{
 							builder.MoveNext();
 						}
-						while (builder.Next.IsMatch(s_blankChannelLine))
+						while (builder.Next.IsMatch(BlankChannelLineRegex()))
 						{
 							builder.MoveNext();
 						}
@@ -106,14 +112,14 @@ namespace EpicGames.LogMatchers
 				}
 
 				// [Callstack] line without preceding header: group consecutive frames + trailing blank lines
-				if (s_callstackLine.IsMatch(input.CurrentLine ?? ""))
+				if (CallstackLineRegex().IsMatch(input.CurrentLine ?? ""))
 				{
 					builder.AddProperty("Callstack", true);
-					while (builder.Next.IsMatch(s_callstackLine))
+					while (builder.Next.IsMatch(CallstackLineRegex()))
 					{
 						builder.MoveNext();
 					}
-					while (builder.Next.IsMatch(s_blankChannelLine))
+					while (builder.Next.IsMatch(BlankChannelLineRegex()))
 					{
 						builder.MoveNext();
 					}

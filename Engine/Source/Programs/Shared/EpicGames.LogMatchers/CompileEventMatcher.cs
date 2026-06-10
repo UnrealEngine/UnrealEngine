@@ -12,7 +12,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches compile errors and annotates with the source file path and revision
 	/// </summary>
-	class CompileEventMatcher : ILogEventMatcher
+	partial class CompileEventMatcher : ILogEventMatcher
 	{
 		const string FilePattern =
 			@"(?:(?<file>" +
@@ -54,22 +54,68 @@ namespace EpicGames.LogMatchers
 		const string ClangSeverity =
 			@"(?<severity>error|warning|fatal error)";
 
-		static readonly Regex s_baseFilePattern = new(@"^\s*(?:\[[\d/]+\] Compile |[^/\ :]+\\.cpp\s*(?:\([^\)]*\))?$)");
-		static readonly Regex s_preludePattern = new(@"^\s*(?:In (member )?function|In file included from)");
-		static readonly Regex s_preludeFilePattern = new($"^\\s*In file included from {FilePattern}:");
-		static readonly Regex s_blankLinePattern = new(@"^\s*$");
-		static readonly Regex s_errorWarningPattern = new("[Ee]rror|[Ww]arning");
-		static readonly Regex s_clangDiagnosticPattern = new($"^\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*{ClangSeverity}\\s*:");
-		static readonly Regex s_clangNotePattern = new($"^\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*note:");
-		static readonly Regex s_clangMarkerPattern = new(@"^(\s*)[\^~][\s\^~]*$");
-		static readonly Regex s_llvmDiagnosticPattern = new($"^\\s*{ClangSeverity}:\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*");
-		static readonly Regex s_llvmNotePattern = new($"^\\s*note:\\s*(?:{FilePattern}\\s*{ClangLocationPattern}:)?");
-		static readonly Regex s_xcodeIDEWatchExtensionPattern = new(@"xcodebuild.*Requested but did not find extension point with identifier.*for extension.*\.watchOS of plug-in com\.apple\.dt\.IDEWatchSupportCore");
-		static readonly Regex s_scriptCompilePattern = new(@"^\s*[A-Za-z0-9_\.]+ ERROR:.* [A-Za-z_]+ failed to compile\.");
-		static readonly Regex s_cscSummaryPattern = new(@"^\s+\d+ (?:Warning|Error)\(s\)");
-		static readonly Regex s_cscOutputPattern = new(@"^  [^ ]+ -> ");
-		static readonly Regex s_tempLibpvxMacLoadCmdPattern = new(@"no platform load command found in");
-		static readonly Regex s_tempXCodeDupLibrariesPattern = new(@"ignoring duplicate libraries");
+		[GeneratedRegex(@"^\s*(?:\[[\d/]+\] Compile |[^/\ :]+\\.cpp\s*(?:\([^\)]*\))?$)")]
+		private static partial Regex BaseFileRegex();
+
+		[GeneratedRegex(@"^\s*(?:In (member )?function|In file included from)")]
+		private static partial Regex PreludeRegex();
+
+		[GeneratedRegex(@"^\s*In file included from " + FilePattern + ":")]
+		private static partial Regex PreludeFileRegex();
+
+		[GeneratedRegex(@"^\s*$")]
+		private static partial Regex BlankLineRegex();
+
+		[GeneratedRegex("[Ee]rror|[Ww]arning")]
+		private static partial Regex ErrorWarningRegex();
+
+		[GeneratedRegex(@"^\s*" + FilePattern + @"\s*" + ClangLocationPattern + @":\s*" + ClangSeverity + @"\s*:")]
+		private static partial Regex ClangDiagnosticRegex();
+
+		[GeneratedRegex(@"^\s*" + FilePattern + @"\s*" + ClangLocationPattern + @":\s*note:")]
+		private static partial Regex ClangNoteRegex();
+
+		[GeneratedRegex(@"^(\s*)[\^~][\s\^~]*$")]
+		private static partial Regex ClangMarkerRegex();
+
+		[GeneratedRegex(@"^\s*" + ClangSeverity + ":" + @"\s*" + FilePattern + @"\s*" + ClangLocationPattern + @":\s*")]
+		private static partial Regex LlvmDiagnosticRegex();
+
+		[GeneratedRegex(@"^\s*note:\s*(?:" + FilePattern + @"\s*" + ClangLocationPattern + ":)?")]
+		private static partial Regex LlvmNoteRegex();
+
+		[GeneratedRegex(@"xcodebuild.*Requested but did not find extension point with identifier.*for extension.*\.watchOS of plug-in com\.apple\.dt\.IDEWatchSupportCore")]
+		private static partial Regex XcodeIDEWatchExtensionRegex();
+
+		[GeneratedRegex(@"^\s*[A-Za-z0-9_\.]+ ERROR:.* [A-Za-z_]+ failed to compile\.")]
+		private static partial Regex ScriptCompileRegex();
+
+		[GeneratedRegex(@"^\s+\d+ (?:Warning|Error)\(s\)")]
+		private static partial Regex CscSummaryRegex();
+
+		[GeneratedRegex(@"^  [^ ]+ -> ")]
+		private static partial Regex CscOutputRegex();
+
+		[GeneratedRegex(@"no platform load command found in")]
+		private static partial Regex TempLibpvxMacLoadCmdRegex();
+
+		[GeneratedRegex(@"ignoring duplicate libraries")]
+		private static partial Regex TempXCodeDupLibrariesRegex();
+
+		[GeneratedRegex(@"^\s*(?<file>.+?\.xcodeproj):\s*(?<severity>[Ee]rror|[Ww]arning):\s*(?<message>.+)$")]
+		private static partial Regex XcodeProjectErrorRegex();
+
+		[GeneratedRegex(@"(?<severity>(?:[Ff]atal )?[Ee]rror): file '(?<file>.*)' has been modified since the precompiled header '(?<pch>.*)' was built")]
+		private static partial Regex XcodeRebuildPCHRegex();
+
+		[GeneratedRegex(@"^\s*(?:ERROR: |WARNING: |Log[A-Za-z_]+: [A-Z][a-z]+: )?" + FilePattern + "(?:" + VisualCppLocationPattern + ")? ?:" + @"\s+" + VisualCppSeverity + ":")]
+		private static partial Regex MsvcRegex();
+
+		[GeneratedRegex(@"^\s*" + FilePattern + "(?:" + VisualCppLocationPattern + @")?\s*: note:")]
+		private static partial Regex MsvcNoteRegex();
+
+		[GeneratedRegex(@"\[(?<project>[^[\]]+)]\s*$")]
+		private static partial Regex ProjectRegex();
 
 		static readonly string[] s_invalidExtensions =
 		[
@@ -85,25 +131,25 @@ namespace EpicGames.LogMatchers
 		{
 			// Match the prelude to any error
 			int maxOffset = 0;
-			if (input.IsMatch(maxOffset, s_baseFilePattern))
+			if (input.IsMatch(maxOffset, BaseFileRegex()))
 			{
 				maxOffset++;
 			}
-			while (input.IsMatch(maxOffset, s_preludePattern))
+			while (input.IsMatch(maxOffset, PreludeRegex()))
 			{
 				maxOffset++;
 			}
 
 			// Do the match in two phases so we can early out if the strings "error" or "warning" are not present. The patterns before these strings can
 			// produce many false positives, making them very slow to execute.
-			if (input.IsMatch(maxOffset, s_errorWarningPattern))
+			if (input.IsMatch(maxOffset, ErrorWarningRegex()))
 			{
 				// Tag any files in the prelude with their source files
 				LogEventBuilder builder = new(input);
 				for (int idx = 0; idx < maxOffset; idx++)
 				{
 					Match? fileMatch;
-					if (builder.Current.TryMatch(s_preludeFilePattern, out fileMatch))
+					if (builder.Current.TryMatch(PreludeFileRegex(), out fileMatch))
 					{
 						builder.AnnotateSourceFile(fileMatch.Groups["file"], DefaultSourceFileBaseDir);
 					}
@@ -144,8 +190,8 @@ namespace EpicGames.LogMatchers
 
 				// Try to match a Clang or LLVM diagnostic
 				Match? match;
-				if ((builder.Current.TryMatch(s_clangDiagnosticPattern, out match) ||
-					 builder.Current.TryMatch(s_llvmDiagnosticPattern, out match)) && IsSourceFile(match))
+				if ((builder.Current.TryMatch(ClangDiagnosticRegex(), out match) ||
+					 builder.Current.TryMatch(LlvmDiagnosticRegex(), out match)) && IsSourceFile(match))
 				{
 					LogLevel level = GetLogLevelFromSeverity(match);
 
@@ -158,8 +204,8 @@ namespace EpicGames.LogMatchers
 					{
 						SkipClangMarker(builder);
 
-						if (!(builder.Next.TryMatch(s_clangNotePattern, out match) ||
-							  builder.Next.TryMatch(s_llvmNotePattern, out match)))
+						if (!(builder.Next.TryMatch(ClangNoteRegex(), out match) ||
+							  builder.Next.TryMatch(LlvmNoteRegex(), out match)))
 						{
 							break;
 						}
@@ -183,12 +229,12 @@ namespace EpicGames.LogMatchers
 					return eventMatch;
 				}
 			}
-			else if (input.IsMatch(s_xcodeIDEWatchExtensionPattern))
+			else if (input.IsMatch(XcodeIDEWatchExtensionRegex()))
 			{
 				LogEventBuilder builder = new(input);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Information, KnownLogEvents.Systemic_XCode);
 			}
-			else if (input.IsMatch(s_scriptCompilePattern))
+			else if (input.IsMatch(ScriptCompileRegex()))
 			{
 				LogEventBuilder builder = new(input);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.Compiler_Summary);
@@ -196,15 +242,11 @@ namespace EpicGames.LogMatchers
 			return null;
 		}
 
-		static readonly Regex s_xcodeProjectErrorPattern = new(@"^\s*(?<file>.+?\.xcodeproj):\s*(?<severity>[Ee]rror|[Ww]arning):\s*(?<message>.+)$");
-
-		static readonly Regex s_xcodeRebuildPCHPattern = new(@"(?<severity>(?:[Ff]atal )?[Ee]rror): file '(?<file>.*)' has been modified since the precompiled header '(?<pch>.*)' was built");
-		
 		static bool TryMatchXcodeCppEvent(LogEventBuilder builder, [NotNullWhen(true)] out LogEventMatch? outEvent)
 		{
 			Match? match;
 			
-			if (builder.Current.TryMatch(s_xcodeProjectErrorPattern, out match))
+			if (builder.Current.TryMatch(XcodeProjectErrorRegex(), out match))
 			{
 				LogLevel level = GetLogLevelFromSeverity(match);
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
@@ -213,7 +255,7 @@ namespace EpicGames.LogMatchers
 				return true;
 			}
 
-			if (builder.Current.TryMatch(s_xcodeRebuildPCHPattern, out match))
+			if (builder.Current.TryMatch(XcodeRebuildPCHRegex(), out match))
 			{
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
 				builder.AnnotateSourceFile(match.Groups["pch"], null);
@@ -228,12 +270,12 @@ namespace EpicGames.LogMatchers
 			}
 
 			// Temporary XCode silencing when linker makes assumption for macos.
-			if (builder.Current.IsMatch(s_tempLibpvxMacLoadCmdPattern))
+			if (builder.Current.IsMatch(TempLibpvxMacLoadCmdRegex()))
 			{
 				outEvent = builder.ToMatch(LogEventPriority.Highest, LogLevel.Information, KnownLogEvents.Systemic_XCode);
 				return true;
 			}
-			if (builder.Current.IsMatch(s_tempXCodeDupLibrariesPattern))
+			if (builder.Current.IsMatch(TempXCodeDupLibrariesRegex()))
 			{
 				outEvent = builder.ToMatch(LogEventPriority.Highest, LogLevel.Information, KnownLogEvents.Systemic_XCode);
 				return true;
@@ -243,14 +285,10 @@ namespace EpicGames.LogMatchers
 			return false;
 		}
 
-		static readonly Regex s_msvcPattern = new($"^\\s*(?:ERROR: |WARNING: |Log[A-Za-z_]+: [A-Z][a-z]+: )?{FilePattern}(?:{VisualCppLocationPattern})? ?:\\s+{VisualCppSeverity}:");
-		static readonly Regex s_msvcNotePattern = new($"^\\s*{FilePattern}(?:{VisualCppLocationPattern})?\\s*: note:");
-		static readonly Regex s_projectPattern = new(@"\[(?<project>[^[\]]+)]\s*$");
-
 		static bool TryMatchVisualCppEvent(LogEventBuilder builder, [NotNullWhen(true)] out LogEventMatch? outEvent)
 		{
 			Match? match;
-			if (!builder.Current.TryMatch(s_msvcPattern, out match) || !IsSourceFile(match))
+			if (!builder.Current.TryMatch(MsvcRegex(), out match) || !IsSourceFile(match))
 			{
 				outEvent = null;
 				return false;
@@ -269,7 +307,7 @@ namespace EpicGames.LogMatchers
 				if (codeGroup.Value.StartsWith("CS", StringComparison.Ordinal))
 				{
 					Match? projectMatch;
-					if (builder.Current.TryMatch(s_projectPattern, out projectMatch))
+					if (builder.Current.TryMatch(ProjectRegex(), out projectMatch))
 					{
 						builder.AnnotateSourceFile(projectMatch.Groups[1], "");
 						sourceFileBaseDir = GetPlatformAgnosticDirectoryName(projectMatch.Groups[1].Value) ?? sourceFileBaseDir;
@@ -284,7 +322,7 @@ namespace EpicGames.LogMatchers
 					}
 
 					Match? projectMatch;
-					if (builder.Current.TryMatch(s_projectPattern, out projectMatch))
+					if (builder.Current.TryMatch(ProjectRegex(), out projectMatch))
 					{
 						builder.AnnotateSourceFile(projectMatch.Groups[1], "");
 						outEvent = builder.ToMatch(LogEventPriority.High, level, KnownLogEvents.MSBuild);
@@ -312,7 +350,7 @@ namespace EpicGames.LogMatchers
 
 			for (; ; )
 			{
-				while (builder.Current.StartsWith(1, nextIndent) && !builder.Current.IsMatch(1, s_cscSummaryPattern) && !builder.Current.IsMatch(1, s_cscOutputPattern))
+				while (builder.Current.StartsWith(1, nextIndent) && !builder.Current.IsMatch(1, CscSummaryRegex()) && !builder.Current.IsMatch(1, CscOutputRegex()))
 				{
 					builder.MoveNext();
 				}
@@ -321,11 +359,11 @@ namespace EpicGames.LogMatchers
 				SkipClangMarker(builder);
 
 				int offset = 1;
-				while (builder.Current.IsMatch(offset, s_blankLinePattern))
+				while (builder.Current.IsMatch(offset, BlankLineRegex()))
 				{
 					offset++;
 				}
-				if (!builder.Current.TryMatch(offset, s_msvcNotePattern, out match))
+				if (!builder.Current.TryMatch(offset, MsvcNoteRegex(), out match))
 				{
 					break;
 				}
@@ -347,7 +385,7 @@ namespace EpicGames.LogMatchers
 		static void SkipClangMarker(LogEventBuilder builder)
 		{
 			Match? match;
-			if (builder.Current.TryMatch(2, s_clangMarkerPattern, out match))
+			if (builder.Current.TryMatch(2, ClangMarkerRegex(), out match))
 			{
 				string indent = match.Groups[1].Value;
 
