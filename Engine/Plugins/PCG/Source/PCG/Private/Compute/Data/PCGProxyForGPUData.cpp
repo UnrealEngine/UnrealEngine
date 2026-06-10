@@ -2,10 +2,12 @@
 
 #include "Compute/Data/PCGProxyForGPUData.h"
 
+#include "PCGDataLog.h"
 #include "PCGModule.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Helpers/PCGAsync.h"
 
+#include "Misc/StringBuilder.h"
 #include "RHIGPUReadback.h"
 #include "RenderGraphResources.h"
 
@@ -115,6 +117,125 @@ bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
 
 	return false;
 }
+
+#if !NO_LOGGING
+bool UPCGProxyForGPUData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	check(IsInGameThread());
+
+	// Detect a discarded buffer / stale index up front without GetGPUInfo()/GetCPUData(), which ensure() in that case.
+	const TSharedPtr<const FPCGDataCollectionDesc> CollectionDesc = DataCollectionOnGPU ? DataCollectionOnGPU->GetDescription() : nullptr;
+	if (!CollectionDesc || !CollectionDesc->GetDataDescriptions().IsValidIndex(DataIndexInCollection))
+	{
+		if (OutDescription)
+		{
+			*OutDescription = FString::Printf(TEXT("%s (Type: %s, GPU proxy)\n  (GPU buffer discarded - no description available)"), *GetName(), *GetClass()->GetName());
+		}
+
+		return true;
+	}
+
+	if (Params.bDeepDescription)
+	{
+		const FReadbackResult Readback = GetCPUData(/*InContext=*/nullptr);
+
+		if (!OutDescription)
+		{
+			return Readback.bComplete;
+		}
+
+		if (!Readback.bComplete)
+		{
+			*OutDescription = FString::Printf(TEXT("%s (read back from GPU proxy) - readback pending..."), *GetName());
+			return false;
+		}
+
+		if (const UPCGData* CPUData = Readback.TaggedData.Data.Get())
+		{
+			// Forward the description to the real CPU data, prefixing a single provenance line.
+			FString Forwarded;
+			CPUData->GetDescriptionString(Params, &Forwarded);
+			*OutDescription = FString::Printf(TEXT("%s (read back from GPU proxy)\n%s"), *GetName(), *Forwarded);
+			return true;
+		}
+
+		// Readback completed but produced no usable CPU data: fall through to the GPU-metadata description below (final).
+	}
+
+	// Shallow mode, or the deep-mode fallback when readback produced no CPU data: describe from already-resident GPU metadata
+	// (no readback), so this path is always ready - the readiness probe (null out) is trivially ready.
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	TStringBuilder<1024> Description;
+	Description.Appendf(TEXT("%s (Type: %s, GPU proxy)"), *GetName(), *GetClass()->GetName());
+
+	const TSharedPtr<const FPCGProxyForGPUDataCollection> GPUInfo = GetGPUInfo();
+	if (!GPUInfo)
+	{
+		Description.Append(TEXT("\n  (GPU buffer discarded - no description available)"));
+		*OutDescription = Description.ToString();
+		return true;
+	}
+
+	Description.Appendf(TEXT("\n  GPU Buffer Size: %u bytes"), GPUInfo->GetBufferSizeBytes());
+
+	FPCGDataDesc Desc;
+	if (!GetDescription(Desc))
+	{
+		Description.Append(TEXT("\n  (no data description available)"));
+		*OutDescription = Description.ToString();
+		return true;
+	}
+
+	// String keys (attribute unique keys and tags) are indices into the data collection's string table.
+	const TArray<FString>& StringTable = GPUInfo->GetStringTable();
+
+	Description.Appendf(TEXT("\n  GPU Data Type: %s"), *Desc.GetType().ToString());
+	Description.Appendf(TEXT("\n  Element Count: %s (%s)"), *Desc.GetElementCount().ToString(), *UEnum::GetValueAsString(Desc.GetElementDimension()));
+
+	// List attributes on a single line as "Name : Type", flagging only the unallocated ones (allocated is the common case).
+	const TConstArrayView<FPCGKernelAttributeDesc> AttributeDescs = Desc.GetAttributeDescriptions();
+	const UEnum* KernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+
+	FString AttributeList;
+	for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
+	{
+		if (!AttributeList.IsEmpty())
+		{
+			AttributeList += TEXT(", ");
+		}
+
+		const FString TypeString = KernelAttributeTypeEnum ? KernelAttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeDesc.GetAttributeKey().GetType())) : TEXT("Unknown");
+		AttributeList += FString::Printf(TEXT("%s : %s%s"), *AttributeDesc.GetAttributeKey().GetIdentifier().ToString(), *TypeString, Desc.IsAttributeAllocated(AttributeDesc) ? TEXT("") : TEXT(" [unallocated]"));
+	}
+
+	Description.Appendf(TEXT("\n  Attributes (%d): %s"), AttributeDescs.Num(), *AttributeList);
+
+	const TConstArrayView<int32> TagStringKeys = Desc.GetTagStringKeys();
+	if (!TagStringKeys.IsEmpty())
+	{
+		FString TagsString;
+		for (int32 TagStringKey : TagStringKeys)
+		{
+			if (!TagsString.IsEmpty())
+			{
+				TagsString += TEXT(", ");
+			}
+
+			TagsString += StringTable.IsValidIndex(TagStringKey) ? StringTable[TagStringKey] : FString::Printf(TEXT("<key %d>"), TagStringKey);
+		}
+
+		Description.Appendf(TEXT("\n  Tags (%d): %s"), TagStringKeys.Num(), *TagsString);
+	}
+
+	*OutDescription = Description.ToString();
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext* InContext) const
 {

@@ -10,6 +10,7 @@
 #include "Metadata/PCGMetadataCommon.h"
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Misc/Build.h"
 #include "Templates/SubclassOf.h"
 
 #include "PCGData.generated.h"
@@ -24,6 +25,7 @@ class UPCGSettings;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
 struct FPCGContext;
+struct FPCGDescriptionParams;
 
 UENUM(meta = (Bitflags))
 enum class EPCGDataUsage : uint8
@@ -71,6 +73,15 @@ public:
 
 	/** Executes a lambda over all connected data objects. */
 	UE_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const;
+
+#if !NO_LOGGING
+	/**
+	 * Writes a human-readable, multi-line description of this data into OutDescription, especially useful for cooked/standalone builds without editor inspection. Game thread only.
+	 * Returns false when not ready yet, in which case the caller should poll again on the game thread (e.g. while a texture is still being read back from the GPU).
+	 * If OutDescription is null this is a cheap readiness probe: do minimal work (no string building) and just report readiness, though async progress may still be kicked (e.g. dispatching a readback).
+	 */
+	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const;
+#endif // !NO_LOGGING
 
 	/** Whether this data can be serialized. */
 	virtual bool CanBeSerialized() const { return true; }

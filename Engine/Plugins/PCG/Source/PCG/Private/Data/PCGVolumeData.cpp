@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Data/PCGVolumeData.h"
+
+#include "PCGDataLog.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
@@ -12,6 +14,7 @@
 #include "GameFramework/Volume.h"
 
 #include "Chaos/ChaosEngineInterface.h"
+#include "Misc/StringBuilder.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
 #include "Serialization/ArchiveCrc32.h"
 
@@ -125,6 +128,45 @@ void UPCGVolumeData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	SerializeBounds(const_cast<FBox*>(&Bounds));
 	SerializeBounds(const_cast<FBox*>(&StrictBounds));
 }
+
+#if !NO_LOGGING
+bool UPCGVolumeData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	// Resolves the volume actor (weak ptr) and reads its label, so this must run on the game thread.
+	check(IsInGameThread());
+
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	const FBox VolumeBounds = GetBounds();
+	const FVector BoundsSize = VolumeBounds.IsValid ? VolumeBounds.GetSize() : FVector::ZeroVector;
+
+	TStringBuilder<2048> Description;
+	Description.Appendf(TEXT("%s (Type: %s)"), *GetName(), *GetClass()->GetName());
+
+	if (const AVolume* VolumeActor = Volume.Get())
+	{
+		Description.Appendf(TEXT("\n  Volume Actor: %s  (%s)"), *VolumeActor->GetActorNameOrLabel(), *VolumeActor->GetPathName());
+	}
+
+	Description.Appendf(TEXT("\n  Voxel Size: %s"), *VoxelSize.ToString());
+	Description.Appendf(TEXT("\n  Bounds: Min %s  Max %s  Size %s"), *VolumeBounds.Min.ToString(), *VolumeBounds.Max.ToString(), *BoundsSize.ToString());
+
+	const FBox VolumeStrictBounds = GetStrictBounds();
+	if (VolumeStrictBounds.IsValid)
+	{
+		Description.Appendf(TEXT("\n  Strict Bounds: Min %s  Max %s"), *VolumeStrictBounds.Min.ToString(), *VolumeStrictBounds.Max.ToString());
+	}
+
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, Params));
+
+	*OutDescription = Description.ToString();
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 FBox UPCGVolumeData::GetBounds() const
 {

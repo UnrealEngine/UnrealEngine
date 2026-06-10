@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Data/PCGPrimitiveData.h"
+#include "PCGDataLog.h"
 
 #include "CollisionShape.h"
 #include "Data/PCGPointArrayData.h"
@@ -8,6 +9,9 @@
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGVolumeSampler.h"
 #include "Components/PrimitiveComponent.h"
+
+#include "GameFramework/Actor.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPrimitiveData)
 
@@ -28,6 +32,54 @@ void UPCGPrimitiveData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	// This data does not have a bespoke CRC implementation so just use a global unique data CRC.
 	AddUIDToCrc(Ar);
 }
+
+#if !NO_LOGGING
+bool UPCGPrimitiveData::GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const
+{
+	// Resolves the primitive component (weak ptr) and reads its owner actor's label, so this must run on the game thread.
+	check(IsInGameThread());
+
+	if (!OutDescription)
+	{
+		return true;
+	}
+
+	const FBox PrimitiveBounds = GetBounds();
+	const FVector BoundsSize = PrimitiveBounds.IsValid ? PrimitiveBounds.GetSize() : FVector::ZeroVector;
+
+	TStringBuilder<2048> Description;
+	Description.Appendf(TEXT("%s (Type: %s)"), *GetName(), *GetClass()->GetName());
+
+	if (const UPrimitiveComponent* PrimitiveComponent = Primitive.Get())
+	{
+		Description.Appendf(TEXT("\n  Primitive: %s (%s)"), *PrimitiveComponent->GetName(), *PrimitiveComponent->GetClass()->GetName());
+
+		if (const AActor* Owner = PrimitiveComponent->GetOwner())
+		{
+			Description.Appendf(TEXT("\n    Owner: %s  (%s)"), *Owner->GetActorNameOrLabel(), *Owner->GetPathName());
+		}
+	}
+	else
+	{
+		Description.Append(TEXT("\n  Primitive: None (stale/unresident)"));
+	}
+
+	Description.Appendf(TEXT("\n  Voxel Size: %s"), *VoxelSize.ToString());
+	Description.Appendf(TEXT("\n  Bounds: Min %s  Max %s  Size %s"), *PrimitiveBounds.Min.ToString(), *PrimitiveBounds.Max.ToString(), *BoundsSize.ToString());
+
+	const FBox PrimitiveStrictBounds = GetStrictBounds();
+	if (PrimitiveStrictBounds.IsValid)
+	{
+		Description.Appendf(TEXT("\n  Strict Bounds: Min %s  Max %s"), *PrimitiveStrictBounds.Min.ToString(), *PrimitiveStrictBounds.Max.ToString());
+	}
+
+	Description.Append(PCGDataLog::BuildMetadataDomainsDescription(*this, Params));
+
+	*OutDescription = Description.ToString();
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 bool UPCGPrimitiveData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {

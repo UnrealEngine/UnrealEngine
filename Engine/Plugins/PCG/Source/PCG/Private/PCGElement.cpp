@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
@@ -805,6 +806,13 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 		Context->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Settings, {});
 	}
 #endif // WITH_EDITOR
+
+#if !NO_LOGGING
+	if (!Context->OutputData.bCancelExecution)
+	{
+		PCGDataLog::LogElementOutput(*this, *Context);
+	}
+#endif // !NO_LOGGING
 
 	Context->CurrentPhase = EPCGExecutionPhase::Done;
 }

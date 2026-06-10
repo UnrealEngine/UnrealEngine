@@ -28,6 +28,9 @@ public:
 	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	PCG_API virtual void ReleaseTransientResources(const TCHAR* InRease = nullptr) override;
+#if !NO_LOGGING
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+#endif // !NO_LOGGING
 	//~End UPCGData interface
 
 	void SetData(TArray<uint32>&& InData) { Data = MoveTemp(InData); }
