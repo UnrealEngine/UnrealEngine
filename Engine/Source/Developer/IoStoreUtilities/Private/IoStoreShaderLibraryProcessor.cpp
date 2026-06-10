@@ -1781,6 +1781,23 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					*ProjectName,
 					*LibraryNameInfo.GetFormatAndPlatformName());
 				TargetFile.ChunkId = FIoChunkId::InvalidChunkId;
+
+				// Mirror the normalized base name into DestinationPath so the .utoc directory index reflects the same library name as the IoChunkId
+				// This is mainly cosmetic as the library is loaded by IoChunkId
+				if (!TargetFile.DestinationPath.IsEmpty())
+				{
+					const FString OldDestinationPath = TargetFile.DestinationPath;
+					const FString DestDir = FPaths::GetPath(TargetFile.DestinationPath);
+					const FString DestExt = FPaths::GetExtension(TargetFile.DestinationPath, /*bIncludeDot=*/true);
+					TargetFile.DestinationPath = DestDir.IsEmpty()
+						? TargetFile.NormalizedSourcePath + DestExt
+						: DestDir / (TargetFile.NormalizedSourcePath + DestExt);
+
+					UE_LOGF(LogIoStore, Display,
+						"Renamed monolithic shader library DestinationPath '%ls' to '%ls' for container '%ls'",
+						*OldDestinationPath, *TargetFile.DestinationPath, *TargetFile.ContainerTarget->Name.ToString());
+				}
+
 				UE_LOGF(LogIoStore, Display,
 					"Normalized monolithic shader library source '%ls' to '%ls' for container '%ls'",
 					*OldName, *TargetFile.NormalizedSourcePath, *TargetFile.ContainerTarget->Name.ToString());
