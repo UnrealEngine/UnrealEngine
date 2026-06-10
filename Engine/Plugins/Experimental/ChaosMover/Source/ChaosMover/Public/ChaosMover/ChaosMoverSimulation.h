@@ -140,8 +140,6 @@ public:
 	CHAOSMOVER_API void SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier);
 
-	CHAOSMOVER_API void AddEvent(TSharedPtr<FMoverSimulationEventData> Event);
-	CHAOSMOVER_API const TArray<TSharedPtr<FMoverSimulationEventData>>& GetEvents() const;
 
 	// INetworkPhysicsActionHandler_Internal: receives scheduled actions enqueued via UNetworkPhysicsComponent::EnqueueScheduledAction_External.
 	// Dispatches to typed handlers based on the action payload type.
@@ -173,7 +171,7 @@ protected:
 	CHAOSMOVER_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier);
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState);
 
-	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData);
+	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData) override;
 	CHAOSMOVER_API virtual void OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData);
 
 	// Trajectory Prediction
@@ -266,8 +264,6 @@ private:
 	FMoverInputCmdContext NetInputCmd;
 	FMoverSyncState NetSyncState;
 
-	// Events from this simulation update
-	TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 
 	// Dedup record of events sent to the GT during the forward sim, used to suppress duplicate
 	// re-emission during resimulation. Only contains events with bReEmitOnResim=false; events

@@ -581,7 +581,7 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	RollbackBlackboard->BeginRollback(NewTimeStep);
 
 	// Remove any events that have been stored for this simulation tick
-	Events.Empty();
+	ConsumeEvents();
 
 	// Mover Gameplay Tag Logging
 	MOVER_TAG_LOG(LogChaosMover, "[WT:EventBufClear] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | in-flight Events cleared",
@@ -931,7 +931,9 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 					// Suppress re-emission of events the GT already received during the forward sim.
 					// Events with bReEmitOnResim=true are never in ProcessedEvents and always pass through.
 
-					Events.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData> Event) {
+					TArray<TSharedPtr<FMoverSimulationEventData>> PendingEvents = ConsumeEvents();
+
+					PendingEvents.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData>& Event) {
 						if (Event->bReEmitOnResim)
 						{
 							return false;
@@ -950,12 +952,15 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 						}
 						return false;
 						});
+
+					OutputData.Events = MoveTemp(PendingEvents);
+					return;
 				}
 				else
 				{
 					// Record only events that should not re-emit on resim. Events with bReEmitOnResim=true
 					// are intentionally excluded so they always pass the dedup check and re-emit on resim.
-					for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
+					for (const TSharedPtr<FMoverSimulationEventData>& Event : GetEvents())
 					{
 						if (!Event->bReEmitOnResim)
 						{
@@ -968,8 +973,7 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 	}
 
 	// Extract events into output data
-	OutputData.Events = Events;
-	Events.Empty();
+	OutputData.Events = ConsumeEvents();
 }
 
 void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -1045,22 +1049,6 @@ void UChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, con
 {
 }
 
-void UChaosMoverSimulation::AddEvent(TSharedPtr<FMoverSimulationEventData> Event)
-{
-	// Events are added to the event list for later extraction to game thread
-	// We also allow the simulation to react to the event immediately
-	Events.Add(Event);
-
-	if (const FMoverSimulationEventData* EventData = Event.Get())
-	{
-		ProcessSimulationEvent(*EventData);
-	}
-}
-
-const TArray<TSharedPtr<FMoverSimulationEventData>>& UChaosMoverSimulation::GetEvents() const
-{
-	return Events;
-}
 
 void UChaosMoverSimulation::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
 {
