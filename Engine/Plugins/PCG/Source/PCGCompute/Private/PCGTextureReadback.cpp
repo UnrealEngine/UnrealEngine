@@ -5,41 +5,36 @@
 #include "PCGComputeModule.h"
 
 #include "GlobalShader.h"
+#include "PixelShaderUtils.h"
 #include "RHIGPUReadback.h"
+#include "RHIStaticStates.h"
+#include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Async/Async.h"
 
 #define LOCTEXT_NAMESPACE "PCGCompute"
-#define PCG_NUM_THREADS_PER_GROUP_DIMENSION 8
 
-class PCGCOMPUTE_API FPCGTextureReadbackCS : public FGlobalShader
+class FPCGTextureReadbackPS : public FGlobalShader
 {
 public:
-	DECLARE_GLOBAL_SHADER(FPCGTextureReadbackCS);
-	SHADER_USE_PARAMETER_STRUCT(FPCGTextureReadbackCS, FGlobalShader);
- 
+	DECLARE_GLOBAL_SHADER(FPCGTextureReadbackPS);
+	SHADER_USE_PARAMETER_STRUCT(FPCGTextureReadbackPS, FGlobalShader);
+
+	class FArraySource : SHADER_PERMUTATION_BOOL("ARRAY_SOURCE");
+	using FPermutationDomain = TShaderPermutationDomain<FArraySource>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_TEXTURE(Texture2D<float4>, SourceTexture)
-		SHADER_PARAMETER_TEXTURE(Texture2DArray<float4>, SourceTextureArray)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray, SourceTextureArray)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
 		SHADER_PARAMETER(FVector2f, SourceDimensions)
 		SHADER_PARAMETER(int32, SourceTextureIndex)
-		SHADER_PARAMETER(int32, AtlasCols)
-		SHADER_PARAMETER_UAV(RWTexture2D<float4>, OutputTexture)
+		SHADER_PARAMETER(FUintVector2, DestCellOffset)
+		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
- 
-public:
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), PCG_NUM_THREADS_PER_GROUP_DIMENSION);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), PCG_NUM_THREADS_PER_GROUP_DIMENSION);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Z"), 1);
-	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FPCGTextureReadbackCS, "/PCGComputeShaders/PCGTextureReadback.usf", "PCGTextureReadback_CS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FPCGTextureReadbackPS, "/PCGComputeShaders/PCGTextureReadback.usf", "PCGTextureReadbackPS", SF_Pixel);
 
 FIntPoint FPCGTextureReadbackInterface::GetAtlasGridDimensions(int32 NumSlices)
 {
@@ -85,90 +80,82 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 		UE_LOGF(LogPCGCompute, Warning, "PCGTextureReadback: NumSlices=%u requested for a non-array texture; reading a single slice.", Params.NumSlices);
 	}
 
-	FPCGTextureReadbackCS::FParameters PassParameters;
-	PassParameters.SourceSampler = Params.SourceSampler;
-	PassParameters.SourceDimensions = { (float)Params.SourceDimensions.X, (float)Params.SourceDimensions.Y };
-
-	if (bIsTextureArray)
-	{
-		const FRHITextureCreateDesc DummyTextureDesc =
-			FRHITextureCreateDesc::Create2D(TEXT("PCGDummyTexture"), 1, 1, PF_G8)
-			.SetFlags(ETextureCreateFlags::ShaderResource);
-
-		FTextureRHIRef DummyTexture = RHICmdList.CreateTexture(DummyTextureDesc);
-
-		{
-			uint32 DestStride;
-			uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2D(DummyTexture, 0, RLM_WriteOnly, DestStride, false);
-			*DestBuffer = 0;
-			RHICmdList.UnlockTexture2D(DummyTexture, 0, false);
-		}
-
-		PassParameters.SourceTexture = MoveTemp(DummyTexture);
-		PassParameters.SourceTextureArray = Params.SourceTexture;
-		PassParameters.SourceTextureIndex = Params.SourceTextureIndex;
-	}
-	else
-	{
-		const FRHITextureCreateDesc DummyTextureDesc =
-			FRHITextureCreateDesc::Create2DArray(TEXT("PCGDummyTextureArray"), 1, 1, 1, PF_G8)
-			.SetFlags(ETextureCreateFlags::ShaderResource);
-
-		FTextureRHIRef DummyTexture = RHICmdList.CreateTexture(DummyTextureDesc);
-
-		{
-			uint32 DestStride;
-			uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2DArray(DummyTexture, 0, 0, RLM_WriteOnly, DestStride, false);
-			*DestBuffer = 0;
-			RHICmdList.UnlockTexture2DArray(DummyTexture, 0, 0, false);
-		}
-
-		PassParameters.SourceTexture = Params.SourceTexture;
-		PassParameters.SourceTextureArray = MoveTemp(DummyTexture);
-		PassParameters.SourceTextureIndex = -1;
-	}
-
 	// Atlas the slices into a roughly-square Cols x Rows grid so we spend both texture dimensions, not just one tall strip. The single FRHIGPUTextureReadback / Lock path is preserved.
 	const FIntPoint AtlasGrid = FPCGTextureReadbackInterface::GetAtlasGridDimensions(NumSlices);
 	const FIntPoint AtlasResolution = Params.SourceDimensions * AtlasGrid;
-	PassParameters.AtlasCols = AtlasGrid.X;
 	if (AtlasResolution.X > (int32)GetMax2DTextureDimension() || AtlasResolution.Y > (int32)GetMax2DTextureDimension())
 	{
-		// Over-sized 2D texture would fail to create and crash UAV creation below; bail via null callback so callers run their readback-failed path.
+		// Over-sized 2D texture would fail to create; bail via null callback so callers run their readback-failed path.
 		UE_LOGF(LogPCGCompute, Error, "PCGTextureReadback: atlas %dx%d exceeds max 2D dimension %u; aborting.", AtlasResolution.X, AtlasResolution.Y, GetMax2DTextureDimension());
 		AsyncCallback(nullptr, 0, 0);
 		return;
 	}
 
-	FRHITextureCreateDesc TargetTextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("PCGTexture Readback Compute Target"), AtlasResolution.X, AtlasResolution.Y, Params.OutputFormat)
-			.SetClearValue(FClearValueBinding::None)
-			.SetFlags(ETextureCreateFlags::UAV |
-				ETextureCreateFlags::ShaderResource |
-				ETextureCreateFlags::NoTiling
-			)
-			.SetInitialState(ERHIAccess::UAVCompute)
-			.DetermineInititialState();
-	check(TargetTextureDesc.IsValid());
-	
-	// Create temporary output texture
-	FTextureRHIRef OutputTexture = RHICmdList.CreateTexture(TargetTextureDesc);
-	PassParameters.OutputTexture = RHICmdList.CreateUnorderedAccessView(OutputTexture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(OutputTexture));
-
-	TShaderMapRef<FPCGTextureReadbackCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, PassParameters,
-		FIntVector(FMath::DivideAndRoundUp(Params.SourceDimensions.X, PCG_NUM_THREADS_PER_GROUP_DIMENSION),
-			FMath::DivideAndRoundUp(Params.SourceDimensions.Y, PCG_NUM_THREADS_PER_GROUP_DIMENSION), NumSlices));
-
-	// Prepare OutputTexture to be copied
-	RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
-
 	TUniquePtr<FRHIGPUTextureReadback> GPUTextureReadback = MakeUnique<FRHIGPUTextureReadback>(TEXT("PCGTextureReadbackCopy"));
-	GPUTextureReadback->EnqueueCopy(RHICmdList, PassParameters.OutputTexture->GetTexture());
+
+	{
+		FRDGBuilder GraphBuilder(RHICmdList);
+
+		FRDGTextureRef SourceRDG = RegisterExternalTexture(GraphBuilder, Params.SourceTexture, TEXT("PCGTextureReadback.Source"));
+
+		const FRDGTextureDesc TargetDesc = FRDGTextureDesc::Create2D(
+			AtlasResolution,
+			Params.OutputFormat,
+			FClearValueBinding::None,
+			ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::NoTiling);
+		FRDGTextureRef TargetRDG = GraphBuilder.CreateTexture(TargetDesc, TEXT("PCGTextureReadback.Target"));
+
+		// Each slice draws into its own sub-rect of this single 2D atlas surface, so clear the whole target up front and load-preserve per slice.
+		AddClearRenderTargetPass(GraphBuilder, TargetRDG, FLinearColor::Black);
+
+		const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+		FPCGTextureReadbackPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FPCGTextureReadbackPS::FArraySource>(bIsTextureArray);
+		TShaderMapRef<FPCGTextureReadbackPS> PixelShader(ShaderMap, PermutationVector);
+
+		// Bind the full source SRV once; the slice is selected in-shader. Avoids creating a single-slice SRV view, which is unsupported on OpenGL.
+		FRDGTextureSRVRef SourceSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SourceRDG));
+
+		const int32 Cols = AtlasGrid.X;
+
+		for (int32 Slice = 0; Slice < NumSlices; ++Slice)
+		{
+			const int32 CellOriginX = (Slice % Cols) * Params.SourceDimensions.X;
+			const int32 CellOriginY = (Slice / Cols) * Params.SourceDimensions.Y;
+
+			FPCGTextureReadbackPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPCGTextureReadbackPS::FParameters>();
+			PassParameters->SourceSampler = Params.SourceSampler;
+			PassParameters->SourceDimensions = FVector2f((float)Params.SourceDimensions.X, (float)Params.SourceDimensions.Y);
+			PassParameters->DestCellOffset = FUintVector2((uint32)CellOriginX, (uint32)CellOriginY);
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(TargetRDG, ERenderTargetLoadAction::ELoad);
+
+			if (bIsTextureArray)
+			{
+				PassParameters->SourceTextureArray = SourceSRV;
+				PassParameters->SourceTextureIndex = (int32)Params.SourceTextureIndex + Slice;
+			}
+			else
+			{
+				PassParameters->SourceTexture = SourceSRV;
+				PassParameters->SourceTextureIndex = -1;
+			}
+
+			const FIntRect ViewRect(CellOriginX, CellOriginY, CellOriginX + Params.SourceDimensions.X, CellOriginY + Params.SourceDimensions.Y);
+
+			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, ShaderMap,
+				RDG_EVENT_NAME("PCGTextureReadback (Slice %d)", Slice),
+				PixelShader, PassParameters, ViewRect);
+		}
+
+		AddEnqueueCopyPass(GraphBuilder, GPUTextureReadback.Get(), TargetRDG);
+
+		GraphBuilder.Execute();
+	}
 
 	auto ExecuteAsync = [](auto&& RunnerFunc) -> void
 	{
-		if(IsInActualRenderingThread())
+		if (IsInActualRenderingThread())
 		{
 			AsyncTask(ENamedThreads::ActualRenderingThread, [RunnerFunc]()
 			{
@@ -178,10 +165,8 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 		else
 		{
 			// In specific cases (Server, -onethread, etc) the RenderingThread is actually the same as the GameThread.
-			// When this happens we want to avoid calling AsyncTask which could put us in a infinite task execution loop. 
-			// The reason is that if we are running this callback through the task graph we might stay in an executing loop until it has no tasks to execute,
-			// since we are pushing a new task as long as our data isn't ready and we are not advancing the GameThread as we are already on the GameThread this causes a infinite task execution.
-			// Instead delay to GameThread with ExecuteOnGameThread
+			// When this happens we want to avoid calling AsyncTask which could put us in a infinite task execution loop.
+			// Instead delay to GameThread with ExecuteOnGameThread.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [RunnerFunc]()
 			{
 				RunnerFunc(RunnerFunc);
@@ -198,7 +183,6 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 			// NOTE: Lock() returns the row pitch in pixels as ReadbackWidth, which may be larger than the source texture width due to GPU alignment (e.g. D3D12 256-byte row pitch).
 			// Call sites must capture SourceDimensions and use ReadbackWidth only as a row stride when unpacking the buffer.
 			// See PCGTextureData and PCGSaveTextureToAsset for examples.
-			// @todo_pcg: Maybe we should just unpack the buffer here, but it would cost some perf.
 			int32 ReadbackWidth = 0, ReadbackHeight = 0;
 			void* OutBuffer = GPUTextureReadBackPtr->Lock(ReadbackWidth, &ReadbackHeight);
 
@@ -238,4 +222,3 @@ void FPCGTextureReadbackInterface::Dispatch(const FPCGTextureReadbackDispatchPar
 }
 
 #undef LOCTEXT_NAMESPACE
-#undef PCG_NUM_THREADS_PER_GROUP_DIMENSION

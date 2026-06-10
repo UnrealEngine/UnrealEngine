@@ -70,7 +70,6 @@ class UPCGTexture2DSingleBaseData : public UPCGTexture2DBaseData
 public:
 	//~Being UObject interface
 	UE_API virtual void PostLoad() override;
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject interface
 
 	//~Begin UPCGData interface
@@ -95,19 +94,15 @@ public:
 
 	UE_API virtual bool IsValid() const;
 
-	/** Returns true if the readback process has concluded (success, failure, or not needed). */
-	bool IsReadbackComplete() const { return bIsReadbackComplete; }
-
-	/** Trigger async readback if needed. Returns true if CPU data is available now. */
-	UE_API bool RequestCPUReadback() const;
-
 	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTexture, return nullptr;)
 	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResource, return nullptr;);
 	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
 	virtual int GetTextureSlice() const { return 0; }
 
 protected:
-	virtual bool RequestCPUReadback() PURE_VIRTUAL(UPCGTexture2DSingleBaseData::RequestCPUReadback, return false;);
+	/** Async GPU readback: samples via GetTextureRHI()/GetTextureSlice() into a readable RGBA/float staging texture and fills ColorData. */
+	UE_API virtual bool DispatchReadbackFromGPU();
+
 	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -158,23 +153,11 @@ public:
 	FBox2D TileBounds = FBox2D(FVector2D(-0.5, -0.5), FVector2D(0.5, 0.5));
 
 protected:
-	UPROPERTY()
-	TArray<FLinearColor> ColorData;
-
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Height = 0;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Width = 0;
-
-	/** Whether an async readback has been dispatched. */
-	bool bReadbackInitiated = false;
-
-	/** True once the readback process has concluded (success, failure, or not needed). */
-	std::atomic<bool> bIsReadbackComplete = false;
-
-	/** Used to make sure errors are only logged once when trying to sample points from a data which hasn't been read back into a CPU buffer. */
-	mutable bool bEmittedNoReadbackDataError = false;
 
 	UE_API void CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const;
 
@@ -251,12 +234,11 @@ protected:
 
 	void InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeDone, bool bCreateCPUDuplicateEditorOnly);
 
+	virtual bool DispatchReadbackFromGPU() override;
+
 private:
 	/** Attempts to populate ColorData directly from a CPU-accessible texture. Unset while waiting, true on success, false if path does not apply. */
 	TOptional<bool> TryReadbackFromCPUTexture();
-
-	/** Dispatch async GPU readback to populate ColorData. Returns false if readback is in-flight. */
-	bool DispatchReadbackFromGPU();
 
 #if WITH_EDITOR
 	/** Attempts to populate ColorData from a CPU-accessible texture (or its duplicate) via direct BulkData access. Unset while waiting, true on success, false if path does not apply. */

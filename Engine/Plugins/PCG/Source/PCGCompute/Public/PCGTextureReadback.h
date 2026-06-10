@@ -7,7 +7,7 @@
 #define UE_API PCGCOMPUTE_API
  
 /**
- * Parameters to drive execution of a GPU texture readback. These mirror the fields in the texture readback compute shader (PCGTextureReadback.usf).
+ * Parameters to drive execution of a GPU texture readback. These mirror the fields in the texture readback shader (PCGTextureReadback.usf).
  */
 struct FPCGTextureReadbackDispatchParams
 {

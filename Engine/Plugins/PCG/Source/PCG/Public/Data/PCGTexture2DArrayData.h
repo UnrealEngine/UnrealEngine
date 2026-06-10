@@ -47,6 +47,10 @@ public:
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	//~End UPCGData interface
 
+	//~Begin UPCGTexture2DBaseData interface
+	PCG_API virtual bool RequestCPUReadback() override;
+	//~End UPCGTexture2DBaseData interface
+
 	//~Begin UPCGSpatialData interface
 	virtual bool SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override { return false; }
 
@@ -68,6 +72,9 @@ public:
 	FIntPoint GetResolution() const override { return Resolution; }
 	virtual uint16 GetArraySize() const override { return ArraySize; }
 	EPCGTextureFilter GetFilter() const { return Filter; }
+
+	/** CPU-side pixel data, valid after RequestCPUReadback() reports completion. Slice-major: index = Slice * Width * Height + Y * Width + X. Empty if readback has not run or failed. */
+	const TArray<FLinearColor>& GetColorData() const { return ColorData; }
 
 protected:
 	PCG_API bool InitializeInternal(const FPCGTexture2DArrayDataInitParams& InParams);
