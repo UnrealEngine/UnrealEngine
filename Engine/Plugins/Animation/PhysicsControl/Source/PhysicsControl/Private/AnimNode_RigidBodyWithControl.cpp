@@ -1174,110 +1174,12 @@ DECLARE_CYCLE_STAT(TEXT("FAnimNode_RigidBodyWithControl::UpdateWorldForces"), ST
 
 void FAnimNode_RigidBodyWithControl::UpdateWorldForces(const FTransform& ComponentToWorld, const FTransform& BaseBoneTM, const float DeltaSeconds)
 {
-	LLM_SCOPE_BYNAME(TEXT("Animation/RigidBodyWithControl")); 
+	LLM_SCOPE_BYNAME(TEXT("Animation/RigidBodyWithControl"));
 	SCOPE_CYCLE_COUNTER(STAT_ImmediateUpdateWorldForces);
 
-	if(TotalMass > 0.f)
-	{
-		for (const USkeletalMeshComponent::FPendingRadialForces& PendingRadialForce : PendingRadialForces)
-		{
-			const FVector RadialForceOrigin = WorldPositionToSpace(SimulationSpace, PendingRadialForce.Origin, ComponentToWorld, BaseBoneTM);
-			for(ImmediatePhysics::FActorHandle* Body : Bodies)
-			{
-				const float InvMass = (float) Body->GetInverseMass();
-				if(InvMass > 0.f)
-				{
-					const float StrengthPerBody = PendingRadialForce.bIgnoreMass ? PendingRadialForce.Strength : PendingRadialForce.Strength / (TotalMass * InvMass);
-					ImmediatePhysics::EForceType ForceType;
-					if (PendingRadialForce.Type == USkeletalMeshComponent::FPendingRadialForces::AddImpulse)
-					{
-						ForceType = PendingRadialForce.bIgnoreMass ? ImmediatePhysics::EForceType::AddVelocity : ImmediatePhysics::EForceType::AddImpulse;
-					}
-					else
-					{
-						ForceType = PendingRadialForce.bIgnoreMass ? ImmediatePhysics::EForceType::AddAcceleration : ImmediatePhysics::EForceType::AddForce;
-					}
-					
-					Body->AddRadialForce(RadialForceOrigin, StrengthPerBody, PendingRadialForce.Radius, PendingRadialForce.Falloff, ForceType);
-				}
-			}
-		}
-
-		if(!ExternalForce.IsNearlyZero())
-		{
-			const FVector ExternalForceInSimSpace = WorldVectorToSpaceNoScale(SimulationSpace, ExternalForce, ComponentToWorld, BaseBoneTM);
-			for (ImmediatePhysics::FActorHandle* Body : Bodies)
-			{
-				const float InvMass = (float) Body->GetInverseMass();
-				if (InvMass > 0.f)
-				{
-					Body->AddForce(ExternalForceInSimSpace);
-				}
-			}
-		}
-		if(DeltaSeconds != 0.0)
-		{
-			if(!PerSolverField.IsEmpty())
-			{
-				TArray<FVector>& SamplePositions = PerSolverField.GetSamplePositions();
-				TArray<FFieldContextIndex>& SampleIndices = PerSolverField.GetSampleIndices();
-
-				SamplePositions.SetNum(Bodies.Num(),EAllowShrinking::No);
-				SampleIndices.SetNum(Bodies.Num(), EAllowShrinking::No);
-
-				int32 Index = 0;
-				for (ImmediatePhysics::FActorHandle* Body : Bodies)
-				{
-					SamplePositions[Index] = (Body->GetWorldTransform() * SpaceToWorldTransform(SimulationSpace, ComponentToWorld, BaseBoneTM)).GetLocation();
-					SampleIndices[Index] = FFieldContextIndex(Index, Index);
-					++Index;
-				}
-				PerSolverField.ComputeFieldRigidImpulse(WorldTimeSeconds);
-
-				const TArray<FVector>& LinearVelocities = PerSolverField.GetOutputResults(EFieldCommandOutputType::LinearVelocity);
-				const TArray<FVector>& LinearForces = PerSolverField.GetOutputResults(EFieldCommandOutputType::LinearForce);
-				const TArray<FVector>& AngularVelocities = PerSolverField.GetOutputResults(EFieldCommandOutputType::AngularVelocity);
-				const TArray<FVector>& AngularTorques = PerSolverField.GetOutputResults(EFieldCommandOutputType::AngularTorque);
-
-				if (LinearVelocities.Num() == Bodies.Num())
-				{
-					Index = 0;
-					for (ImmediatePhysics::FActorHandle* Body : Bodies)
-					{
-						const FVector ExternalForceInSimSpace = WorldVectorToSpaceNoScale(SimulationSpace, LinearVelocities[Index++], ComponentToWorld, BaseBoneTM) * Body->GetMass() / DeltaSeconds;
-						Body->AddForce(ExternalForceInSimSpace);
-					}
-				}
-				if (LinearForces.Num() == Bodies.Num())
-				{
-					Index = 0;
-					for (ImmediatePhysics::FActorHandle* Body : Bodies)
-					{
-						const FVector ExternalForceInSimSpace = WorldVectorToSpaceNoScale(SimulationSpace, LinearForces[Index++], ComponentToWorld, BaseBoneTM);
-						Body->AddForce(ExternalForceInSimSpace);
-					}
-				}
-				if (AngularVelocities.Num() == Bodies.Num())
-				{
-					Index = 0;
-					for (ImmediatePhysics::FActorHandle* Body : Bodies)
-					{
-						const FVector ExternalTorqueInSimSpace = WorldVectorToSpaceNoScale(SimulationSpace, AngularVelocities[Index++], ComponentToWorld, BaseBoneTM) * Body->GetInertia() / DeltaSeconds;
-						Body->AddTorque(ExternalTorqueInSimSpace);
-					}
-				}
-				if (AngularTorques.Num() == Bodies.Num())
-				{
-					Index = 0;
-					for (ImmediatePhysics::FActorHandle* Body : Bodies)
-					{
-						const FVector ExternalTorqueInSimSpace = WorldVectorToSpaceNoScale(SimulationSpace, AngularTorques[Index++], ComponentToWorld, BaseBoneTM);
-						Body->AddTorque(ExternalTorqueInSimSpace);
-					}
-				}
-			}
-		}
-	}
+	UE::Anim::RigidBody::UpdateWorldForces(
+		Bodies, PendingRadialForces, PerSolverField, SimulationSpace,
+		ComponentToWorld, BaseBoneTM, ExternalForce, TotalMass, WorldTimeSeconds, DeltaSeconds);
 }
 
 bool FAnimNode_RigidBodyWithControl::NeedsDynamicReset() const

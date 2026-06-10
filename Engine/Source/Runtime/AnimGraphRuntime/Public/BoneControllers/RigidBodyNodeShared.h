@@ -12,6 +12,7 @@
 class UPhysicsAsset;
 class UAnimInstance;
 class UPrimitiveComponent;
+class FPerSolverFieldSystem;
 struct FSimSpaceSettings;
 // Defined in BoneControllers/AnimNode_RigidBody.h 
 enum class ESimulationSpace : uint8;
@@ -209,5 +210,20 @@ ANIMGRAPHRUNTIME_API void ExpireWorldObjects(
 ANIMGRAPHRUNTIME_API void PurgeExpiredWorldObjects(
 	ImmediatePhysics::FSimulation*                  Simulation,
 	TMap<const UPrimitiveComponent*, FWorldObject>& ComponentsInSim);
+
+// Applies pending radial forces, a uniform external force, and physics-field forces/torques to the
+// simulated bodies (all converted into the given simulation space). The caller is responsible for
+// any LLM/stat scopes. Does nothing when TotalMass <= 0.
+ANIMGRAPHRUNTIME_API void UpdateWorldForces(
+	TArrayView<ImmediatePhysics::FActorHandle*>                          Bodies,
+	TArrayView<const USkeletalMeshComponent::FPendingRadialForces>       PendingRadialForces,
+	FPerSolverFieldSystem&                                               PerSolverField,
+	const ESimulationSpace                                               SimulationSpace,
+	const FTransform&                                                    ComponentToWorld,
+	const FTransform&                                                    BaseBoneTM,
+	const FVector&                                                       ExternalForce,
+	const double                                                         TotalMass,
+	const double                                                         WorldTimeSeconds,
+	const float                                                          DeltaSeconds);
 
 } // namespace UE::Anim::RigidBody
