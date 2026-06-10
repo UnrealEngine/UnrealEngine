@@ -340,7 +340,7 @@ void FCurveStructCustomization::MakeTransactional()
 
 void FCurveStructCustomization::OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos)
 {
-	StructPropertyHandle->NotifyPostChange(EPropertyChangeType::Unspecified);
+	StructPropertyHandle->NotifyPostChange(EPropertyChangeType::Interactive);
 }
 
 bool FCurveStructCustomization::IsValidCurve( FRichCurveEditInfo CurveInfo )
