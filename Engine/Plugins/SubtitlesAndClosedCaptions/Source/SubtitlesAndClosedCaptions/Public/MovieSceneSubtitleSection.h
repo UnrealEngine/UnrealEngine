@@ -9,6 +9,7 @@
 
 #include "MovieSceneSubtitleSection.generated.h"
 
+class USubtitleAsset;
 class USubtitleAssetUserData;
 struct FMovieSceneEntityComponentFieldBuilder;
 struct FMovieSceneEvaluationFieldEntityMetaData;
@@ -22,15 +23,32 @@ class UMovieSceneSubtitleSection
 
 public:
 
-	TObjectPtr<const USubtitleAssetUserData> GetSubtitle() const
+	TObjectPtr<const USubtitleAsset> GetSubtitle() const
 	{
-		return Subtitle;
+		return SubtitleAsset;
 	}
 
-	void SetSubtitle(const USubtitleAssetUserData& InSubtitle)
+	void SetSubtitle(const USubtitleAsset& InSubtitle)
 	{
-		Subtitle = &InSubtitle;
+		SubtitleAsset = &InSubtitle;
 	}
+
+#if WITH_EDITOR
+	// Migration support for the USubtitleAssetUserData -> USubtitleAsset reference retype. Before the retype this section
+	// referenced a standalone USubtitleAssetUserData asset; that reference is preserved on load (via a CoreRedirect onto
+	// LegacySubtitleUserData below) so it isn't nulled, then repointed by USubtitleMigrationUtility::FixSubtitleSequencerSections.
+	const USubtitleAssetUserData* GetLegacySubtitleUserData() const
+	{
+		return LegacySubtitleUserData;
+	}
+
+	// Points this section at the migrated Subtitle asset and clears the preserved legacy reference.
+	void ApplyMigratedSubtitle(const USubtitleAsset& InSubtitle)
+	{
+		SubtitleAsset = &InSubtitle;
+		LegacySubtitleUserData = nullptr;
+	}
+#endif // WITH_EDITOR
 
 	//~ UMovieSceneSection interface
 	SUBTITLESANDCLOSEDCAPTIONS_API virtual TOptional<TRange<FFrameNumber> > GetAutoSizeRange() const override;
@@ -42,5 +60,13 @@ public:
 private:
 
 	UPROPERTY(EditAnywhere, Category = "Subtitles")
-	TObjectPtr<const USubtitleAssetUserData> Subtitle;
+	TObjectPtr<const USubtitleAsset> SubtitleAsset;
+
+#if WITH_EDITORONLY_DATA
+	// Holds the legacy standalone USubtitleAssetUserData reference this section carried before SubtitleAsset was retyped.
+	// Populated only when loading pre-retype data (old "Subtitle" property is CoreRedirected here so the reference survives
+	// load instead of being nulled by the class mismatch). Cleared once migrated to SubtitleAsset.
+	UPROPERTY()
+	TObjectPtr<const USubtitleAssetUserData> LegacySubtitleUserData;
+#endif // WITH_EDITORONLY_DATA
 };

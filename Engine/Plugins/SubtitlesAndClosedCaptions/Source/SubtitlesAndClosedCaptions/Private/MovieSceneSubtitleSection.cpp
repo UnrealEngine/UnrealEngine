@@ -22,14 +22,14 @@ UMovieSceneSubtitleSection::UMovieSceneSubtitleSection(const FObjectInitializer&
 
 TOptional<TRange<FFrameNumber>> UMovieSceneSubtitleSection::GetAutoSizeRange() const
 {
-	if (!Subtitle)
+	if (!SubtitleAsset)
 	{
 		return TRange<FFrameNumber>();
 	}
 
 	// Find the maximum duration of all the subtitles in the UserData, including their delayed start offsets.
 	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
-	const FFrameTime DurationToUse = Subtitle->GetMaximumDuration() * FrameRate;
+	const FFrameTime DurationToUse = SubtitleAsset->GetMaximumDuration() * FrameRate;
 	return TRange<FFrameNumber>(GetInclusiveStartFrame(), GetInclusiveStartFrame() + DurationToUse.FrameNumber);
 }
 
@@ -47,7 +47,7 @@ void UMovieSceneSubtitleSection::ImportEntityImpl(UMovieSceneEntitySystemLinker*
 	// check preconditions
 	check(OutImportedEntity);
 
-	if (!Subtitle)
+	if (!SubtitleAsset)
 	{
 		return;
 	}

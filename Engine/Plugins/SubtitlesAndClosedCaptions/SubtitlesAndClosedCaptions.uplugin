@@ -19,6 +19,10 @@
 		{
 			"Name": "ViewportWidgetOverlay",
 			"Enabled": true
+		},
+		{
+			"Name": "DataValidation",
+			"Enabled": true
 		}
 	],
 	"Modules": [
