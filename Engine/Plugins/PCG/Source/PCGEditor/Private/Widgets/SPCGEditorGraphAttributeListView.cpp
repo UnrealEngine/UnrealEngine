@@ -42,6 +42,7 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "SPCGEditorGraphAttributeListView"
@@ -94,7 +95,7 @@ namespace PCGEditorGraphAttributeListView
 	{
 		FPCGListViewItemRowTextInfo Result{};
 		
-		if (Index == -1 && !PCGColumnData->DataAccessor->IsAttribute())
+		if (Index == DefaultRowIndex && !PCGColumnData->DataAccessor->IsAttribute())
 		{
 			Result.RowText = ColumnId == PCGDataVisualizationConstants::NAME_Index ? LOCTEXT("DefaultIndex", "Default") : FText{};
 			return Result;
@@ -113,9 +114,9 @@ namespace PCGEditorGraphAttributeListView
 				PCG::TPCGArrayAccessorWrapper<ValueType> Value{};
 
 				static const FPCGAttributeAccessorKeysEntries DefaultKeys(PCGInvalidEntryKey);
-				const IPCGAttributeAccessorKeys& DataKeys = (Index == -1 && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
+				const IPCGAttributeAccessorKeys& DataKeys = (Index == DefaultRowIndex && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
 
-				if (!PCGColumnData->DataAccessor->Get(Value, Index == -1 ? 0 : Index, DataKeys))
+				if (!PCGColumnData->DataAccessor->Get(Value, Index == DefaultRowIndex ? 0 : Index, DataKeys))
 				{
 					return false;
 				}
@@ -171,9 +172,9 @@ namespace PCGEditorGraphAttributeListView
 			ValueType Value = PCG::Private::MetadataTraits<ValueType>::ZeroValue();
 
 			static const FPCGAttributeAccessorKeysEntries DefaultKeys(PCGInvalidEntryKey);
-			const IPCGAttributeAccessorKeys& DataKeys = (Index == -1 && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
+			const IPCGAttributeAccessorKeys& DataKeys = (Index == DefaultRowIndex && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
 
-			if (PCGColumnData->DataAccessor->Get<ValueType>(Value, Index == -1 ? 0 : Index, DataKeys))
+			if (PCGColumnData->DataAccessor->Get<ValueType>(Value, Index == DefaultRowIndex ? 0 : Index, DataKeys))
 			{
 				Result.bShowText = true;
 
@@ -282,11 +283,14 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	check(SharedAttributeListView.IsValid());
 	
 	TOptional<TTuple<const FPCGMetadataAttributeBase*, PCGMetadataEntryKey>> AttrAndKey{};
-	
+
 	const int32 Index = InternalItem->Index;
+	EHorizontalAlignment CellHAlign = HAlign_Fill;
 
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
+		CellHAlign = PCGColumnData->CellAlignment;
+
 		if (PCGColumnData->DataKeys.IsValid() && PCGColumnData->UnderlyingAttribute)
 		{
 			const PCGMetadataEntryKey* Key = nullptr;
@@ -320,13 +324,13 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	static const FTextBlockStyle ItalicTextStyle = FTextBlockStyle(NormalTextStyle)
 		.SetFont(FCoreStyle::Get().GetFontStyle("NormalFontItalic"));
 
-	// Set the default line (-1) in Italic, Normal for the rest.
-	const FTextBlockStyle* TextStyle = InternalItem->Index == -1 ? &ItalicTextStyle : &NormalTextStyle;
+	// Set the default line in Italic, Normal for the rest.
+	const FTextBlockStyle* TextStyle = InternalItem->Index == PCGEditorGraphAttributeListView::DefaultRowIndex ? &ItalicTextStyle : &NormalTextStyle;
 
+	TSharedRef<SWidget> CellWidget = SNullWidget::NullWidget;
 	if (RowTextInfo.bIsClickable)
 	{
-		TSharedPtr<SHyperlink> Hyperlink;
-		SAssignNew(Hyperlink, SHyperlink)
+		CellWidget = SNew(SHyperlink)
 			.Text(RowTextInfo.RowText)
 			.ToolTipText(LOCTEXT("Hyperlink", "Ctrl + Click to jump to the asset."))
 			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
@@ -334,12 +338,10 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 			.Padding(Margin)
 			.OverflowPolicy(RowTextInfo.OverflowPolicy)
 			.OnNavigate(FSimpleDelegate::CreateLambda([Text = MoveTemp(RowTextInfo.RowText)](){ SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(Text); }));
-
-		return Hyperlink.ToSharedRef();
 	}
 	else if (!AttrAndKey.IsSet())
 	{
-		return SNew(STextBlock)
+		CellWidget = SNew(STextBlock)
 			.Text(MoveTemp(RowTextInfo.RowText))
 			.OverflowPolicy(RowTextInfo.OverflowPolicy)
 			.Margin(Margin)
@@ -361,8 +363,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 			GEditor->EditorAddModalWindow(ModalWindow);
 		};
 
-		TSharedPtr<SHyperlink> Hyperlink;
-		SAssignNew(Hyperlink, SHyperlink)
+		CellWidget = SNew(SHyperlink)
 			.Text(RowTextInfo.bShowText ? RowTextInfo.RowText : INVTEXT("(...)"))
 			.ToolTipText(LOCTEXT("HyperlinkGeneric", "Click to open a details view for this complex value."))
 			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
@@ -370,17 +371,41 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 			.Padding(Margin)
 			.OverflowPolicy(RowTextInfo.OverflowPolicy)
 			.OnNavigate(FSimpleDelegate::CreateLambda(CreateDetails));
-
-		return Hyperlink.ToSharedRef();
 	}
 	else
 	{
-		return SNew(STextBlock)
+		CellWidget = SNew(STextBlock)
 			.Text(INVTEXT(""))
 			.OverflowPolicy(RowTextInfo.OverflowPolicy)
 			.Margin(Margin)
 			.TextStyle(TextStyle);
 	}
+
+	// Wrap the cell so it fills the full column slot (every cell area receives right-clicks)
+	// and so we can record which cell was right-clicked when the row context menu opens.
+	// HAlign mirrors the original per-column alignment so the inner widget stays in its visual position.
+	// Returns Unhandled so the row still receives the click for selection.
+	TWeakPtr<SPCGEditorGraphAttributeListView> WeakAttributeListView = AttributeListView;
+	const int32 RowIndex = InternalItem->Index;
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+		.Padding(0.0f)
+		.HAlign(CellHAlign)
+		.OnMouseButtonDown_Lambda([WeakAttributeListView, ColumnId, RowIndex](const FGeometry&, const FPointerEvent& MouseEvent)
+		{
+			if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+			{
+				if (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListViewPtr = WeakAttributeListView.Pin())
+				{
+					AttributeListViewPtr->RightClickedColumnId = ColumnId;
+					AttributeListViewPtr->RightClickedRowIndex = RowIndex;
+				}
+			}
+			return FReply::Unhandled();
+		})
+		[
+			CellWidget
+		];
 }
 
 void SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(const FText& InText)
@@ -1886,6 +1911,20 @@ TSharedPtr<SWidget> SPCGEditorGraphAttributeListView::OnItemsContextMenu()
 			FCanExecuteAction::CreateSP(this, &SPCGEditorGraphAttributeListView::CanCopySelectionToClipboard)),
 		NAME_None,
 		EUserInterfaceActionType::Button);
+	
+	const FName CellColumnId = RightClickedColumnId;
+	const int32 CellRowIndex = RightClickedRowIndex;
+	RightClickedColumnId = NAME_None;
+	RightClickedRowIndex = PCGEditorGraphAttributeListView::NoCellRightClickedIndex;
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CopyCellToClipboard", "Copy cell to clipboard"),
+		LOCTEXT("CopyCellToClipboard_Tooltip", "Copies the value of the right-clicked cell to the clipboard."),
+		FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Editor.CopyToClipboard"),
+		FUIAction(FExecuteAction::CreateSP(this, &SPCGEditorGraphAttributeListView::CopyCellToClipboard, CellColumnId, CellRowIndex),
+			FCanExecuteAction::CreateSP(this, &SPCGEditorGraphAttributeListView::CanCopyCellToClipboard, CellColumnId, CellRowIndex)),
+		NAME_None,
+		EUserInterfaceActionType::Button);
 
 	return MenuBuilder.MakeWidget();
 }
@@ -1956,6 +1995,23 @@ void SPCGEditorGraphAttributeListView::AddColumn(const FPCGTableVisualizerColumn
 	ColumnData.DataKeys = InColumnInfo.AccessorKeys;
 	ColumnData.UnderlyingAttribute = InColumnInfo.UnderlyingAttribute;
 
+	switch (InColumnInfo.CellAlignment)
+	{
+		case EPCGTableVisualizerCellAlignment::Left:
+			ColumnData.CellAlignment = HAlign_Left;
+			break;
+		case EPCGTableVisualizerCellAlignment::Center:
+			ColumnData.CellAlignment = HAlign_Center;
+			break;
+		case EPCGTableVisualizerCellAlignment::Right:
+			ColumnData.CellAlignment = HAlign_Right;
+			break;
+		case EPCGTableVisualizerCellAlignment::Fill:
+		default:
+			ColumnData.CellAlignment = HAlign_Fill;
+			break;
+	}
+
 	const float ColumnWidth = InColumnInfo.Width < 0.0f ? PCGEditorGraphAttributeListView::CalculateColumnWidth(InColumnInfo.Label) : InColumnInfo.Width;
 	ColumnsMaxWidthMapping.FindOrAdd(InColumnInfo.Id) = ColumnWidth;
 
@@ -1965,7 +2021,9 @@ void SPCGEditorGraphAttributeListView::AddColumn(const FPCGTableVisualizerColumn
 	Arguments.DefaultTooltip(InColumnInfo.Tooltip);
 	Arguments.ManualWidth(ColumnWidth);
 	Arguments.HAlignHeader(HAlign_Center);
-	Arguments.HAlignCell((EHorizontalAlignment)InColumnInfo.CellAlignment);
+	// The row slot fills the column so every cell receives right-clicks across its full width;
+	// per-column visual alignment is applied to the SBorder content slot in GenerateWidgetForColumn.
+	Arguments.HAlignCell(HAlign_Fill);
 	Arguments.SortMode(this, &SPCGEditorGraphAttributeListView::GetColumnSortMode, InColumnInfo.Id);
 	Arguments.OnSort(this, &SPCGEditorGraphAttributeListView::OnColumnSortModeChanged);
 	Arguments.OverflowPolicy(GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.ColumnNameOverflowPolicy);
@@ -2188,6 +2246,63 @@ void SPCGEditorGraphAttributeListView::CopySelectionToClipboard() const
 bool SPCGEditorGraphAttributeListView::CanCopySelectionToClipboard() const
 {
 	return ListView->GetNumItemsSelected() > 0;
+}
+
+void SPCGEditorGraphAttributeListView::CopyCellToClipboard(FName ColumnId, int32 RowIndex) const
+{
+	const FPCGColumnData* ColumnData = PCGColumnData.Find(ColumnId);
+	if (!ColumnData || !ColumnData->DataAccessor.IsValid() || !ColumnData->DataKeys.IsValid())
+	{
+		return;
+	}
+
+	const bool bIsDefaultRow = (RowIndex == PCGEditorGraphAttributeListView::DefaultRowIndex);
+
+	// Mirror ExtractText for the synthetic "Default" row: the Index column displays "Default" as
+	// a label, other non-attribute columns have no underlying value to copy.
+	if (bIsDefaultRow && !ColumnData->DataAccessor->IsAttribute())
+	{
+		if (ColumnId == PCGDataVisualizationConstants::NAME_Index)
+		{
+			FPlatformApplicationMisc::ClipboardCopy(*LOCTEXT("DefaultIndex", "Default").ToString());
+		}
+		return;
+	}
+
+	// For attribute accessors on the default row, fetch the attribute's default value via the
+	// invalid-entry key at index 0 (same trick ExtractText uses).
+	static const FPCGAttributeAccessorKeysEntries DefaultKeys(PCGInvalidEntryKey);
+	const IPCGAttributeAccessorKeys& DataKeys = (bIsDefaultRow && ColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *ColumnData->DataKeys;
+	const int32 EffectiveRowIndex = bIsDefaultRow ? 0 : RowIndex;
+
+	FString CellString;
+	if (ColumnData->DataAccessor->Get<FString>(CellString, EffectiveRowIndex, DataKeys, EPCGAttributeAccessorFlags::AllowBroadcast))
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*CellString);
+	}
+}
+
+bool SPCGEditorGraphAttributeListView::CanCopyCellToClipboard(FName ColumnId, int32 RowIndex) const
+{
+	if (ColumnId == NAME_None || RowIndex == PCGEditorGraphAttributeListView::NoCellRightClickedIndex)
+	{
+		return false;
+	}
+
+	const FPCGColumnData* ColumnData = PCGColumnData.Find(ColumnId);
+	
+	if (!ColumnData || !ColumnData->DataAccessor.IsValid() || !ColumnData->DataKeys.IsValid())
+	{
+		return false;
+	}
+	
+	// Discard copy for the default row if this is not an attribute.
+	if (RowIndex == PCGEditorGraphAttributeListView::DefaultRowIndex && !ColumnData->DataAccessor->IsAttribute())
+	{
+		return false;
+	}
+	
+	return true;
 }
 
 const FSlateBrush* SPCGEditorGraphAttributeListView::OnGetLockButtonImageResource() const

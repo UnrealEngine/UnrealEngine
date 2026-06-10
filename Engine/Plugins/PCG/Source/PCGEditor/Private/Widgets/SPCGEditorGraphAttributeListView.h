@@ -46,6 +46,12 @@ namespace PCGEditorGraphAttributeListView
 {
 	constexpr float MaxColumnWidth = 200.0f;
 	constexpr int32 MaxNodeColumnWidthCachedItems = 256;
+
+	/** Sentinel row index used by FPCGListViewItem to represent the synthetic "Default" row. */
+	constexpr int32 DefaultRowIndex = -1;
+
+	/** Sentinel row index used by the per-cell right-click cache to mean "no cell has been right-clicked". */
+	constexpr int32 NoCellRightClickedIndex = -2;
 }
 
 struct FPCGListViewItem
@@ -58,6 +64,7 @@ struct FPCGColumnData
 	TSharedPtr<const IPCGAttributeAccessor> DataAccessor;
 	TSharedPtr<const IPCGAttributeAccessorKeys> DataKeys;
 	const FPCGMetadataAttributeBase* UnderlyingAttribute = nullptr;
+	EHorizontalAlignment CellAlignment = HAlign_Fill;
 };
 
 typedef TSharedPtr<FPCGListViewItem> PCGListViewItemPtr;
@@ -256,6 +263,9 @@ private:
 	void CopySelectionToClipboard() const;
 	bool CanCopySelectionToClipboard() const;
 
+	void CopyCellToClipboard(FName ColumnId, int32 RowIndex) const;
+	bool CanCopyCellToClipboard(FName ColumnId, int32 RowIndex) const;
+
 	/** @return the Slate brush to use for the lock image */
 	const FSlateBrush* OnGetLockButtonImageResource() const;
 
@@ -334,6 +344,10 @@ private:
 
 	FName SortingColumn = NAME_None;
 	EColumnSortMode::Type SortMode = EColumnSortMode::Type::Ascending;
+
+	/** Cell that was last right-clicked. Snapshotted into the row context menu's per-cell copy entry. */
+	FName RightClickedColumnId = NAME_None;
+	int32 RightClickedRowIndex = PCGEditorGraphAttributeListView::NoCellRightClickedIndex;
 	TFunction<void(const UPCGData*, TArrayView<const int>)> FocusOnDataCallback;
 
 	bool bNeedsRefresh : 1 = false;
