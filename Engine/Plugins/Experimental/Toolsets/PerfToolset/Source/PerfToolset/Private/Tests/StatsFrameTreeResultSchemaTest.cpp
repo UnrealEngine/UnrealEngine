@@ -7,7 +7,7 @@
 #include "StatsToolset.h"
 
 BEGIN_DEFINE_SPEC(FStatsFrameTreeResultSchemaSpec,
-	"AI.Toolsets.PerfToolset.StatsFrameTreeResultSchema",
+	"AIAssistant.Toolsets.PerfToolset.StatsFrameTreeResultSchema",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	TSharedPtr<FJsonObject> SubObject(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)

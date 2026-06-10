@@ -8,7 +8,7 @@
 #include "Misc/AutomationTest.h"
 
 BEGIN_DEFINE_SPEC(FBuildGpuProfileJsonTreeSpec,
-	"AI.Toolsets.PerfToolset.BuildGpuProfileJsonTree",
+	"AIAssistant.Toolsets.PerfToolset.BuildGpuProfileJsonTree",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	TSharedPtr<FJsonObject> AsObject(const TSharedPtr<FJsonValue>& Value)

@@ -74,7 +74,7 @@ namespace UserDefinedStructToolsetTest
 	constexpr int32 DefaultVariableCount = 1;
 }
 
-BEGIN_DEFINE_SPEC(FUserDefinedStructToolsetSpec, "AI.Toolsets.EditorToolset.UserDefinedStructToolset",
+BEGIN_DEFINE_SPEC(FUserDefinedStructToolsetSpec, "AIAssistant.Toolsets.EditorToolset.UserDefinedStructToolset",
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)

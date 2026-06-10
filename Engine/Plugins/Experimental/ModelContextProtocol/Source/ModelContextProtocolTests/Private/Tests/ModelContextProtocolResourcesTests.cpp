@@ -8,7 +8,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolResourcesTests, "AI.ModelContextProtocol.Resources", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolResourcesTests, "AIAssistant.ModelContextProtocol.Resources", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockProvider;
 END_DEFINE_SPEC(FModelContextProtocolResourcesTests)
 

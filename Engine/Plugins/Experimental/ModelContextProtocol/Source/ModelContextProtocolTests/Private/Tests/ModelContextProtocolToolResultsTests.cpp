@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolToolResultsTests, "AI.ModelContextProtocol.ToolResults", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolToolResultsTests, "AIAssistant.ModelContextProtocol.ToolResults", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolToolResultsTests)
 
 void FModelContextProtocolToolResultsTests::Define()

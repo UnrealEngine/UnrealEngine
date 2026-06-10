@@ -9,7 +9,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolToolHashMappingCommandletTests, "AI.ModelContextProtocol.ToolHashMappingCommandlet", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolToolHashMappingCommandletTests, "AIAssistant.ModelContextProtocol.ToolHashMappingCommandlet", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolToolHashMappingCommandletTests)
 
 void FModelContextProtocolToolHashMappingCommandletTests::Define()

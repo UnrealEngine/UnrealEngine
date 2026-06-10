@@ -33,7 +33,7 @@ static const FString ListToolsetsToolName = UE::ModelContextProtocol::ListToolse
 static const FString DescribeToolsetToolName = UE::ModelContextProtocol::DescribeToolsetName;
 static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
 	bool bSavedEnableToolSearch = false;
 	TSharedPtr<FMockAnalyticsProviderET> MockAnalyticsProvider;

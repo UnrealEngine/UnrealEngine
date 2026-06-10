@@ -12,7 +12,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FCheatsToolsetSpec,
-	"AI.Toolsets.CheatsToolset.CheatsToolset",
+	"AIAssistant.Toolsets.CheatsToolset.CheatsToolset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	// Roots the owning player controller for the test's lifetime. UCheatManager is Within=PlayerController

@@ -32,7 +32,7 @@ public:
 
 	virtual FString GetBeautifiedTestName() const override
 	{
-		return TEXT("AI.ToolsetRegistry.ToolCallAsyncResult.Json");
+		return TEXT("AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Json");
 	}
 };
 

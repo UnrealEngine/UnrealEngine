@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolAnalyticsTests, "AI.ModelContextProtocol.Analytics", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolAnalyticsTests, "AIAssistant.ModelContextProtocol.Analytics", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	IModelContextProtocolModule* Module = nullptr;
 	TSharedPtr<IAnalyticsProviderET> PreviousProvider;
 	FString PreviousNamespace;

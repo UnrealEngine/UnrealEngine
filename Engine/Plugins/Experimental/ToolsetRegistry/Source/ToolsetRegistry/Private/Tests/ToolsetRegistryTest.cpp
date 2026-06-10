@@ -547,7 +547,7 @@ namespace UE::ToolsetRegistry
 
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryCPUThrottleSpec,
-		"AI.ToolsetRegistry.ToolsetRegistry.CPUThrottle",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.CPUThrottle",
 		ToolsetRegistryTest::Flags)
 	END_DEFINE_SPEC(FToolsetRegistryCPUThrottleSpec)
 

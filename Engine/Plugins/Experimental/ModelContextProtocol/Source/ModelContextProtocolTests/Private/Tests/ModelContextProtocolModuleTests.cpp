@@ -9,7 +9,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolModuleTests, "AI.ModelContextProtocol.Module", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolModuleTests, "AIAssistant.ModelContextProtocol.Module", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	IModelContextProtocolModule* Module;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockProvider;

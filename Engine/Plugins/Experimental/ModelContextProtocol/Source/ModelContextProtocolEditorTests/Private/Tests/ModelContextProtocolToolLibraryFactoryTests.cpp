@@ -8,7 +8,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolToolLibraryFactoryTests, "AI.ModelContextProtocol.Editor.Factory", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolToolLibraryFactoryTests, "AIAssistant.ModelContextProtocol.Editor.Factory", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TArray<UObject*> CreatedObjects;
 END_DEFINE_SPEC(FModelContextProtocolToolLibraryFactoryTests)
 

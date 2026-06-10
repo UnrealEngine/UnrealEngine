@@ -605,7 +605,7 @@ bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedPar
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestBypassSignInRequirementTrue,
-	"AI.Assistant.WebApi.BypassSignInRequirementTrue",
+	"AIAssistant.WebApi.BypassSignInRequirementTrue",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestBypassSignInRequirementTrue::RunTest(const FString& UnusedParameters)
@@ -618,7 +618,7 @@ bool FAIAssistantWebApiTestBypassSignInRequirementTrue::RunTest(const FString& U
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestBypassSignInRequirementFalse,
-	"AI.Assistant.WebApi.BypassSignInRequirementFalse",
+	"AIAssistant.WebApi.BypassSignInRequirementFalse",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestBypassSignInRequirementFalse::RunTest(const FString& UnusedParameters)
