@@ -181,6 +181,9 @@ class ULightComponent : public ULightComponentBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta=(InlineEditConditionToggle), AdvancedDisplay)
 	uint32 bOverrideRayEndBias : 1;
 
+	/**
+	* Bias for the end of a shadow ray. Can be used to fix self-occlusion artifacts between a light and nearby geometry like an enclosure mesh.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (EditCondition = "bOverrideRayEndBias", ClampMin = "0", UIMax = "100"), AdvancedDisplay)
 	float RayEndBias;
 
