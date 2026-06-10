@@ -3,11 +3,14 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Algo/AllOf.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataRequestOwner.h"
 #include "MemoryCacheStore.h"
 #include "TestCacheStore.h"
 #include "TestHarness.h"
+#include "Tests/WarnFilterScope.h"
 
 namespace UE::DerivedData
 {
@@ -554,6 +557,152 @@ TEST_CASE("DerivedData::Cache::Hierarchy::MemoryCacheCleansUpOnCancel", "[Derive
 
 	CHECK_FALSE(MemoryCacheHasValue(*Fixture.MemoryCache, Key));
 	CHECK(Store0->GetCanceledRequestCount() == 1);
+}
+
+[[nodiscard]] static ICacheEx* CreateVerifyTestCache(ECacheVerifyPolicy Policy = DefaultCacheVerifyPolicy)
+{
+	FCacheKeyFilter MatchAllFilter = FCacheKeyFilter::Parse(nullptr, nullptr, nullptr, 100.0f);
+	ICacheStoreOwner* Owner = nullptr;
+	ICacheEx* Cache = CreateCacheStoreHierarchy(Owner);
+	Cache->Verify(MatchAllFilter, Policy, {});
+	return Cache;
+}
+
+TEST_CASE("DerivedData::Cache::Hierarchy::Verify::HitNoForward", "[DerivedData]")
+{
+	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache());
+
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId Value0(Id0, CreateHierarchyTestValue(0));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({1, 2, 3, 4}))};
+
+	Store0->AddRecord(Key, {Value0});
+
+	FRequestOwner Owner(EPriority::Normal);
+	bool bCompleted = false;
+	EStatus CompletedStatus = EStatus::Error;
+	FCacheRecordBuilder Builder(Key);
+	Builder.AddValue(Value0);
+	Cache->Put({{{TEXTVIEW("VerifyHit")}, Builder.Build(), ECachePolicy::Default}}, Owner,
+		[&bCompleted, &CompletedStatus](FCachePutResponse&& Response)
+		{
+			bCompleted = true;
+			CompletedStatus = Response.Status;
+		});
+
+	// Verify should have issued exactly one meta Get to Store0 (no Put yet).
+	CHECK(Store0->GetGetRequests().Num() == 1);
+	CHECK(Store0->GetPutRequests().Num() == 0);
+	CHECK(EnumHasAllFlags(Store0->GetGetRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
+	CHECK_FALSE(bCompleted);
+
+	Store0->ExecuteAsync();
+	Owner.Wait();
+
+	// Matching meta -> no data Get, no Put, and OnComplete fires with Ok.
+	CHECK(Store0->GetGetRequests().Num() == 1);
+	CHECK(Store0->GetPutRequests().Num() == 0);
+	CHECK(bCompleted);
+	CHECK(CompletedStatus == EStatus::Ok);
+}
+
+TEST_CASE("DerivedData::Cache::Hierarchy::Verify::MismatchNoFix", "[DerivedData]")
+{
+	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache());
+
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId ValueOld(Id0, CreateHierarchyTestValue(1));
+	const FValueWithId ValueNew(Id0, CreateHierarchyTestValue(2));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({5, 6, 7, 8}))};
+
+	Store0->AddRecord(Key, {ValueOld});
+
+	FRequestOwner Owner(EPriority::Normal);
+	bool bCompleted = false;
+	EStatus CompletedStatus = EStatus::Error;
+	FCacheRecordBuilder Builder(Key);
+	Builder.AddValue(ValueNew);
+	Cache->Put({{{TEXTVIEW("VerifyMismatch")}, Builder.Build(), ECachePolicy::Default}}, Owner,
+		[&bCompleted, &CompletedStatus](FCachePutResponse&& Response)
+		{
+			bCompleted = true;
+			CompletedStatus = Response.Status;
+		});
+
+	// First a meta-only Get; data must be fetched after the mismatch is detected.
+	REQUIRE(Store0->GetGetRequests().Num() == 1);
+	CHECK(EnumHasAllFlags(Store0->GetGetRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
+
+	Store0->ExecuteAsync();
+
+	// After the meta Get completes with a mismatching hash, verify requests the full data.
+	REQUIRE(Store0->GetGetRequests().Num() == 2);
+	CHECK_FALSE(EnumHasAllFlags(Store0->GetGetRequests()[1].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
+
+	{
+		CHECK_LOG_SCOPE(LogDerivedDataCache, Error, "Verify: Value ce8f15881282a4001982e3a7 has hash f03bf86f79d121cbfd774dec4a65912e99f5f17c in the newly generated data and hash c610e85212d0697cb161d4ba431ba603f273feee in the cache for Test/5c8f09cfd74330a20726faee4f2173ced180e3f5 from 'VerifyMismatch'.");
+		Store0->ExecuteAsync();
+	}
+
+	Owner.Wait();
+
+	// Without OverwriteIfDiffers, no Put is forwarded.
+	CHECK(Store0->GetPutRequests().Num() == 0);
+	CHECK(bCompleted);
+	CHECK(CompletedStatus == EStatus::Ok);
+}
+
+TEST_CASE("DerivedData::Cache::Hierarchy::Verify::MismatchWithFix", "[DerivedData]")
+{
+	CHECK_LOG_SCOPE(LogDerivedDataCache, Display, "Verify: Any record or value that differs will be overwritten.");
+
+	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache(ECacheVerifyPolicy::OverwriteIfDiffers));
+
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId ValueOld(Id0, CreateHierarchyTestValue(3));
+	const FValueWithId ValueNew(Id0, CreateHierarchyTestValue(4));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({9, 0, 1, 2}))};
+
+	Store0->AddRecord(Key, {ValueOld});
+
+	FRequestOwner Owner(EPriority::Normal);
+	bool bCompleted = false;
+	EStatus CompletedStatus = EStatus::Error;
+	FCacheRecordBuilder Builder(Key);
+	Builder.AddValue(ValueNew);
+	Cache->Put({{{TEXTVIEW("VerifyMismatchFix")}, Builder.Build(), ECachePolicy::Default}}, Owner,
+		[&bCompleted, &CompletedStatus](FCachePutResponse&& Response)
+		{
+			bCompleted = true;
+			CompletedStatus = Response.Status;
+		});
+
+	// Meta Get, then data Get after mismatch on hash.
+	Store0->ExecuteAsync();
+	{
+		CHECK_LOG_SCOPE(LogDerivedDataCache, Display, "Verify: Writing newly generated data to the cache for Test/f5dc0894ffa579f76a21ab16681eccf6f5395c1c from 'VerifyMismatchFix'.");
+		Store0->ExecuteAsync();
+	}
+
+	// After the full data Get reveals the difference, verify forwards an overwriting Put.
+	REQUIRE(Store0->GetPutRequests().Num() == 1);
+	const FCachePutRequest& ForwardedPut = Store0->GetPutRequests()[0];
+	CHECK_FALSE(EnumHasAnyFlags(ForwardedPut.Policy.GetRecordPolicy(), ECachePolicy::Query));
+
+	Store0->ExecuteAsync();
+	Owner.Wait();
+
+	CHECK(bCompleted);
+	CHECK(CompletedStatus == EStatus::Ok);
 }
 
 } // UE::DerivedData

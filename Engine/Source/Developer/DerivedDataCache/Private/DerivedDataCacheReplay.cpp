@@ -112,6 +112,16 @@ public:
 
 	ICacheStoreOwner& GetCacheStoreOwner() final { return InnerCache->GetCacheStoreOwner(); }
 
+	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final
+	{
+		InnerCache->Verify(Filter, Policy, DumpDirectory);
+	}
+
+	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final
+	{
+		InnerCache->GatherVerifyStats(OutStats);
+	}
+
 	// FCacheStoreReplay Interface
 
 	void SetReader(FCacheReplayReader&& Reader)
