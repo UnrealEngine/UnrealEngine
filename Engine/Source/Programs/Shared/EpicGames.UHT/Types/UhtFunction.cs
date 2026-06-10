@@ -702,7 +702,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Properties:
-					UhtPropertyParser.ResolveChildren(this, GetPropertyParseOptions(false));
+					UhtPropertyParser.ResolveChildren(this, GetPropertyParseOptions());
 					if (storeCppDefaultValueInMetaData)
 					{
 						foreach (UhtProperty property in Properties)
@@ -965,7 +965,7 @@ namespace EpicGames.UHT.Types
 					// Check implemented RPC functions
 					if (CppImplName != EngineName &&
 						!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk) &&
-						outerClass!.GeneratedCodeVersion > EGeneratedCodeVersion.V1)
+						outerClass != null && outerClass!.GeneratedCodeVersion > EGeneratedCodeVersion.V1)
 					{
 						bool isNative = FunctionFlags.HasAnyFlags(EFunctionFlags.Native);
 						bool isNet = FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
@@ -1048,12 +1048,12 @@ namespace EpicGames.UHT.Types
 							}
 						}
 
-						if (Outer is UhtClass parent && !parent.IsVerseField)
+						if (outerClass != null && !outerClass.IsVerseField)
 						{
 							this.LogError($"Function '{SourceName}' is marked as a Verse function but appears in a class that isn't a Verse class");
 						}
 
-						if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
+						if (outerClass != null && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
 						{
 							this.LogError($"Verse function '{SourceName}' must either be marked as NativeCallable or VerseCallable");
 						}
@@ -1475,22 +1475,21 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Return the property parse options for the given function
+		/// Return any property parse options based on the function's flags and type.
 		/// </summary>
-		/// <param name="returnValue">If true, return property parse options for the return value</param>
 		/// <returns>Property parse options</returns>
 		/// <exception cref="UhtIceException"></exception>
-		protected internal UhtPropertyParseOptions GetPropertyParseOptions(bool returnValue)
+		protected internal UhtPropertyParseOptions GetPropertyParseOptions()
 		{
+			// We never add the return value 
 			switch (FunctionType)
 			{
 				case UhtFunctionType.Delegate:
 				case UhtFunctionType.SparseDelegate:
-					return (returnValue ? UhtPropertyParseOptions.None : UhtPropertyParseOptions.CommaSeparatedName) | UhtPropertyParseOptions.DontAddReturn;
+					return UhtPropertyParseOptions.None;
 
 				case UhtFunctionType.Function:
-					UhtPropertyParseOptions options = UhtPropertyParseOptions.DontAddReturn; // Fetch the function name
-					options |= returnValue ? UhtPropertyParseOptions.FunctionNameIncluded : UhtPropertyParseOptions.NameIncluded;
+					UhtPropertyParseOptions options = UhtPropertyParseOptions.None;
 					if (FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native))
 					{
 						options |= UhtPropertyParseOptions.NoAutoConst;

@@ -142,7 +142,7 @@ namespace EpicGames.UHT.Parsers
 					topScope.AddModuleRelativePathToMetaData();
 
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, function.MetaData);
-					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
+					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(topScope.TokenReader, specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
 
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
 					if ((compilerDirective & UhtCompilerDirective.WithEditor) != 0)
@@ -214,9 +214,9 @@ namespace EpicGames.UHT.Parsers
 					UhtProperty? returnValueProperty = null;
 					if (hasReturnValue)
 					{
-						UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
-							function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-							(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
+						UhtPropertyParser.ParseTopLevel(new(topScope), EPropertyFlags.None,
+							function.GetPropertyParseOptions(), UhtPropertyCategory.Return,
+							(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken) =>
 							{
 								property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
 								returnValueProperty = property;
@@ -270,7 +270,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						topScope.TokenReader.Require(',');
 
-						ParseParameterList(topScope, function.GetPropertyParseOptions(false));
+						ParseParameterList(new(topScope), function.GetPropertyParseOptions() | UhtPropertyParseOptions.CommaSeparatedName);
 					}
 					else
 					{
@@ -337,7 +337,7 @@ namespace EpicGames.UHT.Parsers
 					topScope.AddModuleRelativePathToMetaData();
 
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, function.MetaData);
-					UhtSpecifierParser specifierParser = UhtSpecifierParser.GetThreadInstance(specifierContext, scopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
+					UhtSpecifierParser specifierParser = UhtSpecifierParser.GetThreadInstance(topScope.TokenReader, specifierContext, scopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
 					specifierParser.ParseSpecifiers();
 
 					// Only check native class flag if we have a resolved outer class (not an partial during parsing)
@@ -477,9 +477,9 @@ namespace EpicGames.UHT.Parsers
 						}
 						if (!firstArgIsReturnValue)
 						{
-							UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
-								function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-								(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
+							UhtPropertyParser.ParseTopLevel(new(topScope), EPropertyFlags.None,
+								function.GetPropertyParseOptions() | UhtPropertyParseOptions.FunctionNameIncluded, UhtPropertyCategory.Return, 
+								(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken) =>
 								{
 									property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
 									funcNameToken = nameToken;
@@ -517,7 +517,7 @@ namespace EpicGames.UHT.Parsers
 						AddFunction(function);
 
 						// Get parameter list.
-						ParseParameterList(topScope, function.GetPropertyParseOptions(false));
+						ParseParameterList(new(topScope), function.GetPropertyParseOptions() | UhtPropertyParseOptions.NameIncluded);
 
 						// If we are parsing a verse callable coroutine, then treat the first argument as the return value
 						if (firstArgIsReturnValue && function.Children.Count > 0)
@@ -621,35 +621,35 @@ namespace EpicGames.UHT.Parsers
 			return (token.IsIdentifier() && token.Value.Span.StartsWith("DECLARE_DYNAMIC_", StringComparison.Ordinal));
 		}
 
-		private static void ParseParameterList(UhtParsingScope topScope, UhtPropertyParseOptions options)
+		private static void ParseParameterList(UhtPropertyParseArgs args, UhtPropertyParseOptions options)
 		{
-			UhtFunction function = (UhtFunction)topScope.ScopeType;
-
+			UhtFunction function = (UhtFunction)args.Outer;
 			bool isNetFunc = function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
 			UhtPropertyCategory propertyCategory = isNetFunc ? UhtPropertyCategory.ReplicatedParameter : UhtPropertyCategory.RegularParameter;
 			EPropertyFlags disallowFlags = ~(EPropertyFlags.ParmFlags | EPropertyFlags.AutoWeak | EPropertyFlags.RepSkip | EPropertyFlags.UObjectWrapper | EPropertyFlags.NativeAccessSpecifiers);
 
-			UhtAdvancedDisplayParameterHandler advancedDisplay = new(topScope.ScopeType.MetaData);
+			UhtAdvancedDisplayParameterHandler advancedDisplay = new(function.MetaData);
 
-			topScope.TokenReader.RequireList(')', ',', false, () =>
+			args.TokenReader.RequireList(')', ',', false, () =>
 			{
-				UhtPropertyParser.Parse(topScope, disallowFlags, options, propertyCategory,
-					(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
+				UhtPropertyParser.ParseTopLevel(args, disallowFlags, options, propertyCategory,
+					(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken) =>
 					{
 						property.PropertyFlags |= EPropertyFlags.Parm;
 						if (advancedDisplay.CanMarkMore() && advancedDisplay.ShouldMarkParameter(property.EngineName))
 						{
 							property.PropertyFlags |= EPropertyFlags.AdvancedDisplay;
 						}
+						property.Outer!.AddChild(property);
 
 						// Default value.
-						if (topScope.TokenReader.TryOptional('='))
+						if (args.TokenReader.TryOptional('='))
 						{
 							List<UhtToken> defaultValueTokens = [];
 							int parenthesisNestCount = 0;
-							while (!topScope.TokenReader.IsEOF)
+							while (!args.TokenReader.IsEOF)
 							{
-								UhtToken token = topScope.TokenReader.PeekToken();
+								UhtToken token = args.TokenReader.PeekToken();
 								if (token.IsSymbol(','))
 								{
 									if (parenthesisNestCount == 0)
@@ -657,7 +657,7 @@ namespace EpicGames.UHT.Parsers
 										break;
 									}
 									defaultValueTokens.Add(token);
-									topScope.TokenReader.ConsumeToken();
+									args.TokenReader.ConsumeToken();
 								}
 								else if (token.IsSymbol(')'))
 								{
@@ -666,19 +666,19 @@ namespace EpicGames.UHT.Parsers
 										break;
 									}
 									defaultValueTokens.Add(token);
-									topScope.TokenReader.ConsumeToken();
+									args.TokenReader.ConsumeToken();
 									--parenthesisNestCount;
 								}
 								else if (token.IsSymbol('('))
 								{
 									++parenthesisNestCount;
 									defaultValueTokens.Add(token);
-									topScope.TokenReader.ConsumeToken();
+									args.TokenReader.ConsumeToken();
 								}
 								else
 								{
 									defaultValueTokens.Add(token);
-									topScope.TokenReader.ConsumeToken();
+									args.TokenReader.ConsumeToken();
 								}
 							}
 

@@ -696,6 +696,16 @@ namespace EpicGames.UHT.Types
 	[DebuggerDisplay("Type = {TypeTokens}")]
 	public class UhtPropertySettings
 	{
+		private static readonly UhtInstanceCache<UhtPropertySettings> s_cache = new();
+
+		/// <summary>
+		/// Rent an instance of the settings
+		/// </summary>
+		/// <returns>Rented instance</returns>
+		public static UhtRentedInstance<UhtPropertySettings> Rent()
+		{
+			return new(s_cache);
+		}
 
 		/// <summary>
 		/// For nested properties, this points to the parent
@@ -2186,6 +2196,7 @@ namespace EpicGames.UHT.Types
 		#endregion
 
 		#region Resolution support
+			
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
