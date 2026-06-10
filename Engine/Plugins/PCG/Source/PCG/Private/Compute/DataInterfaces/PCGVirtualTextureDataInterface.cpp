@@ -135,6 +135,12 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 		return;
 	}
 
+	if (InputTaggedData.IsEmpty())
+	{
+		bHasInputData = false;
+		UE_LOGF(LogPCG, Verbose, "UPCGVirtualTextureDataProvider::Initialize: No virtual texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+	}
+
 	for (const FPCGTaggedData& TaggedData : InputTaggedData)
 	{
 		const UPCGVirtualTextureData* VirtualTextureData = Cast<UPCGVirtualTextureData>(TaggedData.Data);
@@ -171,6 +177,7 @@ void UPCGVirtualTextureDataProvider::Reset()
 	Super::Reset();
 
 	VirtualTextures.Empty();
+	bHasInputData = true;
 }
 
 FPCGVirtualTextureDataProviderProxy::FPCGVirtualTextureDataProviderProxy(const TArray<TObjectPtr<const URuntimeVirtualTexture>>& InVirtualTextures)

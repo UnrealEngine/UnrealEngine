@@ -94,6 +94,9 @@ public:
 	/** Return true when all done. */
 	virtual bool PostExecute(UPCGDataBinding* InBinding) { return true; }
 
+	/** Returns whether or not this provider has work to do. When any provider in a compute graph returns false, the compute graph element skips the whole compute graph. Runs after PrepareForExecute_GameThread(). */
+	virtual bool ShouldExecute(const UPCGDataBinding* InBinding) const { return true; }
+
 	/** Release any handles to transient resources like GPU buffers. */
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 

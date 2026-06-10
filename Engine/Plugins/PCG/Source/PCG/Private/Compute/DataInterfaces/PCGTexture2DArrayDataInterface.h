@@ -56,6 +56,7 @@ public:
 
 	//~ Begin UPCGComputeDataProvider Interface
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	virtual bool ShouldExecute(const UPCGDataBinding* InBinding) const override { return bHasInputData; }
 	//~ End UPCGComputeDataProvider Interface
 
 	bool GetInitializeFromDataCollection() const { return bInitializeFromDataCollection; }
@@ -66,6 +67,7 @@ private:
 
 private:
 	bool bInitializeFromDataCollection = false;
+	bool bHasInputData = true;
 
 	FPCGTextureBindingInfo BindingInfo;
 };

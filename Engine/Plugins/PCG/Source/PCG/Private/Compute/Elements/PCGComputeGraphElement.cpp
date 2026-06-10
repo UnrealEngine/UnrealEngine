@@ -529,6 +529,18 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return false;
 		}
 
+		// Now that every provider has prepared, give each a chance to veto execution.
+		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
+		{
+			const UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider);
+			if (DataProvider && !DataProvider->ShouldExecute(Context->DataBinding.Get()))
+			{
+				UE_LOGF(LogPCG, Verbose, "Skipping compute graph '%ls': data provider '%ls' declared it should not execute.", *Context->ComputeGraph->GetName(), *DataProvider->GetName());
+				Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
+				return true;
+			}
+		}
+
 #if PCG_PROFILING_ENABLED
 		// Compute per-node output memory sizes from the data descriptions before they are flushed.
 		ComputeNodeOutputMemorySize(Context);

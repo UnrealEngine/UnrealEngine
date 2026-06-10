@@ -62,9 +62,15 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool ShouldExecute(const UPCGDataBinding* InBinding) const override { return bHasInputData; }
+	//~ End UPCGComputeDataProvider Interface
+
 private:
 	UPROPERTY()
 	TArray<TObjectPtr<const URuntimeVirtualTexture>> VirtualTextures;
+
+	bool bHasInputData = true;
 };
 
 class FPCGVirtualTextureDataProviderProxy : public FComputeDataProviderRenderProxy
