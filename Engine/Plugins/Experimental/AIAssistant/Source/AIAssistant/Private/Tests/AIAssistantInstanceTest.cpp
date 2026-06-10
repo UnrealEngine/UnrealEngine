@@ -142,7 +142,7 @@ namespace UE::AIAssistant
 {
 	BEGIN_DEFINE_SPEC(
 		FAssistantInstanceTest,
-		"AIAssistant.Instance",
+		"AIAssistant.Assistant.Instance",
 		AIAssistantTest::Flags)
 
 		TSharedPtr<FFakeWebApplication> FakeWebApp;

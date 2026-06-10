@@ -1824,7 +1824,7 @@ namespace UE::AIAssistant
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationFutures,
-		"AIAssistant.WebApplication.Futures",
+		"AIAssistant.Assistant.WebApplication.Futures",
 		AIAssistantTest::Flags)
 
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
