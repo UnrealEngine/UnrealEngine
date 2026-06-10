@@ -135,7 +135,7 @@ struct FRenderThreadIdleScope
 };
 
 /** How many cycles the from sampling input to the frame being flipped. */
-extern RHI_API uint64 GInputLatencyTime;
+extern RHI_API std::atomic<uint64> GInputLatencyTime;
 
 /*UE::Trace::FChannel& FORCEINLINE GetRHICommandsChannel() 
 {
