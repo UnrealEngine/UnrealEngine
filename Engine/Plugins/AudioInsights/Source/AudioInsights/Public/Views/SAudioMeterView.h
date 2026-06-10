@@ -7,6 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class SAudioMeterWidget;
+class SBox;
 
 namespace UE::Audio::Insights
 {
@@ -36,6 +37,8 @@ namespace UE::Audio::Insights
 
 	protected:
 		TSharedPtr<SAudioMeterWidget> AudioMeterWidget;
+		TSharedPtr<SBox> AudioMeterContainer;
+		TSharedPtr<SBox> NameBox;
 		FText NameText;
 
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG

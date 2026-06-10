@@ -4,6 +4,7 @@
 
 #include "AudioDefines.h"
 #include "AudioInsightsDataSource.h"
+#include "AudioMeterWidgetStyle.h"
 #include "DSP/Dsp.h"
 #include "Providers/AudioMeterProvider.h"
 #include "SAudioMeterWidget.h"
@@ -25,6 +26,26 @@ namespace UE::Audio::Insights
 {
 	namespace SAudioMeterViewPrivate
 	{
+		float ComputeAudioMeterContainerWidth(const int32 InNumChannels)
+		{
+			constexpr float MonoAudioMeterMinWidth = 96.0f;
+			constexpr float AudioMeterDbScaleWidth = 35.0f;
+
+			const FAudioMeterWidgetStyle& AudioMeterWidgetStyle = FAudioMeterWidgetStyle::GetDefault();
+
+			const float PerChannelWidth = AudioMeterWidgetStyle.MeterSize.Y + AudioMeterWidgetStyle.MeterPadding.Y;
+			const float FinalWidth      = PerChannelWidth * FMath::Max(InNumChannels, 1) + AudioMeterDbScaleWidth;
+
+			return FMath::Max(FinalWidth, MonoAudioMeterMinWidth);
+		}
+
+		float ComputeNameMaxWidth(const int32 InNumChannels)
+		{
+			constexpr float NameInnerPadding = 3.0f;
+
+			return ComputeAudioMeterContainerWidth(InNumChannels) - 2.0f * NameInnerPadding;
+		}
+
 		const TAttribute<TArray<FAudioMeterChannelInfo>> CreateMeterChannelInfoAttribute(const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo)
 		{
 			return TAttribute<TArray<FAudioMeterChannelInfo>>::Create([InAudioMeterInfo]()
@@ -145,88 +166,102 @@ namespace UE::Audio::Insights
 
 		ChildSlot
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
+			SAssignNew(AudioMeterContainer, SBox)
+			.WidthOverride(ComputeAudioMeterContainerWidth(InAudioMeterInfo->NumChannels))
+			.ToolTipText_Lambda([this]()
+			{
+				return NameText;
+			})
 			[
 				SNew(SVerticalBox)
-				.Clipping(EWidgetClipping::ClipToBounds)
-				// Height padding
 				+ SVerticalBox::Slot()
-				.FillHeight(0.05)
 				[
-					SNew(SBox)
-				]
-				// Audio Meter container
-				+ SVerticalBox::Slot()
-				.FillHeight(0.8)
-				[
-					// Audio Meter
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
+					SNew(SVerticalBox)
+					.Clipping(EWidgetClipping::ClipToBounds)
+					// Height padding
+					+ SVerticalBox::Slot()
+					.FillHeight(0.05)
+					[
+						SNew(SBox)
+					]
+					// Audio Meter container
+					+ SVerticalBox::Slot()
+					.FillHeight(1.0)
+					[
+						// Audio Meter
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Fill)
+						[
+							SAssignNew(AudioMeterWidget, SAudioMeterWidget)
+							.Orientation(EOrientation::Orient_Vertical)
+							.BackgroundColor(FLinearColor::Transparent)
+							.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
+							.MeterValueColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterValueColor)
+							.MeterPeakColor(FLinearColor::Transparent)
+							.MeterClippingColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterClippingColor)
+							.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)
+							.MeterScaleLabelColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleLabelColor)
+							.MeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterInfo))
+						]
+					]
+					// Height padding
+					+ SVerticalBox::Slot()
+					.FillHeight(0.025)
+					[
+						SNew(SBox)
+					]
+					// Audio meter name label
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Fill)
 					[
-						SAssignNew(AudioMeterWidget, SAudioMeterWidget)
-						.Orientation(EOrientation::Orient_Vertical)
-						.BackgroundColor(FLinearColor::Transparent)
-						.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
-						.MeterValueColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterValueColor)
-						.MeterPeakColor(FLinearColor::Transparent)
-						.MeterClippingColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterClippingColor)
-						.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)
-						.MeterScaleLabelColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleLabelColor)
-						.MeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterInfo))
+						SAssignNew(NameBox, SBox)
+						.MaxDesiredWidth(ComputeNameMaxWidth(InAudioMeterInfo->NumChannels))
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this]()
+							{
+								return NameText;
+							})
+							.Justification(ETextJustify::Left)
+							.ColorAndOpacity(InArgs._NameTextColor)
+							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						]
 					]
-				]
-				// Height padding
-				+ SVerticalBox::Slot()
-				.FillHeight(0.025)
-				[
-					SNew(SBox)
-				]
-				// Audio meter name label
-				+ SVerticalBox::Slot()
-				.FillHeight(0.1)
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]()
-					{
-						return NameText;
-					})
-					.Justification(ETextJustify::Center)
-					.ColorAndOpacity(InArgs._NameTextColor)
-				]
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
-				// Mute/Solo buttons
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.HAlign(HAlign_Center)
-				.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-				[
-					SNew(SHorizontalBox)
-					.Visibility_Lambda([this]()
-					{
-						return AssetName != NAME_None ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
+					// Mute/Solo buttons
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 					[
-						CreateMuteSoloButton(EMuteSoloMode::Mute, AssetName)
+						SNew(SHorizontalBox)
+						.Visibility_Lambda([this]()
+						{
+							return AssetName != NAME_None ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.0f, 0.0f)
+						[
+							CreateMuteSoloButton(EMuteSoloMode::Mute, AssetName)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.0f, 0.0f)
+						[
+							CreateMuteSoloButton(EMuteSoloMode::Solo, AssetName)
+						]
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						CreateMuteSoloButton(EMuteSoloMode::Solo, AssetName)
-					]
-				]
 #endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
-				// Height padding
-				+ SVerticalBox::Slot()
-				.FillHeight(0.025)
-				[
-					SNew(SBox)
+					// Height padding
+					+ SVerticalBox::Slot()
+					.FillHeight(0.025)
+					[
+						SNew(SBox)
+					]
 				]
 			]
 		];
@@ -237,6 +272,19 @@ namespace UE::Audio::Insights
 		using namespace SAudioMeterViewPrivate;
 
 		AudioMeterWidget->SetMeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterInfo));
+
+		// NumChannels is often 0 at construction and only becomes known once audio flows, so keep the column width in sync here.
+		const int32 NumChannels = InAudioMeterInfo->NumChannels;
+
+		if (AudioMeterContainer.IsValid())
+		{
+			AudioMeterContainer->SetWidthOverride(ComputeAudioMeterContainerWidth(NumChannels));
+		}
+
+		if (NameBox.IsValid())
+		{
+			NameBox->SetMaxDesiredWidth(ComputeNameMaxWidth(NumChannels));
+		}
 	}
 
 	void SAudioMeterView::SetName(const FText& InName)
