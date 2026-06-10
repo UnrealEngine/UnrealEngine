@@ -399,7 +399,7 @@ void ShadeLightSamplesCS(
 											if (bHasTransmissionProfile)
 											{
 												// Follow CalculateEncodedOpticalDepth() computations
-												LightAttenuation.w = 1.0f - saturate(TransmissionDistance * MaterialDepthScale / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE);
+												LightAttenuation.w = 1.0f - saturate(TransmissionDistance * MaterialDepthScale / SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH);
 											}
 											else
 											{
