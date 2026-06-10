@@ -912,7 +912,9 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 		
 		// Create a new compute graph.
 		UObject* ComputeGraphOuter = InOutContext.GetGraphCompiler().IsCooking() ? InGraph : Cast<UObject>(GetTransientPackage());
-		const FName GraphName = MakeUniqueObjectName(ComputeGraphOuter, UPCGComputeGraph::StaticClass(), InGraph->GetFName());
+		const FString GridStr = (InGridSize == PCGHiGenGrid::UnboundedGridSize()) ? FString(TEXT("UB")) : FString::Printf(TEXT("%u"), InGridSize);
+		const FName BaseName(*FString::Printf(TEXT("%s-%s-CG%d-"), *InGraph->GetName(), *GridStr, InComputeGraphIndex));
+		const FName GraphName = MakeUniqueObjectName(ComputeGraphOuter, UPCGComputeGraph::StaticClass(), BaseName);
 		ComputeGraph = InOutContext.NewObject_AnyThread<UPCGComputeGraph>(ComputeGraphOuter, GraphName);
 		InOutContext.SetStaticAttributeTable(&ComputeGraph->GetStaticAttributeTable());
 
