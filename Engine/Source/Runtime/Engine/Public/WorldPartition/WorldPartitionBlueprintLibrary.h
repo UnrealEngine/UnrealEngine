@@ -72,6 +72,10 @@ struct FActorDesc
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
 	FName ActorPath;
 
+	/** Actor's outliner folder path. */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
+	FName FolderPath;
+
 	/** Actor's data layer assets. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
 	TArray<FSoftObjectPath> DataLayerAssets;
