@@ -44,11 +44,10 @@ public:
 private:
 	TArray<NNE::FTensorShape>	InputTensorShapes;
 	TArray<NNE::FTensorShape>	OutputTensorShapes;
-	TArray<NNE::FTensorDesc>	InputSymbolicTensors;
-	TArray<NNE::FTensorDesc>	OutputSymbolicTensors;
+	TArray<NNE::FTensorDesc>	InputTensorDescs;
+	TArray<NNE::FTensorDesc>	OutputTensorDescs;
+	bool bOutputTensorDescsValid = false;
 #if defined(__APPLE__)
-	TArray<FString>				InputFeatureNames;
-	TArray<FString>				OutputFeatureNames;
 	MLModel *					CoreMLModelInstance;
 #endif
 };
