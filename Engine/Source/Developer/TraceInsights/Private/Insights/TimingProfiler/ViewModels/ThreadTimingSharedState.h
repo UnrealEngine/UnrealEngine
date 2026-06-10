@@ -13,6 +13,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsSettings.h"
 #include "Insights/ITimingViewExtender.h"
+#include "Insights/ViewModels/ITimingEvent.h"
 
 namespace TraceServices
 {
