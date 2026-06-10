@@ -3015,8 +3015,8 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 	{
 		// In fixed time step we set the real times to the logical time, this causes it to lie about how fast it is going
 		bTimeWasManipulated = true;
-		const float FrameRate = FApp::GetFixedDeltaTime();
-		FApp::SetDeltaTime(FrameRate);
+		const double FixedDeltaTime = FApp::GetFixedDeltaTime();
+		FApp::SetDeltaTime(FixedDeltaTime);
 		LastRealTime = FApp::GetCurrentTime();
 		FApp::SetCurrentTime(FApp::GetCurrentTime() + FApp::GetDeltaTime());
 	}
@@ -3222,7 +3222,7 @@ void UEngine::ReinitializeCustomTimeStep()
 	{
 		if (bIsCurrentCustomTimeStepInitialized)
 		{
-		CustomTimeStep->Shutdown(this);
+			CustomTimeStep->Shutdown(this);
 		}
 		bIsCurrentCustomTimeStepInitialized = CustomTimeStep->Initialize(this);
 	}
