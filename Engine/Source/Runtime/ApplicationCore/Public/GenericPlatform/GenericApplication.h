@@ -18,9 +18,7 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 
-class FGameThreadInputEventConsumer;
 class FGenericAccessibleMessageHandler;
-class FMultiThreadedInputMessageHandler;
 class FSlateApplication;
 class IAnalyticsProvider;
 class ICursor;
@@ -461,34 +459,6 @@ public:
 
 	TSharedRef< FGenericApplicationMessageHandler > GetMessageHandler() { return MessageHandler; }
 
-	/**
-	 * Creates the proxy input thread message handler and game thread consumer for input thread
-	 * events. Only enable them if the input thread is actually active.
-	 */
-	APPLICATIONCORE_API void InitializeInputProcessing();
-
-	/**
-	 * If true, set the app's message handler to the multithreaded input proxy handle.
-	 * If false, then set the app's message handler to the default.
-	 */
-	APPLICATIONCORE_API void SetInputProxyEnabled(bool bEnabled);
-
-	/**
-	 * Full teardown: removes the proxy (restoring the real handler), then unregisters + drops the
-	 * game-thread consumer. Idempotent. Used at application shutdown / platform-application swap —
-	 * runtime CVar toggles use SetInputProxyEnabled instead (which keeps the consumer). The caller
-	 * must ensure no off-game-thread poll is in flight (stop the input thread first). Game thread only.
-	 */
-	APPLICATIONCORE_API void ShutdownInputProcessing();
-
-	/**
-	 * Drain any input events queued by the input thread, dispatching each into the
-	 * real message handler via the GameThreadInputEventConsumer
-	 * 
-	 * No-op when threaded input is disabled (no consumer registered).
-	 */
-	APPLICATIONCORE_API void ProcessGameThreadInputEvents();
-
 #if WITH_ACCESSIBILITY
 	APPLICATIONCORE_API virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler);
 	APPLICATIONCORE_API TSharedRef<FGenericAccessibleMessageHandler> GetAccessibleMessageHandler() const;
@@ -590,8 +560,8 @@ public:
 	/**
 	 * Invokes the given function for each currently-registered external input device. A snapshot of the device
 	 * list is taken under the ExternalInputDevices lock and the lock is released before Func is called, so Func
-	 * may safely call back into the input-device registry; a device registered during the traversal is simply
-	 * not visited until the next call.
+	 * may safely call back into the input-device registry and devices added/removed during iteration do not
+	 * affect the in-progress traversal.
 	 */
 	APPLICATIONCORE_API void ForEachInputDevice(TFunctionRef<void(const TSharedPtr<IInputDevice>&)> Func) const;
 
@@ -629,17 +599,6 @@ public:
 protected:
 
 	TSharedRef< class FGenericApplicationMessageHandler > MessageHandler;
-
-	/**
-	 * Game-thread consumer for when the input thread is enabled. 
-	 * This will consume all the events provided by the input thread, and send to slate.
-	 */
-	TSharedPtr<FGameThreadInputEventConsumer> GameThreadInputEventConsumer;
-
-	/**
-	 * The proxy message handler used when the input thread is enabled.
-	 */
-	TSharedPtr<FMultiThreadedInputMessageHandler> InputMessageHandlerProxy;
 
 #if WITH_ACCESSIBILITY
 	TSharedRef<FGenericAccessibleMessageHandler> AccessibleMessageHandler;

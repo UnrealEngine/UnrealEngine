@@ -15,7 +15,6 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/DiskUtilizationTracker.h"
-#include "HAL/InputThread.h"
 #include "Misc/FileHelper.h"
 #include "Internationalization/TextLocalizationManagerGlobals.h"
 #include "Logging/LogSuppressionInterface.h"
@@ -3125,17 +3124,9 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			FPlatformSplash::Show();
 		}
 
-		{
-			// Init platform application
-			SCOPED_BOOT_TIMING("FSlateApplication::Create()");
-			FSlateApplication::Create();
-		}
-		
-		// Start the dedicated input-poller thread (no-op when input.UseInputThread is 0 or the platform doesn't support it)
-		{
-			SCOPED_BOOT_TIMING("FInputThread::Startup()");
-			FInputThread::Startup();
-		}
+		// Init platform application
+		SCOPED_BOOT_TIMING("FSlateApplication::Create()");
+		FSlateApplication::Create();
 	}
 	else
 	{
@@ -5227,8 +5218,6 @@ void FEngineLoop::Exit()
 		}
 	}
 	FAudioDeviceManager::Shutdown();
-	
-	FInputThread::Shutdown();
 
 	// close all windows
 	FSlateApplication::Shutdown();

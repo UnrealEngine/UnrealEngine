@@ -26,7 +26,6 @@
 #include "Containers/LockFreeList.h"
 #include "HAL/RunnableThread.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
-#include "GenericPlatform/GenericPlatformInputPump.h"
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
@@ -39,7 +38,6 @@
 #endif
 
 // Allow Windows Platform types in the entire file.
-#include "HAL/InputThread.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 #include <ShlObj.h>
@@ -4358,7 +4356,12 @@ void FWindowsApplication::PollGameDeviceState( const float TimeDelta )
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	FGenericPlatformInputPump::Get().PollAllDevices();	
+	// Poll externally-implemented devices
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
+	{
+		Device->Tick( TimeDelta );
+		Device->SendControllerEvents();
+	});
 }
 
 void FWindowsApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
