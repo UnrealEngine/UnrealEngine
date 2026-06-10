@@ -153,6 +153,9 @@ void UKinematicActorSimulation::RollbackToPriorState(const FMoverTimeStep& NewBa
 
 	bJustStartedResim = true;
 
+	// TODO (NPP resim dedup): SimEvents accumulated via AddEvent are not cleared here, so events emitted during the
+	// replayed ticks of a resim can be dispatched more than once at the next FinalizeFrame. See the matching TODO in
+	// UMoverComponent::DispatchPendingSimulationEvents; the fix is to mirror the ChaosMover ProcessedEvents/IsEqual dedup.
 	OnSimulationRolledBack(NewBaseTimeStep, SyncState, AuxState);
 }
 
