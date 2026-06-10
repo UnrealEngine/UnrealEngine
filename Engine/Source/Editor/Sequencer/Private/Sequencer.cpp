@@ -414,9 +414,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 	Settings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(*InitParams.ViewParams.UniqueName);
 
-	Settings->GetOnEvaluateSubSequencesInIsolationChanged().AddSP(this, &FSequencer::OnEvaluateSubSequencesInIsolationChanged);
-	Settings->GetOnShowSelectedNodesOnlyChanged().AddSP(this, &FSequencer::OnSelectedNodesOnlyChanged);
-	Settings->GetOnTimeDisplayFormatChanged().AddSP(this, &FSequencer::OnTimeDisplayFormatChanged);
+	BindToSequencerSettingsDelegates(Settings);
 
 	const FString TracksSettingsUniqueName = FString::Format(TEXT("{0}.TracksSettings"), { InitParams.ViewParams.UniqueName });
 	TracksSettings = USequencerSettingsContainer::GetOrCreate<UMovieSceneTracksSettings>(*TracksSettingsUniqueName);
@@ -837,18 +835,9 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 void FSequencer::SetSequencerSettings(USequencerSettings* InSettings)
 {
-	if (Settings)
-	{
-		Settings->GetOnEvaluateSubSequencesInIsolationChanged().RemoveAll(this);
-		Settings->GetOnShowSelectedNodesOnlyChanged().RemoveAll(this);
-		Settings->GetOnTimeDisplayFormatChanged().RemoveAll(this);
-	}
-
+	UnbindFromSequencerSettingsDelegates(Settings);
 	Settings = InSettings;
-
-	Settings->GetOnEvaluateSubSequencesInIsolationChanged().AddSP(this, &FSequencer::RestorePreAnimatedState);
-	Settings->GetOnShowSelectedNodesOnlyChanged().AddSP(this, &FSequencer::OnSelectedNodesOnlyChanged);
-	Settings->GetOnTimeDisplayFormatChanged().AddSP(this, &FSequencer::OnTimeDisplayFormatChanged);
+	BindToSequencerSettingsDelegates(Settings);
 
 	OnTimeDisplayFormatChanged();
 }
@@ -12941,6 +12930,26 @@ void FSequencer::UpdateTimeBases()
 		// We set the play position in terms of the display rate,
 		// but want evaluation ranges in the moviescene's tick resolution
 		PlayPosition.SetTimeBase(DisplayRate, TickResolution, EvaluationType);
+	}
+}
+
+void FSequencer::UnbindFromSequencerSettingsDelegates(USequencerSettings* InSettings)
+{
+	if (InSettings)
+	{
+		InSettings->GetOnEvaluateSubSequencesInIsolationChanged().RemoveAll(this);
+		InSettings->GetOnShowSelectedNodesOnlyChanged().RemoveAll(this);
+		InSettings->GetOnTimeDisplayFormatChanged().RemoveAll(this);
+	}
+}
+
+void FSequencer::BindToSequencerSettingsDelegates(USequencerSettings* InSettings)
+{
+	if (InSettings)
+	{
+		InSettings->GetOnEvaluateSubSequencesInIsolationChanged().AddSP(this, &FSequencer::OnEvaluateSubSequencesInIsolationChanged);
+		InSettings->GetOnShowSelectedNodesOnlyChanged().AddSP(this, &FSequencer::OnSelectedNodesOnlyChanged);
+		InSettings->GetOnTimeDisplayFormatChanged().AddSP(this, &FSequencer::OnTimeDisplayFormatChanged);
 	}
 }
 
