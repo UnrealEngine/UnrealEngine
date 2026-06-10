@@ -1376,6 +1376,11 @@ int32 UBlueprintEditorLibrary::RemoveUnusedVariables(UBlueprint* Blueprint)
 	return NumRemovedVars;
 }
 
+bool UBlueprintEditorLibrary::CanReparentBlueprint(const UBlueprint* Blueprint, UClass* NewParentClass)
+{
+	return FBlueprintEditorUtils::IsValidBlueprintReparentTarget(Blueprint, NewParentClass);
+}
+
 UClass* UBlueprintEditorLibrary::GeneratedClass(UBlueprint* BlueprintObj)
 {
 	if (BlueprintObj)
