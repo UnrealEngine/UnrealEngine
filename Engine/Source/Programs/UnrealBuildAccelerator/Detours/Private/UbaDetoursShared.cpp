@@ -118,7 +118,12 @@ namespace uba
 	constexpr const char* g_emptyStringEnd = ((const char*)g_emptyString) + sizeof_array(g_emptyString) - 1;
 	#endif
 
-	void WriteDebug(const void* data, u32 dataLen);
+	void WriteDebug(const void* data, u32 dataLen)
+	{
+		SuppressDetourScope sds;
+		SCOPED_FUTEX(g_debugLogMutex, l);
+		WriteDebugInner(data, dataLen);
+	}
 
 	void GetPrefixExtra(StringBufferBase& out)
 	{
@@ -204,7 +209,7 @@ namespace uba
 		else if (large >= int(LogBufSizeLarge))
 			large = int(LogBufSizeLarge) - 1;
 
-		WriteDebug(g_largeLogBufC, u32(large));
+		WriteDebugInner(g_largeLogBufC, u32(large));
 
 		#if PLATFORM_MAC
 		uselocale(oldLocale);
@@ -243,7 +248,7 @@ namespace uba
 		else if (large >= int(LogBufSizeLarge))
 			large = int(LogBufSizeLarge) - 1;
 
-		WriteDebug(g_largeLogBufC, u32(large));
+		WriteDebugInner(g_largeLogBufC, u32(large));
 
 		errno = errnoSaved;
 	}

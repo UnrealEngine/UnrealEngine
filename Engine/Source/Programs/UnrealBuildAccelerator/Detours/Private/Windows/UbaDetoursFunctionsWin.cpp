@@ -93,8 +93,10 @@ constexpr int StdOutFd = -2;
 #if UBA_DEBUG_LOG_ENABLED
 bool g_debugFileFlushOnWrite = false;
 
-void WriteDebug(const void* data, u32 dataLen)
+void WriteDebugInner(const void* data, u32 dataLen)
 {
+	if (g_debugFile == InvalidFileHandle) // Re-check under g_debugLogMutex — closes the reuse handle-swap race.
+		return;
 	auto readMem = (const u8*)data;
 	ULONG toWrite = (ULONG)dataLen;
 	DWORD lastError = GetLastError();
@@ -1532,11 +1534,17 @@ extern "C"
 		{
 			#if UBA_DEBUG_LOG_ENABLED
 			SuppressCreateFileDetourScope scope;
-			HANDLE debugFile = (HANDLE)g_debugFile;
-			g_debugFile = InvalidFileHandle;
-			CloseHandle(debugFile);
-			debugFile = CreateFileW(g_logName.data, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-			g_debugFile = (FileHandle)(u64)debugFile;
+			{
+				// Serialize the handle swap against concurrent loggers. isLogging()/WriteDebug read g_debugFile
+				// under g_debugLogMutex; without this a logging thread sees InvalidFileHandle (dropped line) or
+				// writes through the handle being closed. Scope closes before LogHeader, which self-locks.
+				SCOPED_FUTEX(g_debugLogMutex, l);
+				HANDLE debugFile = (HANDLE)g_debugFile;
+				g_debugFile = InvalidFileHandle;
+				CloseHandle(debugFile);
+				debugFile = CreateFileW(g_logName.data, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+				g_debugFile = (FileHandle)(u64)debugFile;
+			}
 			LogHeader(ToView(outArguments));
 			#endif
 

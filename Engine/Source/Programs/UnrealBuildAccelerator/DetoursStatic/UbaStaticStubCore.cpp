@@ -427,7 +427,7 @@ u64 GetTime()
 
 u64 GetFrequency() { return 1'000'000'000ull; }
 
-void WriteDebug(const void* data, u32 dataLen)
+void WriteDebugInner(const void* data, u32 dataLen) // Raw writer; UbaDetoursShared.cpp's locked WriteDebug wraps this.
 {
 	if ((int)g_debugFile < 0) return;
 	RawSyscall3(1, (s64)g_debugFile, (s64)data, (s64)dataLen);
