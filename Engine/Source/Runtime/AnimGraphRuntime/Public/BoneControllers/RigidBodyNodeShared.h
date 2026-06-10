@@ -14,7 +14,7 @@ class UAnimInstance;
 class UPrimitiveComponent;
 class FPerSolverFieldSystem;
 struct FSimSpaceSettings;
-// Defined in BoneControllers/AnimNode_RigidBody.h 
+struct FComponentSpacePoseContext;
 enum class ESimulationSpace : uint8;
 
 // Shared, control-agnostic state and helpers for the immediate-physics anim nodes
@@ -232,5 +232,17 @@ ANIMGRAPHRUNTIME_API void UpdateWorldForces(
 	const double                                                         TotalMass,
 	const double                                                         WorldTimeSeconds,
 	const float                                                          DeltaSeconds);
+
+// Initialises the sim transforms of any bodies that were introduced mid-simulation (e.g. after a LOD
+// change) and haven't yet been initialised. Bodies with a parent body are placed relative to it from
+// the incoming pose; root bodies are placed from the incoming component-space pose.
+ANIMGRAPHRUNTIME_API void InitializeNewBodyTransformsDuringSimulation(
+	TArrayView<const FOutputBoneData>           OutputBoneData,
+	TArrayView<FBodyAnimData>                   BodyAnimData,
+	TArrayView<ImmediatePhysics::FActorHandle*> Bodies,
+	const ESimulationSpace                      SimulationSpace,
+	FComponentSpacePoseContext&                 Output,
+	const FTransform&                           ComponentTransform,
+	const FTransform&                           BaseBoneTM);
 
 } // namespace UE::Anim::RigidBody

@@ -343,44 +343,6 @@ void FAnimNode_RigidBody::EvaluateComponentPose_AnyThread(FComponentSpacePoseCon
 	}
 }
 
-void FAnimNode_RigidBody::InitializeNewBodyTransformsDuringSimulation(FComponentSpacePoseContext& Output, const FTransform& ComponentTransform, const FTransform& BaseBoneTM)
-{
-	for (const FOutputBoneData& OutputData : OutputBoneData)
-	{
-		const int32 BodyIndex = OutputData.BodyIndex;
-		FBodyAnimData& BodyData = BodyAnimData[BodyIndex];
-		if (!BodyData.bBodyTransformInitialized)
-		{
-			BodyData.bBodyTransformInitialized = true;
-
-			// If we have a parent body, we need to grab relative transforms to it.
-			if (OutputData.ParentBodyIndex != INDEX_NONE)
-			{
-				ensure(BodyAnimData[OutputData.ParentBodyIndex].bBodyTransformInitialized);
-
-				FTransform BodyRelativeTransform = FTransform::Identity;
-				for (const FCompactPoseBoneIndex& CompactBoneIndex : OutputData.BoneIndicesToParentBody)
-				{
-					const FTransform& LocalSpaceTM = Output.Pose.GetLocalSpaceTransform(CompactBoneIndex);
-					BodyRelativeTransform = BodyRelativeTransform * LocalSpaceTM;
-				}
-
-				const FTransform WSBodyTM = BodyRelativeTransform * Bodies[OutputData.ParentBodyIndex]->GetWorldTransform();
-				Bodies[BodyIndex]->InitWorldTransform(WSBodyTM);
-				BodyAnimData[BodyIndex].RefPoseLength = static_cast<float>(BodyRelativeTransform.GetLocation().Size());
-			}
-			// If we don't have a parent body, then we can just grab the incoming pose in component space.
-			else
-			{
-				const FTransform& ComponentSpaceTM = Output.Pose.GetComponentSpaceTransform(OutputData.CompactPoseBoneIndex);
-				const FTransform BodyTM = ConvertCSTransformToSimSpace(SimulationSpace, ComponentSpaceTM, ComponentTransform, BaseBoneTM);
-
-				Bodies[BodyIndex]->InitWorldTransform(BodyTM);
-			}
-		}
-	}
-}
-
 DECLARE_CYCLE_STAT(TEXT("RigidBody_Eval"), STAT_RigidBody_Eval, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNode_Simulation"), STAT_RigidBodyNode_Simulation, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNode_SimulationWait"), STAT_RigidBodyNode_SimulationWait, STATGROUP_Anim);
@@ -501,7 +463,8 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 		if (ResetSimulatedTeleportType == ETeleportType::None && bCheckForBodyTransformInit)
 		{
 			bCheckForBodyTransformInit = false;
-			InitializeNewBodyTransformsDuringSimulation(Output, CompWorldSpaceTM, BaseBoneTM);
+			UE::Anim::RigidBody::InitializeNewBodyTransformsDuringSimulation(
+				OutputBoneData, BodyAnimData, Bodies, SimulationSpace, Output, CompWorldSpaceTM, BaseBoneTM);
 		}
 
 		// If time advances, update simulation
@@ -739,7 +702,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 				SimulationSpaceAngularAcceleration);
 
 			UpdateWorldObjects(SpaceTransform);
-			UpdateClothColliderObjects(SpaceTransform);
+			UE::Anim::RigidBody::UpdateClothColliderObjects(ClothColliders, SpaceTransform);
 
 			PhysicsSimulation->UpdateSimulationSpace(
 				SpaceTransform,
@@ -1441,11 +1404,6 @@ void FAnimNode_RigidBody::CollectClothColliderObjects(const USkeletalMeshCompone
 			}
 		}
 	}
-}
-
-void FAnimNode_RigidBody::UpdateClothColliderObjects(const FTransform& SpaceTransform)
-{
-	UE::Anim::RigidBody::UpdateClothColliderObjects(ClothColliders, SpaceTransform);
 }
 
 void FAnimNode_RigidBody::CollectWorldObjects()

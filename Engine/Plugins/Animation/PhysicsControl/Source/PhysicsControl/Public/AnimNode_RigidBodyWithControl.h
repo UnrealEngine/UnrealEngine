@@ -600,9 +600,6 @@ protected:
 		const FPhysicsControlControlAndModifierUpdates&    Updates,
 		const FPhysicsControlControlAndModifierParameters& Parameters);
 
-	UE_API void InitializeNewBodyTransformsDuringSimulation(
-		FComponentSpacePoseContext& Output, const FTransform& ComponentTransform, const FTransform& BaseBoneTM);
-
 	UE_API void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
 	// Returns true if constraint transforms in the physics asset should be modified to match the current skeleton.
@@ -619,9 +616,6 @@ protected:
 	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
 	// representing each one of them to the sim.
 	UE_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
-
-	// Update the sim-space transforms of all cloth collider objects.
-	UE_API void UpdateClothColliderObjects();
 
 	// Gather nearby world objects and add them to the sim
 	UE_API void CollectWorldObjects();
