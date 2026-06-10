@@ -36,7 +36,9 @@ inline constexpr uint32 Magics[] = {
 ////////////////////////////////////////////////////////////////////////////////
 FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts=nullptr);
 void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
+int64			FindUObjectPacket(const FLinkerLoad&);
 FUObjectPacket	ReadUObjectPacket(FArchive&);
+FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 
 
 

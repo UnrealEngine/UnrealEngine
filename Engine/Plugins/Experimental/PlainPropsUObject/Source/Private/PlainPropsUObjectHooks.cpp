@@ -160,18 +160,6 @@ bool ShouldUseHooks(FArchive& Archive)
 	return true;
 }
 
-static int64 FindUObjectPacket(const FLinkerLoad& Linker)
-{
-	const FPackageOffsetTable& OffsetTable = Linker.OffsetTable;
-	FPackageOffsetTable::FSpan AuxSpan = OffsetTable.Find("ness");
-	if (!AuxSpan)
-	{
-		return -1;
-	}
-
-	return AuxSpan.Offset;
-}
-
 static FLoadingHooks* BeginHooks(UPTRINT Key)
 {
 	FLinkerLoad& Linker = *(FLinkerLoad*)Key;
