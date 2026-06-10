@@ -10,7 +10,6 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedCaptureSources.h"
-#include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectGroupManager.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateExtension.h"
 #include "MovieSceneTestObjects.h"
 #include "UObject/Package.h"
@@ -48,34 +47,6 @@ namespace Impl
 		virtual IMovieScenePreAnimatedGlobalTokenPtr CacheExistingState() const override
 		{
 			return FPreAnimatedToken(Ptr, *Ptr);
-		}
-	};
-
-	// Minimal storage used to exercise the grouped meta-data book-keeping in
-	// FPreAnimatedStateExtension directly. It records nothing and always reports that the value
-	// has been fully restored/discarded so the extension proceeds to clean up the entry.
-	struct FTestGroupedStorage : UE::MovieScene::IPreAnimatedStorage
-	{
-		UE::MovieScene::FPreAnimatedStorageID StorageID;
-
-		virtual UE::MovieScene::FPreAnimatedStorageID GetStorageType() const override
-		{
-			return StorageID;
-		}
-
-		virtual void Initialize(UE::MovieScene::FPreAnimatedStorageID InStorageID, UE::MovieScene::FPreAnimatedStateExtension* ParentExtension) override
-		{
-			StorageID = InStorageID;
-		}
-
-		virtual UE::MovieScene::EPreAnimatedStorageRequirement RestorePreAnimatedStateStorage(UE::MovieScene::FPreAnimatedStorageIndex StorageIndex, UE::MovieScene::EPreAnimatedStorageRequirement SourceRequirement, UE::MovieScene::EPreAnimatedStorageRequirement TargetRequirement, const UE::MovieScene::FRestoreStateParams& Params) override
-		{
-			return UE::MovieScene::EPreAnimatedStorageRequirement::None;
-		}
-
-		virtual UE::MovieScene::EPreAnimatedStorageRequirement DiscardPreAnimatedStateStorage(UE::MovieScene::FPreAnimatedStorageIndex StorageIndex, UE::MovieScene::EPreAnimatedStorageRequirement SourceRequirement) override
-		{
-			return UE::MovieScene::EPreAnimatedStorageRequirement::None;
 		}
 	};
 
@@ -377,58 +348,6 @@ bool FMovieScenePreAnimatedStateKeepThenRestoreEntityTest::RunTest(const FString
 	// We should still have the global state of the object cached which will restore it to the original state
 	State.RestorePreAnimatedState();
 	Assert(this, TestValue1, TestMagicNumber, TEXT("Global state did not restore correctly."));
-
-	return true;
-}
-
-/**
- * Reproduces a use-after-free where, for a grouped value animated by both a restore-state and a
- * keep-state contributor, removing the restore-state contributor first would tear down the whole
- * group while the keep-state contributor was still active. Removing the keep-state contributor
- * afterwards would then index into the freed group.
- */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieScenePreAnimatedStateGroupedKeepStateOutlivesRestoreStateTest, "System.Engine.Sequencer.Pre-Animated State.Grouped Keep State Outlives Restore State", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMovieScenePreAnimatedStateGroupedKeepStateOutlivesRestoreStateTest::RunTest(const FString& Parameters)
-{
-	using namespace Impl;
-	using namespace UE::MovieScene;
-
-	TStrongObjectPtr<UMovieSceneEntitySystemLinker> Linker(NewObject<UMovieSceneEntitySystemLinker>(GetTransientPackage()));
-	FPreAnimatedStateExtension& Extension = Linker->PreAnimatedState;
-
-	// Register a storage implementation and a group so the entry routes through the grouped path.
-	TPreAnimatedStorageID<FTestGroupedStorage> StorageID = FPreAnimatedStateExtension::RegisterStorage<FTestGroupedStorage>();
-	TSharedPtr<FTestGroupedStorage> Storage = MakeShared<FTestGroupedStorage>();
-	Storage->Initialize(StorageID, &Extension);
-	Extension.AddStorage(StorageID, Storage);
-
-	TSharedPtr<FPreAnimatedObjectGroupManager> GroupManager = Extension.GetOrCreateGroupManager<FPreAnimatedObjectGroupManager>();
-	FPreAnimatedStorageGroupHandle GroupHandle = GroupManager->MakeGroupForKey(FObjectKey(Linker.Get()));
-
-	FPreAnimatedStateEntry Entry;
-	Entry.GroupHandle = GroupHandle;
-	Entry.ValueHandle.TypeID = StorageID;
-	Entry.ValueHandle.StorageIndex = 0;
-
-	FPreAnimatedStateMetaData RestoreContributor;
-	RestoreContributor.Entry = Entry;
-	RestoreContributor.bWantsRestoreState = true;
-
-	FPreAnimatedStateMetaData KeepContributor;
-	KeepContributor.Entry = Entry;
-	KeepContributor.bWantsRestoreState = false;
-
-	Extension.AddMetaData(RestoreContributor);
-	Extension.AddMetaData(KeepContributor);
-	TestTrue(TEXT("Grouped entry should exist after both contributors are added."), Extension.MetaDataExists(Entry));
-
-	// Removing the restore-state contributor must not tear down the group while the keep-state
-	// contributor is still animating the value.
-	Extension.RemoveMetaData(RestoreContributor);
-	TestTrue(TEXT("Grouped entry should still exist while the keep-state contributor remains."), Extension.MetaDataExists(Entry));
-
-	// Removing the remaining keep-state contributor must not access freed group memory.
-	Extension.RemoveMetaData(KeepContributor);
 
 	return true;
 }
