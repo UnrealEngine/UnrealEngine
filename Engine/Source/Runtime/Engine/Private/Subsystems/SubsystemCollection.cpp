@@ -3,6 +3,8 @@
 #include "Subsystems/SubsystemCollection.h"
 
 #include "Algo/RemoveIf.h"
+#include "Engine/Engine.h"
+#include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/Subsystem.h"
 #include "UObject/Interface.h"
 #include "UObject/UObjectGlobals.h"
@@ -296,6 +298,15 @@ void FSubsystemCollectionBase::Deinitialize()
 		return;
 	}
 
+	if (BaseType == UEngineSubsystem::StaticClass())
+	{
+		ensureMsgf(GlobalSubsystemCollections.Num() == 1 && GlobalSubsystemCollections[0] == this,
+			TEXT("Engine subsystem collection is deinitializing while %d other collection(s) are still alive. ")
+			TEXT("FSubsystemCollectionBase::InitializeDependency assumes the engine collection is the last to deinitialize; ")
+			TEXT("tearing it down first means any subsequent cross-collection lookup will silently return nullptr."),
+			GlobalSubsystemCollections.Num() - 1);
+	}
+
 	if (ModulesUnloadedHandle.IsValid())
 	{
 		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
@@ -339,8 +350,29 @@ void FSubsystemCollectionBase::Deinitialize()
 USubsystem* FSubsystemCollectionBase::InitializeDependency(TSubclassOf<USubsystem> SubsystemClass)
 {
 	USubsystem* Subsystem = nullptr;
-	if (ensureMsgf(SubsystemClass, TEXT("Attempting to add invalid subsystem as dependency."))
-		&& ensureMsgf(SubsystemClass->IsChildOf(BaseType), TEXT("ClassType (%s) must be a subclass of BaseType(%s)."), *SubsystemClass->GetPathName(), *BaseType->GetPathName()))
+	if (!ensureMsgf(SubsystemClass, TEXT("Attempting to add invalid subsystem as dependency.")))
+	{
+		return nullptr;
+	}
+
+	// Non-engine subsystems that depend on engine subsystems get ordering for free
+	if (BaseType != UEngineSubsystem::StaticClass() && SubsystemClass->IsChildOf(UEngineSubsystem::StaticClass()))
+	{
+		const bool bEngineCollectionAlive = GlobalSubsystemCollections.Num() > 0
+			&& GlobalSubsystemCollections[0]->BaseType == UEngineSubsystem::StaticClass();
+
+		if (!ensureMsgf(bEngineCollectionAlive,
+			TEXT("Cross-collection dependency on engine subsystem %s requested, but the engine subsystem collection is not currently initialized. ")
+			TEXT("Either the calling collection initialized before the engine collection, or the engine collection has already been torn down."),
+			*SubsystemClass->GetName()))
+		{
+			return nullptr;
+		}
+
+		return GEngine->GetEngineSubsystemBase(SubsystemClass.Get());
+	}
+
+	if (ensureMsgf(SubsystemClass->IsChildOf(BaseType), TEXT("ClassType (%s) must be a subclass of BaseType(%s)."), *SubsystemClass->GetPathName(), *BaseType->GetPathName()))
 	{
 		UE_LOGF(LogSubsystemCollection, VeryVerbose, "Attempting to initialize subsystem dependency (%ls)", *SubsystemClass->GetName());
 
