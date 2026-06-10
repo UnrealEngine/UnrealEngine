@@ -2,8 +2,8 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "Interchange Pregen Shared Content",
-	"Description": "Shared content assets for Interchange pregeneration, usable across multiple projects",
+	"FriendlyName": "Pregen Content",
+	"Description": "Shared content assets for USD Pregen, usable across multiple projects",
 	"Category": "Content",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -23,6 +23,5 @@
 			"Name": "USDPregen",
 			"Enabled": true
 		}
-	],
-	"EditorCustomVirtualPath": "PregenContent"
+	]
 }

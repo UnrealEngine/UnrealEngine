@@ -22,24 +22,36 @@ public:
 
 	/**
 	 * Template used to build the package sub-path for UAssets produced by USD Pregen imports.
-	 * Recognized ${PLACEHOLDER} substitutions:
-	 *   ${DEFINITION_NAME}    - leaf asset definition name (e.g. "tree_02")
-	 *   ${DEFINITION_VERSION} - leaf asset definition version (e.g. "v2.1")
-	 *   ${DEFINITION_UID}     - leaf asset definition unique id
-	 *   ${PERMUTATION_ID}     - target's permutation id
-	 *   ${ASSET_TYPE}         - Unreal asset type (e.g. "StaticMesh")
-	 *   ${METADATA:KEY}       - looks up KEY in the leaf definition's metadata (populated from
-	 *                           USD assetInfo, less the built-in keys). Nested dicts are
-	 *                           descended via colon-separated paths, e.g.
-	 *                           ${METADATA:nested:subcategory}. Missing keys, dict-valued
-	 *                           leaves, and array-valued leaves collapse to the "_" sentinel.
 	 *
-	 * Values are sanitized to package-name-safe characters (alphanumeric and underscore).
-	 * Empty values become the sentinel "_" so adjacent labels don't end up as orphans:
-	 * e.g. "versions/${DEFINITION_VERSION}/" with no version becomes "versions/_/"
+	 * Each placeholder is meant to take the form of a `${...}` block,
+	 * with one or more $PLACEHOLDERs inside of it. When the $PLACEHOLDER
+	 * has value, the whole contents of the block are used, but when it
+	 * does not the entire block is skipped.
+	 *
+	 * For example, if we have
+	 * 	- DEFINITION_NAME = "Ball"
+	 * 	- DEFINITION_VERSION = "" (or no value)
+	 * 	- PERMUTATION_ID = "my_perm"
+	 * 	- templateStr = "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}"
+	 *
+	 * Then the import will end up producing the path "assets/Ball/permutations/my_perm"
+	 *
+	 * Recognized $PLACEHOLDERS:
+	 *   DEFINITION_NAME    - definitions.back().GetName()
+	 *   DEFINITION_VERSION - definitions.back().GetVersion()
+	 *   DEFINITION_UID     - definitions.back().GetUniqueId()
+	 *   PERMUTATION_ID     - targetUid.GetPermutationUid()
+	 *   ASSET_TYPE         - the assetType parameter
+	 *   METADATA:KEY       - looks up KEY in the leaf definition's
+	 *                        metadata VtDictionary (populated from USD
+	 *                        assetInfo, less the built-in keys). Nested
+	 *                        dicts are descended via colon-separated
+	 *                        paths, e.g. METADATA:nested:subcategory.
+	 *                        Non-scalar leaf values (dicts/arrays) and
+	 *                        missing keys both resolve to empty.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, config, Category = "USD Pregen")
-	FString PackageSubPathTemplate = TEXT("assets/${DEFINITION_NAME}/versions/${DEFINITION_VERSION}/permutations/${PERMUTATION_ID}");
+	FString PackageSubPathTemplate = TEXT("assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}");
 
 	/**
 	 * Pipeline stack used for USD Pregen scene imports via Interchange.

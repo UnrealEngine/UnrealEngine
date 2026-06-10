@@ -30,6 +30,7 @@
 #include "pxr/usd/usd/variantSets.h"
 #include "USDIncludesEnd.h"
 
+#include <algorithm>
 #include <ctime>
 #include <chrono>
 #include <filesystem>
@@ -446,6 +447,31 @@ HashStringArrayToUInt32(const std::vector<std::string>& values)
 	x *= 0xc4ceb9fe1a85ec53ULL;
 	x ^= x >> 33;
 	return static_cast<std::uint32_t>(x);
+}
+
+std::string
+EncodeUint64Base36(std::uint64_t value)
+{
+	static constexpr char alphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+	static constexpr std::uint64_t base = 36;
+
+	if (value == 0)
+	{
+		return "0";
+	}
+
+	// uint64_t max in base36 fits in 13 digits (36^13 > 2^64 > 36^12).
+	std::string result;
+	result.reserve(13);
+	while (value > 0)
+	{
+		result.push_back(alphabet[value % base]);
+		value /= base;
+	}
+
+	// Digits were emitted least-significant-first.
+	std::reverse(result.begin(), result.end());
+	return result;
 }
 
 

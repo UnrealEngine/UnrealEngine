@@ -162,50 +162,47 @@ public:
 	GetPathForManifest(const TargetUid& targetUid) = 0;
 
 	/// Default template used by ResolvePackageSubPathTemplate when no
-	/// explicit template is provided. Matches the layout the built-in
-	/// plugins used before the template became configurable, e.g.
-	/// "assets/tree_02/versions/v01/permutations/2559017893".
+	/// explicit template is provided. Equivalent to
+	/// "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}",
+	/// which produces e.g. "assets/tree_02/versions/v01/permutations/2559017893"
+	/// when all three placeholders have values, and collapses to just
+	/// "assets/tree_02" when version and permutation are both empty.
 	PREGEN_API static const std::string& DefaultPackageSubPathTemplate();
 
-	/// Sentinel substituted for placeholder values that resolve to empty
-	/// (or to an entirely non-alphanumeric string). Keeps templates like
-	/// "versions/${DEFINITION_VERSION}/" producing "versions/_/" rather
-	/// than orphan "versions/" segments when a definition has no version.
-	PREGEN_API static const std::string& EmptyValueSentinel();
-
-	/// Resolve `${PLACEHOLDER}` substitutions in `templateStr` and return
-	/// the final package sub-path. Designed to be reused by all storage
+	/// Resolve placeholders in `templateStr` and return the
+	/// final package sub-path. Designed to be reused by all storage
 	/// plugin implementations so the substitution semantics stay
 	/// consistent.
 	///
-	/// Recognized placeholders (all wrapped in `${...}`):
-	///   ${DEFINITION_NAME}    - definitions.back().GetName()
-	///   ${DEFINITION_VERSION} - definitions.back().GetVersion()
-	///   ${DEFINITION_UID}     - definitions.back().GetUniqueId()
-	///   ${PERMUTATION_ID}     - targetUid.GetPermutationUid()
-	///   ${ASSET_TYPE}         - the assetType parameter
-	///   ${METADATA:KEY}       - looks up KEY in the leaf definition's
-	///                           metadata VtDictionary (populated from
-	///                           USD assetInfo, less the built-in keys).
-	///                           Nested dicts are descended via colon-
-	///                           separated paths, e.g.
-	///                           ${METADATA:nested:subcategory}.
-	///                           Non-scalar leaf values (dicts/arrays)
-	///                           and missing keys both collapse to the
-	///                           empty-value sentinel.
+	/// Each placeholder is meant to take the form of a `${...}` block,
+	/// with one or more $PLACEHOLDERs inside of it. When the $PLACEHOLDER
+	/// has value, the whole contents of the block are used, but when it
+	/// does not the entire block is skipped.
+	///
+	/// For example, if we have
+	/// 	- DEFINITION_NAME = "Ball"
+	/// 	- DEFINITION_VERSION = "" (or no value)
+	///		- PERMUTATION_ID = "my_perm"
+	/// 	- templateStr = "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}"
+	///
+	/// Then this function will return "assets/Ball/permutations/my_perm"
+	///
+	/// Recognized $PLACEHOLDERS:
+	///   DEFINITION_NAME    - definitions.back().GetName()
+	///   DEFINITION_VERSION - definitions.back().GetVersion()
+	///   DEFINITION_UID     - definitions.back().GetUniqueId()
+	///   PERMUTATION_ID     - targetUid.GetPermutationUid()
+	///   ASSET_TYPE         - the assetType parameter
+	///   METADATA:KEY       - looks up KEY in the leaf definition's
+	///                        metadata VtDictionary (populated from USD
+	///                        assetInfo, less the built-in keys). Nested
+	///                        dicts are descended via colon-separated
+	///                        paths, e.g. METADATA:nested:subcategory.
+	///                        Non-scalar leaf values (dicts/arrays) and
+	///                        missing keys both resolve to empty.
 	///
 	/// `extraSubstitutions` is consulted first and overrides the built-in
-	/// placeholders. Unknown placeholders resolve to the empty value
-	/// sentinel ("_").
-	///
-	/// Each substituted value is sanitized: alphanumeric and underscore
-	/// pass through; every other character is replaced with `_`; an empty
-	/// result becomes the sentinel ("_"). After substitution, runs of `/`
-	/// are collapsed and a single trailing `/` is trimmed.
-	///
-	/// Example: template "assets/${DEFINITION_NAME}/${PERMUTATION_ID}",
-	/// name "tree_02", permutation "2559017893" ->
-	/// "assets/tree_02/2559017893".
+	/// placeholders
 	PREGEN_API static std::string
 	ResolvePackageSubPathTemplate(
 		const std::string& templateStr,

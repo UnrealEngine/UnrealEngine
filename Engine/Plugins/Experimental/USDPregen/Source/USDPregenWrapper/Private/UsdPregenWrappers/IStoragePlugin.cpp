@@ -43,22 +43,6 @@ namespace UE::UsdPregen
 	}
 
 	// static
-	const FString& IStoragePlugin::EmptyValueSentinel()
-	{
-#if USE_USD_SDK
-		static const FString sSentinel = [&]()
-			{
-				FScopedUsdAllocs UsdAllocs;
-				return FString{ UTF8_TO_TCHAR(PREGEN_NS::StoragePlugin::EmptyValueSentinel().c_str()) };
-			}();
-		return sSentinel;
-#else
-		static const FString sSentinel{ TEXT("_") };
-		return sSentinel;
-#endif	  // #if USE_USD_SDK
-	}
-
-	// static
 	FString IStoragePlugin::ResolvePackageSubPathTemplate(
 		const FString& Template,
 		const FTargetUid& TargetUid,
