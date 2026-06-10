@@ -2348,7 +2348,9 @@ HANDLE Detoured_OpenFileMappingW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPC
 	return mappingHandle;
 }
 
+auto& g_specialViewsLock = *new ReaderWriterLock();
 auto& g_specialViews = *new List<SharedMemoryView>();
+
 
 LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess, DWORD dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap, LPVOID lpBaseAddress)
 {
@@ -2368,20 +2370,22 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 				// This is where cl.exe "continues" its compile from the pch
 				UBA_ASSERT(dwDesiredAccess == FILE_MAP_COPY);
 
+				SCOPED_WRITE_LOCK(g_specialViewsLock, lock);
 				SharedMemoryView& view = g_specialViews.emplace_back(g_sharedMemoryFileMappingBackend);
+				lock.Leave();
+
+				SharedMemoryMapType mapType = g_useLazyCow ? SharedMemoryMapType_LazyCopyOnWrite : SharedMemoryMapType_CopyOnWrite;
+
 				RPC_MESSAGE(GetSharedMemory, getSharedMemory)
 				writer.WriteU64(fi.trueFileMapHandle.ToU64());
 				writer.WriteU64(offset + fi.trueFileMapOffset);
 				writer.WriteU64(dwNumberOfBytesToMap);
 				BinaryReader reader = writer.Flush();
 				view.Init(g_sharedMemoryAllocator, dwNumberOfBytesToMap, lpBaseAddress);
-				pcs.Leave();
-
-				SharedMemoryMapType mapType = g_useLazyCow ? SharedMemoryMapType_LazyCopyOnWrite : SharedMemoryMapType_CopyOnWrite;
-
-				// LazyCopyOnWrite maps the pch read-only; LazyCowExceptionHandler flips pages to write-copy on first write so we don't commit the whole (huge) pch up front.
 				UBA_FOR_ASSERT(bool success =) view.AddRequestedMemory(g_sharedMemoryAllocator, reader, mapType, 0);
+				RPC_MESSAGE_END
 				UBA_ASSERT(success);
+
 				SetLastError(ERROR_SUCCESS);
 				//UBA_ASSERT(!fi.trueFileMapOffset);
 				void* res = view.GetMemory();
@@ -2460,6 +2464,53 @@ LPVOID Detoured_MapViewOfFile(HANDLE hFileMappingObject, DWORD dwDesiredAccess, 
 	return Detoured_MapViewOfFileEx(hFileMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, nullptr);
 }
 
+PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddress, ULONG64 Offset, SIZE_T ViewSize, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(Process));
+
+	HANDLE trueHandle = FileMapping;
+	if (isDetouredHandle(FileMapping))
+	{
+		auto& dh = asDetouredHandle(FileMapping);
+		trueHandle = dh.trueHandle;
+		if (dh.fileObject)
+		{
+			FileInfo& fi = *dh.fileObject->fileInfo;
+
+			UBA_ASSERT(AllocationType == MEM_REPLACE_PLACEHOLDER);
+			UBA_ASSERT(PageProtection == PAGE_READONLY || PageProtection == PAGE_WRITECOPY);
+			UBA_ASSERT(!ExtendedParameters);
+			UBA_ASSERT(!ParameterCount);
+
+			SharedMemoryMapType type = SharedMemoryMapType_ReadOnly;
+			if (PageProtection & PAGE_WRITECOPY)
+				type = SharedMemoryMapType_CopyOnWrite;
+
+			SharedMemoryView view(g_sharedMemoryFileMappingBackend);
+			view.SetMemory((u8*)BaseAddress, ViewSize);
+
+			RPC_MESSAGE(GetSharedMemory, getSharedMemory)
+			writer.WriteU64(fi.trueFileMapHandle.ToU64());
+			writer.WriteU64(Offset + fi.trueFileMapOffset);
+			writer.WriteU64(ViewSize);
+			BinaryReader reader = writer.Flush();
+			bool success = view.Init(g_sharedMemoryAllocator, nullptr, reader, ViewSize, L"", type);
+			RPC_MESSAGE_END
+
+			view.DetachMemory();
+
+			void* res = success ? BaseAddress : nullptr;
+			DEBUG_LOG_TRUE(L"MapViewOfFile3", L"%llu (offs %llu size %llu)%s %s (%s) -> 0x%llx", uintptr_t(FileMapping), Offset, ViewSize, ((PageProtection & PAGE_WRITECOPY) ? L" CoW" : L"ReadOnly"), fi.originalName, HandleToName(FileMapping), uintptr_t(res));
+			return res;
+		}
+		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+	}
+
+	//DEBUG_LOG_TRUE(L"MapViewOfFile3", L""); // Spammy since SharedMemoryAllocator use it
+	TimerScope ts(g_kernelStats.mapViewOfFile3);
+	return True_MapViewOfFile3(trueHandle, Process, BaseAddress, Offset, ViewSize, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+}
+
 BOOL Detoured_FlushViewOfFile(LPCVOID lpBaseAddress, SIZE_T dwNumberOfBytesToFlush)
 {
 	DETOURED_CALL(FlushViewOfFile);
@@ -2491,6 +2542,7 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 		}
 	}
 
+	SCOPED_WRITE_LOCK(g_specialViewsLock, lock);
 	for (auto i=g_specialViews.begin(), e=g_specialViews.end(); i!=e; ++i)
 	{
 		if (i->GetMemory() != lpBaseAddress)
@@ -2499,6 +2551,7 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 		SetLastError(ERROR_SUCCESS);
 		return true;
 	}
+	lock.Leave();
 
 	auto res = True_UnmapViewOfFileEx(lpBaseAddress, UnmapFlags); (void)res;
 	DEBUG_LOG_TRUE(L"UnmapViewOfFileEx", L"0x%llx -> %ls", uintptr_t(lpBaseAddress), ToString(res));
@@ -4472,14 +4525,6 @@ PVOID Detoured_VirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T Si
 	auto res = True_VirtualAlloc2FromApp(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
 	DEBUG_LOG_TRUE(L"VirtualAlloc2FromApp", L"-> 0x%llx", uintptr_t(res));
 	return res;
-}
-
-PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddress, ULONG64 Offset, SIZE_T ViewSize, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
-{
-	UBA_ASSERT(!isDetouredHandle(FileMapping));
-	UBA_ASSERT(!isDetouredHandle(Process));
-	//DEBUG_LOG_TRUE(L"MapViewOfFile3", L""); // Spammy since SharedMemoryAllocator use it
-	return True_MapViewOfFile3(FileMapping, Process, BaseAddress, Offset, ViewSize, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
 }
 
 BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
