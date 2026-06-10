@@ -969,6 +969,9 @@ private:
 
 	void GetAsTextAndOffsets(FString* const OutDisplayText, FTextOffsetLocations* const OutTextOffsetLocations) const;
 
+	friend class FSlateEditableTextLayout;
+	SLATE_API void GetAsTextAndOffsets(FString* const OutDisplayText, FTextOffsetLocations* const OutTextOffsetLocations, const TCHAR* LineTerminatorOverride) const;
+
 protected:
 	
 	struct ETextLayoutDirtyState

@@ -530,7 +530,18 @@ STDAPI FTextStoreACP::GetText(LONG acpStart, LONG acpEnd, __RPC__out_ecount_part
 	}
 
 	const uint32 BeginIndex = acpStart;
-	const uint32 Length = FMath::Min(cchPlainReq, acpEnd - BeginIndex);
+	uint32 Length = FMath::Min<uint32>(cchPlainReq, static_cast<uint32>(acpEnd - BeginIndex));
+
+	// We emit a single plain run below, so its uCount must equal the number of characters actually
+	// returned by this call. Composition-based IMEs (Korean, UE-372861) desync if uCount is smaller
+	// than the returned text, while some IMEs (Wacom handwriting, UETOOL-215) hang if uCount exceeds
+	// the run-info buffer capacity (ulRunInfoReq). Both constraints hold only if the RETURNED span
+	// itself is bounded by the run buffer, so cap Length here; pacpNext then drives TSF to re-request
+	// the remainder. (ulRunInfoReq >= 1 and a non-empty range guarantee forward progress.)
+	if (prgRunInfo && ulRunInfoReq > 0)
+	{
+		Length = FMath::Min(Length, static_cast<uint32>(ulRunInfoReq));
+	}
 
 	*pcchPlainOut = 0; // No characters yet copied to buffer.
 	// Write characters to buffer only if there is a buffer with allocated size.
@@ -551,7 +562,13 @@ STDAPI FTextStoreACP::GetText(LONG acpStart, LONG acpEnd, __RPC__out_ecount_part
 	if(prgRunInfo && ulRunInfoReq > 0 && Length > 0)
 	{
 		// We only edit text that's been stripped of any markup, so we have no need to provide multiple runs.
-		prgRunInfo[0].uCount = FMath::Min(static_cast<uint32>(ulRunInfoReq), Length);
+		// TS_RUNINFO::uCount is the number of CHARACTERS in the run, so it must equal the characters actually
+		// returned (Length, already bounded by ulRunInfoReq above). The original code set this directly to the
+		// requested length, which desynced composition IMEs when the run buffer was smaller than the text; a
+		// later fix (UETOOL-215) instead clamped uCount by ulRunInfoReq, which mixes units (struct count vs
+		// char count) and reports "N plain chars but an M-char run", breaking composition anchoring. Bounding
+		// the returned span (Length) satisfies both. See ITextStoreACP::GetText / TS_RUNINFO docs.
+		prgRunInfo[0].uCount = Length;
 		prgRunInfo[0].type = TS_RT_PLAIN;
 		++(*pulRunInfoOut);
 	}
