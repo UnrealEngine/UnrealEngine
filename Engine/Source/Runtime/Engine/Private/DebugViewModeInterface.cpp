@@ -82,7 +82,7 @@ void FDebugViewModeInterface::SetDrawRenderState(EDebugViewShaderMode DebugViewM
 		DrawRenderState.BlendState = TStaticBlendState<>::GetRHI();
 		DrawRenderState.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 	}
-	else if (DebugViewMode == DVSM_ShadowCasters)
+	else if (DebugViewMode == DVSM_ShadowCasters || DebugViewMode == DVSM_FarShadowCasters)
 	{
 		// enable RT 1
 		if (IsTranslucentBlendMode(InBlendMode))

@@ -3258,12 +3258,23 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	// an extra render-pass scope on tile GPUs.
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, SceneColorResolveTexture, ERenderTargetLoadAction::EClear);
 	{
-		FRDGTextureDesc DummyDesc = SceneColorTexture->Desc;
-		DummyDesc.Format = PF_R8_UINT;
-		DummyDesc.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV;
-		DummyDesc.ClearValue = FClearValueBinding::Black;
-		FRDGTextureRef DummyDebugAux = GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
-		PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
+		const EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
+		const bool bWriteToSharedDebugAux =	DebugViewMode == DVSM_FarShadowCasters && SceneTextures.DebugAux != nullptr;
+
+		if (bWriteToSharedDebugAux)
+		{
+			// Normally the mobile renderer doesn't contain the same DebugAuxTexture path as the deferred shading renderer
+			PassParameters->RenderTargets[1] = FRenderTargetBinding(SceneTextures.DebugAux, ERenderTargetLoadAction::ELoad);
+		}
+		else
+		{
+			FRDGTextureDesc DummyDesc = SceneColorTexture->Desc;
+			DummyDesc.Format = PF_R8_UINT;
+			DummyDesc.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV;
+			DummyDesc.ClearValue = FClearValueBinding::Black;
+			FRDGTextureRef DummyDebugAux = GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
+			PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
+		}
 	}
 
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
