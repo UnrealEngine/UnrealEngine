@@ -43,11 +43,11 @@ namespace UnrealToolbox
 		{
 			"durationMs",
 			"exitCode",
-			"isSelfUpdatedLaunch",
-			"pendingUpdateApplied",
+			"pendingUpdateOnClose",
 			"requiresElevation",
+			"returnedToolCount",
+			"sourceConfigured",
 			"success",
-			"toolCount",
 			"uptimeSeconds",
 		};
 

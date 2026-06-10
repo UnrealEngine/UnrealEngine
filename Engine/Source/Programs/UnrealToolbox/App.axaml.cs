@@ -187,12 +187,7 @@ namespace UnrealToolbox
 			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			toolCatalog.OnItemsChanged += UpdateMenu;
 			toolCatalog.Start();
-			bool startupCompletionObserved = false;
-			ObserveStartupCompletion(toolCatalog, ref startupCompletionObserved);
-			if (!startupCompletionObserved)
-			{
-				RecordAppStartupCompleted();
-			}
+			ObserveStartupCompletion(toolCatalog);
 
 			SelfUpdateService selfUpdateService = _serviceProvider.GetRequiredService<SelfUpdateService>();
 			selfUpdateService.OnUpdateReady += UpdateReady;
@@ -214,7 +209,6 @@ namespace UnrealToolbox
 			{
 				["os"] = GetOsName(),
 				["platformRid"] = PlatformRidHelper.HostPlatformRids.FirstOrDefault(x => x != "any") ?? "any",
-				["isSelfUpdatedLaunch"] = Program.Update?.LatestVersion != null,
 			};
 
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
@@ -239,9 +233,29 @@ namespace UnrealToolbox
 			return "unknown";
 		}
 
-		partial void ObserveStartupCompletion(ToolCatalog toolCatalog, ref bool observed);
+		void ObserveStartupCompletion(ToolCatalog toolCatalog)
+		{
+			_ = toolCatalog.InitialRefreshTask.ContinueWith(task =>
+			{
+				ToolCatalogRefreshSummary summary;
+				if (task.IsCompletedSuccessfully)
+				{
+					summary = task.Result;
+				}
+				else if (task.IsCanceled)
+				{
+					summary = ToolCatalogRefreshSummary.Skipped;
+				}
+				else
+				{
+					summary = ToolCatalogRefreshSummary.Failed(ToolboxTelemetryErrorKind.Unknown);
+				}
 
-		void RecordAppStartupCompleted()
+				RecordAppStartupCompleted(summary);
+			}, TaskScheduler.Default);
+		}
+
+		void RecordAppStartupCompleted(ToolCatalogRefreshSummary catalogSummary)
 		{
 			if (Volatile.Read(ref _appClosedTelemetryRecorded) != 0)
 			{
@@ -251,11 +265,18 @@ namespace UnrealToolbox
 			Dictionary<string, object?> properties = new Dictionary<string, object?>
 			{
 				["durationMs"] = Math.Max(0, (long)(DateTimeOffset.UtcNow - _startTimeUtc).TotalMilliseconds),
+				["startupCatalogState"] = catalogSummary.StartupCatalogState,
+				["startupFailureKind"] = catalogSummary.ErrorKind,
 				["enabledPlugins"] = _serviceProvider.GetServices<IToolboxPlugin>().Select(plugin => plugin.GetType().Name).ToArray(),
+				["enabledSources"] = _serviceProvider.GetServices<IToolMarketplace>().Select(marketplace => marketplace.GetType().Name).ToArray(),
 			};
 
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
 			telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.AppStartupCompleted, properties));
+			if (catalogSummary.StartupCatalogState != ToolboxTelemetryStartupCatalogState.Success)
+			{
+				_ = telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+			}
 		}
 
 		async Task RecordAppClosedAsync()

@@ -16,6 +16,11 @@ namespace UnrealToolbox
 		event Action? OnStateChanged;
 
 		/// <summary>
+		/// Whether this marketplace has enough local configuration to attempt tool discovery.
+		/// </summary>
+		bool IsConfigured { get; }
+
+		/// <summary>
 		/// Gets the list of tools available from this marketplace.
 		/// The marketplace is responsible for its own platform filtering.
 		/// </summary>
