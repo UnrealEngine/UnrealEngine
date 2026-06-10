@@ -77,7 +77,13 @@ ALLOW_NO_PS_EXPORT
 
 #define NANITE_HW_RASTER_INTERPOLATE_DEPTH (DEPTH_ONLY)
 
-#if NANITE_VERT_REUSE_BATCH || NANITE_VOXELS
+#ifndef NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES
+#define NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES 1
+#endif
+
+#if NANITE_VOXELS
+	#define THREADGROUP_SIZE (NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32)
+#elif NANITE_VERT_REUSE_BATCH
 	#define THREADGROUP_SIZE 32
 #else
 	#define THREADGROUP_SIZE 64
@@ -1296,9 +1302,9 @@ void ProcessBrickPixel(
 	}
 }
 
-groupshared uint	GroupWorkEnd[32];
-groupshared uint3	GroupBrickData[32];
-groupshared uint	GroupSourceLaneAndPixelPos[64];
+groupshared uint	GroupWorkEnd[NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32];
+groupshared uint3	GroupBrickData[NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32];
+groupshared uint	GroupSourceLaneAndPixelPos[NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 64];
 
 template<bool bOrtho>
 void ProcessBrickPixelBatchFromQueue(
@@ -1326,7 +1332,16 @@ void ProcessBrickPixelBatchFromQueue(
 	uint GroupThreadIndex
 	)
 {
-	const uint ReadIndex						= ( QueueReadOffset + GroupThreadIndex ) & 63;
+
+#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+	const uint LaneIndex						= GroupThreadIndex & 31u;
+	const uint WaveLaneBase						= GroupThreadIndex & ~31u;
+#else
+	const uint LaneIndex						= GroupThreadIndex;
+	const uint WaveLaneBase						= 0u;
+#endif
+
+	const uint ReadIndex						= WaveLaneBase * 2u + ( ( QueueReadOffset + LaneIndex ) & 63 );
 
 	const uint PackedSourceLaneAndPixelPos		= GroupSourceLaneAndPixelPos[ ReadIndex ];
 	const uint SourceLane						= PackedSourceLaneAndPixelPos & 31u;
@@ -1367,7 +1382,7 @@ void ProcessBrickPixelBatchFromQueue(
 		Ray.Direction = SourceRayDirection + SourceRayDirection_dx * PixelPos.x + SourceRayDirection_dy * PixelPos.y;
 	}
 
-	if( GroupThreadIndex < QueueNumElements )
+	if( LaneIndex < QueueNumElements )
 	{
 		ProcessBrickPixel<bOrtho>(NaniteView, Raster, InstanceData,
 			Ray,
@@ -1498,6 +1513,13 @@ FBounds ApproximateScreenBounds(float3 LocalCenter, float3 LocalExtent, float4x4
 	return ScreenBounds;
 }
 
+// Multi-wave needs a wave-scoped barrier (group-sync would deadlock across the divergent per-wave loops). Single wave: group == wave.
+#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+	#define NaniteVoxelRedistBarrier() WaveMemoryBarrierWithWaveSync()
+#else
+	#define NaniteVoxelRedistBarrier() GroupMemoryBarrierWithGroupSync()
+#endif
+
 template<bool bOrtho>
 void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView NaniteView, FVisibleCluster VisibleCluster, FInstanceSceneData InstanceData, FCluster Cluster, FRaster Raster, FInstanceDynamicData InstanceDynamicData ) 
 {
@@ -1566,7 +1588,11 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		if( BrickIndexBase >= Cluster.BrickDataNum )
 			break;
 
+	#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+		const uint BrickIndex		= BrickIndexBase + ( GroupThreadIndex & 31u ) * NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES + ( GroupThreadIndex >> 5u );
+	#else
 		const uint BrickIndex		= BrickIndexBase + GroupThreadIndex;
+	#endif
 		const uint FetchBrickIndex	= min( BrickIndex, Cluster.BrickDataNum - 1 );
 		const bool bActiveBrick		= ( BrickIndex < Cluster.BrickDataNum );
 
@@ -1633,12 +1659,20 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		uint QueueReadOffset = 0;
 		int QueueNumElements = 0;
 
+	#if NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES > 1
+		const uint LaneIndex			= GroupThreadIndex & 31u;
+		const uint WaveLaneBase			= GroupThreadIndex & ~31u;
+	#else
+		const uint LaneIndex			= GroupThreadIndex;
+		const uint WaveLaneBase			= 0u;
+	#endif
+
 		const uint BrickMax_BrickIndex	= ( Brick.BrickMax.x ) | (Brick.BrickMax.y << 8 ) | (Brick.BrickMax.z << 16 ) | ( BrickIndex << 24 );
 
 		const uint PixelStartOffset		= WavePrefixSum( NumPixels );
 		const uint TotalPixels			= WaveReadLaneLast( PixelStartOffset + NumPixels );
 
-		const uint LaneMask				= 0xFFFFFFFFu << GroupThreadIndex;
+		const uint LaneMask				= 0xFFFFFFFFu << LaneIndex;
 		const uint PixelEndOffset		= PixelStartOffset + NumPixels - 1u;
 
 		const uint PackedMinPixels		= MinPixels.x | ( MinPixels.y << 16 );
@@ -1650,26 +1684,26 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		const uint RectMulValues		= -RectSize.x;
 	#endif
 
-		GroupMemoryBarrierWithGroupSync();
+		NaniteVoxelRedistBarrier();
 
 		GroupBrickData[ GroupThreadIndex ] = uint3( RectMulValues, asuint( ScreenBounds.Max.z ), PackedMinPixels );
-		
+
 		const uint AcceptThreshold = NumPixels ? 31 + (int)NumPixels : 0;
-		const uint QueueWriteValue = GroupThreadIndex | ( PixelStartOffset << 8 );
+		const uint QueueWriteValue = LaneIndex | ( PixelStartOffset << 8 );
 
 		for( uint PixelIndexBase = 0; PixelIndexBase < TotalPixels; PixelIndexBase += 32 )
 		{
-			const uint PixelIndex = PixelIndexBase + GroupThreadIndex;
+			const uint PixelIndex = PixelIndexBase + LaneIndex;
 
-			GroupMemoryBarrierWithGroupSync();
+			NaniteVoxelRedistBarrier();
 
 			GroupWorkEnd[ GroupThreadIndex ] = 0xFFFFFFFFu;
-			
-			GroupMemoryBarrierWithGroupSync();
+
+			NaniteVoxelRedistBarrier();
 
 			const int RelativeIndex = int( PixelEndOffset - PixelIndexBase );
 			if( (uint)RelativeIndex < AcceptThreshold )
-				GroupWorkEnd[ min( RelativeIndex, 31 ) ] = QueueWriteValue;
+				GroupWorkEnd[ WaveLaneBase + min( RelativeIndex, 31 ) ] = QueueWriteValue;
 
 			const uint MarkBufferValue	= GroupWorkEnd[ GroupThreadIndex ];
 			const uint BrickStartMask	= WaveBallot( MarkBufferValue != 0xFFFFFFFFu ).x;
@@ -1679,7 +1713,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 			const uint BrickLane		= BrickLaneData & 0xFFu;
 			const uint BrickThread		= PixelIndex - ( BrickLaneData >> 8 );
 
-			const uint3 BrickData		= GroupBrickData[ BrickLane ];
+			const uint3 BrickData		= GroupBrickData[ WaveLaneBase + BrickLane ];
 
 		#if BRICK_TRACE_APPROXIMATE_DIVIDE
 			const int BrickY			= MulU24( BrickThread, BrickData.x & 0xFFFFu ) >> 15;
@@ -1707,15 +1741,15 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 				{
 					const uint TaskIndex = QueueReadOffset + QueueNumElements + WavePrefixCountBits( true );
 					const uint WriteIndex = TaskIndex & 63;
-					GroupSourceLaneAndPixelPos[ WriteIndex ] = BrickLane | ( BrickPixelPos.x << 5 ) | ( BrickPixelPos.y << 19 );
+					GroupSourceLaneAndPixelPos[ WaveLaneBase * 2u + WriteIndex ] = BrickLane | ( BrickPixelPos.x << 5 ) | ( BrickPixelPos.y << 19 );
 				}
 
 				QueueNumElements += WaveActiveCountBits( bActive );
-			
+
 				BRANCH
 				if( QueueNumElements >= 32 )
 				{
-					GroupMemoryBarrierWithGroupSync();
+					NaniteVoxelRedistBarrier();
 					ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset,
 																NaniteView, Raster, InstanceData, Cluster,
 																VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
@@ -1729,8 +1763,8 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		BRANCH
 		if( QueueNumElements > 0 )
 		{
-			GroupMemoryBarrierWithGroupSync();
-			ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset, 
+			NaniteVoxelRedistBarrier();
+			ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset,
 														NaniteView, Raster, InstanceData, Cluster,
 														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
 														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
@@ -1801,6 +1835,8 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 	#endif
 	}
 }
+
+#undef NaniteVoxelRedistBarrier
 
 void ClusterTraceBricks( uint GroupID, uint GroupThreadIndex )
 {
