@@ -37,6 +37,12 @@ namespace UnrealBuildTool
 		public bool bSkipPreBuildTargets = false;
 
 		/// <summary>
+		/// If true, also deletes the generated code directories.
+		/// </summary>
+		[CommandLine("-CleanGenerated")]
+		public bool bCleanGenerated { get; set; } = false;
+
+		/// <summary>
 		/// If true, lists entries to be cleaned but does not clean them.
 		/// </summary>
 		[CommandLine("-DryRun")]
@@ -202,12 +208,21 @@ namespace UnrealBuildTool
 						foreach (string NamePrefix in NamePrefixes)
 						{
 							string NamePrefixWithEnv = UEBuildTarget.GetTargetIntermediateFolderName(NamePrefix, IntermediateEnvironment);
-							// This is actually wrong.. the generated code is not in this dir.. if changing "Target.Architectures" parameter to null it will delete the right files.
-							// However, this also means that it will cause a rebuild for both unity, nonunity and iwyu targets since they share this folder.
-							DirectoryReference GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, "Inc");
-							if (DirectoryReference.Exists(GeneratedCodeDir))
+							if (bCleanGenerated)
 							{
-								DirectoriesToDelete.Add(GeneratedCodeDir);
+								// This path generally isn't used
+								DirectoryReference GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, "Inc");
+								if (DirectoryReference.Exists(GeneratedCodeDir))
+								{
+									DirectoriesToDelete.Add(GeneratedCodeDir);
+								}
+
+								// This will cause a rebuild for unity, nonunity and iwyu targets since they share this folder.
+								GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, null, false), NamePrefix, "Inc");
+								if (DirectoryReference.Exists(GeneratedCodeDir))
+								{
+									DirectoriesToDelete.Add(GeneratedCodeDir);
+								}
 							}
 
 							DirectoryReference IntermediateDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, Target.Configuration.ToString());
