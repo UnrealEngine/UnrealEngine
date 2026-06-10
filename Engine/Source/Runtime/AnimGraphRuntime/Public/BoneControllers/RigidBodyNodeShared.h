@@ -197,6 +197,13 @@ ANIMGRAPHRUNTIME_API void RemoveClothColliderObjects(
 	ImmediatePhysics::FSimulation* Simulation,
 	TArray<FClothCollider>&        ClothColliders);
 
+// Updates the sim-space transform of each cloth collider actor from its driving bone.
+// SpaceTransform is the simulation space. The kinematic target is set (rather than the world
+// transform directly) to improve collision response (and also ensure the actor's bounding box is updated)
+ANIMGRAPHRUNTIME_API void UpdateClothColliderObjects(
+	TArrayView<FClothCollider> ClothColliders,
+	const FTransform&          SpaceTransform);
+
 // Marks world objects as expired when they haven't been seen for longer than ExpireTickCount, or
 // when IsStillDesired returns false for them. IsStillDesired lets each node supply its own validity
 // test (e.g. IsValid + valid body instance, or a richer "desired in sim" check).

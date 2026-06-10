@@ -1353,24 +1353,7 @@ void FAnimNode_RigidBodyWithControl::CollectClothColliderObjects(const USkeletal
 
 void FAnimNode_RigidBodyWithControl::UpdateClothColliderObjects()
 {
-	for (FClothCollider& ClothCollider : ClothColliders)
-	{
-		const USkeletalMeshComponent* const SkeletalMeshComp = ClothCollider.SkeletalMeshComponent.Get();
-		if (ClothCollider.ActorHandle && SkeletalMeshComp)
-		{
-			// Calculate the sim-space transform of this object
-			const FTransform CompWorldTransform = SkeletalMeshComp->GetBoneTransform(ClothCollider.BoneIndex);
-			FTransform CompSpaceTransform;
-			CompSpaceTransform.SetTranslation(SimulationSpaceTransform.InverseTransformPosition(
-				CompWorldTransform.GetLocation()));
-			CompSpaceTransform.SetRotation(SimulationSpaceTransform.InverseTransformRotation(
-				CompWorldTransform.GetRotation()));
-			CompSpaceTransform.SetScale3D(FVector::OneVector);	// TODO - sort out scale for world objects in local sim
-
-			// Update the sim's copy of the world object
-			ClothCollider.ActorHandle->SetWorldTransform(CompSpaceTransform);
-		}
-	}
+	UE::Anim::RigidBody::UpdateClothColliderObjects(ClothColliders, SimulationSpaceTransform);
 }
 
 inline bool IsComponentCollisionEnabled(const FAnimNode_RigidBodyWithControl* Node, const UPrimitiveComponent* const Component)
