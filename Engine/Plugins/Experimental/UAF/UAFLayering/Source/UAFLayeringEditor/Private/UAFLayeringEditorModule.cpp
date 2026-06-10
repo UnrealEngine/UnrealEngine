@@ -12,8 +12,10 @@
 #include "UAFLayeringEditorMode.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"
+#include "Customizations/UAFLayerDetailCustomization.h"
 #include "Features/IModularFeatures.h"
 #include "Layers/UAFLayer.h"
+#include "PropertyEditorModule.h"
 #include "RewindDebugger/UAFLayeringTraceModule.h"
 #include "RewindDebugger/UAFLayerTrack.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -47,6 +49,10 @@ void FUAFLayeringEditorModule::StartupModule()
 	UE::UAF::Editor::IAnimNextEditorModule& UAFEditorModule = FModuleManager::Get().LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 	UAFEditorModule.AddWorkspaceSupportedAssetClass(UUAFLayerStack::StaticClass()->GetClassPathName());
 
+	// Detail customization for UAF Layer
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyEditorModule.RegisterCustomClassLayout(UUAFLayer::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FUAFLayerDetailCustomization::MakeInstance));
+
 	// Build Document Args
 	UE::Workspace::FObjectDocumentArgs LayerStackDocumentArgs;
 	LayerStackDocumentArgs.OnMakeDocumentWidget.BindRaw(this, &FUAFLayeringEditorModule::MakeDocumentWidget);
@@ -78,7 +84,12 @@ void FUAFLayeringEditorModule::StartupModule()
 void FUAFLayeringEditorModule::ShutdownModule()
 {
 	FUAFAnimNodeDataFactory::UnregisterAsset(LayerStackClassAssetPath);
-	
+
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->UnregisterCustomClassLayout(UUAFLayer::StaticClass()->GetFName());
+	}
+
 #if UAF_TRACE_ENABLED
 	// Rewind Debugger
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GLayeringTraceModule);

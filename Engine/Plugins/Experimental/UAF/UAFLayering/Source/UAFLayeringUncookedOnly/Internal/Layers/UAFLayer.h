@@ -9,6 +9,7 @@
 #include "Layers/UAFLayerBlendProviderBase.h"
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "UAFLayerStack_EditorData.h"
+#include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "UAFLayer.generated.h"
 
 namespace UE::UAF
@@ -93,8 +94,8 @@ protected:
 	// Signals that the content node should be wrapped with a CachePose modifier on compile.
 	bool RequiresCachedPoseModifier() const;
 
-	// True when both AdditiveLayerCachedPoseName and AdditiveBaseCachedPoseName are bound or have non-empty
-	// constants. Signals that the content node should be wrapped with a MakeAndCacheAdditive Pose modifier on compile.
+	// True when both AdditiveLayerCachedPoseName and AdditiveCounterCachedPoseName are bound or have non-empty constants. 
+	// Signals that the content node should be wrapped with a MakeAndCacheAdditive Pose modifier on compile.
 	bool RequiresAdditiveCachedPoseModifier() const;
 
 protected:	
@@ -121,19 +122,24 @@ protected:
 	// The name to store the cached output pose of this layer under 
 	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
 	FBindableName LayerCachedPoseName;
-	
-	// The name to store the dynamic additive cached output pose of this layer under 
+
+	// The name to store the dynamic additive cached output pose of this layer under
 	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
 	FBindableName AdditiveLayerCachedPoseName;
-	
-	// The name of the cached pose we should use as base for the dynamic additive cached pose of this layer 
+
+	// Whether this layer is the Source or the Base of its dynamic additive cached pose.
 	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
-	FBindableName AdditiveBaseCachedPoseName;
-	
+	UE::UAF::EUAFMakeDynamicAdditivePoseRole LayerMakeDynamicAdditiveRole = UE::UAF::EUAFMakeDynamicAdditivePoseRole::Source;
+
+	// The name of the cached pose to create a dynamic additive with this layers output.
+	// When LayerMakeDynamicAdditiveRole is set to Source this will be used as the Base and vice versa.
+	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
+	FBindableName AdditiveCounterCachedPoseName;
+
 	// If the cached dynamic additive should be created in local or mesh space
 	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
 	bool bCreateMeshSpaceAdditive = false;
-	
+
 	friend class  UE::UAF::Layering::SLayer;
 };
 
