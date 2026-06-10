@@ -106,7 +106,7 @@ static FStringView GetMarkupExtension(EMarkupFormat MarkupFormat)
 	return (MarkupFormat == EMarkupFormat::Yaml) ? TEXTVIEW(".yaml") : TEXTVIEW(".json");
 }
 
-static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
+static FString GetPackageRelativePath(UPackage* Package)
 {
 	static FString EngineDir = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 	static FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
@@ -119,53 +119,59 @@ static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEX
 	check(bHasFilename);
 	LocalFilename = FPaths::ConvertRelativePathToFull(MoveTemp(LocalFilename));
 
-	FString RelativePath;
 	if (LocalFilename.StartsWith(EngineDir, ESearchCase::IgnoreCase))
 	{
-		RelativePath = TEXT("Engine/") + LocalFilename.Mid(EngineDir.Len());
+		return TEXT("Engine/") + LocalFilename.Mid(EngineDir.Len());
 	}
 	else if (LocalFilename.StartsWith(ProjectDir, ESearchCase::IgnoreCase))
 	{
-		RelativePath = FApp::GetProjectName() + FString(TEXT("/")) + LocalFilename.Mid(ProjectDir.Len());
-	}
-	else
-	{
-		checkNoEntry();
-		return {};
+		return FApp::GetProjectName() + FString(TEXT("/")) + LocalFilename.Mid(ProjectDir.Len());
 	}
 
-	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, RelativePath);
+	checkNoEntry();
+	return {};
+}
+
+static FString GetRoundtripDir()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"));
+}
+
+static FString GetResaveDir()
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainPacks"));
+}
+
+static FString GetRoundtripPackageFilename(UPackage* Package)
+{
+	return FPaths::Combine(GetRoundtripDir(), GetPackageRelativePath(Package));
+}
+
+static FString GetResavePackageFilename(UPackage* Package)
+{
+	return FPaths::Combine(GetResaveDir(), GetPackageRelativePath(Package));
 }
 
 static void SetLoadedPath(UPackage* Package, FStringView SavePackageFilename)
 {
-	// We need a valid path to be set on the package for when we load it back.
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(SavePackageFilename);
 	Package->SetLoadedPath(PackagePath);
 }
 
-static FString GetMarkupPackageFilename(
-	FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat,
-	bool bUseLoadedPath = false, FStringView Suffix = {})
+static FString GetMarkupFilename(FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat, FStringView Suffix = {})
 {
 	TStringBuilder<256> NameStr;
 	PackageName.AppendString(NameStr);
 	
 	TStringBuilder<256> Path;
 #if UE_SUPPORT_FULL_PACKAGEPATH
-	// Todo: In runtime it would be something like PackagePath.GetPackageFName().AppendString(NameStr)
-	if (bUseLoadedPath)
-	{
-		PackagePath.AppendLocalBaseFilenameWithPath(Path);
-		// keep path, but replace base name with the in-memory name that may include 8848/8849 roundtrip numbers
-		Path.RemoveSuffix(FPathViews::GetBaseFilename(Path.ToView()).Len());
-		Path.Append(FPathViews::GetBaseFilename(NameStr));
-	}
-	else
+	PackagePath.AppendLocalBaseFilenameWithPath(Path);
+	// keep path, but replace base name with the in-memory name that may include 8848/8849 roundtrip numbers
+	Path.RemoveSuffix(FPathViews::GetBaseFilename(Path.ToView()).Len());
+	Path.Append(FPathViews::GetBaseFilename(NameStr));
+#else
+	Path << FPaths::Combine(GetRoundtripDir(), NameStr);
 #endif
-	{
-		Path << FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), NameStr);
-	}
 	if (Suffix.Len())
 	{
 		Path << Suffix;
@@ -174,7 +180,7 @@ static FString GetMarkupPackageFilename(
 	return Path.ToString();
 }
 
-static void StringifyUObjectToJsonFile(const UObject* Object, bool bUseLoadedPath = false)
+static void StringifyUObjectToJsonFile(const UObject* Object)
 {
 	if (!Object)
 	{
@@ -193,8 +199,7 @@ static void StringifyUObjectToJsonFile(const UObject* Object, bool bUseLoadedPat
 			Object->GetFName().AppendString(Suffix);
 		}
 		Suffix << ".Stringify";
-		FString StringifyPath = GetMarkupPackageFilename(
-			Package->GetFName(), Package->GetLoadedPath(), EMarkupFormat::Json, bUseLoadedPath, Suffix.ToView());
+		FString StringifyPath = GetMarkupFilename(Package->GetFName(), Package->GetLoadedPath(), EMarkupFormat::Json, Suffix.ToView());
 		UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {StringifyPath} ({KB}KB)...", *StringifyPath, Json.Len() >> 10);
 		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*StringifyPath)); Ar)
 		{
@@ -818,25 +823,14 @@ public:
 		UnmountReadSchemas(BatchIds->GetBatchId());
 	}
 
-
-	static void WriteTextFile(FUtf8StringView MarkupView, const TCHAR* MarkupPath)
-	{
-		if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(MarkupPath)); FileWriter)
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {MarkupPath} ({KB}KB)",
-				MarkupPath, MarkupView.Len() >> 10);
-			FileWriter->Serialize((void*)MarkupView.GetData(), MarkupView.Len());
-		}
-	}
-
 	uint32 RoundtripTextForDiffTest(TConstArrayView<FInstance> Instances) const
 	{
 		check(DefaultInstances.IsEmpty());
 		TUtf8StringBuilder<64> Markup;
 		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, MarkupFormat, Markup);
-		FStringView PackageName = (Format == ESchemaFormat::InMemoryNames) ?
+		FStringView Filename = (Format == ESchemaFormat::InMemoryNames) ?
 			TEXTVIEW("DiffTest_InMemoryNames") : TEXTVIEW("DiffTest_StableNames");
-		FString MarkupPath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), PackageName);
+		FString MarkupPath = FPaths::Combine(GetRoundtripDir(), Filename);
 		MarkupPath += GetMarkupExtension(MarkupFormat);
 		WriteTextFile(Markup.ToView(), *MarkupPath);
 		return NumDiffs;
@@ -849,7 +843,28 @@ public:
 		return PlainProps::UE::RoundtripText(*BatchIds, AllObjects, {}, Format, MarkupFormat, Markup);
 	}
 
-	void PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath, bool bUseLoadedPath = false) const
+	void PrintPackageToFile(const UPackage* Package) const
+	{
+		PrintPackageToFile(Package->GetFName(), Package->GetLoadedPath());
+	}
+
+	void PrintPackageToFile(FName PackageName, const FPackagePath& LoadedPath) const
+	{
+		PrintMarkup(*GetMarkupFilename(PackageName, LoadedPath, MarkupFormat));
+	}
+
+private:
+	static void WriteTextFile(FUtf8StringView MarkupView, const TCHAR* MarkupPath)
+	{
+		if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(MarkupPath)); FileWriter)
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {MarkupPath} ({KB}KB)",
+					MarkupPath, MarkupView.Len() >> 10);
+			FileWriter->Serialize((void*)MarkupView.GetData(), MarkupView.Len());
+		}
+	}
+
+	void PrintMarkup(const TCHAR* MarkupPath) const
 	{
 		const TArray<FStructView> AllObjects = GetObjectsWithDefaultInstances();
 		TUtf8StringBuilder<64> Markup;
@@ -859,10 +874,9 @@ public:
 		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, AllObjects); break;
 		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, AllObjects); break;
 		}
-		WriteTextFile(Markup.ToView(), *GetMarkupPackageFilename(PackageName, PackagePath, MarkupFormat, bUseLoadedPath));
+		WriteTextFile(Markup.ToView(), MarkupPath);
 	}
 
-private:
 	TArray<FStructView> GetObjectsWithDefaultInstances() const
 	{
 		TArray<FStructView> AllObjects;
@@ -959,7 +973,7 @@ public:
 	UPackage* MountPlainPropsPackage(FName PackageName, bool bClone);
 	UPackage* LoadBaselinePackage(UPackage* Package);
 	UPackage* LoadPlainPropsPackage(UPackage* Package);
-	void PrintPackageToFile(FName PackageName, EMarkupFormat MarkupFormat, bool bUseLoadedPath = false);
+	void PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat);
 	void Empty();
 
 private:
@@ -1058,13 +1072,13 @@ UPackage* FLinkerSandbox::LoadPlainPropsPackage(UPackage* Package)
 	return nullptr;
 }
 
-void FLinkerSandbox::PrintPackageToFile(FName PackageName, EMarkupFormat MarkupFormat, bool bUseLoadedPath)
+void FLinkerSandbox::PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat)
 {
 	if (FMountedBatch** BatchPtr = BatchByOriginalName.Find(PackageName); BatchPtr && (*BatchPtr)->Hooks)
 	{
 		FMountedBatch& Batch = **BatchPtr;
 		FBatchTextRoundtripper StableBatch(FMemoryView(Batch.Hooks->GetPacket()), ESchemaFormat::StableNames, MarkupFormat);
-		StableBatch.PrintPackageToFile(PackageName, FPackagePath::FromPackageNameUnchecked(PackageName), bUseLoadedPath);
+		StableBatch.PrintPackageToFile(PackageName, PackagePath);
 	}
 }
 
@@ -1751,11 +1765,8 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOpt
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
 
-			const FString SaveFilename = GetSavePackageFilename(Package);
-			if (Package->GetLoadedPath().IsEmpty())
-			{
-				SetLoadedPath(Package, SaveFilename);
-			}
+			const FString SaveFilename = GetRoundtripPackageFilename(Package);
+			SetLoadedPath(Package, SaveFilename);
 
 			FSavePackageResultStruct Result = UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
 			if (Result.Result == ESavePackageResult::Success)
@@ -1904,7 +1915,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPack
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(PrintToMarkup);
 						EMarkupFormat MarkupFormat = EnumHasAnyFlags(SaveOptions, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-						PrintPackageToFile(PackageNames[I], MarkupFormat);
+						PrintPackageToFile(PackageNames[I], PlainPropsPackages[I]->GetLoadedPath(), MarkupFormat);
 					}
 
 					{
@@ -2126,12 +2137,12 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 			if (EnumHasAnyFlags(SaveOptions, EResave::Yaml))
 			{
 				FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Yaml);
-				StableBatch.PrintPackageToFile(Linker.LinkerRoot->GetFName(), Linker.LinkerRoot->GetLoadedPath(), true);
+				StableBatch.PrintPackageToFile(Linker.LinkerRoot);
 			}
 			if (EnumHasAnyFlags(SaveOptions, EResave::Json))
 			{
 				FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Json);
-				StableBatch.PrintPackageToFile(Linker.LinkerRoot->GetFName(), Linker.LinkerRoot->GetLoadedPath(), true);
+				StableBatch.PrintPackageToFile(Linker.LinkerRoot);
 			}
 		};
 
@@ -2150,7 +2161,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 	int32 NumSaved = 0;
 	for (UPackage* Package : Packages)
 	{
-		FString FileName = GetSavePackageFilename(Package, TEXT("PlainPacks"));
+		FString FileName = GetResavePackageFilename(Package);
 		if (!RoundtripSavePackagesInner(Package, FileName, SaveArgs))
 		{
 			continue;
@@ -2161,7 +2172,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 #if PP_WITH_ENGINE_HOOKS
 		if (EnumHasAnyFlags(Options, EResave::Stringify))
 		{
-			StringifyUObjectToJsonFile(Package, /*bUseLoadedPath*/ true);
+			StringifyUObjectToJsonFile(Package);
 		}
 #endif // PP_WITH_ENGINE_HOOKS
 	}
