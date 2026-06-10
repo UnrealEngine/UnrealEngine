@@ -88,6 +88,19 @@ namespace UE::StateTree::Editor
 		}
 	}
 
+	void CollectStatesRecursive(TNotNull<UStateTreeState*> State, TArray<UStateTreeState*>& OutStates)
+	{
+		const bool bContained = OutStates.Contains(State);
+		if (ensure(!bContained)) // Prevents recursive loop.
+		{
+			OutStates.Add(State);
+			for (UStateTreeState* Child : State->Children)
+			{
+				CollectStatesRecursive(Child, OutStates);
+			}
+		}
+	}
+
 	FString ExportStatesToText(UStateTreeEditorData* TreeData, const TArrayView<UStateTreeState*> States)
 	{
 		if (States.IsEmpty())
@@ -104,12 +117,19 @@ namespace UE::StateTree::Editor
 		UStateTreeClipboardBindings* ClipboardBindings = NewObject<UStateTreeClipboardBindings>();
 		check(ClipboardBindings);
 
+		// Collect all states and their descendants. Exporting each as a separate top-level object
+		// ensures ProcessBuffer creates a new duplicate for every node in the subtree.
+		// On import, FindImportedObject resolves Children references to the new copies.
+		TArray<UStateTreeState*> AllStates;
 		for (UStateTreeState* State : States)
 		{
-			UObject* ThisOuter = State->GetOuter();
-			UExporter::ExportToOutputDevice(&Context, State, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, ThisOuter);
-
+			CollectStatesRecursive(State, AllStates);
 			CollectBindingsCopiesRecursive(TreeData, State, ClipboardBindings->Bindings);
+		}
+
+		for (UStateTreeState* State : AllStates)
+		{
+			UExporter::ExportToOutputDevice(&Context, State, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, TreeData);
 		}
 
 		UExporter::ExportToOutputDevice(&Context, ClipboardBindings, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false);
@@ -1899,11 +1919,16 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 		return;
 	}
 
-	UObject* Outer = ParentState ? static_cast<UObject*>(ParentState) : static_cast<UObject*>(TreeData);
-	Outer->Modify();
+	{
+		UObject* Outer = ParentState ? static_cast<UObject*>(ParentState) : static_cast<UObject*>(TreeData);
+		Outer->Modify();
+	}
 
 	UE::StateTree::Editor::FStateTreeStateTextFactory Factory;
-	Factory.ProcessBuffer(Outer, RF_Transactional, TextToImport);
+	Factory.ProcessBuffer(TreeData, RF_Transactional, TextToImport);
+
+	// Remove states that are already children of another imported state.
+	UE::StateTree::Editor::RemoveContainedChildren(Factory.States);
 
 	TArray<TObjectPtr<UStateTreeState>>& ParentArray = ParentState ? ParentState->Children : TreeData->SubTrees;
 	const int32 TargetIndex = (IndexToInsertAt == INDEX_NONE) ? ParentArray.Num() : IndexToInsertAt;
@@ -1914,7 +1939,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 	TArray<UStateTreeState*> NewStates;
 
 	for (UStateTreeState* State : Factory.States)
-	{		
+	{
 		UE::StateTree::Editor::FixStateAfterDuplication(State, ParentState, IDsMap, Links, NewStates);
 	}
 
@@ -2343,7 +2368,7 @@ void FStateTreeViewModel::RemoveTransition(TNotNull<UStateTreeState*> State, con
 
 FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
 {
-	// @TODO: Migrate hierachy color settings into base StateTree settings
+	// @TODO: Migrate hierarchy color settings into base StateTree settings
 	if (UStateCentricViewSettings::IsStateCentricViewEnabled() && UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(this).bEnableHierarchyDrivenColors)
 	{
 		return GetHierarchyBasedBackgroundColor(State, ColorAdjustment);
