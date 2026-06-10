@@ -230,4 +230,19 @@ const FOverriddenPropertySet* GetSaveOverrides()
 	return TlsSaveOverrides;
 }
 
+bool IsExternalizedArray(const FOverriddenPropertyNode* ArrayNode)
+{
+	if (ArrayNode)
+	{
+		for (const FOverriddenPropertyNode& SubNode : ArrayNode->GetSubPropertyNodes())
+		{
+			if (SubNode.GetOperation() == EOverriddenPropertyOperation::Externalized)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 } // namespace PlainProps::UE

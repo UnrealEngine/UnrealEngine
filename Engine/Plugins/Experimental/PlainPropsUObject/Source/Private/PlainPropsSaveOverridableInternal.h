@@ -20,5 +20,7 @@ FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet& Overrides, FBase
 
 const FOverriddenPropertySet* GetSaveOverrides();
 
+bool IsExternalizedArray(const FOverriddenPropertyNode* Node);
+
 } // namespace UE
 } // namespace PlainProps

@@ -43,6 +43,7 @@
 #include "UObject/VerseStringProperty.h"
 #include "UObject/VerseValueProperty.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "UObject/OverriddenObjectsExternalHandler.h"
 #include "VerseVM/VVMNativeString.h"
 
 
@@ -956,7 +957,7 @@ static EOverriddenPropertyOperation GetOverriddenOperation(const FOverriddenProp
 	return Operation;
 }
 
-static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySet& Overrides, EOverriddenPropertyOperation Operation, const void* PropertyData)
+static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySet& Overrides, EOverriddenPropertyOperation Operation, const void* PropertyData, FPropertyVisitorPath* PathPtr = nullptr)
 {
 	FPropertyVisitorPath FoundPath;
 
@@ -972,6 +973,11 @@ static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySe
 		FArchiveSerializedPropertyChain PropertyChain = FoundPath.ToSerializedPropertyChain();
 		OverriddenNode = Overrides.RestoreOverriddenPropertyOperation(Operation, &PropertyChain, /*Property*/nullptr);
 
+	}
+
+	if (PathPtr)
+	{
+		*PathPtr = FoundPath;
 	}
 
 	return OverriddenNode;
@@ -3564,6 +3570,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 {
 	using SubSetIterator = TSubSetIterator<FOverridableScriptArray, FOverridableScriptArrayLayout>;
 
+	const FMemberId 										MemberExternalized;
 	const FOverridableScriptArrayLayout						Layout;
 	const TInnerProperty<EPropertyKind::Struct>				Inner;
 	const TPropertyRangeSerializer<EPropertyKind::Struct>	Range;
@@ -3573,6 +3580,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 
 	FOverridableArrayPropertyBinding(FArrayProperty* In, FMemberBinding Elem)
 		: IItemRangeBinding(GUE.Typenames.TrivialArray)
+		, MemberExternalized(GUE.Names.NameMember("Externalized"))
 		, Layout(In->Inner->GetElementSize(), In->Inner->GetMinAlignment())
 		, Inner(In->Inner)
 		, Range(Elem)
@@ -3584,9 +3592,10 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 
 	inline FStructDeclarationPtr DeclareCustom(FDeclId Id) const
 	{
-		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberId Members[] = { MemberExternalized, GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberSpec ExternalizedSpec = FMemberSpec(SpecBool);
 		FMemberSpec RangeSpec = Range.SpecMember();
-		return Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {RangeSpec, RangeSpec, RangeSpec, RangeSpec} });
+		return Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, { ExternalizedSpec, RangeSpec, RangeSpec, RangeSpec, RangeSpec} });
 	}
 
 	inline SIZE_T GetStride() const { return Layout.NumBytesPerElement; }
@@ -3691,7 +3700,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 					}
 					case EOverriddenPropertyOperation::Externalized:
 					{
-						// Todo: Handle external objects.
+						checkf(false, TEXT("Array with Externalized sub-node should not reach SaveOverrides. see FOverridableArrayPropertyBinding::SaveCustom"));
 						break;
 					}
 					default:
@@ -3749,6 +3758,41 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 			else
 			{
 				checkf(false, TEXT("Unsupported override operation for arrays"));
+			}
+		}
+	}
+
+	inline void LoadExternalized(FOverridableScriptArray& Array, FOverriddenPropertySet* Overrides) const
+	{
+		if (!Overrides)
+		{
+			return;
+		}
+
+		// Restore the externalized setting
+		FPropertyVisitorPath FoundPath;
+		if (FOverriddenPropertyNode* ArrayNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Array, &FoundPath))
+		{
+			Overrides->RestoreSubPropertyOperation(EOverriddenPropertyOperation::Externalized, *ArrayNode, FOverriddenPropertyNodeID());
+		
+			// Resolve External Objects and associated overrides
+			// TODO: do not rely on GetExternalOverrides, only the internal call to gather AR tags
+			UObject* Owner = Overrides->GetOwner();
+			const FProperty* Property = FoundPath.Top().Property;
+			FOverridableObjectArrayOverrides ArrayOverrides;
+		#if WITH_EDITOR
+			auto& Handler = FPropertyArrayExternalObjectHandler::Get();
+			Handler.GetExternalOverrides(Owner, Property, &ArrayOverrides);
+		#endif
+			// Restore operations
+			// Array manipulation currently handled by GetExternalOverrides
+			for (UObject* Remove : ArrayOverrides.RemovedArchetypes)
+			{			
+				Overrides->RestoreSubObjectOperation(EOverriddenPropertyOperation::Remove, *ArrayNode, Remove);
+			}
+			for (UObject* Add : ArrayOverrides.Added)
+			{
+				Overrides->RestoreSubObjectOperation(EOverriddenPropertyOperation::Add, *ArrayNode, Add);
 			}
 		}
 	}
@@ -3813,14 +3857,39 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		SaveSetOverrides(*this, Dst, *static_cast<const FOverridableScriptArray*>(Src), static_cast<const FOverridableScriptArray*>(Base.Get()),
-						 Ctx, GetSaveOverrides());
+		const FOverridableScriptArray& Array = *static_cast<const FOverridableScriptArray*>(Src);
+		const FOverriddenPropertySet* Overrides = GetSaveOverrides();
+
+		if (Overrides && IsExternalizedArray(GetOverriddenNode(*Overrides, &Array)))
+		{
+			Dst.AddLeaf(MemberExternalized, FUnpackedLeafType(ELeafType::Bool, ELeafWidth::B8), NoId, 1u);
+			return;
+		}
+		SaveSetOverrides(*this, Dst, Array, static_cast<const FOverridableScriptArray*>(Base.Get()), Ctx, Overrides);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
 	{
 		check(Method == ECustomLoadMethod::Assign);
-		LoadSetDelta(*this, *static_cast<FOverridableScriptArray*>(Dst), Src, GetRestoreOverrides());
+		FOverriddenPropertySet* Overrides = GetRestoreOverrides();
+		FMemberLoader Member(Src);
+		bool bLoadExternalized = false;
+		FOverridableScriptArray& Array = *static_cast<FOverridableScriptArray*>(Dst);
+		if (Member.HasMore() && Member.PeekName() == FOptionalMemberId(MemberExternalized))
+		{
+			bLoadExternalized = Member.GrabLeaf().AsBool();
+			// if there's an externalized member there shouldn't be any additional emitted member
+			checkf(!bLoadExternalized || !Member.HasMore(), TEXT("No more member should be present if the overridable array is externalized"));
+		}
+		
+		if (!bLoadExternalized)
+		{
+			LoadSetDelta(*this, Array, Src, Overrides);
+		}
+		else
+		{
+			LoadExternalized(Array, Overrides);
+		}
 	}
 
 	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
