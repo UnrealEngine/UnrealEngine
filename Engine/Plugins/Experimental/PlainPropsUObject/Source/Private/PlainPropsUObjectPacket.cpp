@@ -3,7 +3,9 @@
 #include "PlainPropsLinker.h"
 #include "PlainPropsRestoreOverridableInternal.h"
 #include "PlainPropsUObjectLoadSave.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
+#include "UObject/PackageOffsetTable.h"
 #include "UObject/OverridableManager.h"
 
 namespace PlainProps::UE
@@ -93,6 +95,19 @@ void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+int64 FindUObjectPacket(const FLinkerLoad& Linker)
+{
+	const FPackageOffsetTable& OffsetTable = Linker.OffsetTable;
+	FPackageOffsetTable::FSpan AuxSpan = OffsetTable.Find("ness");
+	if (!AuxSpan)
+	{
+		return -1;
+	}
+
+	return AuxSpan.Offset;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FUObjectPacket ReadUObjectPacket(FArchive& Archive)
 {
 	uint32 Marker, Size;
@@ -110,6 +125,28 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive)
 	check(Marker == EPlainPropsMarker::Close);
 
 	return FUObjectPacket(MoveTemp(Data));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacket ReadUObjectPacket(FLinkerLoad& Linker, int64 Pos)
+{
+	if (Pos < 0)
+	{
+		Pos = FindUObjectPacket(Linker);
+		if (Pos < 0)
+		{
+			return {};
+		}
+	}
+
+	FArchive* Loader = Linker.GetLoader_Unsafe();
+	check(Loader != nullptr);
+
+	int64 RestorePos = Loader->Tell();
+	Loader->Seek(Pos);
+	FUObjectPacket Packet = ReadUObjectPacket(*Loader);
+	Loader->Seek(RestorePos);
+	return Packet;
 }
 
 } // namespace PlainProps::UE
