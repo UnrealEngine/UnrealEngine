@@ -2,9 +2,6 @@
 
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
-#include "GenericPlatform/GameThreadInputEventConsumer.h"
-#include "GenericPlatform/GenericPlatformInputPump.h"
-#include "GenericPlatform/MultiThreadedInputMessageHandler.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
 #include "IInputDeviceModule.h"
@@ -368,6 +365,11 @@ void GenericApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDe
 
 void GenericApplication::ForEachInputDevice(TFunctionRef<void(const TSharedPtr<IInputDevice>&)> Func) const
 {
+	// Snapshot under the lock, then invoke Func on the copy with the lock released. Holding the lock across
+	// arbitrary IInputDevice calls is unsafe: ExternalInputDevicesLock is a recursive mutex, so a callback that
+	// re-enters AddExternalInputDevice would mutate the array mid-iteration (invalidating the iterator); and a
+	// device callback that touches the modular-feature system while we hold this lock could invert lock order
+	// against OnInputDeviceModuleRegistered (which takes this lock while the modular-feature lock is held).
 	TArray<TSharedPtr<IInputDevice>> DevicesSnapshot;
 	{
 		FScopeLock Lock(&ExternalInputDevicesLock);
@@ -384,95 +386,6 @@ TArray<TSharedPtr<IInputDevice>> GenericApplication::GetExternalInputDevices() c
 {
 	FScopeLock Lock(&ExternalInputDevicesLock);
 	return ExternalInputDevices;
-}
-
-void GenericApplication::InitializeInputProcessing()
-{
-	check(IsInGameThread());
-
-	if (InputMessageHandlerProxy.IsValid())
-	{
-		return;
-	}
-	
-	const TSharedRef<FGenericApplicationMessageHandler> RealHandler = MessageHandler;
-
-	// We will always register the game thread input consumer, even if we aren't using the input thread.
-	// This allows us to easily toggle on/off the use of the input thread at runtime.
-	GameThreadInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler);
-	FGenericPlatformInputPump::Get().RegisterConsumer(GameThreadInputEventConsumer.ToSharedRef());
-
-	// CREATE the proxy message handler but leave it idle (the real handler stays installed). Whether
-	// the proxy is actually swapped in is owned entirely by FInputThread::ReconcileInputPipeline via
-	// SetInputProxyEnabled — it is the single authority on threaded-input intent and calls us, then
-	// installs the proxy, at the right point in the lifecycle. Deciding here would be wrong anyway:
-	// this runs at FSlateApplication::Create (before the thread is spawned) and inside
-	// SetPlatformApplication (while the thread is suspended), so the thread is never "running" yet.
-	InputMessageHandlerProxy = MakeShared<FMultiThreadedInputMessageHandler>(RealHandler);
-
-	UE_LOG(LogGenericApplication, Log, TEXT("Input pipeline initialized (game-thread consumer registered; proxy created idle)."));
-}
-
-void GenericApplication::SetInputProxyEnabled(bool bEnabled)
-{
-	check(IsInGameThread());
-
-	if (!InputMessageHandlerProxy.IsValid())
-	{
-		return; // InitializeInputProcessing has not created the proxy yet
-	}
-
-	// Installed == the proxy is currently this application's message handler.
-	const bool bInstalled = (&MessageHandler.Get() == InputMessageHandlerProxy.Get());
-	if (bEnabled == bInstalled)
-	{
-		return; // already in the desired state
-	}
-
-	if (bEnabled)
-	{
-		// Divert device input through the proxy -> FGenericPlatformInputPump queue (drained by the GT consumer).
-		SetMessageHandler(InputMessageHandlerProxy.ToSharedRef());
-	}
-	else
-	{
-		// Restore the real handler — device input dispatches synchronously again. The GT consumer
-		// stays registered; its queue just goes quiet. Caller must have stopped the input thread
-		// first so this device-handler rebind can't race an off-thread poll.
-		SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
-	}
-}
-
-void GenericApplication::ShutdownInputProcessing()
-{
-	check(IsInGameThread());
-
-	if (!InputMessageHandlerProxy.IsValid())
-	{
-		return; // nothing installed
-	}
-
-	// Restore the real handler the proxy was wrapping (rebinds devices back on platforms that
-	// override SetMessageHandler). The caller must have stopped the input thread first so no
-	// off-game-thread poll reads a device handler mid-rebind.
-	SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
-	InputMessageHandlerProxy.Reset();
-
-	if (GameThreadInputEventConsumer.IsValid())
-	{
-		FGenericPlatformInputPump::Get().UnregisterConsumer(GameThreadInputEventConsumer.ToSharedRef());
-		GameThreadInputEventConsumer.Reset();
-	}
-
-	UE_LOG(LogGenericApplication, Log, TEXT("Multi-threaded input pipeline shut down (proxy removed, real handler restored)."));
-}
-
-void GenericApplication::ProcessGameThreadInputEvents()
-{
-	if (GameThreadInputEventConsumer.IsValid())
-	{
-		GameThreadInputEventConsumer->ProcessQueuedEvents();
-	}
 }
 
 #if WITH_ACCESSIBILITY

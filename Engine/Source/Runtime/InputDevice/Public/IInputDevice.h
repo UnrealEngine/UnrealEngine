@@ -21,11 +21,7 @@ enum class EInputDeviceThreadAffinity : uint8
 	/** Device must be ticked by the game thread. Safe for all legacy and Win32 message-pump devices. */
 	GameThreadOnly,
 
-	/**
-	 * Device may be ticked by the dedicated input thread. Tick() and SendControllerEvents()
-	 * must be thread-safe AND must not acquire any lock that the game thread holds across
-	 * the input thread's join. 
-	 */
+	/** Device may be ticked by the dedicated input thread. Tick() and SendControllerEvents() must be thread-safe. */
 	InputThreadSafe,
 };
 

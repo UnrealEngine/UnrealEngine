@@ -170,7 +170,6 @@ struct FWindowsPlatformMisc
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool CommandLineCommands();
 	static CORE_API bool IsValidAbsolutePathFormat(const FString& Path);
-	static CORE_API bool AllowInputThread();
 	static CORE_API int32 NumberOfCores();
 	static CORE_API const FProcessorGroupDesc& GetProcessorGroupDesc();
 	static CORE_API int32 NumberOfCoresIncludingHyperthreads();

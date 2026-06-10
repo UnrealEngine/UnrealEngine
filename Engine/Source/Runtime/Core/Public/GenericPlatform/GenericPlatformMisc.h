@@ -1203,13 +1203,6 @@ public:
 	}
 
 	/**
-	 * Checks if platform wants to allow an input thread on current device (note: does not imply it will, only if okay given other criteria met)
-	 *
-	 * @return true if allowed, false if shouldn't use a separate input thread
-	 */
-	static CORE_API bool AllowInputThread();
-
-	/**
 	 * Checks if platform wants to allow the thread heartbeat hang detection
 	 *
 	 * @return true if allows, false if shouldn't allow thread heartbeat hang detection
