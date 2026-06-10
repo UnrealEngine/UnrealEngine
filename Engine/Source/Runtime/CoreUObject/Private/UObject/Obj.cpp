@@ -5921,6 +5921,10 @@ void StaticExit()
 	FAssetReadLogger::Get().Shutdown();
 #endif
 
+	// Async loading needs to be shut down before calling DeleteLoaders and tearing down UObjects
+	void ShutdownAsyncThread();
+	ShutdownAsyncThread();
+
 	// Delete all linkers are pending destroy
 	DeleteLoaders();
 
