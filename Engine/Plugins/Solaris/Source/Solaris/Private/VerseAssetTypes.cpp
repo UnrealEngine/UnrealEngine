@@ -37,7 +37,7 @@
 #include "Serialization/MemoryWriter.h"
 #endif
 
-bool bEnableVerseAssetReflectionDDC = true;
+bool bEnableVerseAssetReflectionDDC = false;
 FAutoConsoleVariableRef CVarEnableVerseAssetReflectionDDC(
 	TEXT("Valkyrie.EnableVerseAssetReflectionDDC"),
 	bEnableVerseAssetReflectionDDC,
