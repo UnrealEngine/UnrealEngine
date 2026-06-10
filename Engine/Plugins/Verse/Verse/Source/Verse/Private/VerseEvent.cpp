@@ -1,0 +1,344 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseEvent.h"
+#include "VerseStm.h"
+#include "Verse.event.gen.ipp"
+#include "Verse.event_base_intrnl.gen.ipp"
+#include "Verse.event_subscription.gen.ipp"
+#include "Verse.subscribable_event_intrnl.gen.ipp"
+
+namespace verse{
+
+int32 FVerseEventCallbackList::GetNextID()
+{
+	if (NextId == INT32_MAX)
+	{
+		NextId = 0;
+	}
+
+	// NOTE: This will skip 0 which is reserved for INVALID_DELEGATE_HANDLE
+	++NextId;
+	int32 Conflicts = 0;
+
+	while (IsValidIndex(NextId))
+	{
+		++NextId;
+		if (NextId == INT32_MAX)
+		{
+			NextId = 0;
+		}
+
+		++Conflicts;
+		if (Conflicts == INT32_MAX)
+		{
+			RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Callback handle ID space exhausted."));
+			return INVALID_EVENT_SUBSCRIPTION_HANDLE;
+		}
+	}
+	return NextId;
+}
+
+int64 FVerseEventCallbackList::AddCallback(TVerseFunction<void(FVerseValue const&)> Callback)
+{
+	if (Num() == INT32_MAX)
+	{
+		return INVALID_EVENT_SUBSCRIPTION_HANDLE;
+	}
+
+	const int32 UniqueID = GetNextID();
+
+	Insert(UniqueID, MakeTuple(FContentScopeGuard::GetActiveScope(), MoveTemp(Callback)));
+
+	return UniqueID;
+}
+
+void FVerseEventCallbackList::GetShuffledKeys(TArray<int32>& Keys) const
+{
+	Keys.Reserve(Num());
+	for (auto It = CreateConstIterator(); It; ++It)
+	{
+		Keys.Emplace(It.GetIndex());
+	}
+	const int32 LastIndex = Keys.Num() - 1;
+	for (int32 i = 0; i < LastIndex; ++i)
+	{
+		const int32 Index = FMath::RandRange(i, LastIndex);
+		if (i != Index)
+		{
+			Keys.Swap(i, Index);
+		}
+	}
+}
+
+void FVerseEventCallbackList::Signal(FVerseValue const& Arguments)
+{
+	const FExecutionContext& ExecContext = FExecutionContext::GetActiveContext();
+
+	TArray<int32> Keys;
+	GetShuffledKeys(Keys);
+	for (const int32 Key : Keys)
+	{
+		if (IsValidIndex(Key))
+		{
+			const TSharedPtr<FContentScope>& Scope = (*this)[Key].template Get<0>().Pin();
+			if (Scope.IsValid() && Scope->ShouldExecuteCodeWithThisScope())
+			{
+				TVerseFunction<void(FVerseValue const&)> Callback = (*this)[Key].template Get<1>();
+				FContentScopeGuard ContentScopeGuard({ Scope.ToSharedRef() });
+				AutoRTFM::Transact([this, &Callback, &ExecContext, &Arguments]
+					{
+						Callback(ExecContext, Arguments);
+					});
+			}
+		}
+	}
+}
+
+void event_subscription::Cancel()
+{
+	if (InternalEvent.Get().IsSet())
+	{
+		(*InternalEvent.Get())->Unsubscribe(this);
+	}
+}
+
+bool event_subscription::IsValid() const
+{
+	return (InternalID != INVALID_EVENT_SUBSCRIPTION_HANDLE) && InternalEvent.Get().IsSet();
+}
+
+void event_subscription::Reset()
+{
+	InternalEvent.Set({}, this);
+	InternalID = INVALID_EVENT_SUBSCRIPTION_HANDLE;
+	CleanupHandle = FDelegateHandle();
+}
+
+FVerseResult event::Await(TVerseCall<FVerseValue> Call)
+{
+	// Note that this mechanism is similar to `task::Await()`
+
+	const FExecutionContext& ActiveContext = FExecutionContext::GetActiveContext();
+
+	SuspendedAwaits.Add(Call);
+	Call.Defer(ActiveContext, [this, Call] { RemoveAwaitCall(Call); });
+
+	return Call.Suspend(ActiveContext);
+}
+
+TInterfaceInstance<cancelable> subscribable_event_intrnl::Subscribe(TVerseFunction<void(FVerseValue const&)> Callback)
+{
+	event_subscription* Subscription = NewObject<event_subscription>();
+	SubscribeInternal(Subscription, Callback);
+
+	::Verse::Stm::OnRollback([this, Subscription]()
+		{
+			UnsubscribeInternal(Subscription);
+		});
+
+	return Subscription;
+}
+
+void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVerseFunction<void(FVerseValue const&)> Callback)
+{
+	if (!FContentScopeGuard::IsActive())
+	{
+		return;
+	}
+
+	const int64 CallbackID = SubscribedCallbacks.AddCallback(Callback);
+	Subscription->InternalEvent.Set({ this }, Subscription);
+	Subscription->InternalID = CallbackID;
+
+	if (CallbackID == INVALID_EVENT_SUBSCRIPTION_HANDLE)
+	{
+		return;
+	}
+
+	{
+		auto& Predicts = VersePredicts();
+		if (Callback.CanBeCalledFromPredicts())
+		{
+			Predicts.ServerRegisterObject(this);
+			Subscription->PredictsFuncID = Predicts.ServerRegisterPredictsFunc(GetPredictsContextID(), Callback);
+		}
+	}
+
+	Subscription->CleanupHandle = FContentScopeGuard::GetActiveScope()->OnContentScopeCleanup.AddWeakLambda(
+		this,
+		[this, CallbackID, WeakSubscription = TWeakObjectPtr<event_subscription>(Subscription)](bool bTerminated)
+		{
+			if (SubscribedCallbacks.IsValidIndex(CallbackID))
+			{
+				SubscribedCallbacks.RemoveAt(CallbackID);
+			}
+
+			if (WeakSubscription.IsValid())
+			{
+				if (WeakSubscription->PredictsFuncID.IsValid())
+				{
+					VersePredicts().ServerUnregisterPredictsFunc(WeakSubscription->PredictsFuncID);
+				}
+				WeakSubscription->Reset();
+			}
+		});
+}
+
+void event::Unsubscribe(TNonNullPtr<event_subscription> Subscription)
+{
+	if (ensure(SubscribedCallbacks.IsValidIndex(Subscription->InternalID)))
+	{
+		TVerseFunction<void(FVerseValue const&)> Callback = SubscribedCallbacks[Subscription->InternalID].template Get<1>();
+		::Verse::Stm::OnRollback([this, Subscription, Callback]()
+		{
+			SubscribeInternal(Subscription, Callback);
+		});
+
+		UnsubscribeInternal(Subscription);
+	}
+}
+
+void event::UnsubscribeInternal(TNonNullPtr<event_subscription> Subscription)
+{
+	if (ensure(SubscribedCallbacks.IsValidIndex(Subscription->InternalID)))
+	{
+		if (Subscription->CleanupHandle.IsValid())
+		{
+			TTuple<TWeakPtr<FContentScope>, TVerseFunction<void(FVerseValue const&)>>& ScopeAndCallback =
+				SubscribedCallbacks[Subscription->InternalID];
+			const TSharedPtr<FContentScope>& Scope = ScopeAndCallback.template Get<0>().Pin();
+			if (Scope.IsValid())
+			{
+				Scope->OnContentScopeCleanup.Remove(Subscription->CleanupHandle);
+			}
+
+			if (Subscription->PredictsFuncID.IsValid())
+			{
+				VersePredicts().ServerUnregisterPredictsFunc(Subscription->PredictsFuncID);
+			}
+		}
+		SubscribedCallbacks.RemoveAt(Subscription->InternalID);
+	}
+	Subscription->Reset();
+}
+
+void event::Signal(FVerseValue const& Arguments)
+{
+	{
+		auto& Predicts = VersePredicts();
+		if (Predicts.IsClientObject(this))
+		{
+			// TODO: the rest of this function would have to learn about <predicts> if Await() ever
+			// acquires the <predicts> effect
+			Predicts.ClientForEachPredictsFuncInContext(
+				GetPredictsContextID(), [&Arguments](FVersePredictsFunction& Func) { Func.Invoke(Arguments); });
+			return;
+		}
+	}
+
+	// Note that this mechanism is similar to `task::PhaseToComplete()`
+
+	// Set bDuringSignal while resuming
+	TGuardValue GuardDuringSignal(bDuringSignal, true);
+
+	if (SuspendedAwaits.Num() > 0)
+	{
+		const FExecutionContext& ExecContext = FExecutionContext::GetActiveContext();
+
+		// Transfer over `Await()` calls so that any new `Await()` calls associated with this event during
+		// this call to `Signal()` are logically separate and not accidentally resumed at the same time.
+		ResumingAwaits = MoveTemp(SuspendedAwaits);
+
+		// Note that array could have other `Await()` tasks removed due to cancels, etc. as
+		// each `Await()` task resumes
+
+		// Pop `Await()` tasks in FIFO order (so order encountered in code can direct order triggered)
+		do
+		{
+			TVerseCall<FVerseValue> Awaiter = ResumingAwaits.GetData()[0];
+			ResumingAwaits.RemoveAt(0);
+			Awaiter.Return(ExecContext, Arguments);
+		} while (bDuringSignal && ResumingAwaits.Num());
+	}
+
+	if (SubscribedCallbacks.Num() > 0)
+	{
+		SubscribedCallbacks.Signal(Arguments);
+	}
+}
+
+bool event::HasListeners() const
+{
+	return GetAwaitCount() > 0 || GetSubscriptionCount() > 0;
+}
+
+int32 event::GetAwaitCount() const
+{
+	return SuspendedAwaits.Num();
+}
+
+int32 event::GetSubscriptionCount() const
+{
+	IVersePredictsModule& Predicts = VersePredicts();
+	if (Predicts.IsClientObject(this))
+	{
+		return Predicts.ClientNumPredictsFuncsInContext(GetPredictsContextID());
+	}
+
+	return SubscribedCallbacks.Num();
+}
+
+void event::RemoveAwaitCall(TVerseCall<FVerseValue> Call)
+{
+	SuspendedAwaits.Remove(Call);
+
+	if (bDuringSignal)
+	{
+		ResumingAwaits.Remove(Call);
+	}
+}
+
+void event::BeginDestroy()
+{
+	// Destroying an event does not cancel any `Await()` tasks - they just never resume.
+
+	// Might not be possible to destroy event during a call to Signal, though this covers that just in case...
+	bDuringSignal = false;
+
+	ResumingAwaits.Empty();
+	SuspendedAwaits.Empty();
+	SubscribedCallbacks.Empty();
+
+	Super::BeginDestroy();
+}
+
+void event::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	verse::event* Instance = static_cast<verse::event*>(InThis);
+
+	Collector.AllowEliminatingReferences(false);
+
+	for (auto& Awaiter : Instance->SuspendedAwaits)
+	{
+		Awaiter.AddReferencedObjects(Collector);
+	}
+	for (auto& Awaiter : Instance->ResumingAwaits)
+	{
+		Awaiter.AddReferencedObjects(Collector);
+	}
+	for (auto& It : Instance->SubscribedCallbacks)
+	{
+		It.Value.AddReferencedObjects(Collector);
+	}
+
+	Collector.AllowEliminatingReferences(true);
+}
+
+FVersePredictsID event::GetPredictsContextID() const
+{
+	return VersePredicts().ObjectIdOf(this);
+}
+
+}

@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class Verse : ModuleRules
+{
+	public Verse(ReadOnlyTargetRules Target) : base(Target)
+	{
+		SetupVerse("/Verse.org", VerseScope.PublicAPI);
+
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+	
+		PublicIncludePaths.AddRange(
+			new string[] {
+				// ... add public include paths required here ...
+			}
+			);
+				
+		
+		PrivateIncludePaths.AddRange(
+			new string[] {
+				// ... add other private include paths required here ...
+			}
+			);
+			
+		
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"LocalizableMessage",
+				"VerseNative",
+				"VersePredicts",
+				// ... add other public dependencies that you statically link with here ...
+			}
+			);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"uLangCore",
+				"CoreUObject",
+				"Solaris",
+				"PlatformCrypto",
+				"PlatformCryptoContext",
+				"CorePreciseFP",
+				// ... add private dependencies that you statically link with here ...
+			}
+			);
+	}
+}

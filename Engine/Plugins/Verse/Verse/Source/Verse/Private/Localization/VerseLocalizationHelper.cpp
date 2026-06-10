@@ -1,0 +1,56 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "Localization/VerseLocalizationHelper.h"
+
+#include "ILocalizableMessageModule.h"
+#include "IVerseModule.h"
+#include "LocalizableMessage.h"
+#include "LocalizableMessageProcessor.h"
+#include "Localization/VerseMessage.h"
+#include "LocalizationContext.h"
+#include "Localization/VerseLocalizationProcessor.h"
+
+
+namespace verse
+{
+	namespace LocalizationHelper
+	{
+		TNonNullPtr<verse::message> MakeMessageFromText(const FText& Text, UObject* Owner)
+		{
+			check(Owner);
+			const EObjectFlags ObjectFlags = Owner->GetMaskedFlags(RF_PropagateToSubObjects);
+
+			verse::message* NewMessage = NewObject<verse::message>(Owner, NAME_None, ObjectFlags);
+			if (NewMessage && !Text.IsEmpty())
+			{
+				if (Text.IsCultureInvariant() || Text.IsInitializedFromString())
+				{
+					verse::string InvariantString = FStringToVerseString(*Text.ToString());
+					NewMessage->DefaultText.Init(InvariantString, NewMessage);
+				}
+				else
+				{
+					const FTextId TextId = FTextInspector::GetTextId(Text);
+					ensureMsgf(!TextId.IsEmpty(), TEXT("Trying to convert text without a TextId (this cannot be localized): '%s'"), *Text.ToString());
+
+					FString MessageKey;
+					if (UE::LocalizableMessageTextInterop::TextIdToMessageKey(TextId, MessageKey))
+					{
+						NewMessage->Key.Init(FStringToVerseString(MessageKey), NewMessage);
+						const FString* SourceString = FTextInspector::GetSourceString(Text);
+						NewMessage->DefaultText.Init(FStringToVerseString(*SourceString), NewMessage);
+					}
+				}
+			}
+
+			return NewMessage;
+		}
+
+		FText MakeTextFromMessage(TNonNullPtr<verse::message> VerseMessage, const UObject* WorldContext)
+		{
+			FLocalizableMessage LocalizableMessage = IVerseModule::Get().GetLocalizationProcessor().ToLocalizableMessage(VerseMessage, WorldContext);
+			FLocalizationContext LocContext(WorldContext);
+			FText NewText = ILocalizableMessageModule::Get().GetLocalizableMessageProcessor().Localize(LocalizableMessage, LocContext);
+			return NewText;
+		}
+	}
+}
