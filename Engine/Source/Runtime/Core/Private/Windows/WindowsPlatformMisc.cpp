@@ -2522,6 +2522,12 @@ bool FWindowsPlatformMisc::IsValidAbsolutePathFormat(const FString& Path)
 	return bIsValid;
 }
 
+bool FWindowsPlatformMisc::AllowInputThread()
+{
+	// Allow windows platforms to utilize multi-threaded input if requested.
+	return true;
+}
+
 static void QueryCpuInformation(FProcessorGroupDesc& OutGroupDesc, uint32& OutNumaNodeCount, uint32& OutCoreCount, uint32& OutLogicalProcessorCount, bool bForceSingleNumaNode = false)
 {
 	GROUP_AFFINITY FilterGroupAffinity = {};

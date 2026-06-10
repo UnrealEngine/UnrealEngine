@@ -1897,6 +1897,12 @@ bool FGenericPlatformMisc::UseRenderThread()
 	return true;
 }
 
+bool FGenericPlatformMisc::AllowInputThread()
+{
+	// Do not allow by default. Platforms that support the input thread must override this.
+	return false;
+}
+
 bool FGenericPlatformMisc::AllowThreadHeartBeat()
 {
 	static bool bHeartbeat = !FParse::Param(FCommandLine::Get(), TEXT("noheartbeatthread"));
