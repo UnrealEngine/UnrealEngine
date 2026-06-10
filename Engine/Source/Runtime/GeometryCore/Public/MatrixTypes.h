@@ -185,10 +185,29 @@ struct TMatrix3
 
 	TMatrix3<RealType> Inverse() const
 	{
+		bool bSuccess = false;
+		TMatrix3<RealType> Res = Inverse(bSuccess, TMathUtil<RealType>::Epsilon);
+		ensure(bSuccess);
+		return Res;
+	}
+
+	/**
+	 * Compute the inverse matrix and report whether it was non-singular, in a single pass.
+	 * If |det| < DetZeroTolerance, sets bSuccess to false and returns the identity matrix.
+	 */
+	TMatrix3<RealType> Inverse(bool& bSuccess, RealType DetZeroTolerance) const
+	{
 		RealType a11 = Row0.X, a12 = Row0.Y, a13 = Row0.Z, a21 = Row1.X, a22 = Row1.Y, a23 = Row1.Z, a31 = Row2.X, a32 = Row2.Y, a33 = Row2.Z;
 		RealType i00 = a33 * a22 - a32 * a23;
 		RealType i01 = -(a33 * a12 - a32 * a13);
 		RealType i02 = a23 * a12 - a22 * a13;
+
+		const RealType det = a11 * i00 + a21 * i01 + a31 * i02;
+		bSuccess = TMathUtil<RealType>::Abs(det) >= DetZeroTolerance;
+		if (!bSuccess)
+		{
+			return TMatrix3<RealType>::Identity();
+		}
 
 		RealType i10 = -(a33 * a21 - a31 * a23);
 		RealType i11 = a33 * a11 - a31 * a13;
@@ -198,10 +217,8 @@ struct TMatrix3
 		RealType i21 = -(a32 * a11 - a31 * a12);
 		RealType i22 = a22 * a11 - a21 * a12;
 
-		RealType det = a11 * i00 + a21 * i01 + a31 * i02;
-		ensure(TMathUtil<RealType>::Abs(det) >= TMathUtil<RealType>::Epsilon);
-		det = 1.0 / det;
-		return TMatrix3<RealType>(i00 * det, i01 * det, i02 * det, i10 * det, i11 * det, i12 * det, i20 * det, i21 * det, i22 * det);
+		const RealType InvDet = RealType(1) / det;
+		return TMatrix3<RealType>(i00 * InvDet, i01 * InvDet, i02 * InvDet, i10 * InvDet, i11 * InvDet, i12 * InvDet, i20 * InvDet, i21 * InvDet, i22 * InvDet);
 	}
 
 	TMatrix3<RealType> Transpose() const
