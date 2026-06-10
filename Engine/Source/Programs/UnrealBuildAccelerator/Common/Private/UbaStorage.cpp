@@ -1842,13 +1842,18 @@ namespace uba
 		{
 			UBA_ASSERT(fileEntry.casKey != CasKeyInvalid);
 
-			if (fileEntry.casKey != CasKeyZero)
+			CasKey verifiedKey = fileEntry.casKey;
+			u64 verifiedSize = fileEntry.size;
+			u64 verifiedLastWritten = fileEntry.lastWritten;
+			entryLock.Leave();
+
+			if (verifiedKey != CasKeyZero)
 			{
-				UBA_ASSERT(casKeyOverride == CasKeyZero || casKeyOverride == fileEntry.casKey);
- 				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, fileEntry.size, fileEntry.lastWritten, outEntry, dropCasAfterUse))
+				UBA_ASSERT(casKeyOverride == CasKeyZero || casKeyOverride == verifiedKey);
+ 				if (!AddCasFile(fileNameKey, fileName, verifiedKey, deferCreation, verifiedSize, verifiedLastWritten, outEntry, dropCasAfterUse))
 					return false;
 			}
-			out = fileEntry.casKey;
+			out = verifiedKey;
 			return true;
 		}
 		fileEntry.verified = true;
@@ -1906,16 +1911,19 @@ namespace uba
 			if (casKeyOverride != CasKeyZero && casKeyOverride != fileEntry.casKey)
 			{
 				fileEntry.casKey = casKeyOverride;
-				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
+				entryLock.Leave();
+				if (!AddCasFile(fileNameKey, fileName, casKeyOverride, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
 					return false;
-				out = fileEntry.casKey;
+				out = casKeyOverride;
 				return true;
 			}
 			if (fileSize == fileEntry.size && (lastWriteTime && lastWriteTime == fileEntry.lastWritten) && fileEntry.casKey != CasKeyInvalid)
 			{
-				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
+				CasKey existingKey = fileEntry.casKey;
+				entryLock.Leave();
+				if (!AddCasFile(fileNameKey, fileName, existingKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
 					return false;
-				out = fileEntry.casKey;
+				out = existingKey;
 				return true;
 			}
 		}
@@ -1965,10 +1973,13 @@ namespace uba
 		if (fileEntry.casKey == CasKeyZero)
 			return false;
 
-		if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
+		CasKey newKey = fileEntry.casKey;
+		entryLock.Leave();
+
+		if (!AddCasFile(fileNameKey, fileName, newKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
 			return false;
 
-		out = fileEntry.casKey;
+		out = newKey;
 		return true;
 	}
 
@@ -2977,7 +2988,9 @@ namespace uba
 
 		SCOPED_FUTEX(fileEntry->lock, entryLock);
 		fileEntry->verified = false;
-		return DropCasFile(fileEntry->casKey, true, file);
+		CasKey casKey = fileEntry->casKey;
+		entryLock.Leave();
+		return DropCasFile(casKey, true, file);
 	}
 
 	bool StorageImpl::GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint)
