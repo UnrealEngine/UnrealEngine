@@ -2075,6 +2075,7 @@ UAnimationDataSourceRegistry* UControlRig::GetDataSourceRegistry()
 	}
 	if (DataSourceRegistry == nullptr)
 	{
+		FGCScopeGuard GCGuard;
 		DataSourceRegistry = NewObject<UAnimationDataSourceRegistry>(this, NAME_None, RF_Transient);
 
 		if (!IsInGameThread())
