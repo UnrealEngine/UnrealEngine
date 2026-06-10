@@ -443,19 +443,8 @@ void UPCGTexture2DSingleBaseData::CopyBaseTextureData(UPCGTexture2DSingleBaseDat
 	NewTextureData->Rotation = Rotation;
 	NewTextureData->bUseTileBounds = bUseTileBounds;
 	NewTextureData->TileBounds = TileBounds;
-	NewTextureData->ColorData = ColorData;
 	NewTextureData->Height = Height;
 	NewTextureData->Width = Width;
-	// Reset readback state so the copy can independently trigger readback if ColorData is empty.
-	NewTextureData->bReadbackInitiated = false;
-	// If ColorData was populated on the source (direct-init or already-read-back), the copy has it too.
-	NewTextureData->bIsReadbackComplete = !ColorData.IsEmpty();
-}
-
-bool UPCGTexture2DSingleBaseData::RequestCPUReadback() const
-{
-	// Workaround for data that should be mutable but cannot be mutable because they are UProperties.
-	return const_cast<UPCGTexture2DSingleBaseData*>(this)->RequestCPUReadback();
 }
 
 void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeCompleted, bool bCreateCPUDuplicateEditorOnly)
@@ -557,12 +546,6 @@ bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHand
 	return Initialize(MoveTemp(InTextureHandle), InTextureIndex, InTransform);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-void UPCGTexture2DSingleBaseData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	Super::GetResourceSizeEx(CumulativeResourceSize);
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ColorData.GetAllocatedSize());
-}
 
 void UPCGTextureData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
@@ -748,6 +731,109 @@ TOptional<bool> UPCGTextureData::TryReadbackFromCPUTexture()
 	return true;
 }
 
+bool UPCGTexture2DSingleBaseData::DispatchReadbackFromGPU()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTexture2DSingleBaseData::DispatchReadbackFromGPU);
+
+	if (bReadbackInitiated)
+	{
+		return bIsReadbackComplete;
+	}
+
+	if (FTextureRHIRef TextureRHI = GetTextureRHI())
+	{
+		FPCGTextureReadbackDispatchParams Params;
+		Params.SourceTexture = TextureRHI;
+		// We should always use a point filter sampler since we are trying to get a 1 to 1 copy of the texture. We will do our own filtering later.
+		Params.SourceSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		Params.SourceTextureIndex = GetTextureSlice();
+
+		const FIntVector TextureSize = TextureRHI->GetDesc().GetSize();
+		Params.SourceDimensions = FIntPoint(TextureSize.X, TextureSize.Y);
+
+		// Float (non-UNORM) source formats carry values outside [0,1] (e.g. R32F heights). A PF_B8G8R8A8 staging texture would
+		// clamp those to [0,1] and destroy the real range, so read float formats back to a full-precision float staging texture
+		// and copy the FLinearColor values through unchanged. UNORM formats keep the cheaper 8-bit path.
+		const bool bFloatReadback = IsFloatFormat(GetFormat());
+		Params.OutputFormat = bFloatReadback ? PF_A32B32G32R32F : PF_B8G8R8A8;
+
+		TWeakObjectPtr<UPCGTexture2DSingleBaseData> ThisWeakPtr(this);
+		const FString ResourceName = *TextureRHI->GetName().ToString();
+
+		RenderCaptureInterface::FScopedCapture RenderCapture(PCGTextureSamplingHelpers::GTriggerReadbackCaptureDispatches > 0, TEXT("PCGTextureReadbackCapture"));
+		PCGTextureSamplingHelpers::GTriggerReadbackCaptureDispatches = FMath::Max(PCGTextureSamplingHelpers::GTriggerReadbackCaptureDispatches - 1, 0);
+
+		FPCGTextureReadbackInterface::Dispatch(Params, [ThisWeakPtr, TextureSize, ResourceName, bFloatReadback](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTexture2DSingleBaseData::DispatchReadbackFromGPU::DispatchCallback);
+
+			UPCGTexture2DSingleBaseData* This = ThisWeakPtr.IsValid() ? ThisWeakPtr.Get() : nullptr;
+			if (!This)
+			{
+				return;
+			}
+
+			// Texture readbacks can require memory alignment, e.g. a 127x127 texture can be readback as 128x128.
+			// So when initializing the CPU data, we should ignore the additional pixels.
+			const int32 ReadbackPaddingWidth = ReadbackWidth - TextureSize.X;
+			const int32 ReadbackPaddingHeight = ReadbackHeight - TextureSize.Y;
+
+			if (ReadbackPaddingWidth < 0 || ReadbackPaddingHeight < 0)
+			{
+				UE_LOGF(LogPCG, Error,
+					"PCGTextureData readback has smaller dimensions than the source texture '%ls'. Expected greater than or equal to (%d, %d), received (%d, %d).",
+					*ResourceName,
+					TextureSize.X, TextureSize.Y,
+					ReadbackWidth, ReadbackHeight);
+				This->bIsReadbackComplete = true;
+				return;
+			}
+
+			if (OutBuffer)
+			{
+				// Float readback already produced FLinearColor texels (full range preserved); the 8-bit path produces FColor that
+				// we reinterpret into linear. Either way row stride is ReadbackWidth (may be padded for GPU alignment).
+				const FColor* FormattedImageData = bFloatReadback ? nullptr : reinterpret_cast<const FColor*>(OutBuffer);
+				const FLinearColor* FloatImageData = bFloatReadback ? reinterpret_cast<const FLinearColor*>(OutBuffer) : nullptr;
+
+				This->Width = TextureSize.X;
+				This->Height = TextureSize.Y;
+				This->ColorData.SetNum(TextureSize.X * TextureSize.Y);
+
+				int32 ActualTexelIndex = 0;
+
+				for (int32 TexelY = 0; TexelY < TextureSize.Y; ++TexelY)
+				{
+					for (int32 TexelX = 0; TexelX < TextureSize.X; ++TexelX)
+					{
+						const int32 ReadbackTexelIndex = TexelY * ReadbackWidth + TexelX;
+						This->ColorData[ActualTexelIndex++] = bFloatReadback
+							? FloatImageData[ReadbackTexelIndex]
+							: FormattedImageData[ReadbackTexelIndex].ReinterpretAsLinear();
+					}
+				}
+			}
+			else
+			{
+				UE_LOGF(LogPCG, Error, "PCGTextureData unable to get readback results from '%ls'.", *ResourceName);
+			}
+
+			This->bIsReadbackComplete = true;
+		});
+
+		bReadbackInitiated = true;
+	}
+	else
+	{
+		UE_LOGF(LogPCG, Error, "PCGTexture2DSingleBaseData failed to acquire texture resource for GPU readback.");
+		bIsReadbackComplete = true;
+		return true;
+	}
+
+	// Not complete - wait for readback result.
+	return false;
+}
+
 bool UPCGTextureData::DispatchReadbackFromGPU()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::DispatchReadbackFromGPU);
@@ -778,82 +864,14 @@ bool UPCGTextureData::DispatchReadbackFromGPU()
 
 		if (Texture->HasPendingInitOrStreaming())
 		{
+			UE_LOGF(LogPCG, Verbose, "DispatchReadbackFromGPU: '%ls' deferred - texture has pending init/streaming (not resident yet).", *Texture->GetFName().ToString());
 			return false;
 		}
 	}
 
-	if (FTextureRHIRef TextureRHI = GetTextureRHI())
+	if (!GetTextureRHI())
 	{
-		FPCGTextureReadbackDispatchParams Params;
-		Params.SourceTexture = TextureRHI;
-		// We should always use a point filter sampler since we are trying to get a 1 to 1 copy of the texture. We will do our own filtering later.
-		Params.SourceSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		Params.SourceTextureIndex = TextureIndex;
-
-		const FIntVector TextureSize = TextureRHI->GetDesc().GetSize();
-		Params.SourceDimensions = FIntPoint(TextureSize.X, TextureSize.Y);
-
-		TWeakObjectPtr<UPCGTextureData> ThisWeakPtr(this);
-		const FString ResourceName = *TextureRHI->GetName().ToString();
-
-		RenderCaptureInterface::FScopedCapture RenderCapture(PCGTextureSamplingHelpers::GTriggerReadbackCaptureDispatches > 0, TEXT("PCGTextureReadbackCapture"));
-		PCGTextureSamplingHelpers::GTriggerReadbackCaptureDispatches = FMath::Max(PCGTextureSamplingHelpers::GTriggerReadbackCaptureDispatches - 1, 0);
-
-		FPCGTextureReadbackInterface::Dispatch(Params, [ThisWeakPtr, TextureSize, ResourceName](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::DispatchReadbackFromGPU::DispatchCallback);
-
-			UPCGTextureData* This = ThisWeakPtr.IsValid() ? ThisWeakPtr.Get() : nullptr;
-			if (!This)
-			{
-				return;
-			}
-
-			// Texture readbacks can require memory alignment, e.g. a 127x127 texture can be readback as 128x128.
-			// So when initializing the CPU data, we should ignore the additional pixels.
-			const int32 ReadbackPaddingWidth = ReadbackWidth - TextureSize.X;
-			const int32 ReadbackPaddingHeight = ReadbackHeight - TextureSize.Y;
-
-			if (ReadbackPaddingWidth < 0 || ReadbackPaddingHeight < 0)
-			{
-				UE_LOGF(LogPCG, Error,
-					"PCGTextureData readback has smaller dimensions than the source texture '%ls'. Expected greater than or equal to (%d, %d), received (%d, %d).",
-					*ResourceName,
-					TextureSize.X, TextureSize.Y,
-					ReadbackWidth, ReadbackHeight);
-				This->bIsReadbackComplete = true;
-				return;
-			}
-
-			if (const FColor* FormattedImageData = reinterpret_cast<const FColor*>(OutBuffer))
-			{
-				This->Width = TextureSize.X;
-				This->Height = TextureSize.Y;
-				This->ColorData.SetNum(TextureSize.X * TextureSize.Y);
-
-				int32 ActualTexelIndex = 0;
-
-				for (int32 TexelY = 0; TexelY < TextureSize.Y; ++TexelY)
-				{
-					for (int32 TexelX = 0; TexelX < TextureSize.X; ++TexelX)
-					{
-						const int32 ReadbackTexelIndex = TexelY * ReadbackWidth + TexelX;
-						This->ColorData[ActualTexelIndex++] = FormattedImageData[ReadbackTexelIndex].ReinterpretAsLinear();
-					}
-				}
-			}
-			else
-			{
-				UE_LOGF(LogPCG, Error, "PCGTextureData unable to get readback results from '%ls'.", *ResourceName);
-			}
-
-			This->bIsReadbackComplete = true;
-		});
-
-		bReadbackInitiated = true;
-	}
-	else
-	{
+		// Log with the texture name here (visible in this derived class) before delegating; the shared base method only knows a generic name.
 		if (Texture.IsValid())
 		{
 			UE_LOGF(LogPCG, Error, "PCGTextureData failed to acquire texture resource for '%ls'.", *Texture->GetFName().ToString());
@@ -863,13 +881,12 @@ bool UPCGTextureData::DispatchReadbackFromGPU()
 			UE_LOGF(LogPCG, Error, "PCGTextureData failed to acquire texture resource.");
 		}
 
-		// Mark as complete (failed) so we don't retry forever.
 		bIsReadbackComplete = true;
 		return true;
 	}
 
-	// Not complete - wait for readback result.
-	return false;
+	// All the texture-specific residency handling is above; the actual GPU sample-readback is shared with render targets.
+	return Super::DispatchReadbackFromGPU();
 }
 
 bool UPCGTextureData::RequestCPUReadback()

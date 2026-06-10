@@ -12,7 +12,7 @@ PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoRenderTarget2D, UPCGRenderTargetData)
 
 namespace PCGRenderTargetDataHelpers
 {
-	static bool IsReadbackSupported(ETextureRenderTargetFormat InFormat)
+	static bool SupportsDirectReadback(ETextureRenderTargetFormat InFormat)
 	{
 		return InFormat == RTF_RGBA16f || InFormat == RTF_RGBA32f || InFormat == RTF_RGBA8 || InFormat == RTF_RGB10A2;
 	}
@@ -44,14 +44,6 @@ void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTa
 
 		const FTextureRHIRef InitRHI = GetTextureRHI();
 		NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
-
-		if (!PCGRenderTargetDataHelpers::IsReadbackSupported(RenderTarget->RenderTargetFormat))
-		{
-			UE_LOGF(LogPCG, Verbose, "UPCGRenderTargetData initialized with render target format '%ls' which does not support CPU readback. Sampling from CPU will return empty data.", *UEnum::GetValueAsString(RenderTarget->RenderTargetFormat));
-
-			// Mark CPU data as "done" even though we have none. Consumers should stop waiting for readback and treat this as unsamplable (IsValid will return false because ColorData is empty).
-			bIsReadbackComplete = true;
-		}
 
 		// Never take resource ownership on assets.
 		if (RenderTarget->IsAsset())
@@ -93,11 +85,11 @@ bool UPCGRenderTargetData::RequestCPUReadback()
 		return true;
 	}
 
-	if (!PCGRenderTargetDataHelpers::IsReadbackSupported(RenderTarget->RenderTargetFormat))
+	if (!PCGRenderTargetDataHelpers::SupportsDirectReadback(RenderTarget->RenderTargetFormat))
 	{
-		UE_LOGF(LogPCG, Error, "UPCGRenderTargetData::RequestCPUReadback called on a render target with unsupported format '%ls'.", *UEnum::GetValueAsString(RenderTarget->RenderTargetFormat));
-		bIsReadbackComplete = true;
-		return true;
+		// ReadLinearColorPixels cannot handle this format (e.g. single-channel PF_G8 asserts in the RHI). Fall back to the shared
+		// compute-sample readback, which samples into a readable RGBA/float staging texture and works for any samplable format.
+		return DispatchReadbackFromGPU();
 	}
 
 	if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())

@@ -868,7 +868,7 @@ bool SPCGEditorGraphAttributeListView::ReadbackGPUData() const
 				// Poll all readbacks to progress them (don't early out if one is not ready).
 				bAllDataReady &= Proxy->GetCPUData(/*InContext=*/nullptr).bComplete;
 			}
-			else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(InspectionData->TaggedData[DataIndex].Data))
+			else if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(InspectionData->TaggedData[DataIndex].Data))
 			{
 				bAllDataReady &= TextureData->RequestCPUReadback();
 			}
@@ -1111,7 +1111,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 
 		PCGData = Result.TaggedData.Data;
 	}
-	else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(PCGData))
+	else if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(PCGData))
 	{
 		if (!TextureData->RequestCPUReadback())
 		{
@@ -1439,7 +1439,7 @@ void SPCGEditorGraphAttributeListView::RefreshViewport()
 
 		Data = Result.TaggedData.Data;
 	}
-	else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(Data))
+	else if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(Data))
 	{
 		if (!TextureData->RequestCPUReadback())
 		{

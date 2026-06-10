@@ -10,6 +10,8 @@
 #include "RendererInterface.h"
 #include "RHI.h"
 
+#include <atomic>
+
 #include "PCGTexture2DBaseData.generated.h"
 
 /** Base type of 2D textures, 2D texture arrays, 2d render targets. */
@@ -48,11 +50,20 @@ public:
 	virtual FIntPoint GetResolution() const PURE_VIRTUAL(UPCGTexture2DBaseData::GetResolution, return FIntPoint::ZeroValue;);
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return TextureHandle; }
 
+	/** Returns true if the readback process has concluded (success, failure, or not needed). */
+	bool IsReadbackComplete() const { return bIsReadbackComplete; }
+
+	/** Trigger async CPU readback of the texture pixels into ColorData if needed. Returns true if CPU data is available now. */
+	PCG_API bool RequestCPUReadback() const;
+
 	/** Helper to compute the texture data transform based on the execution source transform and bounds. */
 	static FTransform ComputeTransform(const IPCGGraphExecutionSource* InExecutionSource);
 
 protected:
 	PCG_API void CopyTexture2DBaseData(UPCGTexture2DBaseData* NewTextureData) const;
+
+	/** Performs the actual readback into ColorData. Implemented per concrete texture type. */
+	virtual bool RequestCPUReadback() PURE_VIRTUAL(UPCGTexture2DBaseData::RequestCPUReadback, return false;);
 
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
@@ -71,4 +82,17 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	FBox Bounds = FBox(EForceInit::ForceInit);
+
+	/** CPU-side pixel data, populated by readback. Slice-major: ColorData[Slice * Width * Height + Y * Width + X]. Single textures have one slice. */
+	UPROPERTY()
+	TArray<FLinearColor> ColorData;
+
+	/** Whether an async readback has been dispatched. */
+	bool bReadbackInitiated = false;
+
+	/** True once the readback process has concluded (success, failure, or not needed). */
+	std::atomic<bool> bIsReadbackComplete = false;
+
+	/** Used to make sure errors are only logged once when trying to sample points from a data which hasn't been read back into a CPU buffer. */
+	mutable bool bEmittedNoReadbackDataError = false;
 };
