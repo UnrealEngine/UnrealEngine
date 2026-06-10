@@ -629,6 +629,24 @@ struct FNavMeshTileGridExtent
 	bool operator==(const FNavMeshTileGridExtent& Other) const = default;
 };
 
+/** Snapshot of the progressive-build / hybrid-invoker tile state, for the on-screen debug stats panel.
+ *  Filled by ARecastNavMesh::GetAdaptiveBuildStats. All counts are tile counts within the grid extent. */
+struct FAdaptiveNavMeshBuildStats
+{
+	int32 GridTileCount = 0;	// Total tiles in the grid extent (Width * Height).
+	int32 BuiltCount = 0;		// Tiles whose cached state is Built.
+	int32 NotBuiltCount = 0;	// Tiles whose cached state is NotBuilt.
+	int32 FrontierCount = 0;	// NotBuilt tiles queued for the background coverage scan.
+	int32 PendingCount = 0;		// Tiles queued for a build worker (FRecastNavMeshGenerator::PendingDirtyTiles).
+	int32 BuildingCount = 0;	// Tiles with a build task submitted (RunningDirtyTiles; may include unreaped tasks).
+	int32 ActiveCount = 0;		// Tiles inside an invoker's GenerationRadius (ActiveTileSet).
+	int32 FrozenCount = 0;		// Preserved but not active (ExistingTileSet minus ActiveTileSet).
+	int32 DeferredDirtyCount = 0;	// Frozen tiles with a queued geometry change (DeferredDirtyTileSet).
+	int32 InitialScanCursor = 0;	// Linear cursor into the grid extent for the cold-start frontier scan.
+	bool bInitialScanComplete = false;	// True once the cold-start frontier scan has walked the whole extent.
+	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.
+};
+
 UCLASS(config=Engine, defaultconfig, hidecategories=(Input,Rendering,Tags,Transformation,Actor,Layers,Replication), notplaceable, MinimalAPI)
 class ARecastNavMesh : public ANavigationData
 {
@@ -1389,6 +1407,11 @@ public:
 
 	/** Returns the set of NotBuilt tile coords currently queued for background coverage scan. Game-thread only. */
 	const TSet<FIntPoint>& GetCoverageFrontier() const { return CoverageFrontier; }
+
+	/** Fills OutStats with a snapshot of the progressive-build / hybrid-invoker tile state for the debug panel.
+	 *  Returns false (and leaves OutStats default) when progressive build is off or there is no runtime generator.
+	 *  Game-thread only. */
+	NAVIGATIONSYSTEM_API bool GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats) const;
 
 	/** Replaces the grid extent; reallocates the grid and back-fills the build state by walking the live dtNavMesh
 	 *  (the source of truth). Game-thread only. */
