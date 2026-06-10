@@ -23,6 +23,8 @@ namespace UnrealBuildTool.Rules
 					"GaussianSplatShader"
 				}
 			);
+
+			PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Private"));
 		}
 	}
 }

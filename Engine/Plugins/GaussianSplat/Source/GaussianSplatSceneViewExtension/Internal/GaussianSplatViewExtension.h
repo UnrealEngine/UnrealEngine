@@ -9,6 +9,7 @@
 
 class UGaussianSplatComponent;
 class FGaussianSplatRenderProxy;
+struct FScreenPassRenderTarget;
 
 class FGaussianSplatViewExtension : public FWorldSceneViewExtension
 {
@@ -25,8 +26,8 @@ public:
 protected:
 	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 
-	FScreenPassTexture PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FPostProcessMaterialInputs& InOutInputs);
-	void Render(class FRDGBuilder& GraphBuilder, const class FSceneView& View, const struct FScreenPassRenderTarget& Output, class FRDGTexture* SceneDepthTexture);
+	FScreenPassTexture PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs);
+	void Render(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FRDGTexture* SceneDepthTexture, FRDGTexture* SceneVelocityTexture);
 
 private:
 	TArray<const UGaussianSplatComponent*> RegisteredComponents;

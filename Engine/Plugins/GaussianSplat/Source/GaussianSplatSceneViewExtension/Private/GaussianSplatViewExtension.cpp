@@ -184,7 +184,8 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 		}
 
 		FRDGTextureRef SceneDepthTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->SceneDepthTexture;
-		Render(GraphBuilder, View, Output, SceneDepthTexture);
+		FRDGTextureRef SceneVelocityTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->GBufferVelocityTexture;
+		Render(GraphBuilder, View, Output, SceneDepthTexture, SceneVelocityTexture);
 	}
 	else
 	{
@@ -201,7 +202,8 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 		FScreenPassRenderTarget ColorRT(ColorTexture, SceneColor.ViewRect, ERenderTargetLoadAction::ELoad);
 
 		FRDGTextureRef SceneDepthTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->SceneDepthTexture;
-		Render(GraphBuilder, View, ColorRT, SceneDepthTexture);
+		FRDGTextureRef SceneVelocityTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->GBufferVelocityTexture;
+		Render(GraphBuilder, View, ColorRT, SceneDepthTexture, SceneVelocityTexture);
 
 		// Write the composited result to the engine's expected output.
 		if (Output.IsValid())
@@ -217,7 +219,7 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 	return MoveTemp(Output);
 }
 
-void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FRDGTexture* SceneDepthTexture)
+void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FRDGTexture* SceneDepthTexture, FRDGTexture* SceneVelocityTexture)
 {
 	TSortedMap<GaussianSplat::EInverseToneCurveLUTVariant, FRHITexture*> LUTRHI;
 	FGaussianSplatSceneViewExtensionModule& Module = FModuleManager::GetModuleChecked<FGaussianSplatSceneViewExtensionModule>("GaussianSplatSceneViewExtension");
@@ -248,7 +250,7 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 		RenderItems.Add({ RenderProxy, ProxyLUTRHI });
 	}
 
-	GaussianSplat::Render(GraphBuilder, View, RenderItems, Output, SceneDepthTexture);
+	GaussianSplat::Render(GraphBuilder, View, RenderItems, Output, SceneDepthTexture, SceneVelocityTexture);
 }
 
 void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponent* Component)

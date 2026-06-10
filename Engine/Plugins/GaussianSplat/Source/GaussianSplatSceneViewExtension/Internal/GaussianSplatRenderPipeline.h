@@ -64,6 +64,7 @@ namespace GaussianSplat
 		const FSceneView& View,
 		TConstArrayView<FGaussianSplatRenderItem> RenderItems,
 		const FScreenPassRenderTarget& Output,
-		FRDGTextureRef SceneDepthTexture
+		FRDGTextureRef SceneDepthTexture,
+		FRDGTextureRef SceneVelocityTexture
 	);
 }
