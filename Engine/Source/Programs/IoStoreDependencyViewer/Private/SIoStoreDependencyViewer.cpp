@@ -20,6 +20,7 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "DesktopPlatformModule.h"
@@ -29,6 +30,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SLogWindow.h"
+#include "SSearchSummaryPanel.h"
 #include "Styling/AppStyle.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/Paths.h"
@@ -383,6 +385,15 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.SelectionMode(ESelectionMode::Single)
 					]
 				]
+
+				// Search summary panel — async rollup of size + per-extension counts over
+				// FilteredAssets. Collapsed by default; debounce kick-off lives at the
+				// tail of UpdateAssetList().
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(SearchSummaryPanel, SSearchSummaryPanel)
+				]
 			]
 
 			// Middle panel: Asset info and dependencies
@@ -411,9 +422,13 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.AutoHeight()
 						.Padding(0.0f, 4.0f, 0.0f, 0.0f)
 						[
-							SAssignNew(AssetInfoText, STextBlock)
+							// Read-only editable so the asset details can be selected and Ctrl+C'd.
+							// STextBlock would be display-only; IsReadOnly(true) blocks edits but
+							// keeps selection + clipboard.
+							SAssignNew(AssetInfoText, SMultiLineEditableText)
 							.Text(LOCTEXT("NoAssetSelected", "Select an asset to view details"))
 							.AutoWrapText(true)
+							.IsReadOnly(true)
 						]
 					]
 				]
@@ -708,11 +723,23 @@ SIoStoreDependencyViewer::~SIoStoreDependencyViewer()
 
 bool SIoStoreDependencyViewer::IsOperationInProgress() const
 {
-	return Loader.IsValid() && Loader->IsOperationInProgress();
+	// Summary panel reads FIoStoreAssetInfo storage off-thread without taking the
+	// loader's SharedDataLock; the export entry walks the same storage under lock.
+	// Including the panel here gates BeginExport*ToJson and the script runner's
+	// poll loop on the worker draining, so the two never overlap.
+	return (Loader.IsValid() && Loader->IsOperationInProgress())
+		|| (SearchSummaryPanel.IsValid() && SearchSummaryPanel->IsBusy());
 }
 
 void SIoStoreDependencyViewer::WaitForBackgroundTask()
 {
+	// Drain the panel first so its worker stops touching FIoStoreAssetInfo before
+	// Loader->WaitForBackgroundTask() drops the loader's task handle (and ClearData
+	// callers go on to drop AllAssets).
+	if (SearchSummaryPanel.IsValid())
+	{
+		SearchSummaryPanel->WaitForBackgroundTask();
+	}
 	if (Loader.IsValid())
 	{
 		Loader->WaitForBackgroundTask();
@@ -1047,6 +1074,10 @@ void SIoStoreDependencyViewer::ClearAllData()
 	{
 		GraphPanel->RebuildGraph(nullptr, nullptr, 0);
 	}
+	if (SearchSummaryPanel.IsValid())
+	{
+		SearchSummaryPanel->Reset();
+	}
 }
 
 // ============================================================================
@@ -1137,6 +1168,13 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 	if (AssetListView.IsValid())
 	{
 		AssetListView->RequestListRefresh();
+	}
+
+	// Kick off (or restart) the debounced size/extension rollup over the new
+	// FilteredAssets. The panel owns its own scheduling; this is fire-and-forget.
+	if (SearchSummaryPanel.IsValid())
+	{
+		SearchSummaryPanel->RequestRecompute(FilteredAssets);
 	}
 }
 
