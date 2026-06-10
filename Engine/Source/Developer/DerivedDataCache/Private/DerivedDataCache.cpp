@@ -14,7 +14,6 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCachePrivate.h"
-#include "DerivedDataCacheStoreVerify.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataPluginInterface.h"
 #include "DerivedDataPrivate.h"
@@ -267,14 +266,13 @@ class FLegacyFetchOrBuildTask
 {
 public:
 	FLegacyFetchOrBuildTask(
-		ICache& InCache,
-		ICacheStoreOwner& InStoreOwner,
+		ICacheEx& InCache,
 		FStringView InDebugContext,
 		const TCHAR* InCacheKey,
 		FDerivedDataPluginInterface* InDataDeriver,
 		EPriority InPriority)
 		: Cache(InCache)
-		, StoreOwner(InStoreOwner)
+		, StoreOwner(InCache.GetCacheStoreOwner())
 		, DebugContext(InDebugContext)
 		, CacheKey(InCacheKey)
 		, DataDeriver(InDataDeriver)
@@ -536,7 +534,7 @@ private:
 };
 
 const TCHAR* GetDefaultCacheGraphName();
-ICacheEx* CreateStaticCache(ICacheStoreOwner*& OutOwner, IVerifyCacheStore*& OutVerify, FSharedString& OutGraphName);
+ICacheEx* CreateStaticCache(FSharedString& OutGraphName);
 
 /**
  * Implementation of the derived data cache
@@ -549,7 +547,8 @@ public:
 	FDerivedDataCache()
 		: CurrentHandle(19248) // we will skip some potential handles to catch errors
 	{
-		Cache = CreateStaticCache(Owner, Verify, GraphName);
+		Cache = CreateStaticCache(GraphName);
+		Owner = &Cache->GetCacheStoreOwner();
 
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));
 
@@ -571,7 +570,7 @@ public:
 		check(DataDeriver);
 		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%ls'", *CacheKey, *DataDeriver->GetDebugContextString());
-		FLegacyFetchOrBuildTask PendingTask(*Cache, *Owner, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Blocking);
+		FLegacyFetchOrBuildTask PendingTask(*Cache, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Blocking);
 		PendingTask.ExecuteSync();
 		OutData = TArray<uint8>(MoveTemp(PendingTask.GetData()));
 		if (bDataWasBuilt)
@@ -587,7 +586,7 @@ public:
 		const uint32 Handle = NextHandle();
 		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%ls', Handle %d", *CacheKey, *DataDeriver->GetDebugContextString(), Handle);
-		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, *Owner, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Normal);
+		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
 		FScopeLock ScopeLock(&SynchronizationObject);
 		check(!PendingTasks.Contains(Handle));
@@ -675,7 +674,7 @@ public:
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetSynchronous_Data);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%.*ls'", CacheKey, DebugContext.Len(), DebugContext.GetData());
-		FLegacyFetchOrBuildTask PendingTask(*Cache, *Owner, DebugContext, CacheKey, nullptr, EPriority::Blocking);
+		FLegacyFetchOrBuildTask PendingTask(*Cache, DebugContext, CacheKey, nullptr, EPriority::Blocking);
 		PendingTask.ExecuteSync();
 		OutData = DataType(MoveTemp(PendingTask.GetData()));
 		return PendingTask.GetStatus() == EStatus::Ok;
@@ -696,7 +695,7 @@ public:
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetAsynchronous_Handle);
 		const uint32 Handle = NextHandle();
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%.*ls', Handle %d", CacheKey, DebugContext.Len(), DebugContext.GetData(), Handle);
-		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, *Owner, DebugContext, CacheKey, nullptr, EPriority::Normal);
+		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, DebugContext, CacheKey, nullptr, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
 		FScopeLock ScopeLock(&SynchronizationObject);
 		check(!PendingTasks.Contains(Handle));
@@ -903,10 +902,7 @@ public:
 
 	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const override
 	{
-		if (Verify)
-		{
-			Verify->GatherVerificationStats(OutStats);
-		}
+		Cache->GatherVerifyStats(OutStats);
 	}
 
 	/** Get event delegate for data cache notifications */
@@ -942,9 +938,8 @@ private:
 		return Result;
 	}
 
-	ICache* Cache = nullptr;
+	ICacheEx* Cache = nullptr;
 	ICacheStoreOwner* Owner = nullptr;
-	IVerifyCacheStore* Verify = nullptr;
 	FSharedString GraphName;
 
 	/** Counter used to produce unique handles **/

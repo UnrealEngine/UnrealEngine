@@ -20,6 +20,7 @@ struct TCacheRequestResponseTraits<FCachePutRequest>
 	constexpr static ECacheMethod Method = ECacheMethod::Put;
 	constexpr static void (ICache::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICache::Put;
 	static const FCacheKey& GetKey(const FCachePutRequest& Request) { return Request.Record.GetKey(); }
+	static const ECachePolicy GetPolicy(const FCachePutRequest& Request) { return Request.Policy.GetRecordPolicy(); }
 };
 
 template <>
@@ -31,6 +32,7 @@ struct TCacheRequestResponseTraits<FCacheGetRequest>
 	constexpr static ECacheMethod Method = ECacheMethod::Get;
 	constexpr static void (ICache::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICache::Get;
 	static const FCacheKey& GetKey(const FCacheGetRequest& Request) { return Request.Key; }
+	static const ECachePolicy GetPolicy(const FCacheGetRequest& Request) { return Request.Policy.GetRecordPolicy(); }
 };
 
 template <>
@@ -42,6 +44,7 @@ struct TCacheRequestResponseTraits<FCachePutValueRequest>
 	constexpr static ECacheMethod Method = ECacheMethod::PutValue;
 	constexpr static void (ICache::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICache::PutValue;
 	static const FCacheKey& GetKey(const FCachePutValueRequest& Request) { return Request.Key; }
+	static const ECachePolicy GetPolicy(const FCachePutValueRequest& Request) { return Request.Policy; }
 };
 
 template <>
@@ -53,6 +56,7 @@ struct TCacheRequestResponseTraits<FCacheGetValueRequest>
 	constexpr static ECacheMethod Method = ECacheMethod::GetValue;
 	constexpr static void (ICache::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICache::GetValue;
 	static const FCacheKey& GetKey(const FCacheGetValueRequest& Request) { return Request.Key; }
+	static const ECachePolicy GetPolicy(const FCacheGetValueRequest& Request) { return Request.Policy; }
 };
 
 template <>
@@ -64,6 +68,7 @@ struct TCacheRequestResponseTraits<FCacheGetChunkRequest>
 	constexpr static ECacheMethod Method = ECacheMethod::GetChunks;
 	constexpr static void (ICache::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICache::GetChunks;
 	static const FCacheKey& GetKey(const FCacheGetChunkRequest& Request) { return Request.Key; }
+	static const ECachePolicy GetPolicy(const FCacheGetChunkRequest& Request) { return Request.Policy; }
 };
 
 template <>
@@ -145,6 +150,12 @@ template <typename RequestOrResponseType>
 inline auto GetCacheKey(const RequestOrResponseType& Request) -> decltype(Private::TCacheRequestResponseTraits<RequestOrResponseType>::GetKey(Request))
 {
 	return Private::TCacheRequestResponseTraits<RequestOrResponseType>::GetKey(Request);
+}
+
+template <typename RequestType>
+inline auto GetCachePolicy(const RequestType& Request) -> decltype(Private::TCacheRequestResponseTraits<RequestType>::GetPolicy(Request))
+{
+	return Private::TCacheRequestResponseTraits<RequestType>::GetPolicy(Request);
 }
 
 } // UE::DerivedData

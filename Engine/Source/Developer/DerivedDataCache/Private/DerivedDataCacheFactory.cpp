@@ -9,11 +9,9 @@
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheReplay.h"
 #include "DerivedDataCacheStore.h"
-#include "DerivedDataCacheStoreVerify.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
-#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "MemoryCacheStore.h"
@@ -42,7 +40,6 @@ namespace UE::DerivedData
 
 ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
 ICacheEx* TryCreateCacheStoreReplay(ICacheEx* InnerCache, ICacheStoreOwner& Owner);
-IVerifyCacheStore* CreateCacheStoreVerify(ICacheEx* InnerCache, bool bPutOnError);
 
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
@@ -67,7 +64,7 @@ namespace UE::DerivedData::Private
  * After a successful TryCreateGraph, the caller takes ownership of the created
  * cache by calling DetachCache().
  *
- * GetOwner() and GetVerify() expose the owner and verify cache from the new cache.
+ * GetOwner() exposes the cache store owner from the new cache.
  *
  * After a failed TryCreateGraph, GetOwner() returns any partially-constructed owner
  * from the failed attempt for diagnostic use.
@@ -95,7 +92,6 @@ public:
 		delete Cache;
 		Cache = nullptr;
 		Owner = nullptr;
-		VerifyCache = nullptr;
 		ActiveGraphNameOrConfig = GraphNameOrConfig;
 
 		return ParseGraph() && Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store);
@@ -103,20 +99,6 @@ public:
 
 	ICacheEx* DetachCache()
 	{
-		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]] or -DDC-VerifyKeys=Key1[+Key2...].
-		if (FString VerifyArg;
-			FParse::Param(FCommandLine::Get(), TEXT("DDC-Verify")) ||
-			FParse::Value(FCommandLine::Get(), TEXT("-DDC-Verify="), VerifyArg) ||
-			FParse::Value(FCommandLine::Get(), TEXT("-DDC-VerifyKeys="), VerifyArg))
-		{
-			if (!UE::GetMultiprocessId())
-			{
-				IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("VerifyDDC/")), /*bRequireExists*/ false, /*bTree*/ true);
-			}
-			VerifyCache = CreateCacheStoreVerify(Cache, /*bPutOnError*/ false);
-			Cache = VerifyCache;
-		}
-
 		// Create a Replay node when requested on the command line.
 		if (ICacheEx* ReplayNode = TryCreateCacheStoreReplay(Cache, *Owner))
 		{
@@ -128,7 +110,6 @@ public:
 	}
 
 	ICacheStoreOwner* GetOwner() const { return Owner; }
-	IVerifyCacheStore* GetVerify() const { return VerifyCache; }
 
 private:
 	using FParsedNode = ICacheStore*;
@@ -283,7 +264,6 @@ private:
 private:
 	ICacheEx* Cache = nullptr;
 	ICacheStoreOwner* Owner = nullptr;
-	IVerifyCacheStore* VerifyCache = nullptr;
 	FString ActiveGraphNameOrConfig;
 };
 
@@ -511,6 +491,16 @@ public:
 		return InnerCache->GetCacheStoreOwner();
 	}
 
+	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final
+	{
+		InnerCache->Verify(Filter, Policy, DumpDirectory);
+	}
+
+	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final
+	{
+		InnerCache->GatherVerifyStats(OutStats);
+	}
+
 protected:
 	TUniquePtr<ICacheEx> InnerCache;
 };
@@ -610,13 +600,72 @@ private:
 	TArray<FCacheReplayReader> Replays;
 };
 
-ICacheEx* CreateStaticCache(ICacheStoreOwner*& OutOwner, IVerifyCacheStore*& OutVerify, FSharedString& OutGraphName)
+/**
+ * Configure determinism verification on the supplied cache by parsing the command line.
+ *
+ * Recognized flags:
+ *   -DDC-Verify[=Type1[@Rate1][+Type2[@Rate2]...]]  Enable verify. Default 100% match if no types given.
+ *   -DDC-VerifyKeys=Key1[+Key2...]                  Enable verify and match exact keys.
+ *   -DDC-VerifyRate=<float>                         Default match rate for verify.
+ *   -DDC-VerifySalt=<uint32>                        Salt for the key filter.
+ *   -DDC-VerifyFix                                  Set ECacheVerifyPolicy::OverwriteIfDiffers.
+ *
+ * Calls ICacheEx::Verify on Cache when verify is requested; does nothing otherwise.
+ */
+static void ConfigureVerifyFromCommandLine(ICacheEx& Cache)
+{
+	const TCHAR* const CommandLine = FCommandLine::Get();
+
+	FString VerifyArg;
+	const bool bEnabled =
+		FParse::Param(CommandLine, TEXT("DDC-Verify")) ||
+		FParse::Value(CommandLine, TEXT("-DDC-Verify="), VerifyArg) ||
+		FParse::Value(CommandLine, TEXT("-DDC-VerifyKeys="), VerifyArg);
+	if (!bEnabled)
+	{
+		return;
+	}
+
+	const bool bDefaultMatch = FParse::Param(CommandLine, TEXT("DDC-Verify")) ||
+		(String::FindFirst(CommandLine, TEXT("-DDC-Verify="), ESearchCase::IgnoreCase) == INDEX_NONE &&
+		 String::FindFirst(CommandLine, TEXT("-DDC-VerifyKeys="), ESearchCase::IgnoreCase) == INDEX_NONE);
+	float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
+	FParse::Value(CommandLine, TEXT("-DDC-VerifyRate="), DefaultRate);
+
+	FCacheKeyFilter Filter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-Verify="), TEXT("-DDC-VerifyKeys="), DefaultRate);
+
+	if (uint32 Salt; FParse::Value(CommandLine, TEXT("-DDC-VerifySalt="), Salt))
+	{
+		if (Salt == 0)
+		{
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"Verify: Ignoring salt of 0. The salt must be a positive integer.");
+		}
+		else
+		{
+			Filter.SetSalt(Salt);
+		}
+	}
+
+	UE_CLOGF(Filter.RequiresSalt(), LogDerivedDataCache, Display,
+		"Verify: Using salt -DDC-VerifySalt=%u to filter cache keys to verify.", Filter.GetSalt());
+
+	ECacheVerifyPolicy Policy = DefaultCacheVerifyPolicy;
+	if (FParse::Param(CommandLine, TEXT("DDC-VerifyFix")))
+	{
+		Policy |= ECacheVerifyPolicy::OverwriteIfDiffers;
+	}
+
+	const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("VerifyDDC");
+	Cache.Verify(Filter, Policy, DumpDirectory);
+}
+
+ICacheEx* CreateStaticCache(FSharedString& OutGraphName)
 {
 	FCacheFactory Factory;
 	if (ICacheEx* Cache = TryCreateStaticGraph(Factory, OutGraphName))
 	{
-		OutOwner = Factory.GetOwner();
-		OutVerify = Factory.GetVerify();
+		ConfigureVerifyFromCommandLine(*Cache);
 		return new Private::FReplayCommandProxy(Cache);
 	}
 	return nullptr;

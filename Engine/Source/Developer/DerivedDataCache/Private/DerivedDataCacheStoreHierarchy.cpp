@@ -3,34 +3,53 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
+#include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Algo/MinElement.h"
+#include "Async/Mutex.h"
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
 #include "Async/SharedRecursiveMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/SharedString.h"
 #include "Containers/StaticArray.h"
+#include "CoreGlobals.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMaintainer.h"
+#include "DerivedDataCachePolicy.h"
+#include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataValue.h"
+#include "DerivedDataValueId.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformProcess.h"
+#include "IO/IoHash.h"
 #include "Logging/StructuredLog.h"
+#include "Memory/CompositeBuffer.h"
+#include "Memory/SharedBuffer.h"
 #include "MemoryCacheStore.h"
 #include "Misc/CommandLine.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "Serialization/Archive.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Invoke.h"
 #include "Templates/RefCounting.h"
+#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include <atomic>
 
@@ -109,6 +128,9 @@ public:
 
 	ICacheStoreOwner& GetCacheStoreOwner() final { return *this; }
 
+	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final;
+	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final;
+
 	template <typename PutRequestType, typename GetRequestType> struct TBatchParams;
 	using FCacheRecordBatchParams = TBatchParams<FCachePutRequest, FCacheGetRequest>;
 	using FCacheValueBatchParams = TBatchParams<FCachePutValueRequest, FCacheGetValueRequest>;
@@ -136,21 +158,21 @@ private:
 	enum class ECacheStoreNodeFlags : uint32;
 	FRIEND_ENUM_CLASS_FLAGS(ECacheStoreNodeFlags);
 
-	static ECachePolicy GetCombinedPolicy(const ECachePolicy Policy) { return Policy; }
-	static ECachePolicy GetCombinedPolicy(const FCacheRecordPolicy& Policy) { return Policy.GetRecordPolicy(); }
+	[[nodiscard]] static ECachePolicy GetCombinedPolicy(const ECachePolicy Policy) { return Policy; }
+	[[nodiscard]] static ECachePolicy GetCombinedPolicy(const FCacheRecordPolicy& Policy) { return Policy.GetRecordPolicy(); }
 
-	static ECachePolicy AddPolicy(ECachePolicy BasePolicy, ECachePolicy Policy) { return BasePolicy | (Policy & ~FCacheValuePolicy::PolicyMask); }
-	static ECachePolicy RemovePolicy(ECachePolicy BasePolicy, ECachePolicy Policy) { return BasePolicy & ~Policy; }
-	static FCacheRecordPolicy AddPolicy(const FCacheRecordPolicy& BasePolicy, ECachePolicy Policy);
-	static FCacheRecordPolicy RemovePolicy(const FCacheRecordPolicy& BasePolicy, ECachePolicy Policy);
+	[[nodiscard]] static ECachePolicy AddPolicy(ECachePolicy BasePolicy, ECachePolicy Policy) { return BasePolicy | (Policy & ~FCacheValuePolicy::PolicyMask); }
+	[[nodiscard]] static ECachePolicy RemovePolicy(ECachePolicy BasePolicy, ECachePolicy Policy) { return BasePolicy & ~Policy; }
+	[[nodiscard]] static FCacheRecordPolicy AddPolicy(const FCacheRecordPolicy& BasePolicy, ECachePolicy Policy);
+	[[nodiscard]] static FCacheRecordPolicy RemovePolicy(const FCacheRecordPolicy& BasePolicy, ECachePolicy Policy);
 
-	static bool CanQuery(ECachePolicy Policy, ECacheStoreFlags Flags);
-	static bool CanStore(ECachePolicy Policy, ECacheStoreFlags Flags);
-	static bool CanStoreIfOk(ECachePolicy Policy, ECacheStoreNodeFlags Flags);
-	static bool CanQueryIfError(ECachePolicy Policy, ECacheStoreNodeFlags Flags);
+	[[nodiscard]] static bool CanQuery(ECachePolicy Policy, ECacheStoreFlags Flags);
+	[[nodiscard]] static bool CanStore(ECachePolicy Policy, ECacheStoreFlags Flags);
+	[[nodiscard]] static bool CanStoreIfOk(ECachePolicy Policy, ECacheStoreNodeFlags Flags);
+	[[nodiscard]] static bool CanQueryIfError(ECachePolicy Policy, ECacheStoreNodeFlags Flags);
 
-	static uint64 MeasureLogicalRecordSize(const FCacheRecord& Record);
-	static uint64 MeasureLogicalValueSize(const FValue& Value);
+	[[nodiscard]] static uint64 MeasureLogicalRecordSize(const FCacheRecord& Record);
+	[[nodiscard]] static uint64 MeasureLogicalValueSize(const FValue& Value);
 
 	struct FCacheStoreNode
 	{
@@ -181,6 +203,20 @@ private:
 
 	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
 	mutable FSharedMutex CacheStoreMaintainerMutex;
+
+	FCacheKeyFilter VerifyKeyFilter;
+	FSharedString VerifyDumpDirectory;
+
+	TMap<FCacheBucket, FDerivedDataCacheVerificationStat> VerifyStats;
+	TSet<FCacheKey> VerifyTestedKeys;
+
+	mutable FSharedMutex VerifyMutex;
+	mutable FMutex VerifyStatsMutex;
+	FMutex VerifyTestedMutex;
+
+	bool bVerifyPutOnError = false;
+	bool bVerifyWarnIfMissing = false;
+	bool bVerifyErrorIfDiffers = false;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -268,6 +304,69 @@ struct FCacheStoreHierarchy::TBatchParams
 	static uint64 MeasureLogicalSize(const FGetResponse& Response);
 	static uint64 MeasureLogicalSize(const FPutRequest& Request);
 	static ERequestType GetBatchType();
+
+	static void VerifyUpdateTestsStats(FDerivedDataCacheVerificationStat& Stat, const FPutRequest& Request);
+	static void VerifyUpdateMatchedStats(FDerivedDataCacheVerificationStat& Stat, const FPutRequest& Request);
+	static void VerifyUpdateNotInCacheStats(FDerivedDataCacheVerificationStat& Stat, const FPutRequest& Request);
+	static bool VerifyHasResponseValues(const FGetResponse& Response);
+	static bool VerifyMetaEqual(const FPutRequest& Request, const FGetResponse& Response);
+	static bool VerifyDataEqual(FCacheStoreHierarchy& Hierarchy, const FPutRequest& Request, const FGetResponse& Response);
+
+	static void VerifyReportChangedValue(
+		FCacheStoreHierarchy& Hierarchy,
+		const FSharedString& Name,
+		const FCacheKey& Key,
+		const FValueId& Id,
+		const FIoHash& NewRawHash,
+		const FIoHash& OldRawHash,
+		const FCompositeBuffer& NewRawData,
+		const FCompositeBuffer& OldRawData)
+	{
+		TStringBuilder<32> IdString;
+		if (Id.IsValid())
+		{
+			IdString << TEXT(' ') << Id;
+		}
+
+		UE_CLOGF(Hierarchy.bVerifyErrorIfDiffers, LogDerivedDataCache, Error,
+			"Verify: Value%ls has hash %ls in the newly generated data and hash %ls in the cache for %ls from '%ls'.",
+			*IdString, *WriteToString<48>(NewRawHash), *WriteToString<48>(OldRawHash), *WriteToString<96>(Key), *Name);
+
+		if (Hierarchy.VerifyDumpDirectory.IsEmpty())
+		{
+			return;
+		}
+
+		const auto LogDataToFile = [&Hierarchy, &Name, &Key, &Id, &IdString](const FIoHash& RawHash, const FCompositeBuffer& RawData, FStringView Extension)
+		{
+			if (!RawData.IsNull())
+			{
+				TStringBuilder<256> Path(InPlace, Hierarchy.VerifyDumpDirectory);
+				Path << Key.Bucket << TEXT('_') << Key.Hash;
+				if (Id.IsValid())
+				{
+					Path << TEXT('_') << Id;
+				}
+				Path << Extension;
+				if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_Silent)})
+				{
+					for (const FSharedBuffer& Segment : RawData.GetSegments())
+					{
+						Ar->Serialize(const_cast<void*>(Segment.GetData()), int64(Segment.GetSize()));
+					}
+				}
+			}
+			else
+			{
+				UE_LOGF(LogDerivedDataCache, Log,
+					"Verify: Value%ls does not have data with hash %ls to save to disk for %ls from '%ls'.",
+					*IdString, *WriteToString<48>(RawHash), *WriteToString<96>(Key), *Name);
+			}
+		};
+
+		LogDataToFile(NewRawHash, NewRawData, TEXTVIEW(".verify"));
+		LogDataToFile(OldRawHash, OldRawData, TEXTVIEW(".fromcache"));
+	}
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -655,6 +754,18 @@ bool FCacheStoreHierarchy::CanQueryIfError(const ECachePolicy Policy, const ECac
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+static uint64 GetValuesTotalSize(const TConstArrayView<FValueWithId>& Values)
+{
+	uint64 TotalSize = 0;
+	for (const FValueWithId& Value : Values)
+	{
+		TotalSize += Value.GetRawSize();
+	}
+	return TotalSize;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 template <typename Params>
 class FCacheStoreHierarchy::TPutBatch final : public FBatchBase, public Params
 {
@@ -675,6 +786,7 @@ public:
 		FCacheStoreHierarchy& Hierarchy,
 		TConstArrayView<FPutRequest> Requests,
 		IRequestOwner& Owner,
+		int32 StartNodeIndex,
 		FOnPutComplete&& OnComplete);
 
 private:
@@ -682,12 +794,14 @@ private:
 		FCacheStoreHierarchy& InHierarchy,
 		const TConstArrayView<FPutRequest> InRequests,
 		IRequestOwner& InOwner,
+		int32 InStartNodeIndex,
 		FOnPutComplete&& InOnComplete)
 		: Hierarchy(InHierarchy)
 		, Requests(InRequests)
 		, BatchOwner(InOwner)
 		, OnComplete(MoveTemp(InOnComplete))
 		, AsyncOwner(FPlatformMath::Min(InOwner.GetPriority(), EPriority::Highest))
+		, NodePutIndex(InStartNodeIndex)
 	{
 		AsyncOwner.KeepAlive();
 		States.SetNum(Requests.Num());
@@ -702,6 +816,26 @@ private:
 	void CompletePutRequest(FPutResponse&& Response);
 
 	void FinishRequest(FPutResponse&& Response, const FPutRequest& Request);
+
+	struct FVerifyState
+	{
+		TArray<FPutRequest> ForwardRequests;
+		TArray<FPutRequest> VerifyRequests;
+		FOnPutComplete OnComplete;
+		int32 ActiveRequests = 0;
+		FMutex Mutex;
+	};
+
+	static void BeginVerify(
+		FCacheStoreHierarchy& Hierarchy,
+		TDynamicSharedLock<FSharedMutex>& VerifyLock,
+		TConstArrayView<FPutRequest> Requests,
+		IRequestOwner& Owner,
+		FOnPutComplete&& OnComplete);
+
+	static void VerifyGetMetaComplete(FCacheStoreHierarchy& Hierarchy, IRequestOwner& Owner, FVerifyState* State, FGetResponse&& Response);
+	static void VerifyGetDataComplete(FCacheStoreHierarchy& Hierarchy, IRequestOwner& Owner, FVerifyState* State, FGetResponse&& Response);
+	static void VerifyGetComplete(FCacheStoreHierarchy& Hierarchy, IRequestOwner& Owner, FVerifyState* State);
 
 	struct FRequestState
 	{
@@ -727,14 +861,24 @@ void FCacheStoreHierarchy::TPutBatch<Params>::Begin(
 	FCacheStoreHierarchy& InHierarchy,
 	const TConstArrayView<FPutRequest> InRequests,
 	IRequestOwner& InOwner,
+	const int32 InStartNodeIndex,
 	FOnPutComplete&& InOnComplete)
 {
+	if (InStartNodeIndex == 0)
+	{
+		TDynamicSharedLock VerifyLock(InHierarchy.VerifyMutex);
+		if (InHierarchy.VerifyKeyFilter)
+		{
+			return BeginVerify(InHierarchy, VerifyLock, InRequests, InOwner, MoveTemp(InOnComplete));
+		}
+	}
+
 	if (InRequests.IsEmpty() || !EnumHasAnyFlags(InHierarchy.CombinedNodeFlags.load(), ECacheStoreNodeFlags::HasStoreNode))
 	{
 		return CompleteWithStatus(InRequests, InOnComplete, EStatus::Error);
 	}
 
-	TRefCountPtr<TPutBatch> State = new TPutBatch(InHierarchy, InRequests, InOwner, MoveTemp(InOnComplete));
+	TRefCountPtr<TPutBatch> State = new TPutBatch(InHierarchy, InRequests, InOwner, InStartNodeIndex, MoveTemp(InOnComplete));
 	State->DispatchRequests();
 }
 
@@ -932,6 +1076,182 @@ void FCacheStoreHierarchy::TPutBatch<Params>::FinishRequest(FPutResponse&& Respo
 	OnComplete(MoveTemp(Response));
 }
 
+template <typename Params>
+void FCacheStoreHierarchy::TPutBatch<Params>::BeginVerify(
+	FCacheStoreHierarchy& Hierarchy,
+	TDynamicSharedLock<FSharedMutex>& VerifyLock,
+	const TConstArrayView<FPutRequest> Requests,
+	IRequestOwner& Owner,
+	FOnPutComplete&& OnComplete)
+{
+	TUniquePtr<FVerifyState> State = MakeUnique<FVerifyState>();
+	State->VerifyRequests.Reserve(Requests.Num());
+	{
+		TUniqueLock TestedLock(Hierarchy.VerifyTestedMutex);
+		for (const FPutRequest& Request : Requests)
+		{
+			const FCacheKey& Key = GetCacheKey(Request);
+			bool bForward = EnumHasAnyFlags(GetCachePolicy(Request), ECachePolicy::NonDeterministic) || !Hierarchy.VerifyKeyFilter.IsMatch(Key);
+			if (!bForward)
+			{
+				Hierarchy.VerifyTestedKeys.Add(Key, &bForward);
+			}
+			(bForward ? State->ForwardRequests : State->VerifyRequests).Add(Request);
+			if (!bForward)
+			{
+				TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+				FDerivedDataCacheVerificationStat& Stat = Hierarchy.VerifyStats.FindOrAdd(Key.Bucket);
+				Params::VerifyUpdateTestsStats(Stat, Request);
+			}
+		}
+	}
+
+	// VerifyMutex must be unlocked before calling into any function which might invoke the completion callback.
+	VerifyLock.Unlock();
+
+	if (State->VerifyRequests.IsEmpty())
+	{
+		return Begin(Hierarchy, State->ForwardRequests, Owner, /*StartNodeIndex*/ 1, MoveTemp(OnComplete));
+	}
+
+	TArray<FGetRequest> GetMetaRequests;
+	GetMetaRequests.Reserve(State->VerifyRequests.Num());
+	{
+		uint64 PutIndex = 0;
+		const ECachePolicy GetPolicy = ECachePolicy::Query | ECachePolicy::PartialRecord | ECachePolicy::SkipData;
+		for (const FPutRequest& PutRequest : State->VerifyRequests)
+		{
+			GetMetaRequests.Add({PutRequest.Name, GetCacheKey(PutRequest), GetPolicy, PutIndex++});
+		}
+	}
+
+	State->OnComplete = MoveTemp(OnComplete);
+	State->ActiveRequests = GetMetaRequests.Num();
+	TGetBatch<Params>::Begin(Hierarchy, GetMetaRequests, Owner, /*StartNodeIndex*/ 1,
+		[&Hierarchy, &Owner, State = State.Release()](FGetResponse&& MetaResponse)
+		{
+			VerifyGetMetaComplete(Hierarchy, Owner, State, MoveTemp(MetaResponse));
+		});
+}
+
+template <typename Params>
+void FCacheStoreHierarchy::TPutBatch<Params>::VerifyGetMetaComplete(
+	FCacheStoreHierarchy& Hierarchy,
+	IRequestOwner& Owner,
+	FVerifyState* State,
+	FGetResponse&& Response)
+{
+	FPutRequest& Request = State->VerifyRequests[int32(Response.UserData)];
+
+	if (Params::VerifyHasResponseValues(Response))
+	{
+		if (Params::VerifyMetaEqual(Request, Response))
+		{
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"Verify: Data in the cache matches newly generated data for %ls from '%ls'.",
+				*WriteToString<96>(GetCacheKey(Request)), *Request.Name);
+			State->OnComplete(Request.MakeResponse(EStatus::Ok));
+			{
+				TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+				FDerivedDataCacheVerificationStat& Stat = Hierarchy.VerifyStats.FindOrAdd(GetCacheKey(Response).Bucket);
+				Params::VerifyUpdateMatchedStats(Stat, Request);
+			}
+		}
+		else
+		{
+			const ECachePolicy GetPolicy = ECachePolicy::Default | ECachePolicy::PartialRecord;
+			const FGetRequest GetDataRequests[]{{Response.Name, GetCacheKey(Response), GetPolicy, Response.UserData}};
+			return TGetBatch<Params>::Begin(Hierarchy, GetDataRequests, Owner, /*StartNodeIndex*/ 1,
+				[&Hierarchy, &Owner, State](FGetResponse&& DataResponse)
+				{
+					VerifyGetDataComplete(Hierarchy, Owner, State, MoveTemp(DataResponse));
+				});
+		}
+	}
+	else
+	{
+		UE_CLOGF(Hierarchy.bVerifyWarnIfMissing, LogDerivedDataCache, Display,
+			"Verify: Cache did not contain %ls from '%ls'.",
+			*WriteToString<96>(GetCacheKey(Request)), *Request.Name);
+		{
+			TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+			FDerivedDataCacheVerificationStat& Stat = Hierarchy.VerifyStats.FindOrAdd(GetCacheKey(Response).Bucket);
+			Params::VerifyUpdateNotInCacheStats(Stat, Request);
+		}
+		TUniqueLock Lock(State->Mutex);
+		State->ForwardRequests.Add(MoveTemp(Request));
+	}
+
+	VerifyGetComplete(Hierarchy, Owner, State);
+}
+
+template <typename Params>
+void FCacheStoreHierarchy::TPutBatch<Params>::VerifyGetDataComplete(
+	FCacheStoreHierarchy& Hierarchy,
+	IRequestOwner& Owner,
+	FVerifyState* State,
+	FGetResponse&& Response)
+{
+	FPutRequest& Request = State->VerifyRequests[int32(Response.UserData)];
+
+	if (Params::VerifyHasResponseValues(Response))
+	{
+		if (Params::VerifyDataEqual(Hierarchy, Request, Response))
+		{
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"Verify: Data in the cache matches newly generated data for %ls from '%ls'.",
+				*WriteToString<96>(GetCacheKey(Request)), *Request.Name);
+			State->OnComplete(Request.MakeResponse(EStatus::Ok));
+		}
+		else if (Hierarchy.bVerifyPutOnError)
+		{
+			// Ask to overwrite existing entries to potentially eliminate the mismatch.
+			UE_LOGF(LogDerivedDataCache, Display,
+				"Verify: Writing newly generated data to the cache for %ls from '%ls'.",
+				*WriteToString<96>(GetCacheKey(Request)), *Request.Name);
+			Request.Policy = RemovePolicy(Request.Policy, ECachePolicy::Query);
+			TUniqueLock Lock(State->Mutex);
+			State->ForwardRequests.Add(MoveTemp(Request));
+		}
+		else
+		{
+			State->OnComplete(Request.MakeResponse(EStatus::Ok));
+		}
+	}
+	else
+	{
+		UE_CLOGF(Hierarchy.bVerifyWarnIfMissing, LogDerivedDataCache, Display,
+			"Verify: Cache did not contain %ls from '%ls'.",
+			*WriteToString<96>(GetCacheKey(Request)), *Request.Name);
+		{
+			TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+			FDerivedDataCacheVerificationStat& Stat = Hierarchy.VerifyStats.FindOrAdd(GetCacheKey(Response).Bucket);
+			Params::VerifyUpdateNotInCacheStats(Stat, Request);
+		}
+		TUniqueLock Lock(State->Mutex);
+		State->ForwardRequests.Add(MoveTemp(Request));
+	}
+
+	VerifyGetComplete(Hierarchy, Owner, State);
+}
+
+template <typename Params>
+void FCacheStoreHierarchy::TPutBatch<Params>::VerifyGetComplete(
+	FCacheStoreHierarchy& Hierarchy,
+	IRequestOwner& Owner,
+	FVerifyState* State)
+{
+	if (TUniqueLock Lock(State->Mutex); --State->ActiveRequests > 0)
+	{
+		return;
+	}
+	if (!State->ForwardRequests.IsEmpty())
+	{
+		Begin(Hierarchy, State->ForwardRequests, Owner, /*StartNodeIndex*/ 1, MoveTemp(State->OnComplete));
+	}
+	delete State;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename Params>
@@ -958,6 +1278,7 @@ public:
 		FCacheStoreHierarchy& Hierarchy,
 		TConstArrayView<FGetRequest> Requests,
 		IRequestOwner& Owner,
+		int32 StartNodeIndex,
 		FOnGetComplete&& OnComplete);
 
 private:
@@ -965,6 +1286,7 @@ private:
 		FCacheStoreHierarchy& InHierarchy,
 		const TConstArrayView<FGetRequest> InRequests,
 		IRequestOwner& InOwner,
+		int32 InStartNodeIndex,
 		FOnGetComplete&& InOnComplete)
 		: Hierarchy(InHierarchy)
 		, OnComplete(MoveTemp(InOnComplete))
@@ -975,7 +1297,7 @@ private:
 		States.Reserve(InRequests.Num());
 		for (const FGetRequest& Request : InRequests)
 		{
-			States.Add({Request, Request.MakeResponse(EStatus::Error)});
+			States.Add({Request, Request.MakeResponse(EStatus::Error), InStartNodeIndex});
 		}
 	}
 
@@ -983,6 +1305,13 @@ private:
 	void CompleteRequest(FGetResponse&& Response);
 
 	void FinishRequest(FGetResponse&& Response, const FGetRequest& Request);
+
+	static void BeginVerify(
+		FCacheStoreHierarchy& Hierarchy,
+		TDynamicSharedLock<FSharedMutex>& VerifyLock,
+		TConstArrayView<FGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnGetComplete&& OnComplete);
 
 	struct FState
 	{
@@ -1005,6 +1334,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::Begin(
 	FCacheStoreHierarchy& InHierarchy,
 	const TConstArrayView<FGetRequest> InRequests,
 	IRequestOwner& InOwner,
+	const int32 StartNodeIndex,
 	FOnGetComplete&& InOnComplete)
 {
 	if (InRequests.IsEmpty() || !EnumHasAnyFlags(InHierarchy.CombinedNodeFlags.load(), ECacheStoreNodeFlags::HasQueryNode))
@@ -1012,7 +1342,53 @@ void FCacheStoreHierarchy::TGetBatch<Params>::Begin(
 		return CompleteWithStatus(InRequests, InOnComplete, EStatus::Error);
 	}
 
-	TRefCountPtr<TGetBatch> State = new TGetBatch(InHierarchy, InRequests, InOwner, MoveTemp(InOnComplete));
+	if (StartNodeIndex == 0)
+	{
+		TDynamicSharedLock VerifyLock(InHierarchy.VerifyMutex);
+		if (InHierarchy.VerifyKeyFilter)
+		{
+			return BeginVerify(InHierarchy, VerifyLock, InRequests, InOwner, MoveTemp(InOnComplete));
+		}
+	}
+
+	TRefCountPtr<TGetBatch> State = new TGetBatch(InHierarchy, InRequests, InOwner, StartNodeIndex, MoveTemp(InOnComplete));
+	State->DispatchRequests();
+}
+
+template <typename Params>
+void FCacheStoreHierarchy::TGetBatch<Params>::BeginVerify(
+	FCacheStoreHierarchy& Hierarchy,
+	TDynamicSharedLock<FSharedMutex>& VerifyLock,
+	const TConstArrayView<FGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnGetComplete&& OnComplete)
+{
+	TArray<FGetRequest, TInlineAllocator<8>> ForwardRequests;
+	TArray<FGetRequest, TInlineAllocator<8>> VerifyRequests;
+	ForwardRequests.Reserve(Requests.Num());
+	VerifyRequests.Reserve(Requests.Num());
+	{
+		TUniqueLock TestedLock(Hierarchy.VerifyTestedMutex);
+		for (const FGetRequest& Request : Requests)
+		{
+			const FCacheKey& Key = GetCacheKey(Request);
+			const bool bForward = EnumHasAnyFlags(GetCachePolicy(Request), ECachePolicy::NonDeterministic) ||
+				!Hierarchy.VerifyKeyFilter.IsMatch(Key) || Hierarchy.VerifyTestedKeys.Contains(Key);
+			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
+		}
+	}
+
+	// VerifyMutex must be unlocked before calling into any function which might invoke the completion callback.
+	VerifyLock.Unlock();
+
+	CompleteWithStatus(VerifyRequests, OnComplete, EStatus::Error);
+
+	if (ForwardRequests.IsEmpty())
+	{
+		return;
+	}
+
+	TRefCountPtr<TGetBatch> State = new TGetBatch(Hierarchy, ForwardRequests, Owner, /*StartNodeIndex*/ 0, MoveTemp(OnComplete));
 	State->DispatchRequests();
 }
 
@@ -1371,6 +1747,161 @@ ECacheStoreRequestType FCacheStoreHierarchy::FCacheRecordBatchParams::GetBatchTy
 	return ERequestType::Record;
 }
 
+template <>
+void FCacheStoreHierarchy::FCacheRecordBatchParams::VerifyUpdateTestsStats(FDerivedDataCacheVerificationStat& Stat, const FCachePutRequest& Request)
+{
+	Stat.RecordsTested++;
+	Stat.ValuesTested += Request.Record.GetValues().Num();
+	Stat.ValuesTestedBytes += GetValuesTotalSize(Request.Record.GetValues());
+}
+
+template <>
+void FCacheStoreHierarchy::FCacheRecordBatchParams::VerifyUpdateMatchedStats(FDerivedDataCacheVerificationStat& Stat, const FCachePutRequest& Request)
+{
+	Stat.RecordsMatchedCache++;
+	Stat.ValuesMatchedCache += Request.Record.GetValues().Num();
+	Stat.ValuesMatchedCacheBytes += GetValuesTotalSize(Request.Record.GetValues());
+}
+
+template <>
+void FCacheStoreHierarchy::FCacheRecordBatchParams::VerifyUpdateNotInCacheStats(FDerivedDataCacheVerificationStat& Stat, const FCachePutRequest& Request)
+{
+	Stat.RecordsNotInCache++;
+	Stat.ValuesNotInCache += Request.Record.GetValues().Num();
+	Stat.ValuesNotInCacheBytes += GetValuesTotalSize(Request.Record.GetValues());
+}
+
+template <>
+bool FCacheStoreHierarchy::FCacheRecordBatchParams::VerifyHasResponseValues(const FCacheGetResponse& Response)
+{
+	return (Response.Status == EStatus::Ok) || (Response.Status == EStatus::Error && !Response.Record.GetValues().IsEmpty());
+}
+
+template <>
+bool FCacheStoreHierarchy::FCacheRecordBatchParams::VerifyMetaEqual(const FCachePutRequest& Request, const FCacheGetResponse& Response)
+{
+	const auto MakeValueTuple = [](const FValueWithId& Value) -> TTuple<FValueId, FIoHash>
+	{
+		return MakeTuple(Value.GetId(), Value.GetRawHash());
+	};
+	return Algo::CompareBy(Request.Record.GetValues(), Response.Record.GetValues(), MakeValueTuple);
+}
+
+template <>
+bool FCacheStoreHierarchy::FCacheRecordBatchParams::VerifyDataEqual(FCacheStoreHierarchy& Hierarchy, const FCachePutRequest& Request, const FCacheGetResponse& Response)
+{
+	const FCacheRecord& PutRecord = Request.Record;
+	const FCacheRecord& GetRecord = Response.Record;
+	const FCacheRecordPolicy& Policy = Request.Policy;
+	const FSharedString& Name = Request.Name;
+
+	bool bEqual = true;
+
+	const FCacheKey& Key = PutRecord.GetKey();
+	const TConstArrayView<FValueWithId> PutValues = PutRecord.GetValues();
+	const TConstArrayView<FValueWithId> GetValues = GetRecord.GetValues();
+	const FValueWithId* PutIt = PutValues.GetData();
+	const FValueWithId* GetIt = GetValues.GetData();
+	const FValueWithId* const PutEnd = PutIt + PutValues.Num();
+	const FValueWithId* const GetEnd = GetIt + GetValues.Num();
+	uint32 ValuesDifferent = 0, ValuesMatch = 0, NewValues = 0, MissingValues = 0;
+	uint64 ValuesDifferentBytes = 0, ValuesMatchBytes = 0, NewValuesBytes = 0, MissingValuesBytes = 0;
+
+	const bool bLogDiffers = Hierarchy.bVerifyErrorIfDiffers;
+
+	const auto LogNewValue = [&Name, &Key, &NewValues, &NewValuesBytes, bLogDiffers](const FValueWithId& Value)
+	{
+		UE_CLOGF(bLogDiffers, LogDerivedDataCache, Error,
+			"Verify: Value %ls with hash %ls is in the new record but does not exist in the cache for %ls from '%ls'.",
+			*WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key), *Name);
+		NewValues++;
+		NewValuesBytes += Value.GetRawSize();
+	};
+
+	const auto LogOldValue = [&Name, &Key, &MissingValues, &MissingValuesBytes, bLogDiffers](const FValueWithId& Value)
+	{
+		UE_CLOGF(bLogDiffers, LogDerivedDataCache, Error,
+			"Verify: Value %ls with hash %ls is in the cache but does not exist in the new record for %ls from '%ls'.",
+			*WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key), *Name);
+		MissingValues++;
+		MissingValuesBytes += Value.GetRawSize();
+	};
+
+	while (PutIt != PutEnd && GetIt != GetEnd)
+	{
+		if (PutIt->GetId() == GetIt->GetId())
+		{
+			if (PutIt->GetRawHash() != GetIt->GetRawHash())
+			{
+				if (!EnumHasAnyFlags(Policy.GetValuePolicy(PutIt->GetId()), ECachePolicy::NonDeterministic))
+				{
+					VerifyReportChangedValue(Hierarchy, Name, Key, PutIt->GetId(),
+						PutIt->GetRawHash(), GetIt->GetRawHash(),
+						PutIt->GetData().DecompressToComposite(), GetIt->GetData().DecompressToComposite());
+					bEqual = false;
+					ValuesDifferent++;
+					ValuesDifferentBytes += PutIt->GetRawSize();
+				}
+				else
+				{
+					UE_LOGF(LogDerivedDataCache, Verbose,
+						"Verify: Value %ls has hash %ls in the newly generated data and hash %ls in the cache for %ls from '%ls'. "
+						"The value is expected to be non-deterministic.",
+						*WriteToString<32>(PutIt->GetId()), *WriteToString<48>(PutIt->GetRawHash()),
+						*WriteToString<48>(GetIt->GetRawHash()), *WriteToString<96>(Key), *Name);
+					ValuesMatch++;
+					ValuesMatchBytes += PutIt->GetRawSize();
+				}
+			}
+			else
+			{
+				ValuesMatch++;
+				ValuesMatchBytes += PutIt->GetRawSize();
+			}
+			++PutIt;
+			++GetIt;
+		}
+		else if (PutIt->GetId() < GetIt->GetId())
+		{
+			LogNewValue(*PutIt++);
+			bEqual = false;
+		}
+		else
+		{
+			LogOldValue(*GetIt++);
+			bEqual = false;
+		}
+	}
+
+	while (PutIt != PutEnd)
+	{
+		LogNewValue(*PutIt++);
+		bEqual = false;
+	}
+
+	while (GetIt != GetEnd)
+	{
+		LogOldValue(*GetIt++);
+		bEqual = false;
+	}
+
+	{
+		TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+		FDerivedDataCacheVerificationStat& BucketStat = Hierarchy.VerifyStats.FindOrAdd(PutRecord.GetKey().Bucket);
+		BucketStat.RecordsMatchedCache += bEqual ? 1 : 0;
+		BucketStat.ValuesMatchedCache += ValuesMatch;
+		BucketStat.ValuesMatchedCacheBytes += ValuesMatchBytes;
+		BucketStat.ValuesNotInCache += NewValues;
+		BucketStat.ValuesNotInCacheBytes += NewValuesBytes;
+		BucketStat.ValuesChanged += ValuesDifferent;
+		BucketStat.ValuesChangedBytes += ValuesDifferentBytes;
+		BucketStat.ValuesNotInRequest += MissingValues;
+		BucketStat.ValuesNotInRequestBytes += MissingValuesBytes;
+	}
+
+	return bEqual;
+}
+
 void FCacheStoreHierarchy::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -1382,7 +1913,7 @@ void FCacheStoreHierarchy::Put(
 	}
 
 	MemoryCache->Put(Requests, Owner, [](auto&&) {});
-	TPutBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner,
+	TPutBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0,
 		[this, OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
 		{
 			MemoryCache->Delete(Response.Record.GetKey(), Response.Name);
@@ -1395,7 +1926,7 @@ void FCacheStoreHierarchy::Get(
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
 {
-	TGetBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner, MoveTemp(OnComplete));
+	TGetBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0, MoveTemp(OnComplete));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1476,6 +2007,62 @@ ECacheStoreRequestType FCacheStoreHierarchy::FCacheValueBatchParams::GetBatchTyp
 	return ERequestType::Value;
 }
 
+template <>
+void FCacheStoreHierarchy::FCacheValueBatchParams::VerifyUpdateTestsStats(FDerivedDataCacheVerificationStat& Stat, const FCachePutValueRequest& Request)
+{
+	Stat.ValuesTested++;
+	Stat.ValuesTestedBytes += Request.Value.GetRawSize();
+}
+
+template <>
+void FCacheStoreHierarchy::FCacheValueBatchParams::VerifyUpdateMatchedStats(FDerivedDataCacheVerificationStat& Stat, const FCachePutValueRequest& Request)
+{
+	Stat.ValuesMatchedCache++;
+	Stat.ValuesMatchedCacheBytes += Request.Value.GetRawSize();
+}
+
+template <>
+void FCacheStoreHierarchy::FCacheValueBatchParams::VerifyUpdateNotInCacheStats(FDerivedDataCacheVerificationStat& Stat, const FCachePutValueRequest& Request)
+{
+	Stat.ValuesNotInCache++;
+	Stat.ValuesNotInCacheBytes += Request.Value.GetRawSize();
+}
+
+template <>
+bool FCacheStoreHierarchy::FCacheValueBatchParams::VerifyHasResponseValues(const FCacheGetValueResponse& Response)
+{
+	return Response.Status == EStatus::Ok;
+}
+
+template <>
+bool FCacheStoreHierarchy::FCacheValueBatchParams::VerifyMetaEqual(const FCachePutValueRequest& Request, const FCacheGetValueResponse& Response)
+{
+	return Request.Value.GetRawHash() == Response.Value.GetRawHash();
+}
+
+template <>
+bool FCacheStoreHierarchy::FCacheValueBatchParams::VerifyDataEqual(FCacheStoreHierarchy& Hierarchy, const FCachePutValueRequest& Request, const FCacheGetValueResponse& Response)
+{
+	if (Request.Value.GetRawHash() == Response.Value.GetRawHash())
+	{
+		TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+		FDerivedDataCacheVerificationStat& Stat = Hierarchy.VerifyStats.FindOrAdd(Response.Key.Bucket);
+		Stat.ValuesMatchedCache++;
+		Stat.ValuesMatchedCacheBytes += Request.Value.GetRawSize();
+		return true;
+	}
+	VerifyReportChangedValue(Hierarchy, Request.Name, Request.Key, FValueId::Null,
+		Request.Value.GetRawHash(), Response.Value.GetRawHash(),
+		Request.Value.GetData().DecompressToComposite(), Response.Value.GetData().DecompressToComposite());
+	{
+		TUniqueLock VerifyStatsLock(Hierarchy.VerifyStatsMutex);
+		FDerivedDataCacheVerificationStat& Stat = Hierarchy.VerifyStats.FindOrAdd(Response.Key.Bucket);
+		Stat.ValuesChanged++;
+		Stat.ValuesChangedBytes += Request.Value.GetRawSize();
+	}
+	return false;
+}
+
 void FCacheStoreHierarchy::PutValue(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
@@ -1487,7 +2074,7 @@ void FCacheStoreHierarchy::PutValue(
 	}
 
 	MemoryCache->PutValue(Requests, Owner, [](auto&&) {});
-	TPutBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner,
+	TPutBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0,
 		[this, OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
 		{
 			MemoryCache->DeleteValue(Response.Key, Response.Name);
@@ -1500,7 +2087,7 @@ void FCacheStoreHierarchy::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
-	TGetBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner, MoveTemp(OnComplete));
+	TGetBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0, MoveTemp(OnComplete));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1536,6 +2123,13 @@ private:
 
 	void FinishRequest(FCacheGetChunkResponse&& Response);
 
+	static void BeginVerify(
+		FCacheStoreHierarchy& Hierarchy,
+		TDynamicSharedLock<FSharedMutex>& VerifyLock,
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
+
 	struct FState
 	{
 		FCacheGetChunkRequest Request;
@@ -1562,7 +2156,50 @@ void FCacheStoreHierarchy::FGetChunksBatch::Begin(
 		return CompleteWithStatus(InRequests, InOnComplete, EStatus::Error);
 	}
 
+	{
+		TDynamicSharedLock VerifyLock(InHierarchy.VerifyMutex);
+		if (InHierarchy.VerifyKeyFilter)
+		{
+			return BeginVerify(InHierarchy, VerifyLock, InRequests, InOwner, MoveTemp(InOnComplete));
+		}
+	}
+
 	TRefCountPtr<FGetChunksBatch> State = new FGetChunksBatch(InHierarchy, InRequests, InOwner, MoveTemp(InOnComplete));
+	State->DispatchRequests();
+}
+
+void FCacheStoreHierarchy::FGetChunksBatch::BeginVerify(
+	FCacheStoreHierarchy& Hierarchy,
+	TDynamicSharedLock<FSharedMutex>& VerifyLock,
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	TArray<FCacheGetChunkRequest, TInlineAllocator<8>> ForwardRequests;
+	TArray<FCacheGetChunkRequest, TInlineAllocator<8>> VerifyRequests;
+	ForwardRequests.Reserve(Requests.Num());
+	VerifyRequests.Reserve(Requests.Num());
+	{
+		TUniqueLock TestedLock(Hierarchy.VerifyTestedMutex);
+		for (const FCacheGetChunkRequest& Request : Requests)
+		{
+			const bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) ||
+				!Hierarchy.VerifyKeyFilter.IsMatch(Request.Key) || Hierarchy.VerifyTestedKeys.Contains(Request.Key);
+			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
+		}
+	}
+
+	// VerifyMutex must be unlocked before calling into any function which might invoke the completion callback.
+	VerifyLock.Unlock();
+
+	CompleteWithStatus(VerifyRequests, OnComplete, EStatus::Error);
+
+	if (ForwardRequests.IsEmpty())
+	{
+		return;
+	}
+
+	TRefCountPtr<FGetChunksBatch> State = new FGetChunksBatch(Hierarchy, ForwardRequests, Owner, MoveTemp(OnComplete));
 	State->DispatchRequests();
 }
 
@@ -1650,6 +2287,66 @@ void FCacheStoreHierarchy::GetChunks(
 	FOnCacheGetChunkComplete&& OnComplete)
 {
 	FGetChunksBatch::Begin(*this, Requests, Owner, MoveTemp(OnComplete));
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FCacheStoreHierarchy::Verify(const FCacheKeyFilter& Filter, const ECacheVerifyPolicy Policy, const FStringView DumpDirectory)
+{
+	TUniqueLock Lock(VerifyMutex);
+	{
+		TUniqueLock TestedLock(VerifyTestedMutex);
+		VerifyTestedKeys.Reset();
+	}
+
+	VerifyKeyFilter = Filter;
+	if (!Filter)
+	{
+		VerifyDumpDirectory.Reset();
+		bVerifyPutOnError = false;
+		bVerifyWarnIfMissing = false;
+		bVerifyErrorIfDiffers = false;
+		return;
+	}
+
+	if (!DumpDirectory.IsEmpty())
+	{
+		TStringBuilder<256> DumpDirectoryWithSeparator;
+		FPathViews::Append(DumpDirectoryWithSeparator, DumpDirectory, TEXTVIEW(""));
+		VerifyDumpDirectory = DumpDirectoryWithSeparator;
+	}
+
+	bVerifyPutOnError = EnumHasAnyFlags(Policy, ECacheVerifyPolicy::OverwriteIfDiffers);
+	bVerifyWarnIfMissing = EnumHasAnyFlags(Policy, ECacheVerifyPolicy::WarnIfMissing);
+	bVerifyErrorIfDiffers = EnumHasAnyFlags(Policy, ECacheVerifyPolicy::ErrorIfDiffers);
+
+	UE_CLOGF(bVerifyPutOnError, LogDerivedDataCache, Display,
+		"Verify: Any record or value that differs will be overwritten.");
+
+	if (!VerifyDumpDirectory.IsEmpty() && !GetMultiprocessId())
+	{
+		IFileManager::Get().DeleteDirectory(*VerifyDumpDirectory, /*bRequireExists*/ false, /*bTree*/ true);
+	}
+}
+
+void FCacheStoreHierarchy::GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const
+{
+	TUniqueLock VerifyStatsLock(VerifyStatsMutex);
+	for (const TPair<FCacheBucket, FDerivedDataCacheVerificationStat>& Entry : VerifyStats)
+	{
+		TStringBuilder<64> BucketName;
+		Entry.Key.ToDisplayName(BucketName);
+		FDerivedDataCacheVerificationStat* StatToRecord = Algo::FindBy(OutStats.Entries, BucketName.ToView(), &FDerivedDataCacheVerificationStat::BucketName);
+		if (StatToRecord != nullptr)
+		{
+			*StatToRecord += Entry.Value;
+		}
+		else
+		{
+			FDerivedDataCacheVerificationStat& NewEntry = OutStats.Entries.Emplace_GetRef(Entry.Value);
+			NewEntry.BucketName = BucketName;
+		}
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
