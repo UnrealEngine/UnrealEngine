@@ -405,12 +405,18 @@ bool FUIFInputPreProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp
 void FUIFInputPreProcessor::StartTrackingTouch(int32 Index)
 {
 	TrackedTouchIndex = Index;
-	FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+	}
 }
 
 void FUIFInputPreProcessor::StopTrackingTouch()
 {
-	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+	}
 	TrackedTouchIndex = INDEX_NONE;
 }
 
@@ -569,7 +575,10 @@ void FUIFTouchInputPreProcessor::SetOwningWidget(const UWidget* InWidget)
 
 void FUIFTouchInputPreProcessor::StartTrackingTouch()
 {
-	FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+	}
 }
 
 void FUIFTouchInputPreProcessor::StopTrackingTouch()
@@ -577,7 +586,10 @@ void FUIFTouchInputPreProcessor::StopTrackingTouch()
 	// Make sure we aren't keeping a hold on pointer index
 	ReleaseAllTouchClaims();
 
-	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+	}
 }
 
 void FUIFTouchInputPreProcessor::SetTouchClaim(int32 PointerIndex, bool bClaimed) const
