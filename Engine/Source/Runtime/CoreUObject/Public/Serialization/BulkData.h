@@ -104,6 +104,10 @@ public:
  */
 enum EBulkDataFlags : uint32
 {
+	// IMPORTANT!
+	// When modifying this enum make sure to update EpicGames.IoStore.BulkDataFlags in the C# IoStore project.
+	// IMPORTANT!
+
 	/** Empty flag set. */
 	BULKDATA_None = 0,
 	/** Indicates that when the payload was saved/cooked as part of a package was stored at the end of the package file rather than inline. */
