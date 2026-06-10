@@ -43,8 +43,11 @@ void FAnimNextGraphInstance::Release()
 #if WITH_EDITORONLY_DATA
 	if(const UUAFAnimGraph* Graph = GetAnimationGraph())
 	{
-		FScopeLock Lock(&Graph->GraphInstancesLock);
-		Graph->GraphInstances.Remove(this);
+		if (!IsEngineExitRequested())
+		{
+			FScopeLock Lock(&Graph->GraphInstancesLock);
+			Graph->GraphInstances.Remove(this);
+		}
 	}
 #endif
 
