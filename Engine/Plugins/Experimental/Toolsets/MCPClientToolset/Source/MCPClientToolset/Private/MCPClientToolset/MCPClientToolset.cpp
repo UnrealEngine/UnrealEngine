@@ -53,8 +53,9 @@ TArray<uint8> UE::ToolsetRegistry::FMCPClientToolset::LoadOrCreateOAuthTokenKey(
 {
 	const FString KeyPath = GetOAuthTokenKeyFilePath();
 
+	// FILEREAD_Silent: a missing key file is the expected first-run case; we mint one below.
 	TArray<uint8> Key;
-	if (FFileHelper::LoadFileToArray(Key, *KeyPath) && Key.Num() == OAuthTokenKeySize)
+	if (FFileHelper::LoadFileToArray(Key, *KeyPath, FILEREAD_Silent) && Key.Num() == OAuthTokenKeySize)
 	{
 		return Key;
 	}
