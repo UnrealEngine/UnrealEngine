@@ -604,7 +604,6 @@ public:
 	void UpdateStatsPerFrameInner(const TCHAR* LogName = nullptr);
 	void TickInner();
 	void SetProgramSizeInner(uint64 InProgramSize);
-	void SetDynamicProgramSizeInner(uint64 InDynamicProgramSize);
 	bool ExecInner(const TCHAR* Cmd, FOutputDevice& Ar);
 	bool IsTagSetActiveInner(ELLMTagSet Set);
 	bool IsTagSetScopeActiveInner(ELLMTagSet Set);
@@ -748,7 +747,6 @@ private:
 	UE::FPlatformRecursiveMutex BootstrapMutex;
 
 	uint64 ProgramSize;
-	uint64 DynamicProgramSize;
 	int64 MemoryUsageCurrentOverhead;
 	int64 MemoryUsagePlatformTotalUntracked;
 
