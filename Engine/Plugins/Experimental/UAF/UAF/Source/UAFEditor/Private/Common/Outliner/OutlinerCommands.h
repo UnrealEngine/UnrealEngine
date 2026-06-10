@@ -29,6 +29,9 @@ public:
 	TSharedPtr<FUICommandInfo> OpenInNewTab;
 	TSharedPtr<FUICommandInfo> ExpandEntries;
 	TSharedPtr<FUICommandInfo> CollapseEntries;
+	TSharedPtr<FUICommandInfo> ExpandAllEntries;
+	TSharedPtr<FUICommandInfo> CollapseAllEntries;
+	TSharedPtr<FUICommandInfo> CollapseEntriesExceptSelected;
 };
 }
 

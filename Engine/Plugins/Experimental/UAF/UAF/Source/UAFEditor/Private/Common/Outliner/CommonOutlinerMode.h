@@ -90,6 +90,11 @@ protected:
 	void SetExpansionOnSelectedEntries(bool bExpand) const;
 	bool CanExpandEntries() const;
 	bool CanCollapseEntries() const;
+
+	void ExpandAllEntries() const;
+	void CollapseAllEntries() const;
+	void CollapseEntriesExceptSelected() const;
+	bool CanCollapseEntriesExceptSelected() const;
 	
 protected:
 	typedef TFunction<TSharedPtr<FDragDropOperation>(const FSceneOutlinerTreeItemPtr&)> FDragDropOpConstructor;
