@@ -7055,8 +7055,83 @@ struct FConformCallsToParentFunctionUtils
 
 					if (SignatureClass)
 					{
-						const UFunction* Function = FunctionEntryNode->FunctionReference.ResolveMember<UFunction>(SignatureClass);
-						if (Function == nullptr)
+						auto GetOverriddenFunction = [](UClass* InClass, const FName FuncName, UClass*& OutSignatureClass, UFunction*& OutFunction) -> bool
+						{
+							OutSignatureClass = nullptr;
+							OutFunction = nullptr;
+
+							if (!InClass)
+							{
+								return false;
+							}
+
+							UBlueprint* ParentBP = UBlueprint::GetBlueprintFromClass(InClass);
+							if (ParentBP)
+							{
+								OutSignatureClass = FBlueprintEditorUtils::GetOverrideFunctionClass(ParentBP, FuncName, &OutFunction);
+							}
+							else
+							{
+								OutFunction = InClass->FindFunctionByName(FuncName);
+								if (OutFunction)
+								{
+									OutSignatureClass = CastChecked<UClass>(OutFunction->GetOuter())->GetAuthoritativeClass();
+								}
+							}
+							return OutFunction != nullptr;
+						};
+
+						UFunction* ResolvedFunction = FunctionEntryNode->FunctionReference.ResolveMember<UFunction>(SignatureClass);
+						UClass* MemberParentClass = FunctionEntryNode->FunctionReference.GetMemberParentClass();
+						UClass* BPParentClass = InBlueprint->ParentClass;
+						const bool bIsSignatureClassAnAncestor = BPParentClass ? (BPParentClass->IsChildOf(MemberParentClass) || BPParentClass->ImplementsInterface(MemberParentClass)) : false;
+						//Handle the case where  parent function is no longer part of the hierarchy.
+						if (!bIsSignatureClassAnAncestor)
+						{
+							UFunction* OverriddenFunction = nullptr;
+							UClass* OverriddenSignatureClass = nullptr;
+							FName ResolvedFunctionName = FunctionEntryNode->FunctionReference.GetMemberName();
+
+							//Try to find the function in the ancestors/interface.
+							GetOverriddenFunction(BPParentClass, ResolvedFunctionName, OverriddenSignatureClass, OverriddenFunction);
+							if (!OverriddenFunction)
+							{
+								// Fallback: the rename system updates FunctionReference.MemberName in child overrides but does NOT
+								// immediately rename their override graphs (that is deferred to the RenameGraph call at the bottom of this loop).
+								// When a function was renamed in the old class, MemberName already reflects the new name 
+								// but CurrentGraph still has the original pre-rename name. 
+								// Use it to locate the function in a closer ancestor that has not yet been renamed.
+								if (!FBlueprintEditorUtils::IsEventGraph(CurrentGraph))
+								{
+									const FName GraphName = CurrentGraph->GetFName();
+									if (GraphName != ResolvedFunctionName)
+									{
+										if (GetOverriddenFunction(BPParentClass, GraphName, OverriddenSignatureClass, OverriddenFunction))
+										{
+											ResolvedFunctionName = GraphName;
+										}
+									}
+								}
+							}
+
+							if (OverriddenFunction) //Replace the previous function by the matching one we found.
+							{
+								FunctionEntryNode->Modify();
+								FGuid MemberGuid;
+								UBlueprint::GetGuidFromClassByFieldName<UFunction>(OverriddenSignatureClass, ResolvedFunctionName, MemberGuid);
+								FunctionEntryNode->FunctionReference.SetExternalMember(ResolvedFunctionName, OverriddenSignatureClass, MemberGuid);
+								ResolvedFunction = OverriddenFunction;
+							}
+							else if (ResolvedFunction) //Keep the old function to avoid breaking compilation for existing data, but notify the user.
+							{
+								FFormatNamedArguments Args;
+								Args.Add(TEXT("NodeTitle"), FunctionEntryNode->GetNodeTitle(ENodeTitleType::ListView));
+								Args.Add(TEXT("ParentClass"), FText::FromString(MemberParentClass->GetName()));
+								InBlueprint->Message_Note(FText::Format(LOCTEXT("Invalid_Parent", "Function '{NodeTitle}' is implemented as an override, but while it overrides a valid function, this function is in '{ParentClass}', which is not part of the current inheritance hierarchy. Please fix."), Args).ToString());
+							}
+						}
+
+						if (ResolvedFunction == nullptr)
 						{
 							// Remove any calls to the parent class implementation
 							TArray<UK2Node_CallParentFunction*> CallFunctionNodes;
@@ -7080,7 +7155,7 @@ struct FConformCallsToParentFunctionUtils
 							if (FunctionEntryNode->bEnforceConstCorrectness)
 							{
 								// Sync the 'const' attribute with the original function, in case it has been changed
-								const bool bIsConstFunction = Function->HasAllFunctionFlags(FUNC_Const);
+								const bool bIsConstFunction = ResolvedFunction->HasAllFunctionFlags(FUNC_Const);
 								if (bIsConstFunction != FunctionEntryNode->HasAllExtraFlags(FUNC_Const))
 								{
 									int32 ExtraFlags = FunctionEntryNode->GetExtraFlags();
