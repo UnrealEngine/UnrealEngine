@@ -93,7 +93,9 @@ void UDataRegistrySource_DataTable::SetCachedTable(bool bForceLoad /*= false*/)
 
 	if (PreloadTable != CachedTable && TableRules.bPrecacheTable)
 	{
-		ensureMsgf(GIsEditor || !PreloadTable, TEXT("Switching a valid PreloadTable to a new table should only happen in the editor!"));
+		ensureMsgf(GIsEditor || !PreloadTable, TEXT("Switching a valid PreloadTable to a new table should only happen in the editor! ct=%s pt=%s")
+			, (CachedTable ? *CachedTable->GetPathName() : TEXT("null"))
+			, (PreloadTable ? *PreloadTable->GetPathName() : TEXT("null")));
 		PreloadTable = CachedTable;
 	}
 
