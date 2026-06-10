@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Misc/AutomationTest.h"
+
+#if WITH_AUTOMATION_TESTS
+
 #include "AutomationDriverCommon.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Logging/LogMacros.h"
-#include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 
 // TraceAnalysis
@@ -21,96 +24,92 @@ DECLARE_LOG_CATEGORY_EXTERN(UnrealInsightsHubTests, Log, All);
 namespace UE::Insights::Automation
 {
 
-#if WITH_AUTOMATION_TESTS
-
-	namespace TestNames
+namespace TestNames
 {
-	FString GetSessionBrowserTestName()
+FString GetSessionBrowserTestName()
+{
+	return TestNames::GetFrontendTestBaseName() + TEXT("SessionBrowser.");
+}
+} // namespace TestNames
+
+namespace LatentCommands::Hub
+{
+
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FStopSessionCommand, FTestUtils, Utils, double, Timeout, FAutomationTestBase*, Test);
+
+bool FStopSessionCommand::Update()
+{
+	FTraceAuxiliary::Stop();
+
+	if (!FTraceAuxiliary::IsConnected())
 	{
-		FString SessionBrowserTestName = TestNames::GetHubTestBaseName() + TEXT("SessionBrowser.");
-		return SessionBrowserTestName;
+		Test->AddInfo(TEXT("Tracing stopped"));
+		return true;
 	}
-} //namespace UE::Insights::Automation::TestNames
 
-	namespace LatentCommands::Hub
+	if (FPlatformTime::Seconds() - StartTime >= Timeout)
 	{
-		DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FStopSessionCommand, FTestUtils, Utils, double, Timeout, FAutomationTestBase*, Test);
+		Test->AddError(TEXT("The FStopSessionCommand timed out"));
+		return true;
+	}
 
-		bool FStopSessionCommand::Update()
-		{
-			FTraceAuxiliary::Stop();
+	return false;
+}
 
-			if (!FTraceAuxiliary::IsConnected())
-			{
-				Test->AddInfo(TEXT("Tracing stopped"));
-				return true;
-			}
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FResetSessionCommand, FTestUtils, Utils);
 
-			if (FPlatformTime::Seconds() - StartTime >= Timeout)
-			{
-				Test->AddError(TEXT("The FStopSessionCommand timed out"));
-				return true;
-			}
+bool FResetSessionCommand::Update()
+{
+	Utils.ResetSession();
 
-			return false;
-		}
+	return true;
+}
 
-		DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FResetSessionCommand, FTestUtils, Utils);
+DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FDeleteTraceFileCommand, const FString, TraceDirPath, IPlatformFile&, PlatformFile, FAutomationTestBase*, Test, double, Timeout);
 
-		bool FResetSessionCommand::Update()
-		{
-			Utils.ResetSession();
+bool FDeleteTraceFileCommand::Update()
+{
+	TArray<FString> TraceFilePaths;
+	const FString UnrealTraceServerName = TEXT("UnrealTraceServer");
+	const FString AutomationToolPath = FPaths::RootDir() / (TEXT("Engine/Programs/AutomationTool/Saved/Logs/"));
+	PlatformFile.FindFiles(TraceFilePaths, *TraceDirPath, TEXT(".utrace"));
+	if (TraceFilePaths.IsEmpty())
+	{
+		Test->AddError(TEXT("The trace directory is empty"));
+		return true;
+	}
 
-			return true;
-		}
+	if (FPlatformProcess::IsApplicationRunning(*UnrealTraceServerName) || FTraceAuxiliary::IsConnected())
+	{
+		FTraceAuxiliary::Stop();
+	}
 
-		DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FDeleteTraceFileCommand, const FString, TraceDirPath, IPlatformFile&, PlatformFile, FAutomationTestBase*, Test, double, Timeout);
+	FString FileName = FPaths::GetCleanFilename(TraceFilePaths.Last());
+	IFileManager::Get().Copy(*(AutomationToolPath + FileName), *TraceFilePaths.Last());
+	IFileManager::Get().Delete(*TraceFilePaths.Last(), false, true);
 
-		bool FDeleteTraceFileCommand::Update()
-		{
-			TArray<FString> TraceFilePaths;
-			const FString UnrealTraceServerName = TEXT("UnrealTraceServer");
-			const FString AutomationToolPath = FPaths::RootDir() / (TEXT("Engine/Programs/AutomationTool/Saved/Logs/"));
-			PlatformFile.FindFiles(TraceFilePaths, *TraceDirPath, TEXT(".utrace"));
-			if (TraceFilePaths.IsEmpty())
-			{
-				Test->AddError(TEXT("The trace directory is empty"));
-				return true;
-			}
+	if (!PlatformFile.FileExists(*TraceFilePaths.Last()))
+	{
+		Test->AddInfo(FString::Printf(TEXT("The file %s is deleted"), *FileName));
+		return true;
+	}
 
-			if (FPlatformProcess::IsApplicationRunning(*UnrealTraceServerName) || FTraceAuxiliary::IsConnected())
-			{
-				FTraceAuxiliary::Stop();
-			}
+	if (FPlatformTime::Seconds() - StartTime >= Timeout)
+	{
+		Test->AddWarning(FString::Printf(TEXT("The FDeleteTraceFileCommand timed out. The trace file %s isn't deleted"), *TraceFilePaths.Last()));
+		return true;
+	}
 
-			FString FileName = FPaths::GetCleanFilename(TraceFilePaths.Last());
-			IFileManager::Get().Copy(*(AutomationToolPath + FileName), *TraceFilePaths.Last());
-			IFileManager::Get().Delete(*TraceFilePaths.Last(), false, true);
+	return false;
+}
 
-			if (!PlatformFile.FileExists(*TraceFilePaths.Last()))
-			{
-				Test->AddInfo(FString::Printf(TEXT("The file %s is deleted"), *FileName));
-				return true;
-			}
+} // namespace LatentCommands::Hub
 
-			if (FPlatformTime::Seconds() - StartTime >= Timeout)
-			{
-				Test->AddWarning(FString::Printf(TEXT("The FDeleteTraceFileCommand timed out. The trace file %s isn't deleted"), *TraceFilePaths.Last()));
-				return true;
-			}
-
-			return false;
-		}
-
-
-	} //namespace UE::Insights::Automation::LatentCommands::Hub
-
-
-
-BEGIN_DEFINE_SPEC(FAutomationDriverUnrealInsightsSessionBrowserTest, TestNames::GetHubTestBaseName() + TEXT("SessionBrowser"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+BEGIN_DEFINE_SPEC(FAutomationDriverUnrealInsightsSessionBrowserTest, TestNames::GetFrontendTestBaseName() + TEXT("SessionBrowser"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 	FAutomationDriverPtr Driver;
-TSharedPtr<SWindow> AutomationWindow;
+	TSharedPtr<SWindow> AutomationWindow;
 END_DEFINE_SPEC(FAutomationDriverUnrealInsightsSessionBrowserTest)
+
 void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 {
 	BeforeEach([this]()
@@ -177,7 +176,7 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 					TestFalse("Renamed trace should not exist before renaming", PlatformFile.FileExists(*StoreTestTracePath));
 					TestFalse("Renamed cache should not exist before renaming", PlatformFile.FileExists(*StoreTestCachePath));
 
-					// Rename 
+					// Rename
 					int Index = 0;
 					auto TraceWaiter = [Driver = Driver, &Index](void) -> bool
 						{
@@ -255,7 +254,7 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 				AutomationWindow.Reset();
 			}
 		});
-	}
+}
 
 // TODO: Move the following 3 Hub tests to use CQTEST or Automation Spec within TraceStoreWindowTests.cpp
 
@@ -301,7 +300,8 @@ TSharedPtr<UE::Trace::FStoreClient> ConnectToStoreClientChecked(FAutomationTestB
 
 // The goal of this test is to verify that a new trace is saved to a changed Trace Store Directory in Unreal Insights
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryFileSavedEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.FileSaved"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-	bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Parameters)
+
+bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Parameters)
 {
 	UTEST_TRUE(TEXT("The UTS should be setup"), ReinitializeUTS(this));
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient = ConnectToStoreClientChecked(this);
@@ -354,7 +354,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryFileSavedEditorTes
 
 // The goal of this test is to verify that it is possible to change the non default Trace Store Directory for Unreal Insights
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserMultipleDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("MultipleDirectory"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-	bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Parameters)
+
+bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Parameters)
 {
 	UTEST_TRUE(TEXT("The UTS should be setup"), ReinitializeUTS(this));
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient = ConnectToStoreClientChecked(this);
@@ -402,7 +403,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserMultipleDirectoryEditorTest, Tes
 
 // The goal of this test is to verify that it is possible to change the default Trace Store Directory for Unreal Insights
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.ChangeDefaultDirectory"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-	bool FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest::RunTest(const FString& Parameters)
+
+bool FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest::RunTest(const FString& Parameters)
 {
 	UTEST_TRUE(TEXT("The UTS should be setup"), ReinitializeUTS(this));
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient = ConnectToStoreClientChecked(this);
@@ -444,5 +446,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryChangeDefaultDirec
 
 	return true;
 }
-#endif //WITH_AUTOMATION_TESTS
+
 } //namespace UE::Insights::Automation
+
+#endif //WITH_AUTOMATION_TESTS
