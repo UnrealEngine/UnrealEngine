@@ -276,9 +276,6 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags Flags);
 COREUOBJECT_API UPackage* GetTransientPackage();
 COREUOBJECT_API UObject* GetTransientPackageAsObject();
 
-/** Package name of the transient top-level package returned by GetTransientPackage(). */
-extern COREUOBJECT_API const FName NAME_EngineTransient;
-
 /** Returns an object in the transient package which respects the rules of Within */
 COREUOBJECT_API UObject* GetTransientOuterForRename(UClass* ForClass);
 
