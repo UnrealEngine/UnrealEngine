@@ -514,7 +514,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 			}
 			if (RecreateInfo->Surface)
 			{
-				VulkanRHI::vkDestroySurfaceKHR(FVulkanDynamicRHI::Get().Instance, RecreateInfo->Surface, VULKAN_CPU_ALLOCATOR);
+				FVulkanPlatform::DestroySurface(WindowContext.GetWindowId(), FVulkanDynamicRHI::Get().Instance, RecreateInfo->Surface);
 				RecreateInfo->Surface = VK_NULL_HANDLE;
 			}
 		}

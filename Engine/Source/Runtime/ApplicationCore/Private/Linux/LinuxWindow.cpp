@@ -684,17 +684,18 @@ void FLinuxWindow::Destroy()
 		OwningApplication->RemoveEventWindow( HWnd );
 		OwningApplication->RemoveNotificationWindow( HWnd );
 
-		UE_LOGF(LogLinuxWindow, Verbose, "Deferring SDL_DestroyWindow(%p) to next PumpMessages tick", HWnd);
+		UE_LOGF(LogLinuxWindow, Verbose, "Requesting SDL_DestroyWindow(%p) once RHI surface refs are released", HWnd);
 
-		// Gate the RHI thread off the surface immediately; the actual SDL_DestroyWindow
-		// is deferred so any in-flight presents have time to drain.
+		// Gate the RHI thread off the surface immediately; the actual SDL_DestroyWindow waits
+		// until the RHI releases its last surface ref (or a backstop elapses). The gate stops
+		// *new* present work; the refcount tracks *existing* surface ownership.
 		SDL_SetBooleanProperty(SDL_GetWindowProperties(HWnd), "UE.window.present_enabled", false);
 
 		// Hit test callback can fire during wl_display_roundtrip on other windows; clear
 		// it before the FLinuxWindow goes away.
 		SDL_SetWindowHitTest(HWnd, nullptr, nullptr);
 
-		FLinuxPlatformApplicationMisc::DeferDestroyWindow(HWnd);
+		FLinuxPlatformApplicationMisc::RequestDestroyWindow(HWnd);
 		HWnd = nullptr;
 	}
 }
