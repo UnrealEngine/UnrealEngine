@@ -940,6 +940,95 @@ UK2Node_Event* UBlueprintEditorLibrary::AddEventOverride(UBlueprint* Blueprint, 
 	);
 }
 
+bool UBlueprintEditorLibrary::ImplementInterface(UBlueprint* Blueprint, UClass* InterfaceClass)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return false;
+	}
+	if (!InterfaceClass)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid interface class!");
+		return false;
+	}
+
+	// Gate on CanBlueprintImplementInterface: ImplementNewInterface asserts on a class
+	// that is not a Blueprint-implementable interface, so we must reject it here first.
+	if (!FKismetEditorUtilities::CanBlueprintImplementInterface(Blueprint, InterfaceClass))
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"Blueprint '%ls' cannot implement '%ls' as an interface.",
+			*Blueprint->GetFriendlyName(), *InterfaceClass->GetName());
+		return false;
+	}
+
+	return FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClass->GetClassPathName());
+}
+
+bool UBlueprintEditorLibrary::RemoveImplementedInterface(UBlueprint* Blueprint, UClass* InterfaceClass, bool bPreserveFunctions)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return false;
+	}
+	if (!InterfaceClass)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid interface class!");
+		return false;
+	}
+
+	const bool bIsImplemented = Blueprint->ImplementedInterfaces.ContainsByPredicate(
+		[InterfaceClass](const FBPInterfaceDescription& Desc) { return Desc.Interface == InterfaceClass; });
+	if (!bIsImplemented)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"Blueprint '%ls' does not implement interface '%ls'.",
+			*Blueprint->GetFriendlyName(), *InterfaceClass->GetName());
+		return false;
+	}
+
+	FBlueprintEditorUtils::RemoveInterface(Blueprint, InterfaceClass->GetClassPathName(), bPreserveFunctions);
+	return true;
+}
+
+TArray<UClass*> UBlueprintEditorLibrary::ListImplementedInterfaces(UBlueprint* Blueprint, bool bIncludeInherited)
+{
+	TArray<UClass*> Result;
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return Result;
+	}
+
+	for (const FBPInterfaceDescription& Desc : Blueprint->ImplementedInterfaces)
+	{
+		if (UClass* InterfaceClass = Desc.Interface.Get())
+		{
+			Result.AddUnique(InterfaceClass);
+		}
+	}
+
+	if (bIncludeInherited)
+	{
+		// Interfaces inherited through the parent class/Blueprint chain, including those
+		// implemented natively by classes in that chain.
+		for (UClass* ParentClass = Blueprint->ParentClass; ParentClass; ParentClass = ParentClass->GetSuperClass())
+		{
+			for (const FImplementedInterface& Interface : ParentClass->Interfaces)
+			{
+				if (Interface.Class)
+				{
+					Result.AddUnique(Interface.Class);
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
 void UBlueprintEditorLibrary::RemoveFunctionGraph(UBlueprint* Blueprint, FName FuncName)
 {
 	if (!Blueprint)
