@@ -613,6 +613,7 @@ namespace uba
 		ssci.writeFilesBottleneck = 24;
 		ssci.writeFilesFileMapMaxMb = 1;
 		ssci.trace = &trace;
+		ssci.allowLazyCopyOnWrite = false;
 
 		//ssci.detailedTrace = true;
 		//ssci.remoteTraceEnabled = true;
