@@ -8,6 +8,7 @@
 #include "LevelEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor.h"
 #include "EditorSupportDelegates.h"
 #include "LevelEditorActions.h"
@@ -67,6 +68,9 @@ void UEditorEngine::GridSizeDecrement( )
 void UEditorEngine::ToggleAllowConstrainedAspectRatioInPreview()
 {
 	bAllowConstrainedAspectRatioInPreview ^= true;
+	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+	Settings->bPreviewAllowConstrainedAspectRatio = bAllowConstrainedAspectRatioInPreview;
+	Settings->SaveConfig();
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 }
 
@@ -78,6 +82,9 @@ bool UEditorEngine::GetAllowConstrainedAspectRatioInPreview()
 void UEditorEngine::ToggleFlipConstrainedAspectRatioInPreview()
 {
 	bFlipConstrainedAspectRatioInPreview ^= true;
+	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
+	Settings->bPreviewFlipConstrainedAspectRatio = bFlipConstrainedAspectRatioInPreview;
+	Settings->SaveConfig();
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 }
 
