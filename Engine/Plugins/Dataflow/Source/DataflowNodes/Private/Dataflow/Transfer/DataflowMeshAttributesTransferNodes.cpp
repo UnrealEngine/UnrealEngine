@@ -107,7 +107,19 @@ void FTransferMeshAttributesDataflowNode::TransferProxies(FContext& Context, con
 	// "transferable" attributes
 	{
 		FTransferAttributes TransferAttributes(&InSrcDynaMesh);
-		
+
+		TransferAttributes.TransferMethod = (TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint)
+			? FTransferAttributes::ETransferMethod::Inpaint
+			: FTransferAttributes::ETransferMethod::ClosestPointOnSurface;
+
+		if (TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint)
+		{
+			TransferAttributes.SearchRadius = static_cast<double>(SearchRadius);
+			TransferAttributes.NormalThreshold = static_cast<double>(FMathf::DegToRad * NormalThreshold);
+			TransferAttributes.LayeredMeshSupport = bLayeredMeshSupport;
+			TransferAttributes.bUseIntrinsicLaplacian = bUseIntrinsicLaplacian;
+		}
+
 		BuildProxies(TransferAttributes, SrcAttributes, DstAttributes);
 
 		if (TransferAttributes.Validate() == EOperationValidationResult::Ok)
