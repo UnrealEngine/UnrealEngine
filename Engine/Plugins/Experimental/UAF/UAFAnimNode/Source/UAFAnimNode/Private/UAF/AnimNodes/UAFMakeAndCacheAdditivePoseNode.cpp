@@ -17,17 +17,20 @@ namespace UE::UAF
 
 		if (HasChild())
 		{
-			PushCachedBaseAnimOp.SetCachedPoseName(InDesc.BaseCachedPoseName.GetValue(Context.GetVariablesOwner()));
+			PushCachedPoseAnimOp.SetCachedPoseName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
 			CacheAdditivePoseAnimOp.SetCachedPoseName(InDesc.AdditiveCachedPoseName.GetValue(Context.GetVariablesOwner()));
 
 			MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(InDesc.bCreateMeshSpaceAdditive);
 
-			if (InDesc.bKeepSourceOnStack)
+			if (InDesc.bKeepPoseOnStack)
 			{
 				MakeAndCacheAnimOps.Add(&DuplicateSourceAnimOp);
 			}
-			MakeAndCacheAnimOps.Add(&PushCachedBaseAnimOp);
-			MakeAndCacheAnimOps.Add(&SwapBaseAndSourceAnimOp);
+			MakeAndCacheAnimOps.Add(&PushCachedPoseAnimOp);
+			if (InDesc.CachedPoseMakeAdditiveRole == EUAFMakeDynamicAdditivePoseRole::Base)
+			{
+				MakeAndCacheAnimOps.Add(&SwapBaseAndSourceAnimOp);
+			}
 			MakeAndCacheAnimOps.Add(&MakeDynamicAdditiveAnimOp);
 			MakeAndCacheAnimOps.Add(&CacheAdditivePoseAnimOp);
 

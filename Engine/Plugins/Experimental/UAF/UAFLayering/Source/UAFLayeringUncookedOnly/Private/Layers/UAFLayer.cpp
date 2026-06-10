@@ -51,31 +51,36 @@ URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTra
 
 bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
+	using namespace UE::UAF;
+
 	if (LayerContentProvider.IsValid())
 	{
 		const bool bContentCreated = LayerContentProvider.GetMutable().CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData);
 		if (bContentCreated)
 		{
 			const bool bRequiresCachedPoseModifier = RequiresCachedPoseModifier();
+			const bool bRequiresAdditiveCachedPoseModifier = RequiresAdditiveCachedPoseModifier();
+
 			if (bRequiresCachedPoseModifier)
 			{
-				UE::UAF::FUAFCachePoseNodeDesc Desc;
+				FUAFCachePoseNodeDesc Desc;
 				Desc.CachedPoseName = LayerCachedPoseName;
-				Desc.bPushBackOntoStack = !IsCacheOnly();
-				OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::FUAFCachePoseNodeDesc>::Make(Desc));
+				Desc.bPushBackOntoStack = !IsCacheOnly() || bRequiresAdditiveCachedPoseModifier;
+				OutAnimNodeData.AddModifier(TInstancedStruct<FUAFCachePoseNodeDesc>::Make(Desc));
 			}
 
-			const bool bRequiresAdditiveCachedPoseModifier = RequiresAdditiveCachedPoseModifier();
 			if (bRequiresAdditiveCachedPoseModifier)
 			{
-				UE::UAF::FUAFMakeAndCacheAdditivePoseNodeDesc Desc;
+				FUAFMakeAndCacheAdditivePoseNodeDesc Desc;
 				Desc.AdditiveCachedPoseName = AdditiveLayerCachedPoseName;
-				Desc.BaseCachedPoseName = AdditiveBaseCachedPoseName;
+				Desc.CachedPoseName = AdditiveCounterCachedPoseName;
 				Desc.bCreateMeshSpaceAdditive = bCreateMeshSpaceAdditive;
-				Desc.bKeepSourceOnStack = !IsCacheOnly();
-				OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::FUAFMakeAndCacheAdditivePoseNodeDesc>::Make(Desc));
+				// The layer output will be the pose already on the stack, so the cached pose needs to act as the opposite to what the layer is set to
+				Desc.CachedPoseMakeAdditiveRole = LayerMakeDynamicAdditiveRole == EUAFMakeDynamicAdditivePoseRole::Source ? EUAFMakeDynamicAdditivePoseRole::Base : EUAFMakeDynamicAdditivePoseRole::Source;
+				Desc.bKeepPoseOnStack = !IsCacheOnly();
+				OutAnimNodeData.AddModifier(TInstancedStruct<FUAFMakeAndCacheAdditivePoseNodeDesc>::Make(Desc));
 			}
-			
+
 			// If we have a Cache Only layer we expect to cache its output as it is otherwise simply not ever used
 			if (IsCacheOnly() && !bRequiresCachedPoseModifier && !bRequiresAdditiveCachedPoseModifier)
 			{
@@ -274,8 +279,8 @@ bool UUAFLayer::RequiresCachedPoseModifier() const
 
 bool UUAFLayer::RequiresAdditiveCachedPoseModifier() const
 {
-	return (AdditiveLayerCachedPoseName.HasBinding() || !AdditiveLayerCachedPoseName.GetConstantValue().IsNone()) 
-			&& (AdditiveBaseCachedPoseName.HasBinding() || !AdditiveBaseCachedPoseName.GetConstantValue().IsNone());
+	return (AdditiveLayerCachedPoseName.HasBinding() || !AdditiveLayerCachedPoseName.GetConstantValue().IsNone())
+			&& (AdditiveCounterCachedPoseName.HasBinding() || !AdditiveCounterCachedPoseName.GetConstantValue().IsNone());
 }
 
 #undef LOCTEXT_NAMESPACE

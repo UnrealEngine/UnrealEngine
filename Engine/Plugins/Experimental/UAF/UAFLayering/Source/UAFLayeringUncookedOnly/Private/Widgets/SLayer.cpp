@@ -8,6 +8,7 @@
 #include "SlateOptMacros.h"
 #include "UAFLayeringStyle.h"
 #include "Components/VerticalBox.h"
+#include "Layers/LayeringEditorUtils.h"
 #include "Layers/UAFLayer.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
@@ -38,9 +39,10 @@ void SLayer::Construct(const FArguments& InArgs)
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	const TSharedPtr<ISinglePropertyView> CachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(),GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName), DefaultPropertyArgs);
 	const TSharedPtr<ISinglePropertyView> AdditiveCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName), DefaultPropertyArgs);
-	const TSharedPtr<ISinglePropertyView> AdditiveBaseCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveBaseCachedPoseName), DefaultPropertyArgs);
+	const TSharedPtr<ISinglePropertyView> AdditiveCounterCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName), DefaultPropertyArgs);
+	const TSharedPtr<ISinglePropertyView> AdditiveRolePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole), DefaultPropertyArgs);
 	const TSharedPtr<ISinglePropertyView> CachedMeshSpacePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive), DefaultPropertyArgs);
-	
+
 	Layer->OnRenameRequestedDelegate.BindSP(this, &SLayer::EnterLayerNameEditMode);
 	
 	ChildSlot
@@ -289,18 +291,12 @@ void SLayer::Construct(const FArguments& InArgs)
 							.Value(0.55f)
 							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
-								SNew(SHorizontalBox)
+								SNew(SVerticalBox)
 								.Clipping(EWidgetClipping::ClipToBounds)
-								+ SHorizontalBox::Slot()
-								.Padding(20.0f, 10.0f, 5.0f, 0.0f)
-								.AutoWidth()
-								.HAlign(HAlign_Left)
-								[
-									SNew(SVerticalBox)
-									+ SVerticalBox::Slot()
-									.HAlign(HAlign_Right)
+								+ SVerticalBox::Slot()
+									.HAlign(HAlign_Left)
 									.AutoHeight()
-									.Padding(0.0f, 0.0f, 0.0f, 5.0f)
+									.Padding(15.0f, 5.0f)
 									[
 										SNew(SHorizontalBox)
 										+ SHorizontalBox::Slot()
@@ -308,51 +304,25 @@ void SLayer::Construct(const FArguments& InArgs)
 										[
 											SNew(STextBlock)
 											.Text(LOCTEXT("AdditiveOutputPoseBindingLabel", "Output Additive Pose"))
-											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "The optionally cached additive pose output of this layer and a base"))
+											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "The optionally cached additive pose output of this layer and another cached pose"))
 										]
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
-										.Padding(5.0f, 0.0f)
+										.Padding(5.0f, 2.0f)
 										[
 											SNew(SImage)
 											.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconSmall")))
 											.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
 										]
-									]
-									+ SVerticalBox::Slot()
-									.Padding(0.0f, 5.0f, 0.0f, 5.0f)
-									.HAlign(HAlign_Right)
-									[
-										SNew(STextBlock)
-										.Text(LOCTEXT("AdditiveBaseLabel", "Base"))
-										.ToolTipText(LOCTEXT("AdditiveBaseLabelToolTip", "The base pose for the additive calculation of this layers optional additive output pose"))
-									]
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.AutoWidth()
-								[
-									SNew(SVerticalBox)
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.Padding(5.0f)
-									[
-										// Additive binding
-										AdditiveCachedPoseNamePropertyView ? AdditiveCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
-									]
-									+ SVerticalBox::Slot()
-									.Padding(5.0f)
-									.AutoHeight()
-									[
-										SNew(SHorizontalBox)
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
 										[
-											AdditiveBaseCachedPoseNamePropertyView ? AdditiveBaseCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
+											// Additive binding
+											AdditiveCachedPoseNamePropertyView ? AdditiveCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
 										]
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
-										.Padding(5.0f, 0.0f, 5.0f, 0.0f)
+										.Padding(10.0f, 0.0f)
 										[
 											SNew(STextBlock)
 											.Text(LOCTEXT("CachedMeshSpaceLabel", "Mesh Space Additive"))
@@ -362,6 +332,51 @@ void SLayer::Construct(const FArguments& InArgs)
 										[
 											CachedMeshSpacePropertyView ? CachedMeshSpacePropertyView.ToSharedRef() : SNullWidget::NullWidget
 										]
+									]
+								+ SVerticalBox::Slot()
+								.HAlign(HAlign_Left)
+								.AutoHeight()
+								.Padding(15.0f, 5.0f)
+								[
+									SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot()
+										.AutoWidth()
+										[
+											SNew(STextBlock)
+											.Text(LOCTEXT("AdditiveRoleLabel", "Layer Role"))
+											.ToolTipText(LOCTEXT("AdditiveRoleLabelToolTip", "Whether this layer's own pose is the Source or the Base of its dynamic additive. The counterpart is supplied by the provided cached pose."))
+
+										]
+									+ SHorizontalBox::Slot()
+										.AutoWidth()
+										.Padding(5.0f, 0.0f)
+										[
+											// Source / Base role selector for this layer's cached dynamic additive
+											AdditiveRolePropertyView ? AdditiveRolePropertyView.ToSharedRef() : SNullWidget::NullWidget
+										]
+									+ SHorizontalBox::Slot()
+										.AutoWidth()
+									.Padding(15.0f, 0.0f, 5.0f, 0.0f)
+									[
+										// Counterpart label tracks AdditiveRole: "Base Pose" when this layer is the Source, "Source Pose" when it is the Base.
+										SNew(STextBlock)
+										.Text_Lambda([this]() -> FText
+										{
+											return Layer.IsValid()
+												? LayeringEditor::FUAFLayeringEditorUtils::GetAdditiveCounterpartLabel(Layer->LayerMakeDynamicAdditiveRole)
+												: FText::GetEmpty();
+										})
+										.ToolTipText_Lambda([this]() -> FText
+										{
+											return Layer.IsValid()
+												? LayeringEditor::FUAFLayeringEditorUtils::GetAdditiveCounterpartToolTip(Layer->LayerMakeDynamicAdditiveRole)
+												: FText::GetEmpty();
+										})
+									]
+									+ SHorizontalBox::Slot()
+										.AutoWidth()
+									[
+										AdditiveCounterCachedPoseNamePropertyView ? AdditiveCounterCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
 									]
 								]
 							]

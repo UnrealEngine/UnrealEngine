@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "Layers/LayeringEditorUtils.h"
+
+#define LOCTEXT_NAMESPACE "LayeringEditorUtils"
+
+namespace UE::UAF::LayeringEditor
+{
+	FText FUAFLayeringEditorUtils::GetAdditiveCounterpartLabel(const EUAFMakeDynamicAdditivePoseRole LayerRole)
+	{
+		return LayerRole == EUAFMakeDynamicAdditivePoseRole::Source
+			? LOCTEXT("AdditiveCounterpartBaseLabel", "Base Pose")
+			: LOCTEXT("AdditiveCounterpartSourceLabel", "Source Pose");
+	}
+
+	FText FUAFLayeringEditorUtils::GetAdditiveCounterpartToolTip(const EUAFMakeDynamicAdditivePoseRole LayerRole)
+	{
+		return LayerRole == EUAFMakeDynamicAdditivePoseRole::Source
+			? LOCTEXT("AdditiveCounterpartBaseToolTip", "The cached pose supplies the Base. This layer is the Source. Additive = This Layer − Base.")
+			: LOCTEXT("AdditiveCounterpartSourceToolTip", "The cached pose supplies the Source. This layer is the Base. Additive = Source − This Layer.");
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
