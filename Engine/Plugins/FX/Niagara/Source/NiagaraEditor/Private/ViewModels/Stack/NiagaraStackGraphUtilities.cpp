@@ -2678,7 +2678,10 @@ void GetAllNodesForModule(UNiagaraNodeFunctionCall& ModuleFunctionCall, TArray<U
 	FNiagaraStackGraphUtilities::GetStackNodeGroups(ModuleFunctionCall, StackNodeGroups);
 
 	int32 ThisGroupIndex = StackNodeGroups.IndexOfByPredicate([&](const FNiagaraStackGraphUtilities::FStackNodeGroup& Group) { return Group.EndNode == &ModuleFunctionCall; });
-	checkf(ThisGroupIndex > 0 && ThisGroupIndex < StackNodeGroups.Num() - 1, TEXT("Stack graph is invalid"));
+	if (!ensureMsgf(StackNodeGroups.IsValidIndex(ThisGroupIndex), TEXT("Stack graph is invalid for %s"), *ModuleFunctionCall.GetPathName()))
+	{
+		return;
+	}
 
 	TArray<UNiagaraNode*> AllGroupNodes;
 	StackNodeGroups[ThisGroupIndex].GetAllNodesInGroup(ModuleNodes);
@@ -2688,6 +2691,11 @@ TOptional<bool> FNiagaraStackGraphUtilities::GetModuleIsEnabled(UNiagaraNodeFunc
 {
 	TArray<UNiagaraNode*> AllModuleNodes;
 	GetAllNodesForModule(FunctionCallNode, AllModuleNodes);
+	if (AllModuleNodes.IsEmpty())
+	{
+		return TOptional<bool>();
+	}
+
 	bool bIsEnabled = AllModuleNodes[0]->IsNodeEnabled();
 	for (int32 i = 1; i < AllModuleNodes.Num(); i++)
 	{
@@ -2701,9 +2709,14 @@ TOptional<bool> FNiagaraStackGraphUtilities::GetModuleIsEnabled(UNiagaraNodeFunc
 
 void FNiagaraStackGraphUtilities::SetModuleIsEnabled(UNiagaraNodeFunctionCall& FunctionCallNode, bool bIsEnabled)
 {
-	FunctionCallNode.Modify();
 	TArray<UNiagaraNode*> ModuleNodes;
 	GetAllNodesForModule(FunctionCallNode, ModuleNodes);
+	if (ModuleNodes.IsEmpty())
+	{
+		return;
+	}
+
+	FunctionCallNode.Modify();
 	for (UNiagaraNode* ModuleNode : ModuleNodes)
 	{
 		ModuleNode->Modify();
