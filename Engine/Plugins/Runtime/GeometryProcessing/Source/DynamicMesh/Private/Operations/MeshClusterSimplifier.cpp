@@ -5,6 +5,8 @@
 
 #include "Algo/MinElement.h"
 #include "Async/ParallelFor.h"
+#include "Curve/CurveUtil.h"
+#include "Distance/DistPoint3Triangle3.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "IndexTypes.h"
@@ -703,6 +705,154 @@ namespace UE::MeshClusterSimplifyLocals
 
 		return false;
 	}
+
+	// Build a FClusterToSourceMesh from a completed clustering (Source[]/VertexTags from RunSetupAndClusterGrowth)
+	template<typename InMeshType>
+	void BuildClusterMappings(FClusterToSourceMesh& ClusterMapping,
+		const InMeshType& InMesh, TArray<int32>& ToClusterVID, const TArray<int32>& Source,
+		const TArray<EElemTag>& VertexTags)
+	{
+		// clear mesh outputs (preserves capacity for reuse)
+		ClusterMapping.Reset();
+		ToClusterVID.Reset();
+
+		// ClusterToVID is the canonical cluster-VID -> source-VID map; the reverse mapping is ToClusterVID
+		TArray<int32>& ClusterToVID = ClusterMapping.ClusterToVID;
+		ToClusterVID.Init(INDEX_NONE, InMesh.MaxVertexID());
+		for (int32 VID = 0; VID < Source.Num(); ++VID)
+		{
+			if (Source[VID] == VID)
+			{
+				ToClusterVID[VID] = ClusterToVID.Add(VID);
+			}
+		}
+
+		const int32 NumClusters = ClusterToVID.Num();
+
+		// copy cluster vertex tags over
+		ClusterMapping.ClusterVtxConstraints.SetNumUninitialized(NumClusters);
+		for (int32 ClusterVID = 0; ClusterVID < NumClusters; ++ClusterVID)
+		{
+			ClusterMapping.ClusterVtxConstraints[ClusterVID] = VertexTags[ClusterToVID[ClusterVID]];
+		}
+
+		// build triangle and edge connectivity (note edges can exist where there are no triangles)
+		ClusterMapping.ClusterVtxVtxNeighbors.SetNum(NumClusters);
+		ClusterMapping.ClusterVtxTriNeighbors.SetNum(NumClusters);
+		// Note we filter all duplicate triangles -- including mirrored since the mapping is orientation-independent
+		TSet<FIndex3i> SeenClusterTris; // Index-sorted tris, for duplicate-detection only
+		for (int32 TID = 0, MaxTID = InMesh.MaxTriangleID(); TID < MaxTID; ++TID)
+		{
+			if (!InMesh.IsTriangle(TID))
+			{
+				continue;
+			}
+			FIndex3i Tri = InMesh.GetTriangle(TID);
+			FIndex3i SourceTri(Source[Tri.A], Source[Tri.B], Source[Tri.C]);
+			if (SourceTri.A != SourceTri.B && SourceTri.A != SourceTri.C && SourceTri.B != SourceTri.C) // entire tri connects different sources
+			{
+				FIndex3i ClusterTri(ToClusterVID[SourceTri.A], ToClusterVID[SourceTri.B], ToClusterVID[SourceTri.C]);
+
+				FIndex3i SortedKey = ClusterTri;
+				SortedKey.Sort();
+				bool bAlreadySeen = false;
+				SeenClusterTris.Add(SortedKey, &bAlreadySeen);
+				if (bAlreadySeen)
+				{
+					continue;
+				}
+
+				int32 ClusterTID = ClusterMapping.ClusterTriangles.Add(ClusterTri);
+				ClusterMapping.ClusterVtxTriNeighbors[ClusterTri.A].Add(ClusterTID);
+				ClusterMapping.ClusterVtxTriNeighbors[ClusterTri.B].Add(ClusterTID);
+				ClusterMapping.ClusterVtxTriNeighbors[ClusterTri.C].Add(ClusterTID);
+				for (int32 Idx = 0, Prev = 2; Idx < 3; Prev = Idx++)
+				{
+					ClusterMapping.ClusterVtxVtxNeighbors[ClusterTri[Idx]].AddUnique(ClusterTri[Prev]);
+					ClusterMapping.ClusterVtxVtxNeighbors[ClusterTri[Prev]].AddUnique(ClusterTri[Idx]);
+				}
+			}
+			else if (SourceTri.A != SourceTri.B || SourceTri.A != SourceTri.C || SourceTri.B != SourceTri.C) // an edge connects different sources
+			{
+				FIndex2i SourceEdge = SourceTri.A != SourceTri.B ? FIndex2i(SourceTri.A, SourceTri.B) : (SourceTri.A != SourceTri.C ? FIndex2i(SourceTri.A, SourceTri.C) : FIndex2i(SourceTri.B, SourceTri.C));
+				FIndex2i ClusterEdge(ToClusterVID[SourceEdge.A], ToClusterVID[SourceEdge.B]);
+				ClusterMapping.ClusterVtxVtxNeighbors[ClusterEdge.A].AddUnique(ClusterEdge.B);
+				ClusterMapping.ClusterVtxVtxNeighbors[ClusterEdge.B].AddUnique(ClusterEdge.A);
+			}
+		}
+
+		// Map each source vertex onto local triangles in the cluster mesh via a barycentric reference.
+		// Note we intentionally limit to a local search, to keep the mapping topologically similar.
+		ClusterMapping.SourceVtxToClusters.Init(FIndex3i::Invalid(), InMesh.MaxVertexID());
+		ClusterMapping.SourceVtxToClusterWeights.SetNumZeroed(InMesh.MaxVertexID());
+		ParallelFor(InMesh.MaxVertexID(),
+			[&InMesh, &Source, &ToClusterVID, &ClusterMapping](int32 VID)
+			{
+				if (!InMesh.IsVertex(VID))
+				{
+					return;
+				}
+				const TArray<int32>& ClusterToVID = ClusterMapping.ClusterToVID;
+				int32 SourceVID = Source[VID];
+				int32 ClusterVID = ToClusterVID[SourceVID];
+				if (VID == SourceVID) // a cluster-source vertex maps rigidly to its own cluster
+				{
+					ClusterMapping.SourceVtxToClusters[VID] = FIndex3i(ClusterVID, INDEX_NONE, INDEX_NONE);
+					ClusterMapping.SourceVtxToClusterWeights[VID] = FVector3d(1., 0., 0.);
+					return;
+				}
+
+				double BestDistSq = FMathd::MaxReal;
+				FVector3d CloseTriBary(0.);
+				FIndex3i CloseTri = FIndex3i::Invalid();
+				FVector3d VertPos = InMesh.GetVertex(VID);
+				FVector3d SourcePos = InMesh.GetVertex(SourceVID);
+
+				// closest cluster triangle among the source-rep's incident cluster triangles
+				for (int32 NbrClusterTID : ClusterMapping.ClusterVtxTriNeighbors[ClusterVID])
+				{
+					FIndex3i ClusterTri = ClusterMapping.ClusterTriangles[NbrClusterTID];
+					FDistPoint3Triangle3d TriDist(VertPos, FTriangle3d(
+						InMesh.GetVertex(ClusterToVID[ClusterTri.A]),
+						InMesh.GetVertex(ClusterToVID[ClusterTri.B]),
+						InMesh.GetVertex(ClusterToVID[ClusterTri.C])));
+					double DistSq = TriDist.GetSquared();
+					if (DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						CloseTri = ClusterTri;
+						CloseTriBary = TriDist.TriangleBaryCoords;
+					}
+				}
+				if (CloseTri.A == IndexConstants::InvalidID)
+				{
+					// no incident cluster triangle; project onto the closest incident cluster edge
+					for (int32 NbrClusterVID : ClusterMapping.ClusterVtxVtxNeighbors[ClusterVID])
+					{
+						FVector3d NbrPos = InMesh.GetVertex(ClusterToVID[NbrClusterVID]);
+						double SegLenSq; // unused; ProjectToSegment requires the out-param
+						double T = CurveUtil::ProjectToSegment(SourcePos, NbrPos, SegLenSq, VertPos);
+						FVector3d ProjVertPos = FMath::Lerp(SourcePos, NbrPos, T);
+						double DistSq = FVector3d::DistSquared(ProjVertPos, VertPos);
+						if (DistSq < BestDistSq)
+						{
+							BestDistSq = DistSq;
+							CloseTri = FIndex3i(ClusterVID, NbrClusterVID, INDEX_NONE);
+							CloseTriBary = FVector3d(1 - T, T, 0.);
+						}
+					}
+				}
+				if (CloseTri.A == IndexConstants::InvalidID)
+				{
+					// no closest tri or edge; rigid map to the source vertex's cluster
+					CloseTri = FIndex3i(ClusterVID, INDEX_NONE, INDEX_NONE);
+					CloseTriBary = FVector3d(1., 0., 0.);
+				}
+
+				ClusterMapping.SourceVtxToClusters[VID] = CloseTri;
+				ClusterMapping.SourceVtxToClusterWeights[VID] = CloseTriBary;
+			});
+	}
 }
 
 namespace UE::Geometry::MeshClusterSimplify
@@ -1040,6 +1190,188 @@ bool Simplify(const FTriangleMeshAdapterd& InMesh, FResultMeshAdapter& OutSimpli
 		if (OutSimplifiedMesh.TransferPerTriangleAttributes)
 		{
 			OutSimplifiedMesh.TransferPerTriangleAttributes(ResultToSourceTri);
+		}
+	}
+
+	return true;
+}
+
+bool SimplifyToClusterMapping(const FDynamicMesh3& InMesh, FClusterToSourceMesh& OutClusterMapping, const FSimplifyOptions& SimplifyOptions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshClusterSimplify::SimplifyToClusterMapping);
+
+	using namespace UE::MeshClusterSimplifyLocals;
+	using EElemTag = FSimplifyOptions::EConstraintLevel;
+
+	// Initial setup and clustering
+	FClusteredState State;
+	RunSetupAndClusterGrowth(InMesh, InMesh,
+		[&InMesh, &SimplifyOptions](int32 EID, EElemTag UseTag) { return GetDynamicMeshEdgeConstraintLevel(InMesh, SimplifyOptions, EID, UseTag); },
+		[&InMesh, &SimplifyOptions](int32 VID) { return IsDynamicMeshSeamIntersectionVertex(InMesh, SimplifyOptions, VID); },
+		SimplifyOptions, State);
+
+	// Build the cluster->source mapping from the clustering
+	TArray<int32> ToClusterVID;
+	BuildClusterMappings<FDynamicMesh3>(OutClusterMapping, InMesh, ToClusterVID, State.Source, State.VertexTags);
+
+	return true;
+}
+
+bool SimplifyToClusterMapping(const FTriangleMeshAdapterd& InMesh, FClusterToSourceMesh& OutClusterMapping, const FSimplifyOptions& SimplifyOptions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshClusterSimplify::SimplifyToClusterMapping);
+
+	using namespace UE::MeshClusterSimplifyLocals;
+	using EElemTag = FSimplifyOptions::EConstraintLevel;
+
+	using FMeshConnectivity = TTriangleMeshAdapterEdgeConnectivity<TTriangleMeshAdapter<double>>;
+	FMeshConnectivity MeshConnectivity(&InMesh);
+
+	// Initial setup and clustering; note the adapter path has no attribute tagging
+	FClusteredState State;
+	RunSetupAndClusterGrowth(InMesh, MeshConnectivity,
+		[](int32 /*EID*/, EElemTag InitialTag) { return InitialTag; },
+		[](int32 /*VID*/) { return false; },
+		SimplifyOptions, State);
+
+	// Build the cluster->source mapping from the clustering
+	TArray<int32> ToClusterVID;
+	BuildClusterMappings<TTriangleMeshAdapter<double>>(OutClusterMapping, InMesh, ToClusterVID, State.Source, State.VertexTags);
+
+	return true;
+}
+
+
+bool FClusterHierarchy::CheckValidity(int32 SourceMaxVertexID) const
+{
+	for (int32 L = 0; L < Levels.Num(); ++L)
+	{
+		const FClusterToSourceMesh& Level = Levels[L];
+		const int32 NumClusters = Level.ClusterToVID.Num();
+
+		if (Level.ClusterVtxVtxNeighbors.Num() != NumClusters ||
+			Level.ClusterVtxTriNeighbors.Num() != NumClusters ||
+			Level.ClusterVtxConstraints.Num() != NumClusters)
+		{
+			return false;
+		}
+
+		for (const FIndex3i& Tri : Level.ClusterTriangles)
+		{
+			if (!Level.ClusterToVID.IsValidIndex(Tri.A) ||
+				!Level.ClusterToVID.IsValidIndex(Tri.B) ||
+				!Level.ClusterToVID.IsValidIndex(Tri.C))
+			{
+				return false;
+			}
+		}
+
+		const int32 ParentVertexExtent = (L == 0) ? SourceMaxVertexID : Levels[L - 1].ClusterToVID.Num();
+		for (int32 ClusterVID : Level.ClusterToVID)
+		{
+			if (ClusterVID < 0 || ClusterVID >= ParentVertexExtent)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+
+bool BuildClusterHierarchy(const FDynamicMesh3& InMesh, FClusterHierarchy& OutHierarchy, const FHierarchyOptions& Options)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshClusterSimplify::BuildClusterHierarchy);
+
+	OutHierarchy.Levels.Reset();
+	if (Options.MaxLevels <= 0)
+	{
+		return true;
+	}
+
+	FSimplifyOptions LevelOpts = Options.LevelSimplifyOptions;
+	const int32 SourceVertexCount = InMesh.VertexCount();
+
+	// Target edge length for the next attempt; grows by EdgeLengthScalePerLevel after every attempt, so a
+	// retry just continues coarsening more aggressively from where the failed attempt left off.
+	double Target = Options.LevelOneEdgeLength;
+
+	while (OutHierarchy.Levels.Num() < Options.MaxLevels)
+	{
+		// Stop once the coarsest kept level is already small enough.
+		if (!OutHierarchy.Levels.IsEmpty() && OutHierarchy.Levels.Last().ClusterToVID.Num() <= Options.MinClusterVertexCount)
+		{
+			break;
+		}
+
+		// A new level is measured against the level below it (the source mesh for the first level).
+		const bool bFromSource = OutHierarchy.Levels.IsEmpty();
+		const int32 RefVertexCount = bFromSource ? SourceVertexCount : OutHierarchy.Levels.Last().ClusterToVID.Num();
+		const int32 ReducedEnoughThreshold = static_cast<int32>(RefVertexCount * Options.MinCoarseningFactor);
+
+		// Deeper levels coarsen the previous kept level, exposed as a FTriangleMeshAdapterd whose GetVertex
+		// resolves cluster VIDs back to a source position by chasing ClusterToVID through every kept level.
+		const int32 PrevLevelIdx = OutHierarchy.Levels.Num() - 1;
+		FTriangleMeshAdapterd PrevAsAdapter;
+		if (!bFromSource)
+		{
+			PrevAsAdapter.MaxVertexID    = [&OutHierarchy, PrevLevelIdx]() { return OutHierarchy.Levels[PrevLevelIdx].ClusterToVID.Num(); };
+			PrevAsAdapter.VertexCount    = PrevAsAdapter.MaxVertexID;
+			PrevAsAdapter.MaxTriangleID  = [&OutHierarchy, PrevLevelIdx]() { return OutHierarchy.Levels[PrevLevelIdx].ClusterTriangles.Num(); };
+			PrevAsAdapter.TriangleCount  = PrevAsAdapter.MaxTriangleID;
+			PrevAsAdapter.IsVertex       = [&OutHierarchy, PrevLevelIdx](int32 VID) { return OutHierarchy.Levels[PrevLevelIdx].ClusterToVID.IsValidIndex(VID); };
+			PrevAsAdapter.IsTriangle     = [&OutHierarchy, PrevLevelIdx](int32 TID) { return OutHierarchy.Levels[PrevLevelIdx].ClusterTriangles.IsValidIndex(TID); };
+			PrevAsAdapter.GetTriangle    = [&OutHierarchy, PrevLevelIdx](int32 TID) { return OutHierarchy.Levels[PrevLevelIdx].ClusterTriangles[TID]; };
+			PrevAsAdapter.GetChangeStamp = []() { return uint64(0); };
+			PrevAsAdapter.GetVertex      = [&InMesh, &OutHierarchy, PrevLevelIdx](int32 ClusterVID) -> FVector3d
+			{
+				int32 VID = ClusterVID;
+				for (int32 Up = PrevLevelIdx; Up >= 0; --Up)
+				{
+					VID = OutHierarchy.Levels[Up].ClusterToVID[VID];
+				}
+				return InMesh.GetVertex(VID);
+			};
+		}
+
+		// Attempt the coarsening, growing the target and retrying if the level fails to reduce enough.
+		bool bAddedLevel = false;
+		for (int32 Attempt = 0; Attempt <= Options.MaxRetriesPerLevel; ++Attempt)
+		{
+			LevelOpts.TargetEdgeLength = Target;
+
+			FClusterToSourceMesh Cluster;
+			const bool bOK = bFromSource
+				? SimplifyToClusterMapping(InMesh, Cluster, LevelOpts)
+				: SimplifyToClusterMapping(PrevAsAdapter, Cluster, LevelOpts);
+			if (!bOK)
+			{
+				return false;
+			}
+
+			// Grow the target so a retry (or the next level) coarsens more aggressively.
+			Target *= Options.EdgeLengthScalePerLevel;
+
+			// Empty means the target collapsed the mesh below a triangle; the target only grows, so no
+			// further coarsening is possible -- stop with what we have.
+			if (Cluster.ClusterToVID.IsEmpty())
+			{
+				return true;
+			}
+
+			if (Cluster.ClusterToVID.Num() <= ReducedEnoughThreshold)
+			{
+				OutHierarchy.Levels.Add(MoveTemp(Cluster));
+				bAddedLevel = true;
+				break;
+			}
+			// Otherwise the level under-delivered: discard it and retry at the now-larger target.
+		}
+
+		// Exhausted the retry budget without a sufficient reduction: coarsening has stalled.
+		if (!bAddedLevel)
+		{
+			break;
 		}
 	}
 

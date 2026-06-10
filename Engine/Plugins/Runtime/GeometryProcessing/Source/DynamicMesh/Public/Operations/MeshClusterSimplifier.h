@@ -168,5 +168,119 @@ struct FResultMeshAdapter
 // Note: The output mesh must not be aliased with input mesh data
 bool DYNAMICMESH_API Simplify(const FTriangleMeshAdapterd& InMesh, FResultMeshAdapter& OutSimplifiedMesh, const FSimplifyOptions& SimplifyOptions);
 
+/**
+ * Mapping from a cluster-simplified representation back to a source mesh.
+ *
+ * Indexing conventions:
+ *  - "Cluster VID" (ClusterVID) -- index into ClusterToVID / ClusterVtx* arrays
+ *  - "Source VID" -- index into the source mesh; also indexes into SourceVtxTo* arrays (sized to source MaxVertexID)
+ *
+ * Note: each source vertex's bary reference is found by locally searching neighboring cluster triangles;
+ * we intentionally don't do a wider search to keep the mapping topologically similar.
+ */
+struct FClusterToSourceMesh
+{
+	// Maps cluster VID -> source mesh VID (cluster vertices are a subset of source vertices)
+	TArray<int32> ClusterToVID;
+	// Triangles of the cluster mesh, indexed by cluster VIDs
+	TArray<FIndex3i> ClusterTriangles;
+
+	// Per-source-vertex barycentric reference, indexed by source VID. Each FIndex3i names the 3, 2, or 1 cluster VID(s)
+	// of the triangle, edge, or vertex that the source VID maps onto (or all INDEX_NONE if the source VID is not valid).
+	// Within an FIndex3i, the valid VIDs are always first, with trailing INDEX_NONE for invalid entries.
+	// SourceVtxToClusterWeights holds the matching barycentric weights.
+	TArray<FIndex3i> SourceVtxToClusters;
+	TArray<FVector3d> SourceVtxToClusterWeights;
+
+	// Per-cluster-VID adjacency: vertex-to-vertex neighbors in the cluster mesh
+	TArray<TArray<int32, TInlineAllocator<12>>> ClusterVtxVtxNeighbors;
+	// Per-cluster-VID adjacency: vertex-to-triangle neighbors in the cluster mesh
+	TArray<TArray<int32, TInlineAllocator<12>>> ClusterVtxTriNeighbors;
+	// Per-cluster-VID constraint level inherited from the source vertex
+	TArray<FSimplifyOptions::EConstraintLevel> ClusterVtxConstraints;
+
+	// Clear all member arrays, preserving allocated capacity for reuse across repeated solves
+	void Reset()
+	{
+		ClusterToVID.Reset();
+		ClusterTriangles.Reset();
+		SourceVtxToClusters.Reset();
+		SourceVtxToClusterWeights.Reset();
+		ClusterVtxVtxNeighbors.Reset();
+		ClusterVtxTriNeighbors.Reset();
+		ClusterVtxConstraints.Reset();
+	}
+};
+
+// Cluster-simplify the input mesh and produce a FClusterToSourceMesh mapping the coarsened cluster mesh
+// back to the source mesh (instead of building a standalone simplified mesh).
+// Only the clustering options apply (TargetEdgeLength, OptionalTargetEdgeLengthScale, PreserveEdges,
+// MaxPreserveCollapsedClusterPasses, FixBoundaryAngleTolerance); the bTransferAttributes / bTransferGroups
+// flags have no effect here, as this produces a cluster topology + barycentric mapping, not an attributed mesh.
+bool DYNAMICMESH_API SimplifyToClusterMapping(const FDynamicMesh3& InMesh, FClusterToSourceMesh& OutClusterMapping, const FSimplifyOptions& SimplifyOptions);
+bool DYNAMICMESH_API SimplifyToClusterMapping(const FTriangleMeshAdapterd& InMesh, FClusterToSourceMesh& OutClusterMapping, const FSimplifyOptions& SimplifyOptions);
+
+// Options controlling construction of a multi-level cluster hierarchy via BuildClusterHierarchy
+struct FHierarchyOptions
+{
+	FHierarchyOptions()
+	{
+		// Typically we only want boundaries preserved in the hierarchy, e.g. for multi-grid solve uses
+		LevelSimplifyOptions.PreserveEdges.SetSeamConstraints(FSimplifyOptions::EConstraintLevel::Free);
+		LevelSimplifyOptions.PreserveEdges.Material = FSimplifyOptions::EConstraintLevel::Free;
+		LevelSimplifyOptions.PreserveEdges.PolyGroup = FSimplifyOptions::EConstraintLevel::Free;
+	}
+
+	// Base simplify options for every level (TargetEdgeLength is set per level by the schedule below).
+	// Constrains (but does not fix) mesh boundaries by default.
+	// Note: We do not support constraining non-boundary attributes beyond the first hierarchy level currently.
+	FSimplifyOptions LevelSimplifyOptions;
+
+	// Target edge length for the first coarsening (source -> level 1), can be set based on mesh edge lengths
+	double LevelOneEdgeLength = 1.0;
+
+	// Multiplier applied to TargetEdgeLength each subsequent level (and each retry), should be > 1
+	double EdgeLengthScalePerLevel = 2.0;
+
+	// Stop coarsening once the current cluster has at or below this many vertices.
+	int32 MinClusterVertexCount = 50;
+
+	// Hard cap on hierarchy levels; coarsening may stop earlier (via MinClusterVertexCount or MinCoarseningFactor/MaxRetriesPerLevel)
+	int32 MaxLevels = 8;
+
+	// A new level must reach <= this fraction of the level below it; otherwise the target is grown and the
+	// coarsening retried (up to MaxRetriesPerLevel).
+	// Can help to avoids redundant / un-coarsened levels. Set >= 1.0 to disable.
+	double MinCoarseningFactor = 0.9;
+
+	// Max extra coarsening attempts (each at a grown target) when a level simplification reduces vertices by less than MinCoarseningFactor
+	int32 MaxRetriesPerLevel = 3;
+};
+
+/**
+ * A multi-level hierarchy of cluster simplifications, fine -> coarse. To transfer a per-vertex quantity
+ * between resolutions (e.g. multi-grid restriction/prolongation), compose the per-level
+ * FClusterToSourceMesh::SourceVtxToClusters barycentric maps across the levels.
+ */
+struct FClusterHierarchy
+{
+	// Levels[I] maps from I to I+1, where 0 is the unsimplified source mesh
+	TArray<FClusterToSourceMesh> Levels;
+
+	// Sanity-checking method tests for internal consistency. Note an empty hierarchy is valid.
+	bool DYNAMICMESH_API CheckValidity(int32 SourceMaxVertexID) const;
+};
+
+/**
+ * Build a multi-level cluster hierarchy by repeatedly applying SimplifyToClusterMapping, treating each
+ * level's cluster mesh as the source for the next coarsening step.
+ *
+ * @return true on success (output is valid even if zero levels were produced)
+ */
+bool DYNAMICMESH_API BuildClusterHierarchy(
+	const FDynamicMesh3& InMesh,
+	FClusterHierarchy& OutHierarchy,
+	const FHierarchyOptions& Options);
+
 } // end namespace UE::Geometry
 } // end namespace UE
