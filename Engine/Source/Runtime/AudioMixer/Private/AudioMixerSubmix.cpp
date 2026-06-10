@@ -91,6 +91,13 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixLoaded)
 	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, SubmixHasInputActivity)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, HasInputActivity)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, SubmixHasActivity)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
@@ -1520,6 +1527,20 @@ namespace Audio
 				AUDIO_CHECK_BUFFER_NAMED_MSG(InputBuffer, TEXT("Submix SourceMix"), TEXT("Submix: %s"), *GetName());
 			}
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// Pre-effects input signal: child submixes + source voices, before this submix's effect chain. Stays lit when the output is muted/soloed.
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel) && OwningSubmixObject.IsValid())
+		{
+			const bool bHasInputActivity = !FMixerSubmixPrivate::IsAudioBufferSilent(InputBuffer);
+
+			UE_TRACE_LOG(Audio, SubmixHasInputActivity, AudioChannel)
+				<< SubmixHasInputActivity.DeviceId(MixerDevice->DeviceID)
+				<< SubmixHasInputActivity.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+				<< SubmixHasInputActivity.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixHasInputActivity.HasInputActivity(bHasInputActivity);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		DryChannelBuffer.Reset();
 

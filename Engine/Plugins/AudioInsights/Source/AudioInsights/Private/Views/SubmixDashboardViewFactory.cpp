@@ -35,6 +35,22 @@ namespace UE::Audio::Insights
 
 		const FSlateColor SubmixMeterTextColor(FColor(30, 240, 90));
 
+		TSharedRef<SWidget> CreateActivityDot(const TSharedRef<IDashboardDataViewEntry>& InRowData, const FSlateBrush& InDotBrush, const TFunction<bool(const FSubmixDashboardEntry&)>& InHasActivity)
+		{
+			return SNew(SBox)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				.Padding(6.0f)
+				.Visibility_Lambda([InRowData, InHasActivity]()
+				{
+					const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(InRowData.Get());
+					return InHasActivity(SubmixDashboardEntry) ? EVisibility::Visible : EVisibility::Hidden;
+				})
+				[
+					SNew(SImage)
+					.Image(&InDotBrush)
+				];
+		}
+
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 		enum class ESubmixMuteSoloMode : uint8
 		{
@@ -211,6 +227,9 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
 
+		constexpr float ActivityDotRadius = 4.0f;
+		static const FVector2f ActivityDotSize(7.0f, 7.0f);
+
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 		if (InColumnName == MuteColumnName || InColumnName == SoloColumnName)
 		{
@@ -222,25 +241,19 @@ namespace UE::Audio::Insights
 		}
 		else
 #endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
-		if (InColumnName == "Active")
+		if (InColumnName == "In")
 		{
-			static const FLinearColor DarkGreen(0.027f, 0.541f, 0.22f);
-			static const float Radius = 4.0f;
-			static const FVector2f Size(7.0f, 7.0f);
-			static const FSlateRoundedBoxBrush GreenRoundedBrush(DarkGreen, Radius, Size);
+			constexpr FLinearColor InputDotColor(0.027f, 0.6f, 0.7f);
+			static const FSlateRoundedBoxBrush InputDotBrush(InputDotColor, ActivityDotRadius, ActivityDotSize);
 
-			return SNew(SBox)
-				.Clipping(EWidgetClipping::ClipToBounds)
-				.Padding(6.0f)
-				.Visibility_Lambda([InRowData]()
-				{ 
-					const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(InRowData.Get());
-					return SubmixDashboardEntry.bHasActivity ? EVisibility::Visible : EVisibility::Hidden;
-				})
-				[
-					SNew(SImage)
-					.Image(&GreenRoundedBrush)
-				];
+			return CreateActivityDot(InRowData, InputDotBrush, [](const FSubmixDashboardEntry& InEntry) { return InEntry.bHasInputActivity; });
+		}
+		else if (InColumnName == "Out")
+		{
+			constexpr FLinearColor OutputDotColor(0.027f, 0.541f, 0.22f);
+			static const FSlateRoundedBoxBrush OutputDotBrush(OutputDotColor, ActivityDotRadius, ActivityDotSize);
+
+			return CreateActivityDot(InRowData, OutputDotBrush, [](const FSubmixDashboardEntry& InEntry) { return InEntry.bHasActivity; });
 		}
 		else if (InColumnName == "Name")
 		{
@@ -480,15 +493,35 @@ namespace UE::Audio::Insights
 				},
 #endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
 				{
-					"Active",
+					"In",
 					{
-						LOCTEXT("SubmixDashboard_ActiveDisplayName", "Active"),
+						LOCTEXT("SubmixDashboard_InDisplayName", "In"),
 						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
 						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
 						0.0f,		/* FillWidth (unused) */
-						TOptional<float>(60.0f),	/* FixedWidth */
-						EHorizontalAlignment::HAlign_Center
+						TOptional<float>(44.0f),	/* FixedWidth */
+						EHorizontalAlignment::HAlign_Center,
+						nullptr,	/* GetIconColor */
+						nullptr,	/* GetIconTooltip */
+						NAME_None,	/* HeaderRowIconName */
+						LOCTEXT("SubmixDashboard_InTooltip", "Input activity: this submix is receiving audio.")
+					}
+				},
+				{
+					"Out",
+					{
+						LOCTEXT("SubmixDashboard_OutDisplayName", "Out"),
+						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
+						nullptr,	/* GetIconName */
+						false,		/* bDefaultHidden */
+						0.0f,		/* FillWidth (unused) */
+						TOptional<float>(44.0f),	/* FixedWidth */
+						EHorizontalAlignment::HAlign_Center,
+						nullptr,	/* GetIconColor */
+						nullptr,	/* GetIconTooltip */
+						NAME_None,	/* HeaderRowIconName */
+						LOCTEXT("SubmixDashboard_OutTooltip", "Output activity: this submix is producing audio.")
 					}
 				},
 				{
@@ -515,7 +548,14 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
 
-		if (SortByColumn == "Active")
+		if (SortByColumn == "In")
+		{
+			SortByPredicate<FSubmixDashboardEntry>([](const FSubmixDashboardEntry& InA, const FSubmixDashboardEntry& InB)
+			{
+				return InA.bHasInputActivity && !InB.bHasInputActivity;
+			});
+		}
+		else if (SortByColumn == "Out")
 		{
 			SortByPredicate<FSubmixDashboardEntry>([](const FSubmixDashboardEntry& InA, const FSubmixDashboardEntry& InB)
 			{
