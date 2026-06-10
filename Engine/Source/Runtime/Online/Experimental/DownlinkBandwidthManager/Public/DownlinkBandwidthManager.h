@@ -105,6 +105,7 @@ struct FBandwidthAllocatorTelemetry
 	int32 MeasurementAverageKbps = 0;
 	int32 EffectiveBandwidthKbps = 0;
 	float BandwidthPercentage = 0.f;
+	int32 RolloutPercentage = 0;
 	int32 MinGameplayReserveKbps = 0;
 	int32 NumRegisteredSystems = 0;
 	int32 DecisionCount = 0;
@@ -173,6 +174,12 @@ public:
 	// Sets the Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCap(int32 InKbps) { ReservedGameplayBandwidthKbps = InKbps; };
 
+	// Sets the minimum Gameplay bandwidth for the Manager to reserve during the gameplay state
+	void SetGameplayBandwidthCapMinimum(int32 InKbps) { MinReservedGameplayBandwidthKbps = InKbps; };
+
+	// Query to find the Service handle assigned, by service name
+	UE::BandwidthManager::FServiceHandleID GetServiceHandleByName(const FString& ServiceName);
+
 	// Returns the number of registered services (for telemetry A/B population flags)
 	UE_API int32 GetNumRegisteredServices() const;
 
@@ -240,6 +247,9 @@ private:
 
 	// The amount of bandwidth to reserve during gameplay
 	int32 ReservedGameplayBandwidthKbps = 10000;
+
+	// The minimum amount of bandwidth to reserve during gameplay
+	int32 MinReservedGameplayBandwidthKbps = 500;
 
 	// Incrementing Handle value for external services to track their FManagedService data within the manager
 	int32 NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;

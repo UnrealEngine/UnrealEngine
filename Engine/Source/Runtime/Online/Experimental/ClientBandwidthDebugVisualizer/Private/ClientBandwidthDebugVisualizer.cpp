@@ -150,7 +150,8 @@ void UClientBandwidthDebugVisualizer::ClientPlayerControllerCollection(bool bHas
 			}
 
 			AHUD* PlayerHUD = Cast<AHUD>(ClientPlayerController->GetHUD());
-			if (PlayerHUD)
+
+			if (PlayerHUD && !PlayerHUD->OnShowDebugInfo.IsBoundToObject(this))
 			{
 				PlayerHUD->OnShowDebugInfo.AddUObject(this, &UClientBandwidthDebugVisualizer::DisplayDebugInformation);
 
@@ -284,7 +285,8 @@ void UClientBandwidthDebugVisualizer::CycleToNextCategory(const FString& JumpCat
 			}
 
 			int32 NextIndex = (CurrentIndex + 1) % CategoryList.Num();
-			CurrentCategory = CategoryList[NextIndex];
+			FSetElementId NextCategoryId = DebugPrintText.FindId(CategoryList[NextIndex]);
+			CurrentCategory = DebugPrintText.Get(NextCategoryId).Key;
 		}
 	}
 }
