@@ -70,6 +70,15 @@ void FAnimGraphReference::SetDebugName(FName InName) const
 	}
 }
 
+FUAFWeakSystemReference FAnimGraphReference::GetHostSystemReference() const
+{
+	if (Ptr.IsValid() && Ptr->GetModuleInstance())
+	{
+		return FUAFWeakSystemReference(Ptr->GetModuleInstance()->GetReference());
+	}
+	return FUAFWeakSystemReference();
+}
+
 void FAnimGraphReference::AddReferencedObjects(FReferenceCollector& InCollector) const
 {
 	if (Ptr.IsValid())
