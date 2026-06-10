@@ -85,17 +85,17 @@ public:
 
 	/**
 	 * Fetch a single row with all its columns serialized.
-	 * @param RowHandle Row handle as a stringified uint64.
+	 * @param RowHandleString Row handle as a stringified uint64.
 	 */
 	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
-	static EDITORDATASTORAGETOOLSET_API FString GetRow(const FString& RowHandle);
+	static EDITORDATASTORAGETOOLSET_API FString GetRow(const FString& RowHandleString);
 
 	/**
 	 * List the column type paths present on a row, without serializing column data.
-	 * @param RowHandle Row handle as a stringified uint64.
+	 * @param RowHandleString Row handle as a stringified uint64.
 	 */
 	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
-	static EDITORDATASTORAGETOOLSET_API FString ListRowColumns(const FString& RowHandle);
+	static EDITORDATASTORAGETOOLSET_API FString ListRowColumns(const FString& RowHandleString);
 
 	/**
 	 * Create a new row in a table.
@@ -106,20 +106,20 @@ public:
 
 	/**
 	 * Destroy a row.
-	 * @param RowHandle Row handle as a stringified uint64.
+	 * @param RowHandleString Row handle as a stringified uint64.
 	 */
 	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
-	static EDITORDATASTORAGETOOLSET_API FString DeleteRow(const FString& RowHandle);
+	static EDITORDATASTORAGETOOLSET_API FString DeleteRow(const FString& RowHandleString);
 
 	/**
 	 * Add and/or remove columns on a row by typePath.
-	 * @param RowHandle Row handle as a stringified uint64.
+	 * @param RowHandleString Row handle as a stringified uint64.
 	 * @param Add       Column type paths to add.
 	 * @param Remove    Column type paths to remove.
 	 */
 	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ModifyRowColumns(
-		const FString& RowHandle,
+		const FString& RowHandleString,
 		const TArray<FString>& Add,
 		const TArray<FString>& Remove);
 

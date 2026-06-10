@@ -5,161 +5,17 @@
 #if !UE_BUILD_SHIPPING
 
 #include "EditorDataStorageColumnSerializer.h"
+#include "EditorDataStorageToolsetCommon.h"
 
-#include "DataStorage/CommonTypes.h"
-#include "DataStorage/Features.h"
-#include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Description.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "JsonObjectConverter.h"
 #include "Misc/StringOutputDevice.h"
+#include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
-
-using namespace UE::Editor::DataStorage;
-
-// ---------------------------------------------------------------------------
-// Pagination and traversal limits
-// ---------------------------------------------------------------------------
-
-static constexpr int32 PaginationMinLimit       = 1;
-static constexpr int32 PaginationMaxLimit       = 10000;
-static constexpr int32 ExpandedRowsPageLimit    = 100;
-static constexpr int32 AncestorWalkCap          = 1000;
-static constexpr int32 DescendantDepthMin       = 1;
-static constexpr int32 DescendantDepthMax       = 20;
-static constexpr int32 DescendantHardCap        = 10000;
-
-// ---------------------------------------------------------------------------
-// Private helpers (file-scope)
-// ---------------------------------------------------------------------------
-
-static FString JsonToString(const TSharedPtr<FJsonObject>& Obj)
-{
-	FString Out;
-	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Out);
-	FJsonSerializer::Serialize(Obj.ToSharedRef(), Writer);
-	return Out;
-}
-
-static FString JsonError(const FString& Msg)
-{
-	TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
-	Obj->SetStringField(TEXT("error"), Msg);
-	return JsonToString(Obj);
-}
-
-static const TCHAR* LexTableType(ETableType Type)
-{
-	switch (Type)
-	{
-	case ETableType::Declared:   return TEXT("Declared");
-	case ETableType::Derivative: return TEXT("Derivative");
-	case ETableType::Variant:    return TEXT("Variant");
-	default:                     return TEXT("Invalid");
-	}
-}
-
-static FString HandleToStr(uint64 Handle)
-{
-	return FString::Printf(TEXT("%llu"), Handle);
-}
-
-static RowHandle ParseRowHandle(const FString& Str)
-{
-	return static_cast<RowHandle>(FCString::Strtoui64(*Str, nullptr, 10));
-}
-
-static ICoreProvider* GetTeds()
-{
-	return GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-}
-
-static Toolset::FEditorDataStorageColumnSerializer& GetSerializer()
-{
-	static Toolset::FEditorDataStorageColumnSerializer Singleton;
-	return Singleton;
-}
-
-// Builds a single column data entry: { typePath, data } with null fallback.
-static TSharedPtr<FJsonObject> MakeColumnDataEntry(
-	const UScriptStruct& ColType,
-	void* ColData,
-	Toolset::FEditorDataStorageColumnSerializer& Serializer)
-{
-	TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
-	Entry->SetStringField(TEXT("typePath"), ColType.GetPathName());
-	TSharedPtr<FJsonValue> DataVal = Serializer.SerializeColumn(&ColType, ColData);
-	Entry->SetField(TEXT("data"), DataVal.IsValid() ? DataVal : MakeShared<FJsonValueNull>());
-	return Entry;
-}
-
-// Appends total/offset/limit fields to a paginated response object.
-static void SetPaginationFields(FJsonObject& Root, int32 Total, int32 Offset, int32 Limit)
-{
-	Root.SetNumberField(TEXT("total"), Total);
-	Root.SetNumberField(TEXT("offset"), Offset);
-	Root.SetNumberField(TEXT("limit"), Limit);
-}
-
-// RAII wrapper: unregisters a query handle on scope exit.
-struct FScopedQuery
-{
-	FScopedQuery() = default;
-	FScopedQuery(ICoreProvider* InStorage, QueryHandle InHandle)
-		: Storage(InStorage), Handle(InHandle)
-	{
-	}
-	~FScopedQuery()
-	{
-		if (Storage && Handle != InvalidQueryHandle)
-		{
-			Storage->UnregisterQuery(Handle);
-		}
-	}
-	FScopedQuery(const FScopedQuery&) = delete;
-	FScopedQuery& operator=(const FScopedQuery&) = delete;
-	bool IsValid() const { return Handle != InvalidQueryHandle; }
-	ICoreProvider* Storage = nullptr;
-	QueryHandle Handle = InvalidQueryHandle;
-};
-
-// Resolved context for hierarchy queries.
-struct FHierarchyArgs
-{
-	ICoreProvider* Storage = nullptr;
-	FHierarchyHandle Handle;
-	RowHandle Row = InvalidRowHandle;
-};
-
-static bool ResolveHierarchy(const FString& Name, const FString& RowStr,
-	FHierarchyArgs& Out, FString& OutError)
-{
-	Out.Storage = GetTeds();
-	if (!Out.Storage)
-	{
-		OutError = TEXT("TEDS not available");
-		return false;
-	}
-
-	Out.Handle = Out.Storage->FindHierarchyByName(FName(*Name));
-	if (!Out.Storage->IsValidHierarchyHandle(Out.Handle))
-	{
-		OutError = FString::Printf(TEXT("Hierarchy not found: %s"), *Name);
-		return false;
-	}
-
-	Out.Row = ParseRowHandle(RowStr);
-	if (!Out.Storage->IsRowAvailable(Out.Row))
-	{
-		OutError = FString::Printf(TEXT("Row not found: %s"), *RowStr);
-		return false;
-	}
-
-	return true;
-}
 
 // ---------------------------------------------------------------------------
 // Stats / Debug
@@ -167,7 +23,10 @@ static bool ResolveHierarchy(const FString& Name, const FString& RowStr,
 
 FString UEditorDataStorageToolset::Stats()
 {
-	ICoreProvider* CoreProvider = GetTeds();
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -192,7 +51,10 @@ FString UEditorDataStorageToolset::Stats()
 
 FString UEditorDataStorageToolset::DebugQueries()
 {
-	ICoreProvider* CoreProvider = GetTeds();
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -214,7 +76,10 @@ FString UEditorDataStorageToolset::DebugQueries()
 FString UEditorDataStorageToolset::ListTables(const FString& Type, bool bIncludeRowCount,
 	int32 Offset, int32 Limit)
 {
-	ICoreProvider* CoreProvider = GetTeds();
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -299,12 +164,15 @@ FString UEditorDataStorageToolset::ListTables(const FString& Type, bool bInclude
 
 FString UEditorDataStorageToolset::GetTable(const FString& TableName)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TableName.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: TableName"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -362,12 +230,15 @@ FString UEditorDataStorageToolset::GetTable(const FString& TableName)
 
 FString UEditorDataStorageToolset::ListTableColumns(const FString& TableName)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TableName.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: TableName"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -403,12 +274,15 @@ FString UEditorDataStorageToolset::ListTableColumns(const FString& TableName)
 FString UEditorDataStorageToolset::ListTableRows(const FString& TableName, const FString& Variants,
 	int32 Offset, int32 Limit, bool bExpand)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TableName.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: TableName"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -491,23 +365,26 @@ FString UEditorDataStorageToolset::ListTableRows(const FString& TableName, const
 // Rows
 // ---------------------------------------------------------------------------
 
-FString UEditorDataStorageToolset::GetRow(const FString& RowHandle)
+FString UEditorDataStorageToolset::GetRow(const FString& RowHandleString)
 {
-	if (RowHandle.IsEmpty())
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	if (RowHandleString.IsEmpty())
 	{
-		return JsonError(TEXT("Missing argument: RowHandle"));
+		return JsonError(TEXT("Missing argument: RowHandleString"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
 	}
 
-	const ::RowHandle Row = ParseRowHandle(RowHandle);
+	const RowHandle Row = ParseRowHandle(RowHandleString);
 	if (!CoreProvider->IsRowAvailable(Row))
 	{
-		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandle));
+		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandleString));
 	}
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -534,23 +411,26 @@ FString UEditorDataStorageToolset::GetRow(const FString& RowHandle)
 	return JsonToString(Root);
 }
 
-FString UEditorDataStorageToolset::ListRowColumns(const FString& RowHandle)
+FString UEditorDataStorageToolset::ListRowColumns(const FString& RowHandleString)
 {
-	if (RowHandle.IsEmpty())
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	if (RowHandleString.IsEmpty())
 	{
-		return JsonError(TEXT("Missing argument: RowHandle"));
+		return JsonError(TEXT("Missing argument: RowHandleString"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
 	}
 
-	const ::RowHandle Row = ParseRowHandle(RowHandle);
+	const RowHandle Row = ParseRowHandle(RowHandleString);
 	if (!CoreProvider->IsRowAvailable(Row))
 	{
-		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandle));
+		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandleString));
 	}
 
 	TArray<TSharedPtr<FJsonValue>> ColArr;
@@ -569,12 +449,15 @@ FString UEditorDataStorageToolset::ListRowColumns(const FString& RowHandle)
 
 FString UEditorDataStorageToolset::CreateRow(const FString& TableName)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TableName.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: TableName"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -586,7 +469,7 @@ FString UEditorDataStorageToolset::CreateRow(const FString& TableName)
 		return JsonError(FString::Printf(TEXT("Table not found: %s"), *TableName));
 	}
 
-	const ::RowHandle NewRow = CoreProvider->AddRow(Table);
+	const RowHandle NewRow = CoreProvider->AddRow(Table);
 	if (NewRow == InvalidRowHandle)
 	{
 		return JsonError(TEXT("Failed to create row"));
@@ -598,23 +481,26 @@ FString UEditorDataStorageToolset::CreateRow(const FString& TableName)
 	return JsonToString(Root);
 }
 
-FString UEditorDataStorageToolset::DeleteRow(const FString& RowHandle)
+FString UEditorDataStorageToolset::DeleteRow(const FString& RowHandleString)
 {
-	if (RowHandle.IsEmpty())
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	if (RowHandleString.IsEmpty())
 	{
-		return JsonError(TEXT("Missing argument: RowHandle"));
+		return JsonError(TEXT("Missing argument: RowHandleString"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
 	}
 
-	const ::RowHandle Row = ParseRowHandle(RowHandle);
+	const RowHandle Row = ParseRowHandle(RowHandleString);
 	if (!CoreProvider->IsRowAvailable(Row))
 	{
-		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandle));
+		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandleString));
 	}
 
 	CoreProvider->RemoveRow(Row);
@@ -624,24 +510,27 @@ FString UEditorDataStorageToolset::DeleteRow(const FString& RowHandle)
 	return JsonToString(Root);
 }
 
-FString UEditorDataStorageToolset::ModifyRowColumns(const FString& RowHandle,
+FString UEditorDataStorageToolset::ModifyRowColumns(const FString& RowHandleString,
 	const TArray<FString>& Add, const TArray<FString>& Remove)
 {
-	if (RowHandle.IsEmpty())
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	if (RowHandleString.IsEmpty())
 	{
-		return JsonError(TEXT("Missing argument: RowHandle"));
+		return JsonError(TEXT("Missing argument: RowHandleString"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
 	}
 
-	const ::RowHandle Row = ParseRowHandle(RowHandle);
+	const RowHandle Row = ParseRowHandle(RowHandleString);
 	if (!CoreProvider->IsRowAvailable(Row))
 	{
-		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandle));
+		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandleString));
 	}
 
 	Toolset::FEditorDataStorageColumnSerializer& Serializer = GetSerializer();
@@ -688,7 +577,10 @@ FString UEditorDataStorageToolset::Query(const TArray<FString>& Select,
 	const TArray<FString>& All, const TArray<FString>& Any,
 	const TArray<FString>& None, int32 Offset, int32 Limit)
 {
-	ICoreProvider* CoreProvider = GetTeds();
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -829,7 +721,10 @@ FString UEditorDataStorageToolset::Query(const TArray<FString>& Select,
 
 FString UEditorDataStorageToolset::ListRelationTypes()
 {
-	ICoreProvider* CoreProvider = GetTeds();
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -851,12 +746,15 @@ FString UEditorDataStorageToolset::ListRelationTypes()
 
 FString UEditorDataStorageToolset::GetRelationType(const FString& TypeName)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TypeName.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: TypeName"));
 	}
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -920,10 +818,13 @@ FString UEditorDataStorageToolset::GetRelationType(const FString& TypeName)
 
 FString UEditorDataStorageToolset::GetRelationObjects(const FString& TypeName, const FString& Subject)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TypeName.IsEmpty()) { return JsonError(TEXT("Missing argument: TypeName")); }
 	if (Subject.IsEmpty())  { return JsonError(TEXT("Missing argument: Subject")); }
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider) { return JsonError(TEXT("TEDS not available")); }
 
 	const RelationTypeHandle TypeHandle = CoreProvider->FindRelationType(FName(*TypeName));
@@ -952,10 +853,13 @@ FString UEditorDataStorageToolset::GetRelationObjects(const FString& TypeName, c
 
 FString UEditorDataStorageToolset::GetRelationSubjects(const FString& TypeName, const FString& Object)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TypeName.IsEmpty()) { return JsonError(TEXT("Missing argument: TypeName")); }
 	if (Object.IsEmpty())   { return JsonError(TEXT("Missing argument: Object")); }
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider) { return JsonError(TEXT("TEDS not available")); }
 
 	const RelationTypeHandle TypeHandle = CoreProvider->FindRelationType(FName(*TypeName));
@@ -985,11 +889,14 @@ FString UEditorDataStorageToolset::GetRelationSubjects(const FString& TypeName, 
 FString UEditorDataStorageToolset::CreateRelation(const FString& TypeName,
 	const FString& Subject, const FString& Object)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TypeName.IsEmpty()) { return JsonError(TEXT("Missing argument: TypeName")); }
 	if (Subject.IsEmpty())  { return JsonError(TEXT("Missing argument: Subject")); }
 	if (Object.IsEmpty())   { return JsonError(TEXT("Missing argument: Object")); }
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider) { return JsonError(TEXT("TEDS not available")); }
 
 	const RelationTypeHandle TypeHandle = CoreProvider->FindRelationType(FName(*TypeName));
@@ -1026,11 +933,14 @@ FString UEditorDataStorageToolset::CreateRelation(const FString& TypeName,
 FString UEditorDataStorageToolset::DestroyRelation(const FString& TypeName,
 	const FString& Subject, const FString& Object)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (TypeName.IsEmpty()) { return JsonError(TEXT("Missing argument: TypeName")); }
 	if (Subject.IsEmpty())  { return JsonError(TEXT("Missing argument: Subject")); }
 	if (Object.IsEmpty())   { return JsonError(TEXT("Missing argument: Object")); }
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider) { return JsonError(TEXT("TEDS not available")); }
 
 	const RelationTypeHandle TypeHandle = CoreProvider->FindRelationType(FName(*TypeName));
@@ -1062,7 +972,10 @@ FString UEditorDataStorageToolset::DestroyRelation(const FString& TypeName,
 
 FString UEditorDataStorageToolset::ListHierarchies()
 {
-	ICoreProvider* CoreProvider = GetTeds();
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider)
 	{
 		return JsonError(TEXT("TEDS not available"));
@@ -1081,6 +994,9 @@ FString UEditorDataStorageToolset::ListHierarchies()
 
 FString UEditorDataStorageToolset::HierarchyParent(const FString& Name, const FString& Row)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	FHierarchyArgs Args;
 	FString Err;
 	if (!ResolveHierarchy(Name, Row, Args, Err))
@@ -1106,6 +1022,9 @@ FString UEditorDataStorageToolset::HierarchyParent(const FString& Name, const FS
 FString UEditorDataStorageToolset::HierarchyChildren(const FString& Name, const FString& Row,
 	int32 Offset, int32 Limit)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	FHierarchyArgs Args;
 	FString Err;
 	if (!ResolveHierarchy(Name, Row, Args, Err))
@@ -1141,6 +1060,9 @@ FString UEditorDataStorageToolset::HierarchyChildren(const FString& Name, const 
 
 FString UEditorDataStorageToolset::HierarchyAncestors(const FString& Name, const FString& Row)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	FHierarchyArgs Args;
 	FString Err;
 	if (!ResolveHierarchy(Name, Row, Args, Err))
@@ -1167,6 +1089,9 @@ FString UEditorDataStorageToolset::HierarchyAncestors(const FString& Name, const
 FString UEditorDataStorageToolset::HierarchyDescendants(const FString& Name, const FString& Row,
 	int32 MaxDepth, int32 Offset, int32 Limit)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	FHierarchyArgs Args;
 	FString Err;
 	if (!ResolveHierarchy(Name, Row, Args, Err))
@@ -1221,10 +1146,13 @@ FString UEditorDataStorageToolset::HierarchyDescendants(const FString& Name, con
 
 FString UEditorDataStorageToolset::LookupMapping(const FString& Domain, const FString& Key)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
 	if (Domain.IsEmpty()) { return JsonError(TEXT("Missing argument: Domain")); }
 	if (Key.IsEmpty())    { return JsonError(TEXT("Missing argument: Key")); }
 
-	ICoreProvider* CoreProvider = GetTeds();
+	ICoreProvider* CoreProvider = GetCoreProvider();
 	if (!CoreProvider) { return JsonError(TEXT("TEDS not available")); }
 
 	const FName DomainName(*Domain);
