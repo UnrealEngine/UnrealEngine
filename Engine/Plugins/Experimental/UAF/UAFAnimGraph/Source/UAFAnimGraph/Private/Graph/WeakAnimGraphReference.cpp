@@ -77,6 +77,18 @@ void FWeakAnimGraphReference::SetDebugName(FName InName) const
 	}
 }
 
+FUAFWeakSystemReference FWeakAnimGraphReference::GetHostSystemReference() const
+{
+	if (TSharedPtr<FAnimNextGraphInstance> PinnedPtr = Ptr.Pin())
+	{
+		if (PinnedPtr->GetModuleInstance())
+		{
+			return FUAFWeakSystemReference(PinnedPtr->GetModuleInstance()->GetReference());
+		}
+	}
+	return FUAFWeakSystemReference();
+}
+
 void FWeakAnimGraphReference::AddReferencedObjects(FReferenceCollector& InCollector) const
 {
 	if (TSharedPtr<FAnimNextGraphInstance> PinnedPtr = Ptr.Pin())
