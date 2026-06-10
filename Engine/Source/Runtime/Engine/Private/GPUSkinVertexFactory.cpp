@@ -970,7 +970,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		// Attribute ID
-		Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 16, 0, true));
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 11, 0, true));
 	}
 }
 
@@ -1055,7 +1055,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLeve
 
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		OutElements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 16, 0, true));
+		OutElements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 11, 0, true));
 	}
 }
 
@@ -1070,7 +1070,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::AddVertexElements(FVertexDeclarat
 	check(Data.IsValid());
 	GetVertexElements(GetFeatureLevel(), EVertexInputStreamType::Default, *Data, OutElements, Streams, MorphDeltaStreamIndex);
 
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, OutElements, 16);
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, OutElements, 11);
 }
 
 /**
