@@ -990,8 +990,15 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);
 
+		const bool bHiGenEnabled = IsHierarchicalGenerationEnabled();
+
+		// HiGenCookScope only governs cook scope when hierarchical generation is enabled. When HiGen is disabled the
+		// hierarchical grid sets don't exist, so we always cook the uninitialized grid set (the only set non-HiGen components use).
+		const bool bCookHiGen = bHiGenEnabled && (HiGenCookScope != EPCGHiGenCookScope::NonHiGenOnly);
+		const bool bCookNonHiGen = !bHiGenEnabled || (HiGenCookScope != EPCGHiGenCookScope::HiGenOnly);
+
 		// Compile graph for all grid sizes in preparation for cooking.
-		if (IsHierarchicalGenerationEnabled())
+		if (bCookHiGen)
 		{
 			bool bHasUnbounded = true;
 			PCGHiGenGrid::FSizeArray GridSizes;
@@ -1010,7 +1017,8 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			}
 		}
 
-		// Always cook unitialized grid tasks which are used if component is not partitioned.
+		// The uninitialized grid set is used by non-partitioned components and by partitioned components running a non-HiGen graph.
+		if (bCookNonHiGen)
 		{
 			FPCGStackContext StackContext;
 			GraphCompiler.GetCompiledTasks(this, PCGHiGenGrid::UninitializedGridSize(), StackContext);

@@ -73,6 +73,17 @@ enum class EPCGGraphUsage
 	Level
 };
 
+UENUM()
+enum class EPCGHiGenCookScope : uint8
+{
+	/** Cook compiled data for all generation grid configurations. */
+	All,
+	/** Cook only the hierarchical generation grid sets (used by HiGen partitioned components). */
+	HiGenOnly,
+	/** Cook only the non-hierarchical grid set (used by non-partitioned and partitioned-non-HiGen components). */
+	NonHiGenOnly
+};
+
 /**
 * Extended version of FInstancedPropertyBag, to support overrides and have a custom UI for it
 * Must only be used with PCGGraphInstances.
@@ -762,6 +773,14 @@ protected:
 	FPerPlatformBool ShouldCook = true;
 
 #if WITH_EDITORONLY_DATA
+	/**
+	 * Controls which generation grid configurations this graph cooks compiled data for.
+	 * Restricting this skips cooking the unused set, reducing cooked memory. Only applies when hierarchical generation is enabled.
+	 * Leave as All unless you know how every component referencing this graph is configured.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, AdvancedDisplay, Category = Cooking, meta=(PCGNoHash, EditCondition="!IsEmbeddedSubgraph() && bUseHierarchicalGeneration", EditConditionHides))
+	EPCGHiGenCookScope HiGenCookScope = EPCGHiGenCookScope::All;
+
 	/** This flag drives the cook of this graph for cooked editors. This is different from "ShouldCook" that is purely runtime cook. */
 	UPROPERTY(EditAnywhere, Category = Cooking, meta=(DisplayAfter="ShouldCook"))
 	bool bAllowUseInCookedEditor = true;
