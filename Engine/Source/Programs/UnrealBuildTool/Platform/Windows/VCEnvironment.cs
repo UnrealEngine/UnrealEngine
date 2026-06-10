@@ -231,7 +231,7 @@ namespace UnrealBuildTool
 			}
 			else if (Compiler == WindowsCompiler.ClangRTFM)
 			{
-				return FileReference.Combine(GetClangToolPath(CompilerDir), "verse-clang-cl.exe");
+				return FileReference.Combine(GetClangToolPath(CompilerDir), "EpicClang-cl.exe");
 			}
 			else if (Compiler == WindowsCompiler.ClangInstrument) 
 			{

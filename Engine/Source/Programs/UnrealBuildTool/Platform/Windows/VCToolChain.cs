@@ -813,7 +813,7 @@ namespace UnrealBuildTool
 			{
 				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
 
-				// When AutoRTFM is also active, verse-clang-cl handles instrumentation
+				// When AutoRTFM is also active, EpicClang-cl handles instrumentation
 				// via -fepictsan instead of using instr-clang-cl.exe.
 				if (Target.WindowsPlatform.Compiler == WindowsCompiler.ClangRTFM)
 				{

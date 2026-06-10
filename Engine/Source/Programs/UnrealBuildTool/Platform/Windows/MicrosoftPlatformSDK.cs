@@ -783,18 +783,18 @@ namespace UnrealBuildTool
 					}
 					else if (Compiler == WindowsCompiler.ClangRTFM)
 					{
-						// the AutoRTFM Clang compiler is in-tree
-						DirectoryReference AutoRTFMBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Binaries", "Win64", "AutoRTFM");
-						foreach (DirectoryReference AutoRTFMDir in DirectoryReference.EnumerateDirectories(AutoRTFMBaseDir))
+						// the EpicClang compiler (which hosts AutoRTFM) is in-tree
+						DirectoryReference EpicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "EpicClang");
+						foreach (DirectoryReference EpicClangDir in DirectoryReference.EnumerateDirectories(EpicClangBaseDir))
 						{
-							AddClangToolChain(Compiler, AutoRTFMDir, ToolChains, IsAutoSdk: false, Logger);
+							AddClangToolChain(Compiler, EpicClangDir, ToolChains, IsAutoSdk: false, Logger);
 						}
 
 						// Check for AutoSDK paths
 						DirectoryReference? AutoSdkDir;
 						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out AutoSdkDir))
 						{
-							DirectoryReference ClangBaseDir = DirectoryReference.Combine(AutoSdkDir, "Win64", "AutoRTFM");
+							DirectoryReference ClangBaseDir = DirectoryReference.Combine(AutoSdkDir, "Win64", "EpicClang");
 							if (DirectoryReference.Exists(ClangBaseDir))
 							{
 								foreach (DirectoryReference ToolChainDir in DirectoryReference.EnumerateDirectories(ClangBaseDir))
@@ -1236,7 +1236,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
 		{
-			string CompilerFilename = Compiler == WindowsCompiler.ClangRTFM ? "verse-clang-cl.exe" : (Compiler == WindowsCompiler.ClangInstrument ? "instr-clang-cl.exe" : "clang-cl.exe");
+			string CompilerFilename = Compiler == WindowsCompiler.ClangRTFM ? "EpicClang-cl.exe" : (Compiler == WindowsCompiler.ClangInstrument ? "instr-clang-cl.exe" : "clang-cl.exe");
 			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 		}

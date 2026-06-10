@@ -154,17 +154,17 @@ namespace UnrealBuildTool
 					// Use the same clang version as the regular non-instrumented compiler.
 					LinuxToolChainInfo RegularClang = new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
 					string MajorVersion = RegularClang.ClangVersion.Major.ToString();
-					DirectoryReference AutoRTFMDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Binaries", BuildHostPlatform.Current.Platform.ToString(), "AutoRTFM", MajorVersion, "bin");
-					
+					DirectoryReference EpicClangDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang", MajorVersion, "bin");
+
 					// set up the path to our toolchain
 					if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 					{
-						ClangPath = FileReference.Combine(AutoRTFMDir, $"verse-clang++{BuildHostPlatform.Current.BinarySuffix}");
+						ClangPath = FileReference.Combine(EpicClangDir, $"EpicClang++{BuildHostPlatform.Current.BinarySuffix}");
 					}
 					else
 					{
-						// We use verse-clang-cl when the host is Windows just to keep the number of compilers deployed to a minimum.
-						ClangPath = FileReference.Combine(AutoRTFMDir, $"verse-clang-cl{BuildHostPlatform.Current.BinarySuffix}");
+						// We use EpicClang-cl when the host is Windows just to keep the number of compilers deployed to a minimum.
+						ClangPath = FileReference.Combine(EpicClangDir, $"EpicClang-cl{BuildHostPlatform.Current.BinarySuffix}");
 					}
 				}
 

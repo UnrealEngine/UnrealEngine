@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 		Clang,
 
 		/// <summary>
-		/// Use the RTFM (Rollback Transactions on Failure Memory) Clang variant for Verse on Windows, using the verse-clang-cl driver.
+		/// Use the RTFM (Rollback Transactions on Failure Memory) Clang variant for Verse on Windows, using the EpicClang-cl driver.
 		/// </summary>
 		ClangRTFM,
 
