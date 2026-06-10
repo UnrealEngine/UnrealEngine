@@ -55,9 +55,16 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Lists all buckets in a namespace. Use to find bucket names for -ListBuilds.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "CLI - List Builds:");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -ListBuilds -namespace=<ns> [-bucket=<name>] [-filter=<pattern>] [-output=<file>]");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -ListBuilds -namespace=<ns> [-bucket=<name>] [-filter=<pattern>]");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "      [-max=<N>] [-since=<YYYY-MM-DD>] [-before=<YYYY-MM-DD>] [-minCL=<N>] [-maxCL=<N>] [-output=<file>]");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Queries available cloud builds and outputs JSON.");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -bucket=<name>  Query only this bucket (skips namespace enumeration, much faster)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -bucket=<name>     Query only this bucket (skips namespace enumeration, much faster)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -max=<N>           Per-bucket cap. Default 0 = zen server default (~500).");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "                       Raise this to find builds older than the 500 most recent.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -since=<date>      Keep builds with createdAt >= date (ISO-8601, e.g. 2026-03-01)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -before=<date>     Keep builds with createdAt < date (ISO-8601)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -minCL=<N>         Keep builds with changelist >= N");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -maxCL=<N>         Keep builds with changelist <= N");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "CLI - Export Assets:");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -ExportAssets -output=<file> <source>");
@@ -261,17 +268,39 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	else if (FParse::Param(FCommandLine::Get(), TEXT("ListBuilds")))
 	{
 		FString Namespace, Filter, OutputFile, BucketFilter;
+		FString SinceStr, BeforeStr;
+		int32 MaxBuildsPerBucket = 0;
+		int32 MinCL = 0, MaxCL = 0;
 		FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace);
 		FParse::Value(FCommandLine::Get(), TEXT("filter="), Filter);
 		FParse::Value(FCommandLine::Get(), TEXT("output="), OutputFile);
 		FParse::Value(FCommandLine::Get(), TEXT("bucket="), BucketFilter);
+		FParse::Value(FCommandLine::Get(), TEXT("max="), MaxBuildsPerBucket);
+		FParse::Value(FCommandLine::Get(), TEXT("since="), SinceStr);
+		FParse::Value(FCommandLine::Get(), TEXT("before="), BeforeStr);
+		FParse::Value(FCommandLine::Get(), TEXT("minCL="), MinCL);
+		FParse::Value(FCommandLine::Get(), TEXT("maxCL="), MaxCL);
 
-		if (Namespace.IsEmpty())
+		// Parse date filters. ParseIso8601 accepts full timestamps or YYYY-MM-DD.
+		FDateTime SinceDate = FDateTime::MinValue();
+		FDateTime BeforeDate = FDateTime::MaxValue();
+		if (!SinceStr.IsEmpty() && !FDateTime::ParseIso8601(*SinceStr, SinceDate))
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "-since must be ISO-8601 (e.g. 2026-01-01), got: %ls", *SinceStr);
+			ExitCode = 1;
+		}
+		if (ExitCode == 0 && !BeforeStr.IsEmpty() && !FDateTime::ParseIso8601(*BeforeStr, BeforeDate))
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "-before must be ISO-8601 (e.g. 2026-01-01), got: %ls", *BeforeStr);
+			ExitCode = 1;
+		}
+
+		if (ExitCode == 0 && Namespace.IsEmpty())
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Error, "-ListBuilds requires -namespace=<ns>");
 			ExitCode = 1;
 		}
-		else
+		if (ExitCode == 0)
 		{
 			FString LZenExePath, LOidcExePath, LProxyUrl;
 			IoStoreConfig::FindZenExePath(LZenExePath);
@@ -280,21 +309,39 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 			TArray<IoStoreZenQuery::FCloudBuild> Builds;
 			FString JsonString, ErrorMsg;
-			if (!IoStoreZenQuery::QueryBuildsToJson(LZenExePath, LOidcExePath, LProxyUrl, Namespace, BucketFilter, Builds, JsonString, ErrorMsg))
+			if (!IoStoreZenQuery::QueryBuildsToJson(LZenExePath, LOidcExePath, LProxyUrl, Namespace, BucketFilter, MaxBuildsPerBucket, Builds, JsonString, ErrorMsg))
 			{
 				UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query builds: %ls", *ErrorMsg);
 				ExitCode = 1;
 			}
 			else
 			{
-				// Apply filter if provided (post-query because QueryBuildsToJson returns all builds)
+				// Client-side filters: substring on name + date range + CL range.
+				// Re-serialize if any of them actually trimmed the list.
+				const int32 BeforeCount = Builds.Num();
 				if (!Filter.IsEmpty())
 				{
 					Builds.RemoveAll([&Filter](const IoStoreZenQuery::FCloudBuild& B) {
 						return !B.BuildName.Contains(Filter);
 					});
-
-					// Re-serialize if filter was applied
+				}
+				if (SinceDate != FDateTime::MinValue() || BeforeDate != FDateTime::MaxValue())
+				{
+					Builds.RemoveAll([&SinceDate, &BeforeDate](const IoStoreZenQuery::FCloudBuild& B) {
+						return B.CreatedAt < SinceDate || B.CreatedAt >= BeforeDate;
+					});
+				}
+				if (MinCL > 0 || MaxCL > 0)
+				{
+					Builds.RemoveAll([MinCL, MaxCL](const IoStoreZenQuery::FCloudBuild& B) {
+						const int32 CL = FCString::Atoi(*B.Changelist);
+						if (MinCL > 0 && CL < MinCL) { return true; }
+						if (MaxCL > 0 && CL > MaxCL) { return true; }
+						return false;
+					});
+				}
+				if (Builds.Num() != BeforeCount)
+				{
 					TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
 					TArray<TSharedPtr<FJsonValue>> BuildArray;
 					for (const auto& Build : Builds)

@@ -257,7 +257,7 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 
 			TArray<IoStoreZenQuery::FCloudBuild> Builds;
 			FString JsonString, ErrorMsg;
-			if (!IoStoreZenQuery::QueryBuildsToJson(ZenExePath, OidcExePath, ProxyUrl, Namespace, Bucket, Builds, JsonString, ErrorMsg))
+			if (!IoStoreZenQuery::QueryBuildsToJson(ZenExePath, OidcExePath, ProxyUrl, Namespace, Bucket, /*MaxBuildsPerBucket=*/0, Builds, JsonString, ErrorMsg))
 			{
 				OutError = FString::Printf(TEXT("Failed to query builds: %s"), *ErrorMsg);
 				return false;
