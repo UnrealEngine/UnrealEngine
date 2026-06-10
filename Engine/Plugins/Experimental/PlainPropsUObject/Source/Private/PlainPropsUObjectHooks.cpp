@@ -54,7 +54,7 @@ void FLoadingHooks::OnBegin(FArchive& Archive, TPair<FSensitiveName, FSensitiveN
 	Num = 0;
 }
 
-void FLoadingHooks::SerializeImpl(FArchive& Archive, UObject* Object)
+void FLoadingHooks::SerializeImpl(UObject* Object)
 {
 	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FLoadingHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
@@ -75,7 +75,7 @@ void FLoadingHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
-	SerializeImpl(Archive, Object);
+	SerializeImpl(Object);
 
 #if WITH_EDITOR
 	FLinkerLoad* LinkerLoad = Object->GetLinker();
@@ -115,7 +115,7 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 		return false;
 	}
 
-	SerializeImpl(Archive, Object);
+	SerializeImpl(Object);
 	return true;
 }
 

@@ -45,7 +45,7 @@ public:
 	const FUObjectPacket&	GetPacket() const { return Packet; }
 
 private:
-	void					SerializeImpl(FArchive& Archive, UObject* Object);
+	void					SerializeImpl(UObject* Object);
 	FUObjectPacket			Packet;
 	FLinkerPropertyBatch	Properties;
 	FLinkerPropertyBindings	Customs;
