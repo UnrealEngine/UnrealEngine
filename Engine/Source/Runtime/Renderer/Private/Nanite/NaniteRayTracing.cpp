@@ -1187,7 +1187,9 @@ namespace Nanite
 		NaniteProxy->SetRayTracingId(Id);
 		NaniteProxy->SetRayTracingDataOffset(Data->AuxiliaryDataOffset);
 
-		MaxRuntimeResourceId = FMath::Max(MaxRuntimeResourceId, PrimitiveInfo.ResourceID);
+		// Mask off the version bits (high bits above NANITE_MAX_GPU_PAGES_BITS) so per-resource buffers are
+		// sized by the root-page index space rather than the unbounded versioned RuntimeResourceID range.
+		MaxRootPageIndex = FMath::Max(MaxRootPageIndex, PrimitiveInfo.ResourceID & NANITE_MAX_GPU_PAGES_MASK);
 	}
 
 	void FRayTracingManager::Remove(FPrimitiveSceneInfo* SceneInfo)
@@ -1566,7 +1568,7 @@ namespace Nanite
 		FRDGBufferSRVRef PackedNaniteViews,
 		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData)
 	{
-		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRuntimeResourceId + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
+		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRootPageIndex + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
 		FRDGBufferUAVRef ReferenceErrorsBufferUAV = GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG);
 
 		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
@@ -2976,7 +2978,7 @@ namespace Nanite
 		}
 
 		// Create and clear BLASDataBuffer before InitQueueCS so it can write per-geometry build state
-		FRDGBufferRef BLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, BLASDataBuffer, sizeof(FNaniteRayTracingASData) * (MaxRuntimeResourceId + 1), TEXT("NaniteRayTracing.BLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
+		FRDGBufferRef BLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, BLASDataBuffer, sizeof(FNaniteRayTracingASData) * (MaxRootPageIndex + 1), TEXT("NaniteRayTracing.BLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASDataBufferRDG), 0);
 
 		// Cache buffer setup with dummies for when the cache is disabled
@@ -3360,7 +3362,7 @@ namespace Nanite
 				FNaniteRayTracingDebugHistogramCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingDebugHistogramCS::FParameters>();
 
 				PassParameters->ASDataBuffer = GraphBuilder.CreateSRV(BLASDataBufferRDG);
-				PassParameters->NumAS = MaxRuntimeResourceId + 1;
+				PassParameters->NumAS = MaxRootPageIndex + 1;
 
 				PassParameters->RWHistogram = GraphBuilder.CreateUAV(BLASHistogramBuffer);
 				PassParameters->HistogramScaleBias = FVector2f(0, 0);
@@ -3371,7 +3373,7 @@ namespace Nanite
 				FNaniteRayTracingDebugHistogramCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(MaxRuntimeResourceId + 1, FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(MaxRootPageIndex + 1, FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::DebugHistogramBLAS"), ComputeShader, PassParameters, GroupCount);
 			}

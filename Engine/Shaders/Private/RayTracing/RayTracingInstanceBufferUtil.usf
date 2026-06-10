@@ -11,6 +11,7 @@
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 
 #if NANITE_RAYTRACING
+#	include "/Engine/Shared/NaniteDefinitions.h"
 #	include "/Engine/Shared/NaniteRayTracingDefinitions.h"
 #endif // NANITE_RAYTRACING
 
@@ -236,7 +237,7 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 #if NANITE_RAYTRACING
 		if (PrimitiveData.NaniteResourceID != uint(-1))
 		{
-			FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>(PrimitiveData.NaniteResourceID * uint(sizeof(FNaniteRayTracingASData)));
+			FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>((PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK) * uint(sizeof(FNaniteRayTracingASData)));
 			BlasAddress = UnpackUlongType(BLASData.Address);
 		}
 #endif // NANITE_RAYTRACING

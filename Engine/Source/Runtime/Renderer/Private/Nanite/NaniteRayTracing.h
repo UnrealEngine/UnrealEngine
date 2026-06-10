@@ -256,7 +256,7 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
 
 		uint32 MaxGPUPageIndex = 0;
-		uint32 MaxRuntimeResourceId = 0;
+		uint32 MaxRootPageIndex = 0;
 
 		struct FInstalledPage
 		{
