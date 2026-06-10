@@ -138,6 +138,21 @@ uint32 UChaosCacheCollection::GetMaxNumFrames() const
 	return MaxFramesCount;
 }
 
+float UChaosCacheCollection::GetMaxDurationStartTime() const
+{
+	float MaxDuration = 0.0f;
+	float StartTime = 0.0f;
+	for(const UChaosCache* CacheInstance : Caches)
+	{
+		if(CacheInstance->GetDuration() >= MaxDuration)
+		{
+			MaxDuration = CacheInstance->GetDuration();
+			StartTime = CacheInstance->GetStartTime();
+		}
+	}
+	return StartTime;
+}
+
 #if WITH_EDITOR
 void UChaosCacheCollection::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {

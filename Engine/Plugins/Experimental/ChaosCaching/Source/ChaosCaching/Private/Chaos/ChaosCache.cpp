@@ -489,6 +489,15 @@ void UChaosCache::EndRecord(FCacheUserToken& InOutToken)
 	}
 }
 
+void UChaosCache::SetExternalRecordedRange(uint32 InNumFrames, float InDuration)
+{
+	// MinTime/MaxTime are set so EndRecord's FlushPendingFrames recompute reproduces InDuration instead of the per-session span.
+	NumRecordedFrames = InNumFrames;
+	RecordedDuration = InDuration;
+	MinTime = 0.0f;
+	MaxTime = InDuration;
+}
+
 void UChaosCache::CompressTracks()
 {
 	for (FPerParticleCacheData& Track : ParticleTracks)

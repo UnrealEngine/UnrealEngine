@@ -55,6 +55,21 @@ namespace DataflowSimulationScene::Private
 		}
 	}
 
+	void ShowSuccessToastMessage(const FText& Text, const FText& SubText, const float Duration)
+	{
+		FNotificationInfo ToastInfo(Text);
+		ToastInfo.ExpireDuration = Duration;
+		ToastInfo.bFireAndForget = true;
+		ToastInfo.SubText = SubText;
+		ToastInfo.bUseLargeFont = true;
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(ToastInfo);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::ECompletionState::CS_Success);
+		}
+	}
+
 	UChaosCacheCollection* GetTransientCacheCollection()
 	{
 		static const FName BaseName = TEXT("TempDataflowCacheCache");
@@ -117,15 +132,17 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 
 	CreateSimulationScene();
 
-	// Sync CacheParams.TimeRange from the animation length on initial load.
-	// After this, CacheParams.TimeRange is the source of truth and only updates
-	// when the user edits it or the animation asset changes.
-	UpdateTimelinedataFromAnimations();
+	// On open, keep the persisted CacheParams.TimeRange and just sync the timeline UI; the animation length only re-derives it when the animation asset changes or the preview actor is swapped.
+	BroadcastTimeRangeUpdated();
 
 	// apply settings
 	if (const UDataflowSimulationSettings* Settings = InEditor->FindEditorSettings<UDataflowSimulationSettings>())
 	{
 		SetSimulationEnabled(Settings->bIsSimulationPlayingByDefault);
+
+		// Initialize the locked state from the enabled state (matches RebuildSimulationScene). When the scene opens paused,
+		// this locks it into cache-playback so scrubbing the timeline replays the recorded cache instead of only animating.
+		bIsSimulationLocked = !IsSimulationEnabled();
 
 		SceneDescription->CacheParams.bEnableAsyncCaching = Settings->bIsAsyncCachingSupported;
 		if (Settings->bIsAsyncCachingSupported)
@@ -136,6 +153,9 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 		{
 			SceneDescription->CacheParams.bAsyncCaching = false;
 		}
+
+		SceneDescription->CacheParams.bEnableStopCacheOnNonFinite = Settings->bIsStopCacheOnNonFiniteSupported;
+		SceneDescription->CacheParams.bEnableRestartSimulation = Settings->bIsRestartSimulationSupported;
 
 		SceneDescription->bIsGeometryCacheOutputSupported = Settings->bIsGeometryCacheOutputSupported;
 	}
@@ -445,17 +465,22 @@ void FDataflowSimulationScene::RecordSimulationCache()
 			{
 				SimulationGenerator->RequestGeneratorAction(UE::Dataflow::EDataflowGeneratorActions::StartGenerate);
 				bIsSimulationLocked = true;
+				// Async recording fills the cache in the background; the viewport replays it as it scrubs.
+				PreviewMode = EDataflowPreviewMode::CachePlayback;
 			}
 		}
 		else
 		{
 			bIsRecordingCache = true;
 			bIsSimulationLocked = false;
+			// Synchronous recording runs the live solver in the viewport while writing into the cache.
+			PreviewMode = EDataflowPreviewMode::Recording;
 		
 			SimulationTime = TimeRange[0] - DeltaTime;
 			GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(true);
-			
+
 			CacheManager->CacheMode = ECacheMode::Record;
+			CacheManager->SetStopCacheOnNonFinite(SceneDescription->CacheParams.bStopCacheOnNonFinite);
 			CacheManager->SetObservedComponentProperties(CacheManager->CacheMode);
 			CacheManager->BeginEvaluate();
 		}
@@ -484,11 +509,14 @@ void FDataflowSimulationScene::UpdateSimulationCache()
 		else
 		{
 			SimulationTime += DeltaTime;
-			if(SimulationTime >= TimeRange[1]+UE_SMALL_NUMBER)
+			// End recording at the time range end, or early if an observed adapter exploded (stop-on-non-finite).
+			if(SimulationTime >= TimeRange[1]+UE_SMALL_NUMBER || CacheManager->ShouldStopRecording())
 			{
 				bIsRecordingCache = false;
 				bIsSimulationLocked = true;
-				
+				// Recording finished: the cache is now replayable, so the viewport is in cache playback.
+				PreviewMode = EDataflowPreviewMode::CachePlayback;
+
 				CacheManager->EndEvaluate();
 				GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(false);
 						
@@ -683,18 +711,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Register components, cache manager, selection...
 	CreateSimulationScene();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, CacheParams))
+	// Re-derive the time range from the animation length only when the preview actor is swapped (blueprint class), so unrelated property edits keep the current range.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintClass))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		// The user just edited CacheParams directly (TimeRange, FrameRate, etc.).
-		// CreateSimulationScene has already synced TimeRange from CacheParams.TimeRange;
-		// re-deriving from the animation length here would clobber the user's edit.
-		BroadcastTimeRangeUpdated();
+		UpdateTimelinedataFromAnimations();
 	}
 	else
 	{
-		// Preview BP / CacheAsset changes can affect the effective animation length;
-		// refresh the timeline so the scrubber bounds track the new preview state.
-		UpdateTimelinedataFromAnimations();
+		BroadcastTimeRangeUpdated();
 	}
 }
 
@@ -750,58 +776,93 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	TObjectPtr<AActor> PreviewActor = SimulationScene->GetPreviewActor();
 	const bool UseSkeletalMesh = EmbeddedSkeletalMesh != nullptr;
 	const bool UseStaticMesh = EmbeddedStaticMesh != nullptr;
-	if (CacheAsset && GeometryCacheAsset && GetRootActor && (UseSkeletalMesh || UseStaticMesh))
-	{
-		IDataflowGeometryCachable* GeometryCachable = nullptr; //interface for ChaosDeformableTetrahedralComponent
 
-		RenderPositions.SetNum(NumFrames);
-		TInlineComponentArray<UPrimitiveComponent*> PrimComponents;
-		PreviewActor->GetComponents(PrimComponents);
-		for (UPrimitiveComponent* PrimComponent : PrimComponents)
+	const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_Title", "Generate Geometry Cache");
+	constexpr float MessageDuration = 6.f;
+
+	// Validate inputs, reporting the specific reason on failure.
+	if (!CacheAsset)
+	{
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoCache", "No recorded simulation cache. Record a simulation first."), MessageDuration);
+		return;
+	}
+	if (!GeometryCacheAsset)
+	{
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoGeometryCache", "No Geometry Cache asset assigned. Use 'New Geometry Cache' to create one."), MessageDuration);
+		return;
+	}
+	if (!UseSkeletalMesh && !UseStaticMesh)
+	{
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoEmbeddedMesh", "No Embedded Skeletal Mesh or Embedded Static Mesh assigned."), MessageDuration);
+		return;
+	}
+	if (!GetRootActor || !PreviewActor)
+	{
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoScene", "Preview scene is not ready."), MessageDuration);
+		return;
+	}
+
+	IDataflowGeometryCachable* GeometryCachable = nullptr; //interface for ChaosDeformableTetrahedralComponent
+	TInlineComponentArray<UPrimitiveComponent*> PrimComponents;
+	PreviewActor->GetComponents(PrimComponents);
+	for (UPrimitiveComponent* PrimComponent : PrimComponents)
+	{
+		GeometryCachable = Cast<IDataflowGeometryCachable>(PrimComponent);
+		if (GeometryCachable)
 		{
-			GeometryCachable = Cast<IDataflowGeometryCachable>(PrimComponent);
-			if (GeometryCachable)
-			{
-				break;
-			}
+			break;
 		}
-		if (!GeometryCachable)
+	}
+	if (!GeometryCachable)
+	{
+		UE_LOGF(LogDataflowSimulationGeometryCache, Error, "No GeometryCachable Component in the Preview Actor");
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoCachable", "The preview actor has no component that can produce a geometry cache."), MessageDuration);
+		return;
+	}
+
+	const FString MeshName = UseSkeletalMesh ? EmbeddedSkeletalMesh->GetName() : EmbeddedStaticMesh->GetName();
+
+	RenderPositions.SetNum(NumFrames);
+	int32 MaxPositions = 0;
+	for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+	{
+		Cast<AChaosCacheManager>(GetRootActor)->SetStartTime(Time); // cache time range is [0, (NumFrames-1)*dt]
+		RenderPositions[Frame] = UseSkeletalMesh
+			? GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh)
+			: GeometryCachable->GetGeometryCachePositions(EmbeddedStaticMesh);
+		MaxPositions = FMath::Max(MaxPositions, RenderPositions[Frame].Num());
+		Time += SimulationScene->GetDeltaTime();
+	}
+
+	// No deformed positions means the embedded mesh has no bindings on this asset (not embedded, or different from the bound mesh).
+	if (MaxPositions == 0)
+	{
+		UE_LOGF(LogDataflowSimulationGeometryCache, Error, "No deformed positions produced for '%ls'.", *MeshName);
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoPositions", "No deformed positions produced for '{0}'. It may not be embedded in this asset, or differ from the mesh used to generate bindings. See the log."), FText::FromString(MeshName)), MessageDuration);
+		return;
+	}
+
+	if (UseSkeletalMesh)
+	{
+		TOptional<TArray<int32>> OptionalMap = GeometryCachable->GetMeshImportVertexMap(*EmbeddedSkeletalMesh);
+		if (!OptionalMap)
 		{
-			UE_LOGF(LogDataflowSimulationGeometryCache, Error, "No GeometryCachable Component in the Preview Actor");
+			UE_LOGF(LogDataflowSimulationGeometryCache, Error, "Failed to get MeshImportVertexMap for the skeletal mesh. See the log for more info.");
+			DataflowSimulationScene::Private::ShowErrorToastMessage(Title, FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoVertexMap", "Could not get the import vertex map for '{0}'. It should be an imported skeletal mesh (e.g. from fbx)."), FText::FromString(MeshName)), MessageDuration);
 			return;
 		}
-		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
-		{
-			Cast<AChaosCacheManager>(GetRootActor)->SetStartTime(Time); // cache time range is [0, (NumFrames-1)*dt]
-			if (UseSkeletalMesh)
-			{
-				RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh);
-			}
-			else
-			{
-				RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedStaticMesh);
-			}
-			Time += SimulationScene->GetDeltaTime();
-		}
-		if (UseSkeletalMesh)
-		{
-			TOptional<TArray<int32>> OptionalMap = GeometryCachable->GetMeshImportVertexMap(*EmbeddedSkeletalMesh);
-			if (!OptionalMap)
-			{
-				UE_LOGF(LogDataflowSimulationGeometryCache, Error, "Failed to get MeshImportVertexMap for the skeletal mesh. See the log for more info.");
-				return;
-			}
-			const TArray<int32>& Map = OptionalMap.GetValue();
-			TArray<uint32> ImportedVertexNumbers = TArray<uint32>(reinterpret_cast<const uint32*>(Map.GetData()), Map.Num());
-			UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
-		}
-		else // UseStaticMesh
-		{
-			UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedStaticMesh, RenderPositions);
-		}
-
-		UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset);
+		const TArray<int32>& Map = OptionalMap.GetValue();
+		TArray<uint32> ImportedVertexNumbers = TArray<uint32>(reinterpret_cast<const uint32*>(Map.GetData()), Map.Num());
+		UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
 	}
+	else // UseStaticMesh
+	{
+		UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedStaticMesh, RenderPositions);
+	}
+
+	UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset);
+
+	DataflowSimulationScene::Private::ShowSuccessToastMessage(Title, FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_Success", "Generated geometry cache '{0}' ({1} frames) from '{2}'."), FText::FromString(GeometryCacheAsset->GetName()), FText::AsNumber(NumFrames), FText::FromString(MeshName)), MessageDuration);
 }
 
 namespace UE::Dataflow::Private
