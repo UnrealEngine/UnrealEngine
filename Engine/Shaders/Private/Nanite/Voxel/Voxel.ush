@@ -4,6 +4,10 @@
 
 #include "/Engine/Public/Platform.ush"
 
+#ifndef NANITE_PLATFORM_RASTER_VOXEL_BRANCHLESS_DDA_STEP
+#define NANITE_PLATFORM_RASTER_VOXEL_BRANCHLESS_DDA_STEP 0
+#endif
+
 ByteAddressBuffer	BlockBuffer;
 Texture3D<float>	DistValues;
 
@@ -83,29 +87,35 @@ void StepDDA( inout FDDA DDA, const uint Dimension )
 {
 	DDA.Time[0] = NextTime( DDA );
 
-#if 0
-#if 0
-	bool3 bLeast = DDA.Next.xyz <= min( DDA.Next.yzx, DDA.Next.zxy );
-	//float3 Mask = float3( (DDA.Next.xyz < DDA.Next.yzx) & (DDA.Next.xyz <= DDA.Next.zxy) );
-//#elif 0
-	//bool3 bLeast = DDA.Next.xxy < DDA.Next.yzz;
-	//bLeast.x = bLeast.x && bLeast.y;
-	//bLeast.y = !bLeast.x && bLeast.z;
-	//bLeast.z = !bLeast.x && !bLeast.y;
-	float3 Mask = bLeast ? Dimension : 0;
+#if NANITE_PLATFORM_RASTER_VOXEL_BRANCHLESS_DDA_STEP
+#if 1
+	const bool bX = DDA.Next.x <= min(DDA.Next.y, DDA.Next.z);
+	const bool bY = !bX && (DDA.Next.y <= DDA.Next.z);
+	const bool bZ = !bX && !bY;
 #else
-	float3 Mask = 0;
-	FLATTEN
-	if( DDA.Next.x < min( DDA.Next.y, DDA.Next.z ) )
-		Mask.x = Dimension;
-	else if( DDA.Next.y < DDA.Next.z )
-		Mask.y = Dimension;
-	else
-		Mask.z = Dimension;
+	const float mn = min3(DDA.Next.x, DDA.Next.y, DDA.Next.z);
+	const bool bX = DDA.Next.x == mn;
+	const bool bY = DDA.Next.y == mn;
+	const bool bZ = DDA.Next.z == mn;
 #endif
-	
-	DDA.Next		+= Mask * abs( DDA.InvDir );
-	DDA.VoxelIndex	+= dot( Mask, DDA.Step );
+    FLATTEN
+	if (bX)
+	{
+		DDA.Next.x += abs(DDA.InvDir.x);
+		DDA.VoxelIndex += DDA.Step.x;
+	}
+	FLATTEN
+	if (bY)
+	{
+		DDA.Next.y += abs(DDA.InvDir.y);
+		DDA.VoxelIndex += DDA.Step.y;
+	}
+	FLATTEN
+	if (bZ)
+	{
+		DDA.Next.z += abs(DDA.InvDir.z);
+		DDA.VoxelIndex += DDA.Step.z;
+	}
 #else
 
 	BRANCH
