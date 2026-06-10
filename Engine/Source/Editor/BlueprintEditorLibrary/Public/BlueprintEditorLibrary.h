@@ -386,6 +386,17 @@ public:
 	static UE_API void ReparentBlueprint(UBlueprint* Blueprint, UClass* NewParentClass);
 
 	/**
+	* Returns whether the Blueprint can be reparented to the given class. Not every class is a valid parent:
+	* the candidate must be compatible with the Blueprint's type, among other constraints.
+	*
+	* @param Blueprint			Blueprint that would be reparented
+	* @param NewParentClass		The candidate parent class
+	* @return					True if the Blueprint can be reparented to NewParentClass
+	*/
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Upgrade Tools", meta=(ScriptMethod))
+	static UE_API bool CanReparentBlueprint(const UBlueprint* Blueprint, UClass* NewParentClass);
+
+	/**
 	* Gathers any unused blueprint variables and populates the given array of FPropertys
 	*
 	* @param Blueprint			The blueprint to check

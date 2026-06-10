@@ -8803,7 +8803,8 @@ public:
 	}
 };
 
-TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( const TArray< UBlueprint* >& Blueprints, const FOnClassPicked& OnPicked)
+/** Builds the parent-class filter options for reparenting the given Blueprint(s). */
+static void BuildReparentBlueprintClassViewerOptions( const TArray< UBlueprint* >& Blueprints, FClassViewerInitializationOptions& Options )
 {
 	bool bIsActor = false;
 	bool bIsAnimBlueprint = false;
@@ -8819,7 +8820,7 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( 
 		bIsAnimBlueprint |= Blueprint->IsA(UAnimBlueprint::StaticClass());
 		bIsLevelScriptActor |= Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf( ALevelScriptActor::StaticClass() );
 		bIsComponentBlueprint |= Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf( UActorComponent::StaticClass() );
-		bIsEditorOnlyBlueprint |= IsEditorUtilityBlueprint(Blueprint);
+		bIsEditorOnlyBlueprint |= FBlueprintEditorUtils::IsEditorUtilityBlueprint(Blueprint);
 		bIsWidgetBlueprint = Blueprint->IsA(UBaseWidgetBlueprint::StaticClass());
 		if(Blueprint->GeneratedClass)
 		{
@@ -8828,7 +8829,6 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( 
 	}
 
 	// Fill in options
-	FClassViewerInitializationOptions Options;
 	Options.Mode = EClassViewerMode::ClassPicker;
 	Options.bShowBackgroundBorder = false;
 
@@ -8936,8 +8936,33 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( 
 			KismetCompilerModule.GetSubclassesWithDifferingBlueprintTypes(Blueprint->ParentClass, Filter->DisallowedChildrenOfClasses);
 		}
 	}
+}
+
+TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( const TArray< UBlueprint* >& Blueprints, const FOnClassPicked& OnPicked)
+{
+	FClassViewerInitializationOptions Options;
+	BuildReparentBlueprintClassViewerOptions(Blueprints, Options);
 
 	return FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").CreateClassViewer(Options, OnPicked);
+}
+
+bool FBlueprintEditorUtils::IsValidBlueprintReparentTarget( const UBlueprint* Blueprint, const UClass* NewParentClass )
+{
+	if (!Blueprint || !NewParentClass)
+	{
+		return false;
+	}
+
+	// Reuse the exact filter the reparent class picker applies so this check matches the classes the editor offers.
+	TArray<UBlueprint*> Blueprints;
+	Blueprints.Add(const_cast<UBlueprint*>(Blueprint));
+
+	FClassViewerInitializationOptions Options;
+	BuildReparentBlueprintClassViewerOptions(Blueprints, Options);
+
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+	const TSharedRef<IClassViewerFilter> Filter = ClassViewerModule.CreateClassFilter(Options);
+	return Filter->IsClassAllowed(Options, NewParentClass, ClassViewerModule.CreateFilterFuncs());
 }
 
 void FBlueprintEditorUtils::OpenReparentBlueprintMenu( const TArray< UBlueprint* >& Blueprints, const TSharedRef<SWidget>& ParentContent, const FOnClassPicked& OnPicked)
