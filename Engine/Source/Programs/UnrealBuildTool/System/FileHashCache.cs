@@ -1,14 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Buffers;
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Hashing;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +21,11 @@ namespace UnrealBuildTool
 	/// </summary>
 	class FileHashCache
 	{
+		/// <summary>
+		/// <see cref="Environment.NewLine"/> pre-encoded as BOM-less UTF-8
+		/// </summary>
+		private static readonly byte[] NewLineBytes = Encoding.Default.GetBytes(Environment.NewLine);
+
 		/// <summary>
 		/// Ctor
 		/// </summary>
@@ -119,7 +121,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Mount(DirectoryReference root, ILogger logger)
 		{
-			AddPartition(root, "", logger);
+			AddPartition(root, String.Empty, logger);
 		}
 
 		/// <summary>
@@ -129,37 +131,43 @@ namespace UnrealBuildTool
 		{
 			FileReference file = FileReference.Combine(intermediateDir, "FileHashCache.bin");
 			Partition partition = new(file);
-			_roots.Add((new DirectoryReference("", DirectoryReference.Sanitize.None), [("", partition)]));
+			_roots.Add((new DirectoryReference(String.Empty, DirectoryReference.Sanitize.None), [(String.Empty, partition)]));
 			ReadPartition(partition, logger);
 		}
 
 		/// <summary>
-		/// Get hash of MemoryStream
+		/// Get hash of a FileItem
 		/// </summary>
-		/// <param name="stream"></param>
-		/// <returns></returns>
-		/// <exception cref="Exception"></exception>
-		public static UInt128 GetFileHash(MemoryStream stream)
+		/// <param name="fileItem"></param>
+		/// <returns>The hash of the file's contents</returns>
+		static UInt128 GetFileHash(FileItem fileItem)
 		{
-			XxHash128 xx = new();
-
-			stream.Position = 0;
-			xx.Append(stream);
-			UInt128 newHash = ToUInt128LittleEndian(xx.GetHashAndReset());
-			if (newHash == 0)
+			if (!fileItem.Exists)
 			{
-				throw new Exception("Failed to calculate hash");
+				return 0;
 			}
-			return newHash;
+
+			using FileStream fs = new(fileItem.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan);
+			XxHash128 xx = new();
+			xx.Append(fs);
+			return xx.GetCurrentHashAsUInt128();
 		}
+
+		/// <summary>
+		/// Get hash of a Span of bytes
+		/// </summary>
+		/// <param name="span"></param>
+		/// <returns>The hash of the span's contents</returns>
+		/// <exception cref="Exception"></exception>
+		static UInt128 GetBytesHash(ReadOnlySpan<byte> span) => XxHash128.HashToUInt128(span);
 
 		/// <summary>
 		/// Write file if changed. 
 		/// </summary>
 		public Task? WriteFileIfChanged(FileItem fileItem, string content, ILogger logger, bool allowAsync)
 		{
-			UInt128 newHash = XxHash128.HashToUInt128(MemoryMarshal.AsBytes(content.AsSpan()));
-			return InternalWriteFileIfChanged(fileItem, newHash, content, logger, allowAsync, false);
+			byte[] data = Encoding.Default.GetBytes(content);
+			return InternalWriteFileIfChanged(fileItem, GetBytesHash(data), data, logger, allowAsync, false);
 		}
 
 		/// <summary>
@@ -167,22 +175,42 @@ namespace UnrealBuildTool
 		/// </summary>
 		public Task? WriteFileIfChanged(FileItem fileItem, IEnumerable<string> content, ILogger logger, bool allowAsync)
 		{
-			XxHash128 xx = new();
-			foreach (string str in content)
-			{
-				xx.Append(MemoryMarshal.AsBytes(str.AsSpan()));
-			}
-			UInt128 newHash = ToUInt128LittleEndian(xx.GetHashAndReset());
-			return InternalWriteFileIfChanged(fileItem, newHash, content, logger, allowAsync, false);
+			byte[] data = ToByteArray(content);
+			return InternalWriteFileIfChanged(fileItem, GetBytesHash(data), data, logger, allowAsync, false);
 		}
 
 		/// <summary>
-		/// Write file if changed. 
+		/// Combine an IEnumerable of strings into a UTF8 byte array
 		/// </summary>
-		public Task? WriteFileIfChanged(FileItem fileItem, MemoryStream data, ILogger logger, bool alwaysUpdateTimestamp = false)
+		private static byte[] ToByteArray(IEnumerable<string> content)
 		{
-			UInt128 newHash = GetFileHash(data);
-			return InternalWriteFileIfChanged(fileItem, newHash, data, logger, false, alwaysUpdateTimestamp);
+			// Materialize once so we can size the buffer exactly without re-enumerating
+			// A majority of call sites are IReadOnlyList so this will not create a new list
+			IReadOnlyList<string> lines = content as IReadOnlyList<string> ?? [.. content];
+
+			int byteCount = 0;
+			for (int i = 0; i < lines.Count; ++i)
+			{
+				if (i > 0)
+				{
+					byteCount += NewLineBytes.Length;
+				}
+				byteCount += Encoding.Default.GetByteCount(lines[i]);
+			}
+
+			byte[] data = new byte[byteCount];
+			Span<byte> dest = data;
+			for (int i = 0; i < lines.Count; ++i)
+			{
+				if (i > 0)
+				{
+					NewLineBytes.CopyTo(dest);
+					dest = dest[NewLineBytes.Length..];
+				}
+				dest = dest[Encoding.Default.GetBytes(lines[i], dest)..];
+			}
+
+			return data;
 		}
 
 		/// <summary>
@@ -206,11 +234,11 @@ namespace UnrealBuildTool
 					{
 						DirectoryReference.CreateDirectory(partition.Location.Directory);
 						using FileStream stream = File.Open(partition.Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
-						using BinaryWriter writer = new(stream, new UTF8Encoding(false), leaveOpen: false);
+						using BinaryWriter writer = new(stream, Encoding.Default, leaveOpen: false);
 						writer.Write(Partition.CurrentVersion);
 						writer.Write(partition.Files.Count);
 
-						string lastFullName = "";
+						string lastFullName = String.Empty;
 
 						foreach (KeyValuePair<FileItem, FileEntry> pair in files)
 						{
@@ -235,16 +263,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// bytes array to 128 byte key
-		/// </summary>
-		public static UInt128 ToUInt128LittleEndian(ReadOnlySpan<byte> hash16)
-		{
-			ulong lo = BinaryPrimitives.ReadUInt64LittleEndian(hash16[..8]);
-			ulong hi = BinaryPrimitives.ReadUInt64LittleEndian(hash16[8..]);
-			return ((UInt128)hi << 64) | lo;
-		}
-
-		/// <summary>
 		/// Get hash of file if it exists
 		/// </summary>
 		public bool TryGetHash(FileItem fileItem, ILogger logger, out UInt128 hash)
@@ -259,7 +277,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private Task? InternalWriteFileIfChanged(FileItem fileItem, UInt128 newHash, object data, ILogger logger, bool allowAsync, bool alwaysUpdateTimestamp)
+		private Task? InternalWriteFileIfChanged(FileItem fileItem, UInt128 newHash, byte[] data, ILogger logger, bool allowAsync, bool alwaysUpdateTimestamp)
 		{
 			Partition? partition = GetPartition(fileItem.Location, logger);
 
@@ -270,31 +288,24 @@ namespace UnrealBuildTool
 				{
 					writtenBefore = fileEntry.written;
 
-					// If hash is the same we check last write time
-					if (fileEntry.hash == newHash)
+					// If hash and last write time match, the file is up-to-date and we can early out
+					if (fileEntry.hash == newHash && fileItem.Exists && fileItem.LastWriteTimeUtc.Ticks == fileEntry.lastWriteTimeUtc)
 					{
-						if (fileItem.Exists)
+						if (alwaysUpdateTimestamp)
 						{
-							// if match we can early out
-							if (fileItem.LastWriteTimeUtc.Ticks == fileEntry.lastWriteTimeUtc)
+							DateTime now = DateTime.UtcNow;
+							if (partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = now.Ticks, written = true }, fileEntry))
 							{
-								if (alwaysUpdateTimestamp)
-								{
-									DateTime now = DateTime.UtcNow;
-									if (partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = now.Ticks, written = true }, fileEntry))
-									{
-										partition.Modified = true;
-									}
-									File.SetLastWriteTimeUtc(fileItem.FullName, now);
-									fileItem.ResetCachedInfo();
-								}
-								else if (!writtenBefore)
-								{
-									partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = fileEntry.lastWriteTimeUtc, written = true }, fileEntry);
-								}
-								return null;
+								partition.Modified = true;
 							}
+							File.SetLastWriteTimeUtc(fileItem.FullName, now);
+							fileItem.ResetCachedInfo();
 						}
+						else if (!writtenBefore)
+						{
+							partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = fileEntry.lastWriteTimeUtc, written = true }, fileEntry);
+						}
+						return null;
 					}
 				}
 			}
@@ -307,94 +318,53 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		private void InternalWriteFileIfChanged2(bool writtenBefore, Partition? partition, FileItem fileItem, UInt128 newHash, object data, ILogger logger, bool alwaysUpdateTimestamp)
+		/// <summary>
+		/// If the file already exists on disk and its contents match the new data, update the partition
+		/// (and optionally the timestamp) and report that no write is needed.
+		/// </summary>
+		/// <returns>True if the existing file is up-to-date and no write is required.</returns>
+		private static bool IsExistingFileUpToDate(Partition? partition, FileItem fileItem, UInt128 newHash, ReadOnlySpan<byte> span, bool alwaysUpdateTimestamp)
 		{
-			if (fileItem.Exists)
+			if (!fileItem.Exists)
 			{
-				try
+				return false;
+			}
+
+			// Differing sizes can't match; skip reading and hashing the existing file.
+			bool isEqual = fileItem.Length == span.Length && newHash == GetFileHash(fileItem);
+
+			if (isEqual)
+			{
+				DateTime lastWrite = fileItem.LastWriteTimeUtc;
+				if (alwaysUpdateTimestamp)
 				{
-					bool isEqual = false;
-					if (data is MemoryStream)
+					lastWrite = DateTime.UtcNow;
+					File.SetLastWriteTimeUtc(fileItem.FullName, lastWrite);
+					fileItem.ResetCachedInfo();
+				}
+				if (partition != null)
+				{
+					if (partition.Files.TryAdd(fileItem, new() { hash = newHash, lastWriteTimeUtc = lastWrite.Ticks }))
 					{
-						const int BufferSize = 1024 * 1024; // 1 MB
-						byte[] buffer = new byte[BufferSize];
-						using FileStream fs = new(fileItem.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
-						int read;
-
-						XxHash128 xx = new();
-						while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
-						{
-							xx.Append(buffer.AsSpan(0, read));
-						}
-
-						isEqual = newHash == ToUInt128LittleEndian(xx.GetHashAndReset());
-					}
-					else if (data is string content)
-					{
-						string oldContent = FileReference.ReadAllText(fileItem.Location, new UTF8Encoding(false));
-						isEqual = String.Equals(oldContent, content, StringComparison.Ordinal);
-					}
-					else if (data is IEnumerable<string> contentLines)
-					{
-						string newText = String.Join(Environment.NewLine, contentLines);
-						int newByteCount = Encoding.UTF8.GetByteCount(newText);
-
-						using FileStream fs = new(fileItem.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
-						if (fs.Length == newByteCount)
-						{
-							byte[] oldBuf = ArrayPool<byte>.Shared.Rent(newByteCount);
-							byte[] newBuf = ArrayPool<byte>.Shared.Rent(newByteCount);
-							try
-							{
-								int read = 0;
-								while (read < newByteCount)
-								{
-									int n = fs.Read(oldBuf, read, newByteCount - read);
-									if (n == 0)
-									{
-										break;
-									}
-									read += n;
-								}
-								Encoding.UTF8.GetBytes(newText, newBuf);
-								isEqual = oldBuf.AsSpan(0, newByteCount).SequenceEqual(newBuf.AsSpan(0, newByteCount));
-							}
-							finally
-							{
-								ArrayPool<byte>.Shared.Return(oldBuf);
-								ArrayPool<byte>.Shared.Return(newBuf);
-							}
-						}
-					}
-
-					if (isEqual)
-					{
-						DateTime lastWrite = fileItem.LastWriteTimeUtc;
-						if (alwaysUpdateTimestamp)
-						{
-							lastWrite = DateTime.UtcNow;
-							File.SetLastWriteTimeUtc(fileItem.FullName, lastWrite);
-							fileItem.ResetCachedInfo();
-						}
-						if (partition != null)
-						{
-							if (partition.Files.TryAdd(fileItem, new() { hash = newHash, lastWriteTimeUtc = lastWrite.Ticks }))
-							{
-								partition.Modified = true;
-							}
-						}
-						return;
+						partition.Modified = true;
 					}
 				}
-				catch
-				{
-				}
+				return true;
+			}
+
+			return false;
+		}
+
+		private void InternalWriteFileIfChanged2(bool writtenBefore, Partition? partition, FileItem fileItem, UInt128 newHash, byte[] data, ILogger logger, bool alwaysUpdateTimestamp)
+		{
+			if (IsExistingFileUpToDate(partition, fileItem, newHash, data, alwaysUpdateTimestamp))
+			{
+				return;
 			}
 
 			// Same file is written with different content multiple times
 			if (writtenBefore)
 			{
-
 				logger.Log(_errorOnRewrite ? LogLevel.Error : LogLevel.Warning, "Re-writing a file that was previously written with different content: \"{File}\"", fileItem.Location);
 				_hasErrors = _errorOnRewrite;
 			}
@@ -409,17 +379,17 @@ namespace UnrealBuildTool
 			else if (_backupModifiedFiles)
 			{
 				// Make a copy of old file
-				FileReference backupFile = new FileReference(fileItem.FullName + ".old");
+				FileReference backupFile = new($"{fileItem.FullName}.old");
 				try
 				{
 					logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", fileItem.Location, backupFile);
 					FileReference.Delete(backupFile);
 					FileReference.Move(fileItem.Location, backupFile);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
 					logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", fileItem, backupFile);
-					logger.LogDebug(Ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+					logger.LogDebug(ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				}
 			}
 
@@ -431,25 +401,8 @@ namespace UnrealBuildTool
 			{
 				try
 				{
-					if (data is MemoryStream stream)
-					{
-						stream.Position = 0;
-						using FileStream file = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.None);
-						stream.CopyTo(file);
-					}
-					else if (data is string content)
-					{
-						using FileStream fs = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
-						using StreamWriter writer = new(fs, new UTF8Encoding(false), 1 << 20, false);
-						writer.Write(content);
-					}
-					else if (data is IEnumerable<string> contentLines)
-					{
-						string contents = String.Join(Environment.NewLine, contentLines);
-						using FileStream fs = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
-						using StreamWriter writer = new(fs, new UTF8Encoding(false), 1 << 20, false);
-						writer.Write(contents);
-					}
+					using FileStream file = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
+					file.Write(data);
 					if (isLocked)
 					{
 						Monitor.Exit(fileItem);
@@ -496,7 +449,7 @@ namespace UnrealBuildTool
 				(DirectoryReference root, List<(string filter, Partition partition)>) root = _roots.FirstOrDefault(e => e.root == rootPath);
 				if (root.root == null)
 				{
-					root = new(rootPath, new());
+					root = new(rootPath, []);
 					_roots.Add(root);
 				}
 				List<(string filter, Partition partition)> filters = root.Item2;
@@ -531,9 +484,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private readonly string Intermediate = $"{Path.DirectorySeparatorChar}Intermediate";
-		private readonly string External = $"{Path.DirectorySeparatorChar}External";
-		private readonly string Build = $"{Path.DirectorySeparatorChar}Build{Path.DirectorySeparatorChar}";
+		private static readonly string Intermediate = $"{Path.DirectorySeparatorChar}Intermediate";
+		private static readonly string External = $"{Path.DirectorySeparatorChar}External";
+		private static readonly string Build = $"{Path.DirectorySeparatorChar}Build{Path.DirectorySeparatorChar}";
 
 		private Partition? GetPartition(FileReference fileRef, ILogger logger)
 		{
@@ -582,8 +535,9 @@ namespace UnrealBuildTool
 						break;
 					}
 				}
-				break;
 
+				// Roots are non-overlapping trees, so the first root containing the file is authoritative.
+				break;
 			}
 
 			if (partition == null)
@@ -602,7 +556,7 @@ namespace UnrealBuildTool
 			try
 			{
 				using FileStream stream = File.Open(partition.Location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
-				using BinaryReader reader = new(stream, new UTF8Encoding(false), leaveOpen: false);
+				using BinaryReader reader = new(stream, Encoding.Default, leaveOpen: false);
 
 				int version = reader.ReadInt32();
 				if (version != Partition.CurrentVersion)
@@ -618,10 +572,10 @@ namespace UnrealBuildTool
 				int count = reader.ReadInt32();
 				partition.Files = new(-1, count);
 
-				string lastFilename = "";
+				string lastFilename = String.Empty;
 				StringBuilder sb = new(256);
 
-				for (int Idx = 0; Idx < count; Idx++)
+				for (int i = 0; i < count; i++)
 				{
 					ushort matchLength = reader.ReadUInt16();
 					string str = reader.ReadString();
@@ -644,9 +598,9 @@ namespace UnrealBuildTool
 			catch (DirectoryNotFoundException)
 			{
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				logger.LogInformation("Unable to read {Location} - {Message}", partition.Location, Ex.Message);
+				logger.LogInformation("Unable to read {Location} - {Message}", partition.Location, ex.Message);
 			}
 		}
 
@@ -663,7 +617,7 @@ namespace UnrealBuildTool
 			internal readonly FileReference Location;
 			internal bool Loaded;
 			internal bool Modified;
-			internal const int CurrentVersion = 1;
+			internal const int CurrentVersion = 2; // hash encoding changed to GetCurrentHashAsUInt128()
 
 			internal ConcurrentDictionary<FileItem, FileEntry> Files = [];
 		}
