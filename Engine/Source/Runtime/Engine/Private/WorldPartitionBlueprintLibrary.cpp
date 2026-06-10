@@ -52,6 +52,8 @@ FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 	}
 	
 	ActorPath = *InActorDesc.GetActorSoftPath().ToString();
+
+	FolderPath = InActorDesc.GetFolderPath();
 }
 
 TMap<UWorldPartition*, TUniquePtr<FLoaderAdapterActorList>> UWorldPartitionBlueprintLibrary::LoaderAdapterActorListMap;
