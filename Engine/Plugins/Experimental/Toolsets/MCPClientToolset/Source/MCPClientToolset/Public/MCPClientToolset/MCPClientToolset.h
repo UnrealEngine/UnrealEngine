@@ -4,6 +4,8 @@
 
 #include "Async/Future.h"
 #include "Templates/Function.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
@@ -13,12 +15,14 @@
 #include "HttpServerRequest.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Misc/DateTime.h"
+#include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "ToolsetRegistry/Toolset.h"
 
 class FJsonObject;
 class FJsonValue;
+class FMCPClientToolsetSpec;
 class IHttpRouter;
 
 #define UE_API MCPCLIENTTOOLSET_API
@@ -37,21 +41,26 @@ namespace UE::ToolsetRegistry
  *
  * Transport options:
  *   Legacy SSE (MCP pre-2025-03-26):
- *     GET  /sse      — server→client event stream (long-lived)
- *     POST /message  — client→server JSON-RPC requests
+ *     GET  /sse      - server->client event stream (long-lived)
+ *     POST /message  - client->server JSON-RPC requests
  *
  *   Streamable HTTP (MCP 2025-03-26):
- *     POST {ServerUrl}  — single endpoint; response is application/json or text/event-stream
+ *     POST {ServerUrl}  - single endpoint; response is application/json or text/event-stream
  */
 class FMCPClientToolset : public FToolset, public TSharedFromThis<FMCPClientToolset>
 {
+	// Spec reaches the private static helpers below directly so they can be unit-tested
+	// without going through the HTTP/OAuth orchestration.
+	friend class ::FMCPClientToolsetSpec;
+
 public:
 	/** Configuration for one MCP server connection. */
 	struct FConfig
 	{
 		/** Display name used as the toolset name in the registry. */
 		FString Name;
-		/** Human-readable description of the toolset. Falls back to Name if empty. */
+		/** Human-readable description of the toolset, surfaced to the AI as context.
+		 *  Falls back to a generic line naming the server if empty; see BuildToolsetDescription. */
 		FString Description;
 		/** Base URL of the server, e.g. "http://localhost:3000". */
 		FString ServerUrl;
@@ -61,7 +70,7 @@ public:
 		bool    bStreamableHTTP = false;
 		/** Use OAuth 2.0 Authorization Code + PKCE instead of a static API key. */
 		bool    bOAuth          = false;
-		/** OAuth 2.0 client ID (optional — leave empty for dynamic client registration). */
+		/** OAuth 2.0 client ID (optional - leave empty for dynamic client registration). */
 		FString OAuthClientId;
 		/** OAuth 2.0 scope string, e.g. "read:me offline_access". */
 		FString OAuthScope;
@@ -76,7 +85,7 @@ public:
 	UE_API virtual ~FMCPClientToolset();
 
 	/**
-	 * Async factory. Runs the appropriate startup sequence (OAuth → handshake, or direct
+	 * Async factory. Runs the appropriate startup sequence (OAuth -> handshake, or direct
 	 * handshake), then resolves the future with the ready toolset or an error string.
 	 */
 	UE_API static TFuture<TValueOrError<TSharedPtr<FMCPClientToolset>, FString>> Create(FConfig Config);
@@ -100,17 +109,75 @@ private:
 	// ---- JSON-RPC helpers ----
 	// NOTE: the Future returned by SendRequest / SendStreamableHTTPRequest may be fulfilled either
 	// promptly (the HTTP handler resolved it) or much later (request was parked on a 401, refreshed,
-	// then replayed). Any .Next() continuation MUST capture [WeakThis = AsWeak()] and Pin — never a
-	// raw 'this' — because the toolset can be destroyed across that gap.
+	// then replayed). Any .Next() continuation MUST capture [WeakThis = AsWeak()] and Pin - never a
+	// raw 'this' - because the toolset can be destroyed across that gap.
 	TFuture<TSharedPtr<FJsonObject>> SendRequest(const FString& Method, TSharedPtr<FJsonObject> Params);
 	// Fires one SSE /message POST into an existing promise. bAllowAuthRetry guards a single
 	// mid-session 401 -> refresh -> replay so a refreshed call can't loop on a second 401.
 	void FireSSERequest(
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry);
-	FString BuildSchemaFromMCPTools(const TArray<TSharedPtr<FJsonValue>>& Tools);
-	FString MCPResultToString(TSharedPtr<FJsonObject> Result);
-	void    RejectAllPendingRequests();
+	void RejectAllPendingRequests();
+
+	// ---- Pure helpers ----
+
+	static constexpr double ProactiveRefreshWindowMinutes = 5.0;
+	static constexpr int32  TokenExpirySkewSeconds        = 60;
+	static constexpr int32  OAuthTokenKeySize             = 32;
+
+	// True when the token expires within RefreshWindow of Now (including the already-expired case).
+	static bool ShouldProactivelyRefresh(const FDateTime& ExpiresAt, const FDateTime& Now, const FTimespan& RefreshWindow)
+	{
+		return (ExpiresAt - RefreshWindow) <= Now;
+	}
+
+	// True iff BOTH signals match: HTTP 404 and JSON-RPC error code -32000. Either alone is
+	// ambiguous (404 can be a path typo; -32000 with 200 would be a different server bug).
+	static bool IsSessionExpired(int32 ResponseCode, int32 JsonRpcErrorCode)
+	{
+		return ResponseCode == 404 && JsonRpcErrorCode == -32000;
+	}
+
+	// Extract the JSON-RPC `error.code` field from a UTF-8 response body; 0 when absent or malformed.
+	static int32 ExtractJsonRpcErrorCode(const TArrayView<const uint8> Body);
+
+	// Pop one complete event block from the front of Buffer at the blank-line delimiter.
+	static bool ExtractSSEEventBlock(FString& Buffer, FString& OutBlock);
+
+	// Parse one event block's event:/data: fields; multi-line data fields concatenate with LF per WHATWG SSE 9.2.
+	static bool ParseSSEEventBlock(const FString& EventBlock, FString& OutEventType, FString& OutEventData);
+
+	// AES-256-encrypt Plaintext and return a base64 blob; empty on failure.
+	static FString EncryptTokenForStorage(const FString& Plaintext, const TArrayView<const uint8> Key);
+
+	// Inverse of EncryptTokenForStorage; empty when the blob is malformed or the key is wrong.
+	static FString DecryptTokenFromStorage(const FString& Base64Blob, const TArrayView<const uint8> Key);
+
+	// Per-user AES key, persisted under UserSettingsDir; minted on first call.
+	static TArray<uint8> LoadOrCreateOAuthTokenKey();
+
+	// Bearer auth header from AccessToken (preferred) or ApiKey (fallback); empty when neither is set.
+	static FString BuildAuthHeader(const FString& AccessToken, const FString& ApiKey);
+
+	// LLM-visible toolset description; falls back to a generic line naming the server when empty.
+	static FString BuildToolsetDescription(const FString& Description, const FString& Name);
+
+	// Per-server INI section name for OAuth token storage; non-alnum chars in ServerName become '_'.
+	static FString GetOAuthConfigSection(const FString& ServerName);
+
+	// Splice Data into ServerUrl (replacing the path) when Data is absolute; pass Data through otherwise.
+	static FString ResolveSSEEndpointUrl(const FString& ServerUrl, const FString& Data);
+
+	// Wrap an MCP tool result in the backend's {text: ...} envelope, joining text content items with LF.
+	static FString MCPResultToString(TSharedPtr<FJsonObject> Result);
+
+	// Build the ToolsetRegistry schema envelope; qualifies tool names and strips backend-rejected fields.
+	static FString BuildSchemaFromMCPTools(
+		const FString& Name, const FString& Description,
+		const TArray<TSharedPtr<FJsonValue>>& Tools);
+
+	// SHA-256 digest of Msg into OutHash[32]; self-contained because FPlatformMisc::GetSHA256Signature isn't on every platform.
+	static void ComputeSHA256(const uint8* Msg, uint32 MsgLen, uint8 OutHash[32]);
 
 	// ---- Unified auth header (OAuth token > static API key > empty) ----
 	FString GetAuthHeader() const;
@@ -119,26 +186,38 @@ private:
 	void StartStreamableHTTPHandshake();
 	TFuture<TSharedPtr<FJsonObject>> SendStreamableHTTPRequest(
 		const FString& Method, TSharedPtr<FJsonObject> Params);
-	// Fires one Streamable-HTTP POST into an existing promise. See FireSSERequest re: bAllowAuthRetry.
+	// Fires one Streamable-HTTP POST into an existing promise. bAllowAuthRetry guards the 401
+	// refresh path; bAllowSessionRetry guards the 404 + JSON-RPC -32000 session-reinit path
+	// (only meaningful here, not on SSE). Either disabled prevents that recovery from looping.
 	void FireStreamableHTTPRequest(
 		const FString& Method, TSharedPtr<FJsonObject> Params,
-		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry);
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise,
+		bool bAllowAuthRetry, bool bAllowSessionRetry = true);
 
-	// ---- Mid-session OAuth refresh (coalesced 401 retry) ----
-	// Shared HTTP-completion handler hook: returns true if the response was a 401 we can retry,
-	// in which case the request has been removed from PendingRequests and parked for replay.
-	bool TryEnqueueAuthRetryOn401(
-		int32 ResponseCode, bool bAllowAuthRetry, int32 CapturedId,
+	// ---- Mid-session recovery (coalesced retry: 401 -> token refresh; 404+-32000 -> session reinit) ----
+	enum class ERetryKind : uint8 { Auth, Session };
+
+	// HTTP-completion hook. Returns true (request parked) when ResponseCode signals an auth or
+	// session failure we can recover from. Checks auth first (a session reinit sends Authorization,
+	// so a dead token must be healed first). Session retry only triggers for streamable HTTP.
+	bool TryEnqueueRecoveryRetry(
+		int32 ResponseCode, int32 JsonRpcErrorCode,
+		bool bAllowAuthRetry, bool bAllowSessionRetry, int32 CapturedId,
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
-	// Park a 401'd request and kick a single coalesced token refresh; replayed on success.
-	void EnqueueAuthRetry(
+	// Park a failed request tagged with Kind; kicks the matching coalesced recovery.
+	void EnqueueRecoveryRetry(
+		ERetryKind Kind,
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
-	// Start a refresh if one isn't already in flight; fails the queue if we can't refresh.
+	// Start a token refresh if one isn't already in flight; fails the Auth queue if we can't refresh.
 	void BeginTokenRefreshIfNeeded();
-	// Replay all parked requests (success) or resolve them with a null result (failure).
-	void DrainAuthRetries(bool bRefreshSucceeded);
+	// Start a session re-initialize if one isn't already in flight; clears StreamableSessionId,
+	// re-runs `initialize` + `notifications/initialized`, then drains the Session queue.
+	void BeginSessionReinitIfNeeded();
+	// Replay every parked request matching Kind (success) or resolve them with a null result
+	// (failure). Other-kind retries stay queued for their own recovery.
+	void DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucceeded);
 
 	// ---- OAuth 2.0 Authorization Code + PKCE ----
 	void StartOAuthFlow();
@@ -189,16 +268,18 @@ private:
 	int32 NextRequestId = 0;
 	TMap<int32, TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>> PendingRequests;
 
-	// ---- Mid-session refresh coalescing ----
-	struct FPendingAuthRetry
+	// ---- Mid-session recovery coalescing ----
+	struct FPendingRecoveryRetry
 	{
+		ERetryKind                                    Kind          = ERetryKind::Auth;
 		FString                                       Method;
 		TSharedPtr<FJsonObject>                       Params;
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise;
 		bool                                          bIsStreamable = true;
 	};
-	bool                      bAuthRefreshInFlight = false;
-	TArray<FPendingAuthRetry> PendingAuthRetries;
+	bool                          bAuthRefreshInFlight   = false;
+	bool                          bSessionReinitInFlight = false;
+	TArray<FPendingRecoveryRetry> PendingRecoveryRetries;
 
 	// ---- Cached schema ----
 	FString CachedSchemaJson;

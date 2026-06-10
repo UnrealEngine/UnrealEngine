@@ -146,7 +146,7 @@ void UMCPClientToolsetSubsystem::RegisterMCPServer(const FMCPServerConfig& Confi
 	if (Config.Name.IsEmpty() || Config.ServerUrl.IsEmpty())
 	{
 		UE_LOGF(LogMCPClientToolset, Warning,
-			"MCPClientToolset: RegisterMCPServer ignored — Name or ServerUrl empty");
+			"MCPClientToolset: RegisterMCPServer ignored - Name or ServerUrl empty");
 		return;
 	}
 

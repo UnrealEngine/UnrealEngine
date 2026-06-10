@@ -1,51 +1,654 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "MCPClientToolset/MCPClientToolset.h"
 #include "Misc/AutomationTest.h"
-#include "MCPClientToolset/MCPClientToolsetPrivate.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// Pure-logic coverage for the mid-session OAuth refresh gates. The HTTP orchestration itself
-// has no injection seam and is covered by code review; these lock the decision predicates.
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FMCPClientToolsetIsUnauthorizedTest,
-	"Editor.Plugins.MCPClientToolset.IsUnauthorized",
+BEGIN_DEFINE_SPEC(FMCPClientToolsetSpec,
+	"Editor.Plugins.MCPClientToolset.MCPClientToolset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FMCPClientToolsetIsUnauthorizedTest::RunTest(const FString& /*Parameters*/)
+	// Parse `Json` and return its root object. Used by the schema/result tests to inspect
+	// the helper's output structurally rather than via brittle string compare.
+	static TSharedPtr<FJsonObject> ParseObject(const FString& Json)
+	{
+		TSharedPtr<FJsonObject> Out;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+		FJsonSerializer::Deserialize(Reader, Out);
+		return Out;
+	}
+
+	// Convenience: build an MCP-style tool descriptor `{name, inputSchema:{...extras}, execution:{}}`
+	// for the schema-stripping tests.
+	static TSharedPtr<FJsonValue> MakeToolWithSchemaExtras(const FString& Name)
+	{
+		TSharedPtr<FJsonObject> InputSchema = MakeShared<FJsonObject>();
+		InputSchema->SetStringField(TEXT("type"),                 TEXT("object"));
+		InputSchema->SetStringField(TEXT("title"),                TEXT("should-be-stripped"));
+		InputSchema->SetStringField(TEXT("$schema"),              TEXT("should-be-stripped"));
+		InputSchema->SetBoolField  (TEXT("additionalProperties"), false);
+
+		TSharedPtr<FJsonObject> Tool = MakeShared<FJsonObject>();
+		Tool->SetStringField (TEXT("name"),        Name);
+		Tool->SetObjectField (TEXT("inputSchema"), InputSchema);
+		Tool->SetObjectField (TEXT("execution"),   MakeShared<FJsonObject>());
+		return MakeShared<FJsonValueObject>(Tool);
+	}
+
+	// "ba78..." for "abc" et al. Helpers for the SHA-256 spec.
+	static FString HashHex(const FString& Input)
+	{
+		FTCHARToUTF8 Utf8(*Input);
+		uint8 Hash[32];
+		UE::ToolsetRegistry::FMCPClientToolset::ComputeSHA256(
+			reinterpret_cast<const uint8*>(Utf8.Get()),
+			static_cast<uint32>(Utf8.Length()),
+			Hash);
+		return BytesToHexLower(Hash, 32);
+	}
+END_DEFINE_SPEC(FMCPClientToolsetSpec)
+
+void FMCPClientToolsetSpec::Define()
 {
-	using namespace UE::ToolsetRegistry::MCPClientToolsetPrivate;
-	TestTrue(TEXT("401 is unauthorized"), IsUnauthorized(401));
-	TestFalse(TEXT("200 is not unauthorized"), IsUnauthorized(200));
-	TestFalse(TEXT("403 is not unauthorized"), IsUnauthorized(403));
-	TestFalse(TEXT("500 is not unauthorized"), IsUnauthorized(500));
-	TestFalse(TEXT("0 (no response) is not unauthorized"), IsUnauthorized(0));
-	return true;
-}
+	using FMCP = UE::ToolsetRegistry::FMCPClientToolset;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FMCPClientToolsetProactiveRefreshTest,
-	"Editor.Plugins.MCPClientToolset.ShouldProactivelyRefresh",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+	// -------------------------------------------------------------------------
+	// Mid-session OAuth refresh decision predicate.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ShouldProactivelyRefresh"), [this]()
+	{
+		const FDateTime Now(2026, 6, 1, 12, 0, 0);
+		const FTimespan Window = FTimespan::FromMinutes(5.0);
 
-bool FMCPClientToolsetProactiveRefreshTest::RunTest(const FString& /*Parameters*/)
-{
-	using namespace UE::ToolsetRegistry::MCPClientToolsetPrivate;
-	const FDateTime Now(2026, 6, 1, 12, 0, 0);
-	const FTimespan Window = FTimespan::FromMinutes(5.0);
+		It(TEXT("leaves a token valid for an hour alone"), [this, Now, Window]()
+		{
+			TestFalse(TEXT("1h out"),
+				FMCP::ShouldProactivelyRefresh(Now + FTimespan::FromHours(1.0), Now, Window));
+		});
 
-	TestFalse(TEXT("token valid for 1h is not refreshed"),
-		ShouldProactivelyRefresh(Now + FTimespan::FromHours(1.0), Now, Window));
-	TestTrue(TEXT("token expiring in 2m is refreshed"),
-		ShouldProactivelyRefresh(Now + FTimespan::FromMinutes(2.0), Now, Window));
-	TestTrue(TEXT("already-expired token is refreshed"),
-		ShouldProactivelyRefresh(Now - FTimespan::FromMinutes(1.0), Now, Window));
-	TestTrue(TEXT("token exactly at the window boundary is refreshed"),
-		ShouldProactivelyRefresh(Now + Window, Now, Window));
-	TestFalse(TEXT("token just outside the window is not refreshed"),
-		ShouldProactivelyRefresh(Now + Window + FTimespan::FromSeconds(1.0), Now, Window));
-	return true;
+		It(TEXT("refreshes a token expiring inside the window"), [this, Now, Window]()
+		{
+			TestTrue(TEXT("2m out"),
+				FMCP::ShouldProactivelyRefresh(Now + FTimespan::FromMinutes(2.0), Now, Window));
+		});
+
+		It(TEXT("refreshes an already-expired token"), [this, Now, Window]()
+		{
+			TestTrue(TEXT("1m past"),
+				FMCP::ShouldProactivelyRefresh(Now - FTimespan::FromMinutes(1.0), Now, Window));
+		});
+
+		It(TEXT("refreshes at the window boundary"), [this, Now, Window]()
+		{
+			TestTrue(TEXT("exactly at boundary"),
+				FMCP::ShouldProactivelyRefresh(Now + Window, Now, Window));
+		});
+
+		It(TEXT("leaves a token just outside the window alone"), [this, Now, Window]()
+		{
+			TestFalse(TEXT("window + 1s"),
+				FMCP::ShouldProactivelyRefresh(Now + Window + FTimespan::FromSeconds(1.0), Now, Window));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Streamable HTTP session-expiry signal. Requires both 404 and JSON-RPC -32000
+	// "Session not found" so an unrelated 404 (path typo, etc.) doesn't trigger reinit.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("IsSessionExpired"), [this]()
+	{
+		It(TEXT("matches 404 + -32000 together"), [this]()
+		{
+			TestTrue(TEXT("both signals"), FMCP::IsSessionExpired(404, -32000));
+		});
+
+		It(TEXT("rejects 404 with any other JSON-RPC error code"), [this]()
+		{
+			TestFalse(TEXT("404 + 0"),      FMCP::IsSessionExpired(404, 0));
+			TestFalse(TEXT("404 + -32601"), FMCP::IsSessionExpired(404, -32601)); // method not found
+		});
+
+		It(TEXT("rejects -32000 paired with any non-404 HTTP code"), [this]()
+		{
+			TestFalse(TEXT("200 + -32000"), FMCP::IsSessionExpired(200, -32000));
+			TestFalse(TEXT("500 + -32000"), FMCP::IsSessionExpired(500, -32000));
+		});
+
+		It(TEXT("rejects unrelated failures"), [this]()
+		{
+			TestFalse(TEXT("0 + 0"),        FMCP::IsSessionExpired(0, 0));
+			TestFalse(TEXT("401 + 0"),      FMCP::IsSessionExpired(401, 0));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Pull `error.code` out of a JSON-RPC body so the recovery hook can distinguish
+	// session expiry (-32000) from a coincidental 404.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ExtractJsonRpcErrorCode"), [this]()
+	{
+		auto ToBody = [](const char* Text) -> TArray<uint8>
+		{
+			const int32 Len = (int32)FCStringAnsi::Strlen(Text);
+			return TArray<uint8>(reinterpret_cast<const uint8*>(Text), Len);
+		};
+
+		It(TEXT("returns the code from a JSON-RPC error response"), [this, ToBody]()
+		{
+			const TArray<uint8> Body = ToBody(
+				"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Session not found.\"}}");
+			TestEqual(TEXT("code"), FMCP::ExtractJsonRpcErrorCode(Body), -32000);
+		});
+
+		It(TEXT("returns 0 for a JSON-RPC success response (no error field)"), [this, ToBody]()
+		{
+			const TArray<uint8> Body = ToBody("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}");
+			TestEqual(TEXT("no error"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
+		});
+
+		It(TEXT("returns 0 for an empty body"), [this]()
+		{
+			TestEqual(TEXT("empty"), FMCP::ExtractJsonRpcErrorCode(TArray<uint8>()), 0);
+		});
+
+		It(TEXT("returns 0 for malformed JSON"), [this, ToBody]()
+		{
+			const TArray<uint8> Body = ToBody("not json");
+			TestEqual(TEXT("malformed"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
+		});
+
+		It(TEXT("returns 0 when the error object has no code field"), [this, ToBody]()
+		{
+			const TArray<uint8> Body = ToBody(
+				"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"message\":\"Cryptic.\"}}");
+			TestEqual(TEXT("no code field"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// SSE framing - events end at "\n\n" (LF) or "\r\n\r\n" (CRLF), whichever
+	// appears first. The extractor mutates the buffer; partial events stay put.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ExtractSSEEventBlock"), [this]()
+	{
+		It(TEXT("pops successive LF-delimited events and drains the buffer"), [this]()
+		{
+			FString Buffer = TEXT("data: one\n\ndata: two\n\n");
+			FString Block;
+			TestTrue (TEXT("first extracted"),  FMCP::ExtractSSEEventBlock(Buffer, Block));
+			TestEqual(TEXT("first block"),      Block, TEXT("data: one"));
+			TestTrue (TEXT("second extracted"), FMCP::ExtractSSEEventBlock(Buffer, Block));
+			TestEqual(TEXT("second block"),     Block, TEXT("data: two"));
+			TestFalse(TEXT("buffer drained"),   FMCP::ExtractSSEEventBlock(Buffer, Block));
+		});
+
+		It(TEXT("accepts CRLF-delimited events"), [this]()
+		{
+			FString Buffer = TEXT("data: one\r\n\r\ndata: two\r\n\r\n");
+			FString Block;
+			TestTrue (TEXT("first extracted"),  FMCP::ExtractSSEEventBlock(Buffer, Block));
+			TestEqual(TEXT("first block"),      Block, TEXT("data: one"));
+			TestTrue (TEXT("second extracted"), FMCP::ExtractSSEEventBlock(Buffer, Block));
+		});
+
+		It(TEXT("leaves a partial event in the buffer until terminated"), [this]()
+		{
+			FString Buffer = TEXT("data: partial");
+			FString Block;
+			TestFalse(TEXT("no event yet"),     FMCP::ExtractSSEEventBlock(Buffer, Block));
+			TestEqual(TEXT("buffer untouched"), Buffer, TEXT("data: partial"));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Per WHATWG SSE 9.2, multiple `data:` lines within a single event concatenate with LF.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ParseSSEEventBlock"), [this]()
+	{
+		It(TEXT("defaults the event type to \"message\""), [this]()
+		{
+			FString EventType, EventData;
+			TestTrue (TEXT("parsed"),       FMCP::ParseSSEEventBlock(TEXT("data: hello"), EventType, EventData));
+			TestEqual(TEXT("default type"), EventType, TEXT("message"));
+			TestEqual(TEXT("data body"),    EventData, TEXT("hello"));
+		});
+
+		It(TEXT("concatenates multi-line data: fields with LF (regression)"), [this]()
+		{
+			FString EventType, EventData;
+			const FString Block = TEXT("data: {\"part1\":\ndata: \"value\"}");
+			TestTrue (TEXT("parsed"), FMCP::ParseSSEEventBlock(Block, EventType, EventData));
+			TestEqual(TEXT("multi-line concatenated"),
+				EventData, TEXT("{\"part1\":\n\"value\"}"));
+		});
+
+		It(TEXT("captures the event: field"), [this]()
+		{
+			FString EventType, EventData;
+			const FString Block = TEXT("event: endpoint\ndata: /message?sessionId=abc");
+			TestTrue (TEXT("parsed"),     FMCP::ParseSSEEventBlock(Block, EventType, EventData));
+			TestEqual(TEXT("event type"), EventType, TEXT("endpoint"));
+			TestEqual(TEXT("event data"), EventData, TEXT("/message?sessionId=abc"));
+		});
+
+		It(TEXT("ignores id:, retry:, and comment lines"), [this]()
+		{
+			FString EventType, EventData;
+			const FString Block = TEXT(": comment\nid: 42\nretry: 1000\ndata: payload");
+			TestTrue (TEXT("parsed"),                FMCP::ParseSSEEventBlock(Block, EventType, EventData));
+			TestEqual(TEXT("only data: line kept"),  EventData, TEXT("payload"));
+		});
+
+		It(TEXT("returns false when the block has no data: line"), [this]()
+		{
+			FString EventType, EventData;
+			TestFalse(TEXT("data-less block"),
+				FMCP::ParseSSEEventBlock(TEXT("event: heartbeat"), EventType, EventData));
+		});
+
+		It(TEXT("trims a trailing \\r from a CRLF line ending"), [this]()
+		{
+			FString EventType, EventData;
+			TestTrue (TEXT("parsed"),       FMCP::ParseSSEEventBlock(TEXT("data: hello\r"), EventType, EventData));
+			TestEqual(TEXT("trimmed body"), EventData, TEXT("hello"));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Token at-rest encryption - round-trips with a per-user key, fails closed
+	// on wrong key / corruption (length-prefix sanity check; ECB has no MAC).
+	// -------------------------------------------------------------------------
+	Describe(TEXT("EncryptTokenForStorage / DecryptTokenFromStorage"), [this]()
+	{
+		TArray<uint8> Key;
+		Key.SetNumUninitialized(FMCP::OAuthTokenKeySize);
+		for (int32 i = 0; i < Key.Num(); ++i) { Key[i] = static_cast<uint8>(i); }
+
+		const FString Plaintext = TEXT("eyJhbGciOiJIUzI1NiJ9.payload-with-unicode-✨.sig");
+
+		It(TEXT("round-trips a non-trivial UTF-8 token"), [this, Key, Plaintext]()
+		{
+			const FString Blob = FMCP::EncryptTokenForStorage(Plaintext, Key);
+			TestFalse(TEXT("ciphertext non-empty"), Blob.IsEmpty());
+			TestNotEqual(TEXT("ciphertext != plaintext"), Blob, Plaintext);
+			TestEqual(TEXT("round-trip"), FMCP::DecryptTokenFromStorage(Blob, Key), Plaintext);
+		});
+
+		It(TEXT("encrypts different plaintexts to different blobs"), [this, Key, Plaintext]()
+		{
+			const FString A = FMCP::EncryptTokenForStorage(Plaintext,                Key);
+			const FString B = FMCP::EncryptTokenForStorage(Plaintext + TEXT("X"),    Key);
+			TestNotEqual(TEXT("distinct blobs"), A, B);
+		});
+
+		It(TEXT("fails to decrypt with the wrong key"), [this, Key, Plaintext]()
+		{
+			const FString Blob = FMCP::EncryptTokenForStorage(Plaintext, Key);
+			TArray<uint8> WrongKey = Key;
+			WrongKey[0] ^= 0xFF;
+			TestTrue(TEXT("decrypt rejected"), FMCP::DecryptTokenFromStorage(Blob, WrongKey).IsEmpty());
+		});
+
+		It(TEXT("rejects a non-blob string (plaintext residue from a pre-encryption build)"), [this, Key]()
+		{
+			TestTrue(TEXT("rejected"),
+				FMCP::DecryptTokenFromStorage(TEXT("not-encrypted-just-a-string"), Key).IsEmpty());
+		});
+
+		It(TEXT("returns empty for an empty plaintext"), [this, Key]()
+		{
+			TestTrue(TEXT("empty in, empty out"),
+				FMCP::EncryptTokenForStorage(FString(), Key).IsEmpty());
+		});
+
+		It(TEXT("returns empty when the key is the wrong size"), [this, Plaintext]()
+		{
+			TArray<uint8> ShortKey;
+			ShortKey.SetNumZeroed(FMCP::OAuthTokenKeySize - 1);
+			TestTrue(TEXT("short key on encrypt"),
+				FMCP::EncryptTokenForStorage(Plaintext, ShortKey).IsEmpty());
+			TestTrue(TEXT("short key on decrypt"),
+				FMCP::DecryptTokenFromStorage(TEXT("anything"), ShortKey).IsEmpty());
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Auth header precedence - OAuth bearer wins over a configured static API key,
+	// so a refresh silently takes effect on the next request.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("BuildAuthHeader"), [this]()
+	{
+		It(TEXT("uses the OAuth access token when present"), [this]()
+		{
+			TestEqual(TEXT("bearer of access token"),
+				FMCP::BuildAuthHeader(TEXT("access"), TEXT("api")), TEXT("Bearer access"));
+		});
+
+		It(TEXT("falls back to the API key when no access token is set"), [this]()
+		{
+			TestEqual(TEXT("bearer of api key"),
+				FMCP::BuildAuthHeader(FString(), TEXT("api")), TEXT("Bearer api"));
+		});
+
+		It(TEXT("returns empty when neither is set"), [this]()
+		{
+			TestEqual(TEXT("empty"), FMCP::BuildAuthHeader(FString(), FString()), FString());
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// LLM-visible toolset description: user-supplied value wins, otherwise a generic
+	// fallback that at least names the server (better than a bare token).
+	// -------------------------------------------------------------------------
+	Describe(TEXT("BuildToolsetDescription"), [this]()
+	{
+		It(TEXT("returns the user-supplied description verbatim"), [this]()
+		{
+			TestEqual(TEXT("description passed through"),
+				FMCP::BuildToolsetDescription(TEXT("Reads and writes Jira issues."), TEXT("Jira")),
+				TEXT("Reads and writes Jira issues."));
+		});
+
+		It(TEXT("falls back to a generic line naming the server when empty"), [this]()
+		{
+			const FString Out = FMCP::BuildToolsetDescription(FString(), TEXT("Jira"));
+			TestFalse(TEXT("non-empty fallback"), Out.IsEmpty());
+			TestTrue (TEXT("names the server"),  Out.Contains(TEXT("Jira")));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// INI section sanitization - non-alphanumeric chars become '_' so two server
+	// names can't collide through a punctuation difference and share a section.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("GetOAuthConfigSection"), [this]()
+	{
+		It(TEXT("prefixes a plain alphanumeric name"), [this]()
+		{
+			TestEqual(TEXT("plain"),
+				FMCP::GetOAuthConfigSection(TEXT("MyServer123")),
+				TEXT("MCPClientToolset_OAuth_MyServer123"));
+		});
+
+		It(TEXT("replaces every non-alphanumeric character with underscore"), [this]()
+		{
+			TestEqual(TEXT("punctuation collapsed"),
+				FMCP::GetOAuthConfigSection(TEXT("My Server/With.Stuff!")),
+				TEXT("MCPClientToolset_OAuth_My_Server_With_Stuff_"));
+		});
+
+		It(TEXT("handles an empty server name"), [this]()
+		{
+			TestEqual(TEXT("empty"),
+				FMCP::GetOAuthConfigSection(FString()),
+				TEXT("MCPClientToolset_OAuth_"));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// SSE-endpoint URL resolution - splices Data into ServerUrl, preserving
+	// scheme + host + port and stripping any existing path component.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ResolveSSEEndpointUrl"), [this]()
+	{
+		It(TEXT("appends an absolute path under a bare server URL"), [this]()
+		{
+			TestEqual(TEXT("host + path"),
+				FMCP::ResolveSSEEndpointUrl(TEXT("http://localhost:3000"), TEXT("/message?sid=abc")),
+				TEXT("http://localhost:3000/message?sid=abc"));
+		});
+
+		It(TEXT("strips the existing path component before splicing"), [this]()
+		{
+			TestEqual(TEXT("path replaced"),
+				FMCP::ResolveSSEEndpointUrl(TEXT("http://localhost:3000/sse"), TEXT("/message?sid=abc")),
+				TEXT("http://localhost:3000/message?sid=abc"));
+		});
+
+		It(TEXT("normalizes a trailing slash on the server URL"), [this]()
+		{
+			TestEqual(TEXT("trailing slash dropped"),
+				FMCP::ResolveSSEEndpointUrl(TEXT("http://localhost:3000/"), TEXT("/message")),
+				TEXT("http://localhost:3000/message"));
+		});
+
+		It(TEXT("returns Data verbatim when it isn't an absolute path"), [this]()
+		{
+			TestEqual(TEXT("absolute URL passes through"),
+				FMCP::ResolveSSEEndpointUrl(TEXT("http://localhost:3000"), TEXT("https://other.example/cb")),
+				TEXT("https://other.example/cb"));
+		});
+
+		It(TEXT("falls back to concatenation when the base URL has no scheme delimiter"), [this]()
+		{
+			// Defensive - shouldn't happen in practice, but the helper must not crash on
+			// a malformed configured ServerUrl.
+			TestEqual(TEXT("concatenated"),
+				FMCP::ResolveSSEEndpointUrl(TEXT("localhost:3000"), TEXT("/message")),
+				TEXT("localhost:3000/message"));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// MCP tool-result envelope - the backend's Pydantic model requires a JSON
+	// object with a "text" field; bare scalars or strings get rejected.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("MCPResultToString"), [this]()
+	{
+		It(TEXT("returns \"{}\" for a null result"), [this]()
+		{
+			TestEqual(TEXT("null -> empty object"),
+				FMCP::MCPResultToString(nullptr), TEXT("{}"));
+		});
+
+		It(TEXT("falls back to serializing the whole object when content is missing"), [this]()
+		{
+			TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+			Result->SetBoolField  (TEXT("isError"), true);
+			Result->SetStringField(TEXT("message"), TEXT("boom"));
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(FMCP::MCPResultToString(Result));
+			if (TestTrue(TEXT("parsed"), Parsed.IsValid()))
+			{
+				bool bIsError = false;
+				FString Message;
+				TestTrue (TEXT("isError preserved"),
+					Parsed->TryGetBoolField(TEXT("isError"), bIsError) && bIsError);
+				TestTrue (TEXT("message preserved"),
+					Parsed->TryGetStringField(TEXT("message"), Message));
+				TestEqual(TEXT("message body"), Message, TEXT("boom"));
+			}
+		});
+
+		It(TEXT("wraps a single text content item in {text: ...}"), [this]()
+		{
+			TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
+			Item->SetStringField(TEXT("type"), TEXT("text"));
+			Item->SetStringField(TEXT("text"), TEXT("hello"));
+
+			TArray<TSharedPtr<FJsonValue>> Content;
+			Content.Add(MakeShared<FJsonValueObject>(Item));
+
+			TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+			Result->SetArrayField(TEXT("content"), Content);
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(FMCP::MCPResultToString(Result));
+			if (TestTrue(TEXT("parsed"), Parsed.IsValid()))
+			{
+				FString Text;
+				TestTrue (TEXT("text field present"), Parsed->TryGetStringField(TEXT("text"), Text));
+				TestEqual(TEXT("text body"), Text, TEXT("hello"));
+			}
+		});
+
+		It(TEXT("joins multiple text items with LF and skips non-text items"), [this]()
+		{
+			auto MakeText = [](const TCHAR* Body)
+			{
+				TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
+				Item->SetStringField(TEXT("type"), TEXT("text"));
+				Item->SetStringField(TEXT("text"), Body);
+				return MakeShared<FJsonValueObject>(Item);
+			};
+			TSharedPtr<FJsonObject> ImageItem = MakeShared<FJsonObject>();
+			ImageItem->SetStringField(TEXT("type"), TEXT("image"));
+			ImageItem->SetStringField(TEXT("data"), TEXT("base64..."));
+
+			TArray<TSharedPtr<FJsonValue>> Content;
+			Content.Add(MakeText(TEXT("alpha")));
+			Content.Add(MakeShared<FJsonValueObject>(ImageItem)); // skipped
+			Content.Add(MakeText(TEXT("beta")));
+
+			TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+			Result->SetArrayField(TEXT("content"), Content);
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(FMCP::MCPResultToString(Result));
+			FString Text;
+			if (TestTrue(TEXT("parsed"), Parsed.IsValid()))
+			{
+				TestTrue (TEXT("text field present"), Parsed->TryGetStringField(TEXT("text"), Text));
+				TestEqual(TEXT("joined with LF, image skipped"), Text, TEXT("alpha\nbeta"));
+			}
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Schema-envelope construction. Tool-name qualification is dispatch-critical;
+	// the field-stripping is silent-failure territory if a field slips through.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("BuildSchemaFromMCPTools"), [this]()
+	{
+		It(TEXT("qualifies each tool name as ToolsetName.UnqualifiedName"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			Tools.Add(MakeToolWithSchemaExtras(TEXT("do_thing")));
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
+			if (TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools)))
+			{
+				if (TestEqual(TEXT("one tool"), OutTools->Num(), 1))
+				{
+					FString OutName;
+					TestTrue(TEXT("name string"),
+						(*OutTools)[0]->AsObject()->TryGetStringField(TEXT("name"), OutName));
+					TestEqual(TEXT("name qualified"), OutName, TEXT("MyMCP.do_thing"));
+				}
+			}
+		});
+
+		It(TEXT("emits the generic fallback description when description is empty"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), FString(), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			FString Desc;
+			TestTrue (TEXT("description string"), Parsed->TryGetStringField(TEXT("description"), Desc));
+			TestEqual(TEXT("fallback names the server"),
+				Desc, FMCP::BuildToolsetDescription(FString(), TEXT("MyMCP")));
+		});
+
+		It(TEXT("strips fields the backend rejects: execution, title, $schema, additionalProperties"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			Tools.Add(MakeToolWithSchemaExtras(TEXT("do_thing")));
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
+			if (!TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools))) { return; }
+			if (!TestEqual(TEXT("one tool"), OutTools->Num(), 1)) { return; }
+
+			const TSharedPtr<FJsonObject> ToolObj = (*OutTools)[0]->AsObject();
+			TestFalse(TEXT("execution stripped"), ToolObj->HasField(TEXT("execution")));
+
+			const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+			if (TestTrue(TEXT("inputSchema present"), ToolObj->TryGetObjectField(TEXT("inputSchema"), InputSchema)))
+			{
+				TestFalse(TEXT("title stripped"),                (*InputSchema)->HasField(TEXT("title")));
+				TestFalse(TEXT("$schema stripped"),              (*InputSchema)->HasField(TEXT("$schema")));
+				TestFalse(TEXT("additionalProperties stripped"), (*InputSchema)->HasField(TEXT("additionalProperties")));
+				TestTrue (TEXT("type preserved"),                (*InputSchema)->HasField(TEXT("type")));
+			}
+		});
+
+		It(TEXT("skips non-object entries instead of crashing"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			Tools.Add(MakeShared<FJsonValueString>(TEXT("not-a-tool"))); // malformed
+			Tools.Add(MakeToolWithSchemaExtras(TEXT("real")));
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
+			if (TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools)))
+			{
+				TestEqual(TEXT("malformed entry skipped"), OutTools->Num(), 1);
+			}
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// SHA-256 - hand-rolled implementation is checked against FIPS 180-2 / RFC
+	// 6234 known vectors. Used by OAuth PKCE code-challenge generation, so a
+	// wrong bit pattern would break every OAuth flow.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ComputeSHA256"), [this]()
+	{
+		It(TEXT("matches the empty-string vector"), [this]()
+		{
+			TestEqual(TEXT("SHA-256(\"\")"),
+				HashHex(FString()),
+				TEXT("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+		});
+
+		It(TEXT("matches the FIPS 180-2 single-block vector for \"abc\""), [this]()
+		{
+			TestEqual(TEXT("SHA-256(\"abc\")"),
+				HashHex(TEXT("abc")),
+				TEXT("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+		});
+
+		It(TEXT("matches the FIPS 180-2 two-block vector"), [this]()
+		{
+			TestEqual(TEXT("SHA-256(two-block 56-char input)"),
+				HashHex(TEXT("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+				TEXT("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"));
+		});
+
+		It(TEXT("handles a 55-byte input (one less than the padding boundary)"), [this]()
+		{
+			FString Input;
+			for (int32 i = 0; i < 55; ++i) { Input += TEXT("a"); }
+			TestEqual(TEXT("digest length"), HashHex(Input).Len(), 64);
+			TestEqual(TEXT("known vector"),
+				HashHex(Input),
+				TEXT("9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"));
+		});
+
+		It(TEXT("handles a 64-byte input (exactly one block, padding rolls to the next)"), [this]()
+		{
+			FString Input;
+			for (int32 i = 0; i < 64; ++i) { Input += TEXT("a"); }
+			TestEqual(TEXT("digest length"), HashHex(Input).Len(), 64);
+			TestEqual(TEXT("known vector"),
+				HashHex(Input),
+				TEXT("ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
