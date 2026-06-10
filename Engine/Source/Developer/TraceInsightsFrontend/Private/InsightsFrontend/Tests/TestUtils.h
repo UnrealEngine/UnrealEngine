@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-
 #include "Containers/UnrealString.h"
 #include "ProfilingDebugging/TraceAuxiliary.h" // for FTraceAuxiliary::EConnectionType
 #include "Trace/StoreClient.h"
@@ -12,23 +11,21 @@ class FAutomationTestBase;
 
 namespace UE::Insights::Automation::TestNames
 {
-	const FStringView HubTests = TEXTVIEW("UnrealInsights.Frontend.");
-	const FStringView FrontendUnitTests = TEXTVIEW("UnrealInsights.Frontend.UnitTest.");
 
-	inline const FString& GetHubTestBaseName()
-	{
-		static const FString HubTestName = HubTests.GetData();
-		return HubTestName;
-	}
+const FStringView FrontendTests = TEXTVIEW("UnrealInsights.Frontend.");
+const FStringView FrontendUnitTests = TEXTVIEW("UnrealInsights.UnitTest.Frontend.");
 
-	inline const FString& GetFrontendUnitTestBaseName()
-	{
-		static const FString UnitTestBaseName = FrontendUnitTests.GetData();
-		return UnitTestBaseName;
-	}
+inline FString GetFrontendTestBaseName()
+{
+	return FString(FrontendTests);
+}
+
+inline FString GetFrontendUnitTestBaseName()
+{
+	return FString(FrontendUnitTests);
+}
 
 } //namespace UE::Insights::Automation::TestNames
-
 
 class FTestUtils
 {
@@ -44,13 +41,9 @@ public:
 	bool StartTracing(FTraceAuxiliary::EConnectionType ConnectionType, double Timeout = 10.0) const;
 	bool IsTraceHasLiveStatus(const FString& TraceName, const TCHAR* Host = TEXT("localhost"), int32 Port = 0U) const;
 
-
 private:
 	FAutomationTestBase* Test;
 	TSharedPtr<UE::Trace::FStoreClient> CreateStoreClient(const TCHAR* Host, int32 Port) const;
 	uint32 GetValidSessionCount(TSharedPtr<UE::Trace::FStoreClient> StoreClient) const;
 	const UE::Trace::FStoreClient::FTraceInfo* FindTraceInfoByName(TSharedPtr<UE::Trace::FStoreClient> StoreClient, const FString& TraceName) const;
-
 };
-
-
