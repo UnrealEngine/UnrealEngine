@@ -33,8 +33,8 @@ struct FMCPServerConfig
 	UPROPERTY(EditAnywhere, Config, Category = "MCP Server")
 	FString Name;
 
-	/** Human-readable description of this toolset, surfaced to the AI as context.
-	 *  If empty, the name is used instead. */
+	/** What this server's tools do, e.g. "Reads and writes Jira issues". Surfaced to
+	 *  the AI as context. Falls back to a generic line if empty. */
 	UPROPERTY(EditAnywhere, Config, Category = "MCP Server")
 	FString Description;
 
@@ -63,7 +63,7 @@ struct FMCPServerConfig
 	EMCPAuth Auth = EMCPAuth::BearerToken;
 
 	/** OAuth 2.0 client ID. Leave empty to use RFC 7591 dynamic client registration
-	 *  (the server assigns a client ID automatically — no app registration required). */
+	 *  (the server assigns a client ID automatically - no app registration required). */
 	UPROPERTY(EditAnywhere, Config, Category = "Authentication")
 	FString OAuthClientId;
 

@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HttpModule.h"
 #include "HttpPath.h"
@@ -16,91 +17,300 @@
 #include "HttpServerResponse.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/AES.h"
 #include "Misc/Base64.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "PlatformHttp.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "MCPClientToolset/Module.h"
-#include "MCPClientToolset/MCPClientToolsetPrivate.h"
+
+namespace
+{
+	FString GetOAuthTokenKeyFilePath()
+	{
+		return FPaths::Combine(
+			FPlatformProcess::UserSettingsDir(),
+			TEXT("UnrealEngine"),
+			TEXT("MCPClientToolset"),
+			TEXT("oauth.key"));
+	}
+
+	// 4-byte plaintext-length prefix sanity check. ECB has no auth tag, so on a key mismatch
+	// the decrypt produces random-looking garbage; if that garbage interprets as a "length"
+	// outside the actual buffer we know the decrypt was wrong and fail closed.
+	constexpr int32 OAuthTokenLengthPrefixSize = 4;
+}
+
+// ---------------------------------------------------------------------------
+// OAuth token at-rest encryption (AES-256 via Core FAES)
+// ---------------------------------------------------------------------------
+TArray<uint8> UE::ToolsetRegistry::FMCPClientToolset::LoadOrCreateOAuthTokenKey()
+{
+	const FString KeyPath = GetOAuthTokenKeyFilePath();
+
+	TArray<uint8> Key;
+	if (FFileHelper::LoadFileToArray(Key, *KeyPath) && Key.Num() == OAuthTokenKeySize)
+	{
+		return Key;
+	}
+
+	// File missing, wrong size, or unreadable; mint a 32-byte key from two FGuid::NewGuid()
+	// calls (16 bytes each). Randomness quality is platform-dependent but in all editor-target
+	// cases yields effective entropy well above the brute-force horizon for AES at rest.
+	Key.Reset();
+	Key.Reserve(OAuthTokenKeySize);
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const FGuid Guid = FGuid::NewGuid();
+		Key.Append(reinterpret_cast<const uint8*>(&Guid), sizeof(FGuid));
+	}
+	check(Key.Num() == OAuthTokenKeySize);
+
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(KeyPath), /*Tree=*/true);
+	if (!FFileHelper::SaveArrayToFile(Key, *KeyPath))
+	{
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset: failed to persist OAuth token key to '%ls'; tokens will be "
+			"encrypted with an in-memory key and re-auth will be required on the next launch",
+			*KeyPath);
+	}
+	return Key;
+}
+
+FString UE::ToolsetRegistry::FMCPClientToolset::EncryptTokenForStorage(const FString& Plaintext, const TArrayView<const uint8> Key)
+{
+	if (Plaintext.IsEmpty() || Key.Num() != OAuthTokenKeySize)
+	{
+		return FString();
+	}
+
+	const FTCHARToUTF8 Utf8(*Plaintext);
+	const uint32 Utf8Len = static_cast<uint32>(Utf8.Length());
+
+	const uint32 PaddedSize = Align(OAuthTokenLengthPrefixSize + Utf8Len, FAES::AESBlockSize);
+	TArray<uint8> Buffer;
+	Buffer.SetNumZeroed(PaddedSize);
+	FMemory::Memcpy(Buffer.GetData(), &Utf8Len, OAuthTokenLengthPrefixSize);
+	FMemory::Memcpy(Buffer.GetData() + OAuthTokenLengthPrefixSize, Utf8.Get(), Utf8Len);
+
+	FAES::FAESKey AesKey;
+	FMemory::Memcpy(AesKey.Key, Key.GetData(), OAuthTokenKeySize);
+	FAES::EncryptData(Buffer.GetData(), Buffer.Num(), AesKey);
+
+	return FBase64::Encode(Buffer);
+}
+
+FString UE::ToolsetRegistry::FMCPClientToolset::DecryptTokenFromStorage(const FString& Base64Blob, const TArrayView<const uint8> Key)
+{
+	if (Base64Blob.IsEmpty() || Key.Num() != OAuthTokenKeySize)
+	{
+		return FString();
+	}
+
+	TArray<uint8> Buffer;
+	if (!FBase64::Decode(Base64Blob, Buffer))
+	{
+		return FString();
+	}
+	if (Buffer.Num() < FAES::AESBlockSize || (Buffer.Num() % FAES::AESBlockSize) != 0)
+	{
+		return FString();
+	}
+
+	FAES::FAESKey AesKey;
+	FMemory::Memcpy(AesKey.Key, Key.GetData(), OAuthTokenKeySize);
+	FAES::DecryptData(Buffer.GetData(), Buffer.Num(), AesKey);
+
+	uint32 Utf8Len = 0;
+	FMemory::Memcpy(&Utf8Len, Buffer.GetData(), OAuthTokenLengthPrefixSize);
+	if (Utf8Len == 0 || Utf8Len > static_cast<uint32>(Buffer.Num()) - OAuthTokenLengthPrefixSize)
+	{
+		return FString(); // length-prefix sanity check failed -> wrong key or corruption
+	}
+
+	const ANSICHAR* Utf8Ptr = reinterpret_cast<const ANSICHAR*>(Buffer.GetData() + OAuthTokenLengthPrefixSize);
+	FUTF8ToTCHAR Tchar(Utf8Ptr, Utf8Len);
+	return FString(Tchar.Length(), Tchar.Get());
+}
+
+// ---------------------------------------------------------------------------
+// SSE event-block parser. Per WHATWG SSE spec section 9.2 the inner data: lines
+// concatenate with LF; the prior assign-not-append bug silently truncated split
+// JSON payloads. Both transports (legacy SSE + Streamable HTTP) share these.
+// ---------------------------------------------------------------------------
+bool UE::ToolsetRegistry::FMCPClientToolset::ExtractSSEEventBlock(FString& Buffer, FString& OutBlock)
+{
+	const int32 LFIdx   = Buffer.Find(TEXT("\n\n"),     ESearchCase::CaseSensitive);
+	const int32 CRLFIdx = Buffer.Find(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive);
+
+	int32 DelimIdx    = INDEX_NONE;
+	int32 DelimLength = 0;
+
+	if (LFIdx != INDEX_NONE && (CRLFIdx == INDEX_NONE || LFIdx <= CRLFIdx))
+	{
+		DelimIdx    = LFIdx;
+		DelimLength = 2; // \n\n
+	}
+	else if (CRLFIdx != INDEX_NONE)
+	{
+		DelimIdx    = CRLFIdx;
+		DelimLength = 4; // \r\n\r\n
+	}
+
+	if (DelimIdx == INDEX_NONE)
+	{
+		return false;
+	}
+
+	OutBlock = Buffer.Left(DelimIdx);
+	Buffer   = Buffer.Mid(DelimIdx + DelimLength);
+	return true;
+}
+
+int32 UE::ToolsetRegistry::FMCPClientToolset::ExtractJsonRpcErrorCode(const TArrayView<const uint8> Body)
+{
+	if (Body.Num() == 0)
+	{
+		return 0;
+	}
+
+	// Copy + null-terminate so UTF8_TO_TCHAR has a C string; we can't mutate the caller's view.
+	TArray<uint8> Buf;
+	Buf.Reserve(Body.Num() + 1);
+	Buf.Append(Body.GetData(), Body.Num());
+	Buf.Add(0);
+
+	const FString JsonStr = UTF8_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(Buf.GetData()));
+	TSharedPtr<FJsonObject> Parsed;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonStr);
+	if (!FJsonSerializer::Deserialize(Reader, Parsed) || !Parsed.IsValid())
+	{
+		return 0;
+	}
+
+	const TSharedPtr<FJsonObject>* ErrObj = nullptr;
+	if (!Parsed->TryGetObjectField(TEXT("error"), ErrObj) || !ErrObj)
+	{
+		return 0;
+	}
+
+	double CodeDouble = 0.0;
+	if (!(*ErrObj)->TryGetNumberField(TEXT("code"), CodeDouble))
+	{
+		return 0;
+	}
+	return static_cast<int32>(CodeDouble);
+}
+
+bool UE::ToolsetRegistry::FMCPClientToolset::ParseSSEEventBlock(const FString& EventBlock, FString& OutEventType, FString& OutEventData)
+{
+	OutEventType = TEXT("message"); // SSE default
+	OutEventData.Reset();
+
+	TArray<FString> Lines;
+	EventBlock.ParseIntoArrayLines(Lines, /*bCullEmpty=*/false);
+	for (const FString& Line : Lines)
+	{
+		if (Line.StartsWith(TEXT("event:"), ESearchCase::CaseSensitive))
+		{
+			OutEventType = Line.Mid(6).TrimStartAndEnd(); // TrimStartAndEnd handles trailing \r
+		}
+		else if (Line.StartsWith(TEXT("data:"), ESearchCase::CaseSensitive))
+		{
+			if (!OutEventData.IsEmpty())
+			{
+				OutEventData.AppendChar(TEXT('\n'));
+			}
+			OutEventData += Line.Mid(5).TrimStartAndEnd();
+		}
+		// Ignore "id:", "retry:", and comment lines (":...")
+	}
+
+	return !OutEventData.IsEmpty();
+}
 
 // ---------------------------------------------------------------------------
 // Minimal self-contained SHA-256
 // FPlatformMisc::GetSHA256Signature is not implemented on all platforms.
+// Implementation is a private static member of FMCPClientToolset (defined below);
+// the test spec reaches it via friendship.
 // ---------------------------------------------------------------------------
 namespace
 {
 	static uint32 SHA256_ROTR(uint32 x, uint32 n) { return (x >> n) | (x << (32u - n)); }
+}
 
-	static void ComputeSHA256(const uint8* Msg, uint32 MsgLen, uint8 OutHash[32])
+void UE::ToolsetRegistry::FMCPClientToolset::ComputeSHA256(const uint8* Msg, uint32 MsgLen, uint8 OutHash[32])
+{
+	static const uint32 K[64] = {
+		0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+		0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+		0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+		0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+		0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+		0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+		0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+		0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+	};
+
+	uint32 H[8] = {
+		0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+		0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19
+	};
+
+	const uint32 PaddedLen = ((MsgLen + 9 + 63) / 64) * 64;
+	TArray<uint8> Padded;
+	Padded.SetNumZeroed(PaddedLen);
+	FMemory::Memcpy(Padded.GetData(), Msg, MsgLen);
+	Padded[MsgLen] = 0x80;
+	const uint64 BitLen = (uint64)MsgLen * 8;
+	for (int32 i = 0; i < 8; ++i)
 	{
-		static const uint32 K[64] = {
-			0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-			0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-			0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-			0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-			0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-			0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-			0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-			0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-		};
-
-		uint32 H[8] = {
-			0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
-			0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19
-		};
-
-		const uint32 PaddedLen = ((MsgLen + 9 + 63) / 64) * 64;
-		TArray<uint8> Padded;
-		Padded.SetNumZeroed(PaddedLen);
-		FMemory::Memcpy(Padded.GetData(), Msg, MsgLen);
-		Padded[MsgLen] = 0x80;
-		const uint64 BitLen = (uint64)MsgLen * 8;
-		for (int32 i = 0; i < 8; ++i)
-		{
-			Padded[PaddedLen - 8 + i] = (uint8)(BitLen >> (56 - i * 8));
-		}
-
-		for (uint32 Off = 0; Off < PaddedLen; Off += 64)
-		{
-			uint32 W[64];
-			for (int32 i = 0; i < 16; ++i)
-			{
-				W[i] = ((uint32)Padded[Off+i*4]<<24)|((uint32)Padded[Off+i*4+1]<<16)
-				      |((uint32)Padded[Off+i*4+2]<<8)|(uint32)Padded[Off+i*4+3];
-			}
-			for (int32 i = 16; i < 64; ++i)
-			{
-				const uint32 s0 = SHA256_ROTR(W[i-15],7)^SHA256_ROTR(W[i-15],18)^(W[i-15]>>3);
-				const uint32 s1 = SHA256_ROTR(W[i-2],17)^SHA256_ROTR(W[i-2],19)^(W[i-2]>>10);
-				W[i] = W[i-16] + s0 + W[i-7] + s1;
-			}
-			uint32 a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
-			for (int32 i = 0; i < 64; ++i)
-			{
-				const uint32 S1  = SHA256_ROTR(e,6)^SHA256_ROTR(e,11)^SHA256_ROTR(e,25);
-				const uint32 Ch  = (e&f)^(~e&g);
-				const uint32 T1  = h + S1 + Ch + K[i] + W[i];
-				const uint32 S0  = SHA256_ROTR(a,2)^SHA256_ROTR(a,13)^SHA256_ROTR(a,22);
-				const uint32 Maj = (a&b)^(a&c)^(b&c);
-				const uint32 T2  = S0 + Maj;
-				h=g; g=f; f=e; e=d+T1; d=c; c=b; b=a; a=T1+T2;
-			}
-			H[0]+=a; H[1]+=b; H[2]+=c; H[3]+=d;
-			H[4]+=e; H[5]+=f; H[6]+=g; H[7]+=h;
-		}
-
-		for (int32 i = 0; i < 8; ++i)
-		{
-			OutHash[i*4]   = (uint8)(H[i]>>24);
-			OutHash[i*4+1] = (uint8)(H[i]>>16);
-			OutHash[i*4+2] = (uint8)(H[i]>>8);
-			OutHash[i*4+3] = (uint8)(H[i]);
-		}
+		Padded[PaddedLen - 8 + i] = (uint8)(BitLen >> (56 - i * 8));
 	}
-} // anonymous namespace
+
+	for (uint32 Off = 0; Off < PaddedLen; Off += 64)
+	{
+		uint32 W[64];
+		for (int32 i = 0; i < 16; ++i)
+		{
+			W[i] = ((uint32)Padded[Off+i*4]<<24)|((uint32)Padded[Off+i*4+1]<<16)
+			      |((uint32)Padded[Off+i*4+2]<<8)|(uint32)Padded[Off+i*4+3];
+		}
+		for (int32 i = 16; i < 64; ++i)
+		{
+			const uint32 s0 = SHA256_ROTR(W[i-15],7)^SHA256_ROTR(W[i-15],18)^(W[i-15]>>3);
+			const uint32 s1 = SHA256_ROTR(W[i-2],17)^SHA256_ROTR(W[i-2],19)^(W[i-2]>>10);
+			W[i] = W[i-16] + s0 + W[i-7] + s1;
+		}
+		uint32 a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+		for (int32 i = 0; i < 64; ++i)
+		{
+			const uint32 S1  = SHA256_ROTR(e,6)^SHA256_ROTR(e,11)^SHA256_ROTR(e,25);
+			const uint32 Ch  = (e&f)^(~e&g);
+			const uint32 T1  = h + S1 + Ch + K[i] + W[i];
+			const uint32 S0  = SHA256_ROTR(a,2)^SHA256_ROTR(a,13)^SHA256_ROTR(a,22);
+			const uint32 Maj = (a&b)^(a&c)^(b&c);
+			const uint32 T2  = S0 + Maj;
+			h=g; g=f; f=e; e=d+T1; d=c; c=b; b=a; a=T1+T2;
+		}
+		H[0]+=a; H[1]+=b; H[2]+=c; H[3]+=d;
+		H[4]+=e; H[5]+=f; H[6]+=g; H[7]+=h;
+	}
+
+	for (int32 i = 0; i < 8; ++i)
+	{
+		OutHash[i*4]   = (uint8)(H[i]>>24);
+		OutHash[i*4+1] = (uint8)(H[i]>>16);
+		OutHash[i*4+2] = (uint8)(H[i]>>8);
+		OutHash[i*4+3] = (uint8)(H[i]);
+	}
+}
 
 namespace UE::ToolsetRegistry
 {
@@ -123,7 +333,7 @@ FMCPClientToolset::FMCPClientToolset(FPrivateToken, FConfig InConfig)
 
 FMCPClientToolset::~FMCPClientToolset()
 {
-	// Fulfill the create promise before it destructs — an unfulfilled TPromise fires a check().
+	// Fulfill the create promise before it destructs - an unfulfilled TPromise fires a check().
 	if (CreatePromise.IsValid())
 	{
 		CreatePromise->SetValue(
@@ -200,7 +410,7 @@ FString FMCPClientToolset::GetToolsetVersion() const
 
 FString FMCPClientToolset::GetToolsetDescription() const
 {
-	return Config.Description;
+	return BuildToolsetDescription(Config.Description, Config.Name);
 }
 
 FString FMCPClientToolset::GetJsonSchemaInternal() const
@@ -266,17 +476,57 @@ TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 // Auth header
 // ---------------------------------------------------------------------------
 
-FString FMCPClientToolset::GetAuthHeader() const
+FString FMCPClientToolset::ResolveSSEEndpointUrl(const FString& ServerUrl, const FString& Data)
+{
+	FString Base = ServerUrl;
+	if (Base.EndsWith(TEXT("/")))
+	{
+		Base = Base.LeftChop(1);
+	}
+
+	if (!Data.StartsWith(TEXT("/")))
+	{
+		return Data;
+	}
+
+	const int32 SchemeDelim = Base.Find(TEXT("://"), ESearchCase::CaseSensitive);
+	if (SchemeDelim == INDEX_NONE)
+	{
+		return Base + Data;
+	}
+	const int32 AfterScheme = SchemeDelim + 3;
+	const int32 PathStart   = Base.Find(TEXT("/"), ESearchCase::CaseSensitive,
+	                                    ESearchDir::FromStart, AfterScheme);
+	return (PathStart != INDEX_NONE)
+		? Base.Left(PathStart) + Data
+		: Base + Data;
+}
+
+FString FMCPClientToolset::BuildAuthHeader(const FString& AccessToken, const FString& ApiKey)
 {
 	if (!AccessToken.IsEmpty())
 	{
 		return TEXT("Bearer ") + AccessToken;
 	}
-	if (!Config.ApiKey.IsEmpty())
+	if (!ApiKey.IsEmpty())
 	{
-		return TEXT("Bearer ") + Config.ApiKey;
+		return TEXT("Bearer ") + ApiKey;
 	}
 	return FString();
+}
+
+FString FMCPClientToolset::BuildToolsetDescription(const FString& Description, const FString& Name)
+{
+	if (!Description.IsEmpty())
+	{
+		return Description;
+	}
+	return FString::Printf(TEXT("Tools provided by the '%s' MCP server."), *Name);
+}
+
+FString FMCPClientToolset::GetAuthHeader() const
+{
+	return BuildAuthHeader(AccessToken, Config.ApiKey);
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +561,7 @@ void FMCPClientToolset::StartSSEConnection()
 	// FTSTicker, avoiding any cross-thread race with OnProcessRequestComplete.
 	SSEStreamState = MakeShared<FSSEStreamState, ESPMode::ThreadSafe>();
 
-	// Capture the shared state by value — safe from the HTTP thread because
+	// Capture the shared state by value - safe from the HTTP thread because
 	// TSharedPtr<T, ESPMode::ThreadSafe> uses atomic reference counting.
 	TSharedPtr<FSSEStreamState, ESPMode::ThreadSafe> CapturedState = SSEStreamState;
 	const bool bStreamSet = SSERequest->SetResponseBodyReceiveStreamDelegateV2(
@@ -328,7 +578,7 @@ void FMCPClientToolset::StartSSEConnection()
 	if (!bStreamSet)
 	{
 		UE_LOGF(LogMCPClientToolset, Warning,
-			"MCPClientToolset '%ls': SetResponseBodyReceiveStreamDelegateV2 failed — SSE streaming unavailable",
+			"MCPClientToolset '%ls': SetResponseBodyReceiveStreamDelegateV2 failed - SSE streaming unavailable",
 			*Config.Name);
 	}
 
@@ -375,11 +625,11 @@ void FMCPClientToolset::OnSSEComplete(
 {
 	const int32 ResponseCode = (Response.IsValid()) ? Response->GetResponseCode() : 0;
 
-	// Stop the per-frame drain ticker — connection is done.
+	// Stop the per-frame drain ticker - connection is done.
 	FTSTicker::GetCoreTicker().RemoveTicker(SSETickerHandle);
 
 	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': SSE request ended — connected=%d HTTP=%d",
+		"MCPClientToolset '%ls': SSE request ended - connected=%d HTTP=%d",
 		*Config.Name, bConnectedSuccessfully ? 1 : 0, ResponseCode);
 
 	// Drain any chunks the HTTP-thread stream callback enqueued before this completion
@@ -399,7 +649,7 @@ void FMCPClientToolset::OnSSEComplete(
 		SSEStreamState.Reset();
 	}
 
-	// Reject pending requests — their responses can no longer arrive via SSE.
+	// Reject pending requests - their responses can no longer arrive via SSE.
 	// Must happen before Self.Reset(), which may destroy *this.
 	RejectAllPendingRequests();
 	MessageEndpointUrl.Reset();
@@ -424,56 +674,12 @@ void FMCPClientToolset::OnSSEComplete(
 
 void FMCPClientToolset::FlushSSEBuffer()
 {
-	// SSE events are delimited by a blank line — either \n\n (LF) or \r\n\r\n (CRLF).
-	// Each iteration extracts one complete event from the front of SSEBuffer.
-	while (true)
+	FString EventBlock;
+	while (ExtractSSEEventBlock(SSEBuffer, EventBlock))
 	{
-		// Pick whichever delimiter appears first so mixed line-ending streams work.
-		const int32 LFIdx   = SSEBuffer.Find(TEXT("\n\n"),     ESearchCase::CaseSensitive);
-		const int32 CRLFIdx = SSEBuffer.Find(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive);
-
-		int32 DelimIdx    = INDEX_NONE;
-		int32 DelimLength = 0;
-
-		if (LFIdx != INDEX_NONE && (CRLFIdx == INDEX_NONE || LFIdx <= CRLFIdx))
-		{
-			DelimIdx    = LFIdx;
-			DelimLength = 2; // \n\n
-		}
-		else if (CRLFIdx != INDEX_NONE)
-		{
-			DelimIdx    = CRLFIdx;
-			DelimLength = 4; // \r\n\r\n
-		}
-
-		if (DelimIdx == INDEX_NONE)
-		{
-			break; // no complete event yet — keep buffering
-		}
-
-		const FString EventBlock = SSEBuffer.Left(DelimIdx);
-		SSEBuffer = SSEBuffer.Mid(DelimIdx + DelimLength);
-
-		FString EventType = TEXT("message"); // SSE default
+		FString EventType;
 		FString EventData;
-
-		TArray<FString> Lines;
-		EventBlock.ParseIntoArrayLines(Lines, /*bCullEmpty=*/false);
-
-		for (const FString& Line : Lines)
-		{
-			if (Line.StartsWith(TEXT("event:"), ESearchCase::CaseSensitive))
-			{
-				EventType = Line.Mid(6).TrimStartAndEnd(); // TrimStartAndEnd handles trailing \r
-			}
-			else if (Line.StartsWith(TEXT("data:"), ESearchCase::CaseSensitive))
-			{
-				EventData = Line.Mid(5).TrimStartAndEnd();
-			}
-			// Ignore "id:", "retry:", and comment lines (":...")
-		}
-
-		if (!EventData.IsEmpty())
+		if (ParseSSEEventBlock(EventBlock, EventType, EventData))
 		{
 			DispatchSSEEvent(EventType, EventData);
 		}
@@ -484,37 +690,7 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 {
 	if (EventType == TEXT("endpoint"))
 	{
-		// Data is a relative path like "/message?sessionId=abc".
-		// Construct full MessageEndpointUrl from Config.ServerUrl + path.
-		FString Base = Config.ServerUrl;
-		if (Base.EndsWith(TEXT("/")))
-		{
-			Base = Base.LeftChop(1);
-		}
-
-		if (Data.StartsWith(TEXT("/")))
-		{
-			// Strip any existing path from base URL (keep scheme + host + port only).
-			// e.g. "http://localhost:3000/some/path" → "http://localhost:3000" + Data
-			const int32 SchemeDelim = Base.Find(TEXT("://"), ESearchCase::CaseSensitive);
-			if (SchemeDelim != INDEX_NONE)
-			{
-				const int32 AfterScheme = SchemeDelim + 3; // skip "://"
-				const int32 PathStart   = Base.Find(TEXT("/"), ESearchCase::CaseSensitive,
-				                                    ESearchDir::FromStart, AfterScheme);
-				MessageEndpointUrl = (PathStart != INDEX_NONE)
-					? Base.Left(PathStart) + Data
-					: Base + Data;
-			}
-			else
-			{
-				MessageEndpointUrl = Base + Data;
-			}
-		}
-		else
-		{
-			MessageEndpointUrl = Data;
-		}
+		MessageEndpointUrl = ResolveSSEEndpointUrl(Config.ServerUrl, Data);
 
 		UE_LOGF(LogMCPClientToolset, Log,
 			"MCPClientToolset '%ls': message endpoint = %ls", *Config.Name, *MessageEndpointUrl);
@@ -625,7 +801,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 						}
 
 						// ---- Step 5: build schema and resolve Create() ----
-						StrongThis2->CachedSchemaJson = StrongThis2->BuildSchemaFromMCPTools(Tools);
+						StrongThis2->CachedSchemaJson = BuildSchemaFromMCPTools(
+								StrongThis2->Config.Name, StrongThis2->Config.Description, Tools);
 
 						UE_LOGF(LogMCPClientToolset, Log,
 							"MCPClientToolset '%ls': registered %d tool(s)",
@@ -762,8 +939,9 @@ void FMCPClientToolset::FireSSERequest(
 
 			const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
 
-			if (StrongThis->TryEnqueueAuthRetryOn401(
-				ResponseCode, bAllowAuthRetry, CapturedId, Method, Params, Promise, /*bIsStreamable=*/false))
+			if (StrongThis->TryEnqueueRecoveryRetry(
+				ResponseCode, /*JsonRpcErrorCode=*/0, bAllowAuthRetry, /*bAllowSessionRetry=*/false,
+				CapturedId, Method, Params, Promise, /*bIsStreamable=*/false))
 			{
 				return;
 			}
@@ -787,13 +965,15 @@ void FMCPClientToolset::FireSSERequest(
 	HttpRequest->ProcessRequest();
 }
 
-FString FMCPClientToolset::BuildSchemaFromMCPTools(const TArray<TSharedPtr<FJsonValue>>& Tools)
+FString FMCPClientToolset::BuildSchemaFromMCPTools(
+	const FString& Name, const FString& Description,
+	const TArray<TSharedPtr<FJsonValue>>& Tools)
 {
 	// Wrap the MCP tools array in the ToolsetRegistry envelope.
 	// "description" is required by the backend; "version" is conventional.
 	TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
-	Schema->SetStringField(TEXT("name"),        Config.Name);
-	Schema->SetStringField(TEXT("description"), Config.Description.IsEmpty() ? Config.Name : Config.Description);
+	Schema->SetStringField(TEXT("name"),        Name);
+	Schema->SetStringField(TEXT("description"), BuildToolsetDescription(Description, Name));
 	Schema->SetStringField(TEXT("version"),     TEXT("1.0"));
 
 	TArray<TSharedPtr<FJsonValue>> ToolsArray;
@@ -815,14 +995,15 @@ FString FMCPClientToolset::BuildSchemaFromMCPTools(const TArray<TSharedPtr<FJson
 		FString UnqualifiedName;
 		if (Tool->TryGetStringField(TEXT("name"), UnqualifiedName))
 		{
-			Tool->SetStringField(TEXT("name"), Config.Name + TEXT(".") + UnqualifiedName);
+			Tool->SetStringField(TEXT("name"), Name + TEXT(".") + UnqualifiedName);
 		}
 
 		// Strip top-level tool fields the backend's Pydantic model marks as extra_forbidden.
 		Tool->Values.Remove(TEXT("execution"));
 
 		// Strip fields from inputSchema / outputSchema that the backend rejects.
-		static const TCHAR* SchemaFields[] = { TEXT("inputSchema"), TEXT("outputSchema") };
+		static const TCHAR* SchemaFields[]         = { TEXT("inputSchema"), TEXT("outputSchema") };
+		static const TCHAR* SchemaFieldsToStrip[]  = { TEXT("title"), TEXT("$schema"), TEXT("additionalProperties") };
 		for (const TCHAR* FieldName : SchemaFields)
 		{
 			const TSharedPtr<FJsonObject>* SchemaPtr = nullptr;
@@ -830,9 +1011,10 @@ FString FMCPClientToolset::BuildSchemaFromMCPTools(const TArray<TSharedPtr<FJson
 			{
 				TSharedPtr<FJsonObject> Sanitized = MakeShared<FJsonObject>();
 				Sanitized->Values = (*SchemaPtr)->Values;
-				Sanitized->Values.Remove(TEXT("title"));
-				Sanitized->Values.Remove(TEXT("$schema"));
-				Sanitized->Values.Remove(TEXT("additionalProperties"));
+				for (const TCHAR* StripField : SchemaFieldsToStrip)
+				{
+					Sanitized->Values.Remove(StripField);
+				}
 				Tool->SetObjectField(FieldName, Sanitized);
 			}
 		}
@@ -861,7 +1043,7 @@ FString FMCPClientToolset::MCPResultToString(TSharedPtr<FJsonObject> Result)
 	const TArray<TSharedPtr<FJsonValue>>* ContentArray = nullptr;
 	if (!Result->TryGetArrayField(TEXT("content"), ContentArray) || !ContentArray)
 	{
-		// Result has no content array — serialize the whole result object as-is.
+		// Result has no content array - serialize the whole result object as-is.
 		FString FallbackStr;
 		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&FallbackStr);
 		FJsonSerializer::Serialize(Result.ToSharedRef(), Writer);
@@ -910,9 +1092,10 @@ void FMCPClientToolset::RejectAllPendingRequests()
 	}
 	PendingRequests.Empty();
 
-	// Parked auth-retries are tracked separately (already removed from PendingRequests when they
-	// 401'd) — fail them here too so "reject all" means all. Disjoint sets, no double-resolve.
-	DrainAuthRetries(/*bRefreshSucceeded=*/false);
+	// Parked recovery retries are tracked separately (already removed from PendingRequests when
+	// they failed) - fail both kinds here so "reject all" means all. Disjoint sets, no double-resolve.
+	DrainRecoveryRetries(ERetryKind::Auth,    /*bRecoverySucceeded=*/false);
+	DrainRecoveryRetries(ERetryKind::Session, /*bRecoverySucceeded=*/false);
 }
 
 // ---------------------------------------------------------------------------
@@ -1033,7 +1216,8 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 						}
 					}
 
-					StrongThis2->CachedSchemaJson = StrongThis2->BuildSchemaFromMCPTools(Tools);
+					StrongThis2->CachedSchemaJson = BuildSchemaFromMCPTools(
+								StrongThis2->Config.Name, StrongThis2->Config.Description, Tools);
 
 					UE_LOGF(LogMCPClientToolset, Log,
 						"MCPClientToolset '%ls': registered %d tool(s)",
@@ -1054,13 +1238,14 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStreamableHTTPRequest(
 {
 	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
 	TFuture<TSharedPtr<FJsonObject>> Future = Promise->GetFuture();
-	FireStreamableHTTPRequest(Method, Params, Promise, /*bAllowAuthRetry=*/true);
+	FireStreamableHTTPRequest(Method, Params, Promise, /*bAllowAuthRetry=*/true, /*bAllowSessionRetry=*/true);
 	return Future;
 }
 
 void FMCPClientToolset::FireStreamableHTTPRequest(
 	const FString& Method, TSharedPtr<FJsonObject> Params,
-	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry)
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise,
+	bool bAllowAuthRetry, bool bAllowSessionRetry)
 {
 	const int32 RequestId = NextRequestId++;
 
@@ -1106,7 +1291,7 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 	}
 	HttpRequest->SetContentAsString(RequestBody);
 
-	// Stream delegate — HTTP thread enqueues, game thread drains in OnProcessRequestComplete
+	// Stream delegate - HTTP thread enqueues, game thread drains in OnProcessRequestComplete
 	TSharedPtr<FSSEStreamState, ESPMode::ThreadSafe> CapturedStreamState = StreamState;
 	HttpRequest->SetResponseBodyReceiveStreamDelegateV2(
 		FHttpRequestStreamDelegateV2::CreateLambda(
@@ -1123,7 +1308,7 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 	const int32 CapturedId = RequestId;
 
 	HttpRequest->OnProcessRequestComplete().BindLambda(
-		[WeakThis = AsWeak(), CapturedStreamState, CapturedId, Method, Params, Promise, bAllowAuthRetry]
+		[WeakThis = AsWeak(), CapturedStreamState, CapturedId, Method, Params, Promise, bAllowAuthRetry, bAllowSessionRetry]
 		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
 		{
 			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
@@ -1145,8 +1330,15 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 
 			const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
 
-			if (StrongThis->TryEnqueueAuthRetryOn401(
-				ResponseCode, bAllowAuthRetry, CapturedId, Method, Params, Promise, /*bIsStreamable=*/true))
+			// Peek at the JSON-RPC error code only when the HTTP failed; session-expiry needs both
+			// signals (404 + -32000) and a 200 response is parsed for content below regardless.
+			const int32 JsonRpcErrorCode = !EHttpResponseCodes::IsOk(ResponseCode)
+				? ExtractJsonRpcErrorCode(AllBytes)
+				: 0;
+
+			if (StrongThis->TryEnqueueRecoveryRetry(
+				ResponseCode, JsonRpcErrorCode, bAllowAuthRetry, bAllowSessionRetry,
+				CapturedId, Method, Params, Promise, /*bIsStreamable=*/true))
 			{
 				return;
 			}
@@ -1192,58 +1384,23 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 			}
 			else
 			{
-				// text/event-stream — parse SSE events inline to find our response
+				// text/event-stream - parse SSE events inline to find our response
 				if (AllBytes.Num() > 0)
 				{
 					AllBytes.Add(0);
 					FString Buffer = UTF8_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(AllBytes.GetData()));
 
-					while (true)
+					FString EventBlock;
+					while (ExtractSSEEventBlock(Buffer, EventBlock))
 					{
-						const int32 LFIdx   = Buffer.Find(TEXT("\n\n"),     ESearchCase::CaseSensitive);
-						const int32 CRLFIdx = Buffer.Find(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive);
-
-						int32 DelimIdx    = INDEX_NONE;
-						int32 DelimLength = 0;
-
-						if (LFIdx != INDEX_NONE && (CRLFIdx == INDEX_NONE || LFIdx <= CRLFIdx))
-						{
-							DelimIdx    = LFIdx;
-							DelimLength = 2;
-						}
-						else if (CRLFIdx != INDEX_NONE)
-						{
-							DelimIdx    = CRLFIdx;
-							DelimLength = 4;
-						}
-
-						if (DelimIdx == INDEX_NONE)
-						{
-							break;
-						}
-
-						const FString EventBlock = Buffer.Left(DelimIdx);
-						Buffer = Buffer.Mid(DelimIdx + DelimLength);
-
-						FString EventType = TEXT("message");
+						FString EventType;
 						FString EventData;
-
-						TArray<FString> Lines;
-						EventBlock.ParseIntoArrayLines(Lines, /*bCullEmpty=*/false);
-
-						for (const FString& Line : Lines)
+						if (!ParseSSEEventBlock(EventBlock, EventType, EventData))
 						{
-							if (Line.StartsWith(TEXT("event:"), ESearchCase::CaseSensitive))
-							{
-								EventType = Line.Mid(6).TrimStartAndEnd();
-							}
-							else if (Line.StartsWith(TEXT("data:"), ESearchCase::CaseSensitive))
-							{
-								EventData = Line.Mid(5).TrimStartAndEnd();
-							}
+							continue;
 						}
 
-						if (EventType == TEXT("message") && !EventData.IsEmpty())
+						if (EventType == TEXT("message"))
 						{
 							TSharedPtr<FJsonObject> EventJson;
 							TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(EventData);
@@ -1287,36 +1444,54 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 }
 
 // ---------------------------------------------------------------------------
-// Mid-session OAuth refresh (coalesced 401 retry)
+// Mid-session recovery (coalesced 401 -> token refresh; 404+-32000 -> session reinit)
 // ---------------------------------------------------------------------------
 
-bool FMCPClientToolset::TryEnqueueAuthRetryOn401(
-	int32 ResponseCode, bool bAllowAuthRetry, int32 CapturedId,
+bool FMCPClientToolset::TryEnqueueRecoveryRetry(
+	int32 ResponseCode, int32 JsonRpcErrorCode,
+	bool bAllowAuthRetry, bool bAllowSessionRetry, int32 CapturedId,
 	const FString& Method, TSharedPtr<FJsonObject> Params,
 	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable)
 {
-	// A 401 means the bearer token died mid-session; park for replay after the coalesced refresh.
-	if (!bAllowAuthRetry || !MCPClientToolsetPrivate::IsUnauthorized(ResponseCode) || RefreshToken.IsEmpty())
+	// Auth first: a re-initialize sends Authorization, so a dead token must be healed first.
+	if (bAllowAuthRetry && ResponseCode == 401 && !RefreshToken.IsEmpty())
 	{
-		return false;
+		PendingRequests.Remove(CapturedId);
+		EnqueueRecoveryRetry(ERetryKind::Auth, Method, Params, Promise, bIsStreamable);
+		return true;
 	}
 
-	PendingRequests.Remove(CapturedId);
-	EnqueueAuthRetry(Method, Params, Promise, bIsStreamable);
-	return true;
+	// Then session expiry. Only streamable HTTP carries Mcp-Session-Id, so SSE is a no-op here.
+	if (bAllowSessionRetry && bIsStreamable && IsSessionExpired(ResponseCode, JsonRpcErrorCode))
+	{
+		PendingRequests.Remove(CapturedId);
+		EnqueueRecoveryRetry(ERetryKind::Session, Method, Params, Promise, bIsStreamable);
+		return true;
+	}
+
+	return false;
 }
 
-void FMCPClientToolset::EnqueueAuthRetry(
+void FMCPClientToolset::EnqueueRecoveryRetry(
+	ERetryKind Kind,
 	const FString& Method, TSharedPtr<FJsonObject> Params,
 	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable)
 {
-	FPendingAuthRetry& Retry = PendingAuthRetries.AddDefaulted_GetRef();
+	FPendingRecoveryRetry& Retry = PendingRecoveryRetries.AddDefaulted_GetRef();
+	Retry.Kind          = Kind;
 	Retry.Method        = Method;
 	Retry.Params        = Params;
 	Retry.Promise       = Promise;
 	Retry.bIsStreamable = bIsStreamable;
 
-	BeginTokenRefreshIfNeeded();
+	if (Kind == ERetryKind::Auth)
+	{
+		BeginTokenRefreshIfNeeded();
+	}
+	else
+	{
+		BeginSessionReinitIfNeeded();
+	}
 }
 
 void FMCPClientToolset::BeginTokenRefreshIfNeeded()
@@ -1330,15 +1505,15 @@ void FMCPClientToolset::BeginTokenRefreshIfNeeded()
 
 	if (RefreshToken.IsEmpty() || OAuthTokenEndpoint.IsEmpty())
 	{
-		// Nothing to refresh with — fail the queued requests so callers get a clean error
+		// Nothing to refresh with - fail the queued Auth retries so callers get a clean error
 		// instead of hanging forever.
-		DrainAuthRetries(/*bRefreshSucceeded=*/false);
+		DrainRecoveryRetries(ERetryKind::Auth, /*bRecoverySucceeded=*/false);
 		return;
 	}
 
 	bAuthRefreshInFlight = true;
 	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': access token rejected (401) — refreshing mid-session", *Config.Name);
+		"MCPClientToolset '%ls': access token rejected (401) - refreshing mid-session", *Config.Name);
 
 	IssueRefreshTokenRequest([this](bool bRefreshed)
 	{
@@ -1358,40 +1533,133 @@ void FMCPClientToolset::BeginTokenRefreshIfNeeded()
 			RefreshToken.Reset();
 			SaveTokensToConfig();
 			UE_LOGF(LogMCPClientToolset, Warning,
-				"MCPClientToolset '%ls': mid-session token refresh failed; cleared tokens — restart editor to re-auth",
+				"MCPClientToolset '%ls': mid-session token refresh failed; cleared tokens - restart editor to re-auth",
 				*Config.Name);
 		}
 
-		DrainAuthRetries(bRefreshed);
+		DrainRecoveryRetries(ERetryKind::Auth, bRefreshed);
 	});
 }
 
-void FMCPClientToolset::DrainAuthRetries(bool bRefreshSucceeded)
+void FMCPClientToolset::BeginSessionReinitIfNeeded()
 {
-	// Move out first so any retries re-enqueued during replay land in a fresh array.
-	TArray<FPendingAuthRetry> Local = MoveTemp(PendingAuthRetries);
-	PendingAuthRetries.Reset();
+	// Coalesce: only one reinit ever in flight. Concurrent 404s queue and replay together.
+	if (bSessionReinitInFlight)
+	{
+		return;
+	}
+	bSessionReinitInFlight = true;
 
-	for (FPendingAuthRetry& Retry : Local)
+	// Drop the dead id so the reinit posts without a Mcp-Session-Id header and so the response's
+	// fresh id is captured by the IsEmpty() guard in FireStreamableHTTPRequest's completion handler.
+	StreamableSessionId.Reset();
+
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': session expired (404 + -32000) - reinitializing", *Config.Name);
+
+	TSharedPtr<FJsonObject> InitParams = MakeShared<FJsonObject>();
+	InitParams->SetStringField(TEXT("protocolVersion"), TEXT("2024-11-05"));
+	InitParams->SetObjectField(TEXT("capabilities"), MakeShared<FJsonObject>());
+
+	TSharedPtr<FJsonObject> ClientInfo = MakeShared<FJsonObject>();
+	ClientInfo->SetStringField(TEXT("name"),    TEXT("UE-ToolsetRegistry"));
+	ClientInfo->SetStringField(TEXT("version"), TEXT("1.0"));
+	InitParams->SetObjectField(TEXT("clientInfo"), ClientInfo);
+
+	// Fire via the request path so a 401 mid-reinit chains into the Auth recovery. bAllowSessionRetry
+	// is false on this call so the reinit cannot recursively trigger itself.
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> InitPromise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+	FireStreamableHTTPRequest(TEXT("initialize"), InitParams, InitPromise,
+		/*bAllowAuthRetry=*/true, /*bAllowSessionRetry=*/false);
+
+	InitPromise->GetFuture().Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> InitResponse)
+	{
+		TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+		if (!StrongThis.IsValid())
+		{
+			return;
+		}
+		StrongThis->bSessionReinitInFlight = false;
+
+		const bool bSucceeded = InitResponse.IsValid();
+		if (bSucceeded)
+		{
+			// Fire-and-forget notifications/initialized so the server knows the client is ready.
+			TSharedPtr<FJsonObject> Notif = MakeShared<FJsonObject>();
+			Notif->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
+			Notif->SetStringField(TEXT("method"),  TEXT("notifications/initialized"));
+
+			FString NotifBody;
+			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&NotifBody);
+			FJsonSerializer::Serialize(Notif.ToSharedRef(), Writer);
+
+			TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> NotifRequest = FHttpModule::Get().CreateRequest();
+			NotifRequest->SetURL(StrongThis->Config.ServerUrl);
+			NotifRequest->SetVerb(TEXT("POST"));
+			NotifRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			NotifRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
+			const FString AuthHdr = StrongThis->GetAuthHeader();
+			if (!AuthHdr.IsEmpty())
+			{
+				NotifRequest->SetHeader(TEXT("Authorization"), AuthHdr);
+			}
+			if (!StrongThis->StreamableSessionId.IsEmpty())
+			{
+				NotifRequest->SetHeader(TEXT("Mcp-Session-Id"), StrongThis->StreamableSessionId);
+			}
+			NotifRequest->SetContentAsString(NotifBody);
+			NotifRequest->ProcessRequest();
+
+			UE_LOGF(LogMCPClientToolset, Log,
+				"MCPClientToolset '%ls': session reinitialized", *StrongThis->Config.Name);
+		}
+		else
+		{
+			UE_LOGF(LogMCPClientToolset, Warning,
+				"MCPClientToolset '%ls': session reinit failed; queued requests will be failed",
+				*StrongThis->Config.Name);
+		}
+
+		StrongThis->DrainRecoveryRetries(ERetryKind::Session, bSucceeded);
+	});
+}
+
+void FMCPClientToolset::DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucceeded)
+{
+	// Pop only the matching-kind retries so the other kind's queue stays intact for its own recovery.
+	TArray<FPendingRecoveryRetry> Local;
+	for (int32 i = PendingRecoveryRetries.Num() - 1; i >= 0; --i)
+	{
+		if (PendingRecoveryRetries[i].Kind == Kind)
+		{
+			Local.Add(MoveTemp(PendingRecoveryRetries[i]));
+			PendingRecoveryRetries.RemoveAt(i);
+		}
+	}
+
+	for (FPendingRecoveryRetry& Retry : Local)
 	{
 		if (!Retry.Promise.IsValid())
 		{
 			continue;
 		}
 
-		if (bRefreshSucceeded)
+		if (bRecoverySucceeded)
 		{
-			// Replay with bAllowAuthRetry=false so a second 401 can't loop. NOTE: a replay is a fresh
-			// Fire*Request and allocates a NEW JSON-RPC id, so an idempotency-by-id MCP server would
-			// see the retry as a brand-new request. Harmless for the stateless tools/call verbs we
-			// use; flagged for any future id-deduplicating server.
+			// Replay with the consumed kind disabled so it can't loop on the same failure. NOTE: a
+			// replay is a fresh Fire*Request and allocates a NEW JSON-RPC id, so an idempotency-by-id
+			// MCP server would see the retry as a brand-new request. Harmless for the stateless
+			// tools/call verbs we use; flagged for any future id-deduplicating server.
+			const bool bAllowAuthRetry    = (Kind != ERetryKind::Auth);
+			const bool bAllowSessionRetry = (Kind != ERetryKind::Session);
 			if (Retry.bIsStreamable)
 			{
-				FireStreamableHTTPRequest(Retry.Method, Retry.Params, Retry.Promise, /*bAllowAuthRetry=*/false);
+				FireStreamableHTTPRequest(Retry.Method, Retry.Params, Retry.Promise,
+					bAllowAuthRetry, bAllowSessionRetry);
 			}
 			else
 			{
-				FireSSERequest(Retry.Method, Retry.Params, Retry.Promise, /*bAllowAuthRetry=*/false);
+				FireSSERequest(Retry.Method, Retry.Params, Retry.Promise, bAllowAuthRetry);
 			}
 		}
 		else
@@ -1477,10 +1745,10 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 	// Use the cached access token only if it has comfortable life left. If it's valid but
 	// expiring soon (and we can refresh), fall through to the silent refresh below so a long
 	// editor session doesn't start on a token that dies minutes later.
-	const FTimespan ProactiveRefreshWindow = FTimespan::FromMinutes(MCPClientToolsetPrivate::ProactiveRefreshWindowMinutes);
+	const FTimespan ProactiveRefreshWindow = FTimespan::FromMinutes(ProactiveRefreshWindowMinutes);
 	if (!AccessToken.IsEmpty()
 		&& (RefreshToken.IsEmpty()
-			|| !MCPClientToolsetPrivate::ShouldProactivelyRefresh(TokenExpiresAt, FDateTime::UtcNow(), ProactiveRefreshWindow)))
+			|| !ShouldProactivelyRefresh(TokenExpiresAt, FDateTime::UtcNow(), ProactiveRefreshWindow)))
 	{
 		UE_LOGF(LogMCPClientToolset, Log,
 			"MCPClientToolset '%ls': using cached OAuth access token", *Config.Name);
@@ -1500,7 +1768,7 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 		return;
 	}
 
-	// No cached credentials — proceed with the full browser flow.
+	// No cached credentials - proceed with the full browser flow.
 	BeginBrowserAuthFlow();
 }
 
@@ -1652,7 +1920,7 @@ void FMCPClientToolset::LaunchOAuthBrowser()
 	FPlatformProcess::LaunchURL(*AuthUrl, nullptr, nullptr);
 
 	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': browser opened — waiting for user authorization at http://localhost:%d/callback",
+		"MCPClientToolset '%ls': browser opened - waiting for user authorization at http://localhost:%d/callback",
 		*Config.Name, OAuthLocalPort);
 
 	// 9. Schedule a 5-minute timeout
@@ -1822,7 +2090,7 @@ void FMCPClientToolset::AllocateOAuthPort()
 // OAuth token persistence
 // ---------------------------------------------------------------------------
 
-static FString GetOAuthConfigSection(const FString& ServerName)
+FString FMCPClientToolset::GetOAuthConfigSection(const FString& ServerName)
 {
 	FString Sanitized = ServerName;
 	for (TCHAR& Ch : Sanitized)
@@ -1842,12 +2110,13 @@ void FMCPClientToolset::SaveTokensToConfig()
 		return;
 	}
 	const FString Section = GetOAuthConfigSection(Config.Name);
+	const TArray<uint8> Key = LoadOrCreateOAuthTokenKey();
 
 	// Always write every field so stale values from a previous session are overwritten.
-	GConfig->SetString(*Section, TEXT("ClientId"),     *Config.OAuthClientId,        GEditorPerProjectIni);
-	GConfig->SetString(*Section, TEXT("AccessToken"),  *AccessToken,                 GEditorPerProjectIni);
-	GConfig->SetString(*Section, TEXT("RefreshToken"), *RefreshToken,                GEditorPerProjectIni);
-	GConfig->SetString(*Section, TEXT("ExpiresAt"),    *TokenExpiresAt.ToString(),   GEditorPerProjectIni);
+	GConfig->SetString(*Section, TEXT("ClientId"),     *Config.OAuthClientId,      GEditorPerProjectIni);
+	GConfig->SetString(*Section, TEXT("AccessToken"),  *EncryptTokenForStorage(AccessToken,  Key), GEditorPerProjectIni);
+	GConfig->SetString(*Section, TEXT("RefreshToken"), *EncryptTokenForStorage(RefreshToken, Key), GEditorPerProjectIni);
+	GConfig->SetString(*Section, TEXT("ExpiresAt"),    *TokenExpiresAt.ToString(), GEditorPerProjectIni);
 	GConfig->Flush(false, GEditorPerProjectIni);
 }
 
@@ -1858,6 +2127,7 @@ void FMCPClientToolset::LoadTokensFromConfig()
 		return;
 	}
 	const FString Section = GetOAuthConfigSection(Config.Name);
+	const TArray<uint8> Key = LoadOrCreateOAuthTokenKey();
 
 	// Load the dynamically-registered client ID if none was provided in the settings.
 	if (Config.OAuthClientId.IsEmpty())
@@ -1867,9 +2137,26 @@ void FMCPClientToolset::LoadTokensFromConfig()
 		Config.OAuthClientId = CachedClientId;
 	}
 
+	// A stored blob that fails to decrypt may be plaintext residue from a pre-encryption
+	// build; remove it so secrets don't linger in the INI.
+	auto LoadEncrypted = [&Section, &Key](const TCHAR* FieldName, FString& OutValue)
+	{
+		FString Stored;
+		if (!GConfig->GetString(*Section, FieldName, Stored, GEditorPerProjectIni) || Stored.IsEmpty())
+		{
+			OutValue.Reset();
+			return;
+		}
+		OutValue = DecryptTokenFromStorage(Stored, Key);
+		if (OutValue.IsEmpty())
+		{
+			GConfig->RemoveKey(*Section, FieldName, GEditorPerProjectIni);
+		}
+	};
+
 	FString StoredAccessToken;
-	GConfig->GetString(*Section, TEXT("AccessToken"),  StoredAccessToken, GEditorPerProjectIni);
-	GConfig->GetString(*Section, TEXT("RefreshToken"), RefreshToken,      GEditorPerProjectIni);
+	LoadEncrypted(TEXT("AccessToken"),  StoredAccessToken);
+	LoadEncrypted(TEXT("RefreshToken"), RefreshToken);
 
 	FString ExpiresAtStr;
 	if (GConfig->GetString(*Section, TEXT("ExpiresAt"), ExpiresAtStr, GEditorPerProjectIni))
@@ -1916,7 +2203,7 @@ void FMCPClientToolset::TryRefreshToken()
 
 void FMCPClientToolset::FallBackToBrowserAuth()
 {
-	// The cached refresh token is unusable — clear it and start a fresh browser-based auth.
+	// The cached refresh token is unusable - clear it and start a fresh browser-based auth.
 	RefreshToken.Reset();
 	SaveTokensToConfig();
 
@@ -1957,7 +2244,7 @@ void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)
 {
 	// Shared refresh_token grant POST for both the startup (TryRefreshToken) and mid-session
 	// (BeginTokenRefreshIfNeeded) paths. On completion the new tokens are parsed and persisted
-	// (on success) before OnComplete runs — callers only decide what to do next.
+	// (on success) before OnComplete runs - callers only decide what to do next.
 	UE_LOGF(LogMCPClientToolset, Log,
 		"MCPClientToolset '%ls': requesting OAuth token refresh", *Config.Name);
 
@@ -1981,7 +2268,7 @@ void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)
 			{
 				return;
 			}
-			// 'this' inside OnComplete is valid — we only invoke it after a successful Pin.
+			// 'this' inside OnComplete is valid - we only invoke it after a successful Pin.
 			const bool bRefreshed = StrongThis->ApplyRefreshedTokens(Response, bSuccess);
 			OnComplete(bRefreshed);
 		});
@@ -1989,7 +2276,7 @@ void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)
 	if (!Request->ProcessRequest())
 	{
 		// Dispatch failed synchronously (e.g. the HTTP module is tearing down). The completion
-		// delegate will never fire, so signal failure directly — otherwise bAuthRefreshInFlight
+		// delegate will never fire, so signal failure directly - otherwise bAuthRefreshInFlight
 		// stays stuck true and every later 401 parks forever.
 		OnComplete(false);
 	}
@@ -2023,7 +2310,7 @@ bool FMCPClientToolset::ApplyRefreshedTokens(FHttpResponsePtr Response, bool bSu
 	if (!Json->TryGetStringField(TEXT("access_token"), NewAccessToken) || NewAccessToken.IsEmpty())
 	{
 		// OAuth error responses carry "error" / "error_description" (RFC 6749 §5.2). Surface them so
-		// a revoked grant ("invalid_grant" — user must re-auth) is distinguishable from a server bug.
+		// a revoked grant ("invalid_grant" - user must re-auth) is distinguishable from a server bug.
 		FString OAuthError;
 		FString OAuthErrorDesc;
 		Json->TryGetStringField(TEXT("error"), OAuthError);
@@ -2047,12 +2334,12 @@ bool FMCPClientToolset::ApplyRefreshedTokens(FHttpResponsePtr Response, bool bSu
 	if (Json->TryGetNumberField(TEXT("expires_in"), ExpiresIn) && ExpiresIn > 0)
 	{
 		TokenExpiresAt = FDateTime::UtcNow()
-			+ FTimespan::FromSeconds(ExpiresIn - MCPClientToolsetPrivate::TokenExpirySkewSeconds);
+			+ FTimespan::FromSeconds(ExpiresIn - TokenExpirySkewSeconds);
 	}
 	else
 	{
 		// RFC 6749 allows omitting expires_in on a refresh. Don't persist the stale prior value
-		// (it's usually already in the past) — that would make LoadTokensFromConfig discard this
+		// (it's usually already in the past) - that would make LoadTokensFromConfig discard this
 		// perfectly-good token on the next launch. Assume the spec-default ~1h instead.
 		TokenExpiresAt = FDateTime::UtcNow() + FTimespan::FromHours(1.0);
 	}
@@ -2064,7 +2351,7 @@ bool FMCPClientToolset::ApplyRefreshedTokens(FHttpResponsePtr Response, bool bSu
 void FMCPClientToolset::FailOAuth(const FString& Reason)
 {
 	UE_LOGF(LogMCPClientToolset, Warning,
-		"MCPClientToolset: OAuth failed — %ls", *Reason);
+		"MCPClientToolset: OAuth failed - %ls", *Reason);
 
 	FTSTicker::GetCoreTicker().RemoveTicker(OAuthTimeoutHandle);
 
