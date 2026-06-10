@@ -46,8 +46,8 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatHardwareRasterization(
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatGPUDrivenPipeline(
 	TEXT("r.GaussianSplat.GPUDrivenPipeline"),
-	0,
-	TEXT("Enables GPU-Driven Pipeline (default = 0)"),
+	1,
+	TEXT("Enables GPU-Driven Pipeline (default = 1)"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatBlueNoise(
