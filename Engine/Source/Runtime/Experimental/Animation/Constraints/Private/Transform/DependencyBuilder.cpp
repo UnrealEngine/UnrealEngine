@@ -35,7 +35,7 @@ static FAutoConsoleVariableRef CVarDebugDependencies(
 	bDebugDependencies,
 	TEXT("Print debug info about dependencies when creating a new constraint.") );
 
-static bool	bSupportIndirectDependencies = false;
+static bool	bSupportIndirectDependencies = true;
 static FAutoConsoleVariableRef CVarSupportIndirectDependencies(
 	TEXT("Constraints.SupportIndirectDependencies"),
 	bSupportIndirectDependencies,
