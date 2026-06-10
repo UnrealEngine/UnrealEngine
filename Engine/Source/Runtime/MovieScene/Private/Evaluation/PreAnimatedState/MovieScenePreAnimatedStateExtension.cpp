@@ -198,7 +198,10 @@ void FPreAnimatedStateExtension::RemoveMetaData(const FPreAnimatedStateMetaData&
 				NewRequirement = Storage->DiscardPreAnimatedStateStorage(StorageIndex, SourceRequirement);
 			}
 
-			if (NewRequirement == EPreAnimatedStorageRequirement::None)
+			// Only tear down the aggregate and its group once there are no contributors of any
+			// kind left. While keep-state contributors remain (TotalNum > 0) the aggregate must
+			// stay alive so their later removal can still find it.
+			if (TotalNum == 0 && NewRequirement == EPreAnimatedStorageRequirement::None)
 			{
 				if (MetaData.Entry.GroupHandle.IsValid())
 				{
