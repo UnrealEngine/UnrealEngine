@@ -3143,7 +3143,6 @@ void FSolarisEditorModule::OnAllModuleLoadingPhasesComplete()
 	{
 		// @note Solaris plugin is in a different location in cooked vs uncooked builds
 		USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Plugins/Solaris/ScriptTemplates")));
-		USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Restricted/NotForLicensees/Plugins/Solaris/ScriptTemplates")));
 
 		// Activate the Content Browser integration (now that editor subsystems are available)
 		if (SolarisEditor->VerseFileDataSource)
