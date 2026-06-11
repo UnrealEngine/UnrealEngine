@@ -105,7 +105,7 @@ public:
 enum EBulkDataFlags : uint32
 {
 	// IMPORTANT!
-	// When modifying this enum make sure to update EpicGames.IoStore.BulkDataFlags in the C# IoStore project.
+	// BH-RULE: When editing this enum 'EBulkDataFlags' there must ALWAYS be an accompanying edit to BulkDataFlags.cs to keep the C# version of the enum up to date.
 	// IMPORTANT!
 
 	/** Empty flag set. */
