@@ -28,29 +28,28 @@ void	SchemaBindAllTypes();
 bool	UseObjectOverride(UObject* Object, FArchive& Ar);
 
 ////////////////////////////////////////////////////////////////////////////////
-FLoadingHooks::FLoadingHooks()
-: Customs(Properties, GUE.Customs)
-, BatchLoader(Customs.Overlay)
+FLoadingHooks::FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos)
+: FLoadingHooks(ReadUObjectPacket(Linker, PacketPos), MoveTemp(State))
 {
 }
 
-void FLoadingHooks::OnBegin(FArchive& Archive, TPair<FSensitiveName, FSensitiveName> NameRemap, TArray<FText>&& Texts)
+FLoadingHooks::FLoadingHooks(FArchive& Loader, FState&& State)
+: FLoadingHooks(ReadUObjectPacket(Loader), MoveTemp(State))
+{
+}
+
+FLoadingHooks::FLoadingHooks(FUObjectPacket InPacket, FState&& State)
+: Packet(MoveTemp(InPacket))
+, Properties(State.LinkerLoad)
+, Customs(Properties, GUE.Customs)
+, BatchLoader(Customs.Overlay, Packet, State.NameRemap)
 {
 	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FLoadingHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
 
-	auto& LinkerLoad = static_cast<FLinkerLoad&>(Archive);
+	Properties.GiveTexts(MoveTemp(State.Texts));
 
-	FArchive* Loader = LinkerLoad.GetLoader_Unsafe();
-	Packet = FUObjectPacket(ReadUObjectPacket(*Loader));
-
-	Properties = FLinkerPropertyBatch(LinkerLoad);
-	Properties.GiveTexts(MoveTemp(Texts));
-
-	BatchLoader.~FBatchLoader();
-	new (&BatchLoader) FBatchLoader(Customs.Overlay, Packet, NameRemap);
-
-	ExpectNum = uint32(LinkerLoad.ExportMap.Num());
+	ExpectNum = uint32(State.LinkerLoad.ExportMap.Num());
 	Num = 0;
 }
 
@@ -119,10 +118,6 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 	return true;
 }
 
-void FLoadingHooks::OnEnd()
-{
-}
-
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -166,21 +161,16 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 	int64 PacketOffset = FindUObjectPacket(Linker);
 	if (PacketOffset < 0)
 	{
-		GHooksMap.Add(Key, nullptr);	
 		return nullptr;
 	}
 
-	FArchive* Loader = Linker.GetLoader_Unsafe();
-
-	int64 RestorePos = Loader->Tell();
-	Loader->Seek(PacketOffset);
-
-	FLoadingHooks* Hooks = new FLoadingHooks();
 	FName EmptyName;
 	TPair<FSensitiveName, FSensitiveName> NameRemap{FSensitiveName(EmptyName), FSensitiveName(EmptyName)};
-	Hooks->OnBegin(Linker, NameRemap, {});
-
-	Loader->Seek(RestorePos);
+	FLoadingHooks::FState State = {
+		.LinkerLoad = Linker,
+		.NameRemap = NameRemap,
+	};
+	FLoadingHooks* Hooks = new FLoadingHooks(Linker, MoveTemp(State), PacketOffset);
 
 	GHooksMap.Add(Key, Hooks);	
 	return Hooks;
@@ -188,7 +178,6 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 
 static void EndHooks(UPTRINT Key, FLoadingHooks* Hooks)
 {
-	Hooks->OnEnd();
 	delete Hooks;
 	{
 		FScopeLock Lock(&GHooksMapLock);
