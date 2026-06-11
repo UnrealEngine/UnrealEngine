@@ -9,6 +9,7 @@
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
+#include "Stats/Stats.h"
 #include "Templates/ValueOrError.h"
 
 #include "eos_presence.h"
@@ -211,6 +212,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 			})
 			.Then([this](TOnlineAsyncOp<FQueryPresence>& InAsyncOp, const EOS_Presence_QueryPresenceCallbackInfo* Data) mutable
 			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_QueryPresence_Callback);
 				UE_LOGF(LogOnlineServices, Warning, "QueryPresenceResult: [%ls]", *LexToString(Data->ResultCode));
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
@@ -535,6 +537,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 	})
 	.Then([this](TOnlineAsyncOp<FUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_SetPresence_Full_Callback);
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
 			ClearPresenceRetry(InAsyncOp.GetParams().LocalAccountId);
@@ -543,7 +546,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 		else
 		{
 			const FUpdatePresence::Params& Params = InAsyncOp.GetParams();
-			
+
 			UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_Presence_SetPresence failed with result [%ls] for user [%ls], scheduling retry", *LexToString(Data->ResultCode), *ToLogString(Params.LocalAccountId));
 			
 			SchedulePresenceRetry(Params.LocalAccountId);
@@ -764,6 +767,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 			})
 			.Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_SetPresence_Partial_Callback);
 				GetServices<FOnlineServicesEpicCommon>().RemoveEOSSDKFastTick(InAsyncOp);
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
@@ -1161,6 +1165,7 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 
 void FPresenceEOS::HandlePresenceChanged(const EOS_Presence_PresenceChangedCallbackInfo* Data)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_EOS_Presence_HandlePresenceChanged);
 	if (const FAccountId LocalAccountId = FindAccountId(Data->LocalUserId))
 	{
 		Services.Get<IEpicAccountIdResolver>()->ResolveAccountId(LocalAccountId, Data->PresenceUserId)
