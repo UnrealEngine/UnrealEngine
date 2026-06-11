@@ -285,8 +285,7 @@ FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName 
 
 FRemoteObjectConstructionOverridesStack& FRemoteObjectConstructionOverridesStack::Get()
 {
-	checkf(IsInGameThread(), TEXT("Currently FRemoteObjectConstructionOverridesStack singleton can only be accessed from the game thread"));
-	static FRemoteObjectConstructionOverridesStack Singleton;
+	thread_local static FRemoteObjectConstructionOverridesStack Singleton;
 	return Singleton;
 }
 
