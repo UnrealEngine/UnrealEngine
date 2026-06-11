@@ -7,6 +7,7 @@
 #include "BonePose.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "ContextualAnimSceneAsset.h"
 #include "GameFramework/Character.h"
 #include "ContextualAnimActorInterface.h"
@@ -162,6 +163,34 @@ void UContextualAnimUtilities::DrawPose(const UAnimSequenceBase* Animation, floa
 	}
 }
 
+void UContextualAnimUtilities::BP_DrawDebugSkelMeshPose(const USkeletalMeshComponent* MeshComp, FVector WorldOffset, FLinearColor Color, float LifeTime, float Thickness)
+{
+	UWorld* World = (MeshComp && MeshComp->GetSkeletalMeshAsset()) ? MeshComp->GetWorld() : nullptr;
+	if (World)
+	{
+		const FColor DrawColor = Color.ToFColor(false);
+		const TArray<FTransform>& CSTransforms = MeshComp->GetComponentSpaceTransforms();
+		const FReferenceSkeleton& RefSkel = MeshComp->GetSkeletalMeshAsset()->GetRefSkeleton();
+		const int32 NumBones = FMath::Min(CSTransforms.Num(), RefSkel.GetNum());
+
+		FTransform ToWorldTransform = MeshComp->GetComponentTransform();
+		ToWorldTransform.AddToTranslation(WorldOffset);
+
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			const FTransform BoneWorld = CSTransforms[BoneIdx] * ToWorldTransform;
+			const FVector BoneLoc = BoneWorld.GetLocation();
+
+			const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+			if (ParentIdx != INDEX_NONE)
+			{
+				const FVector ParentLoc = (CSTransforms[ParentIdx] * ToWorldTransform).GetLocation();
+				DrawDebugLine(World, ParentLoc, BoneLoc, DrawColor, false, LifeTime, 0, Thickness);
+			}
+		}
+	}
+}
+
 void UContextualAnimUtilities::DrawDebugAnimSet(const UWorld* World, const UContextualAnimSceneAsset& SceneAsset, const FContextualAnimSet& AnimSet, float Time, const FTransform& ToWorldTransform, const FColor& Color, float LifeTime, float Thickness)
 {
 	if (World)
@@ -221,6 +250,18 @@ UMeshComponent* UContextualAnimUtilities::TryGetMeshComponentWithSocket(const AA
 	}
 
 	return nullptr;
+}
+
+bool UContextualAnimUtilities::TryGetSocketTransformFromActor(const AActor* Actor, FName SocketName, ERelativeTransformSpace TransformSpace, FTransform& OutSocketTransform)
+{
+	if (UMeshComponent* MeshComp = TryGetMeshComponentWithSocket(Actor, SocketName))
+	{
+		OutSocketTransform = MeshComp->GetSocketTransform(SocketName, TransformSpace);
+		return true;
+	}
+
+	OutSocketTransform = FTransform::Identity;
+	return false;
 }
 
 USkeletalMeshComponent* UContextualAnimUtilities::TryGetSkeletalMeshComponent(const AActor* Actor)

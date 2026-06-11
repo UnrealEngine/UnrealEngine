@@ -50,8 +50,13 @@ public:
 	/** Extract root bone transform at a given time */
 	static UE_API FTransform ExtractRootTransformFromAnimation(const UAnimSequenceBase* Animation, float Time);
 
-	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Utilities", meta = (WorldContext = "WorldContextObject", DisplayName = "Draw Debug Pose"))
+	/** Draw debug animation pose at time */
+	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Utilities", meta = (WorldContext = "WorldContextObject", DisplayName = "Draw Debug Pose From Animation At Time"))
 	static UE_API void BP_DrawDebugPose(const UObject* WorldContextObject, const UAnimSequenceBase* Animation, float Time, FTransform LocalToWorldTransform, FLinearColor Color, float LifeTime, float Thickness);
+
+	/** Draw debug current skeletal mesh pose at time */
+	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Utilities", meta = (DisplayName = "Draw Debug Current Pose"))
+	static UE_API void BP_DrawDebugSkelMeshPose(const USkeletalMeshComponent* MeshComp, FVector WorldOffset, FLinearColor Color, float LifeTime, float Thickness);
 
 	typedef TFunctionRef<void(const FVector& LineStart, const FVector& LineEnd, const FColor& Color, float LifeTime, float Thickness)> FDrawLineFunction;
 	static UE_API void DrawPose(const UWorld* World, const UAnimSequenceBase* Animation, float Time, FTransform LocalToWorldTransform, FLinearColor Color, float LifeTime, float Thickness);
@@ -62,7 +67,13 @@ public:
 
 	static UE_API const FAnimNotifyEvent* FindFirstWarpingWindowForWarpTarget(const UAnimSequenceBase* Animation, FName WarpTargetName);
 
+	/** Finds and returns the first mesh component on the actor that contains the given socket, or null if none has it */
+	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Utilities")
 	static UE_API UMeshComponent* TryGetMeshComponentWithSocket(const AActor* Actor, FName SocketName);
+
+	/** Finds and returns the transform of the given socket from the first Mesh Component on the actor that contains it, or false if none has it */
+	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Utilities")
+	static UE_API bool TryGetSocketTransformFromActor(const AActor* Actor, FName SocketName, ERelativeTransformSpace TransformSpace, FTransform& OutSocketTransform);
 
 	static UE_API USkeletalMeshComponent* TryGetSkeletalMeshComponent(const AActor* Actor);
 
