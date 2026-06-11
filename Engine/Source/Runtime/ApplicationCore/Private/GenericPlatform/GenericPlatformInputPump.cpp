@@ -9,6 +9,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IInputDevice.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 FGenericPlatformInputPump& FGenericPlatformInputPump::Get()
 {
@@ -67,6 +68,8 @@ void FGenericPlatformInputPump::UnregisterConsumer(const TSharedRef<FAsyncInputC
 
 void FGenericPlatformInputPump::PollAllDevices()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::PollAllDevices);
+
 	TSharedPtr<GenericApplication> App;
 	{
 		FScopeLock Lock(&ApplicationLock);
@@ -111,8 +114,14 @@ void FGenericPlatformInputPump::PollAllDevices()
 		// These input devices will call into the "OnXXX" functions of the current application message handler.
 		// When the input thread is enabled, that will be the multithreaded proxy handler.
 		// When the input thread is disabled, it will be the slate app message handler by default.
-		Device->Tick(static_cast<float>(DeltaTime));
-		Device->SendControllerEvents();
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::Tick);
+			Device->Tick(static_cast<float>(DeltaTime));
+		}
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::SendControllerEvents);
+			Device->SendControllerEvents();
+		}
 	});
 }
 
@@ -143,6 +152,8 @@ double FGenericPlatformInputPump::ComputeDeviceDelta(IInputDevice* Device, uint6
 
 void FGenericPlatformInputPump::EnqueueToAllConsumers(const FGenericPlatformInputEvent& InEvent)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::EnqueueToAllConsumers);
+
 	// Get all the registered consumers of input events, and compact any that may now be invalid.
 	TArray<TSharedPtr<FAsyncInputConsumer>, TInlineAllocator<8>> Live;
 	{

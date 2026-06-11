@@ -15,6 +15,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <atomic>
 
@@ -81,8 +82,14 @@ namespace UE::InputThread::Private
 		{
 			while (!bStopRequested.load(std::memory_order_acquire))
 			{
-				// Poll all devices, which will place any input events into the consumer's queues
-				FGenericPlatformInputPump::Get().PollAllDevices();
+				{
+					// Scope the poll only (not the wait below) so the InputThread track in Unreal
+					// Insights reflects actual work per tick rather than idle time between ticks.
+					TRACE_CPUPROFILER_EVENT_SCOPE(FInputThread::Tick);
+
+					// Poll all devices, which will place any input events into the consumer's queues
+					FGenericPlatformInputPump::Get().PollAllDevices();
+				}
 
 				// Wait for the required amount of time to hit our target Hz of the input thread
 				const double Now      = FPlatformTime::Seconds();

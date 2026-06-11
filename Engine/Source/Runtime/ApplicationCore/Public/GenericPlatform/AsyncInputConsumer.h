@@ -65,6 +65,12 @@ public:
 	virtual void OnMotion               (uint64 EventTimestamp, const FInputEventMotion&             Event) {}
 
 protected:
+	
+	/**
+	 * Return a human-readable name for this consumer for use with debug logs, traces, etc 
+	 */
+	APPLICATIONCORE_API virtual const TCHAR* GetConsumerName() const;
+
 	/**
 	 * When true, ProcessQueuedEvents coalesces controller analog-axis samples: for each
 	 * (axis key, device) it dispatches only the LAST FInputEventControllerAnalog drained this
