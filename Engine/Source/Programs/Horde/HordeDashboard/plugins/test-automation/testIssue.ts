@@ -77,6 +77,15 @@ export class TestIssue {
         return this.phases?.some(p => p.testId === testId) ?? false;
     }
 
+    isMatch(errorFingerprint: string, phaseIds: string[]) {
+        return this.matchFingerprint(errorFingerprint) && phaseIds.some(p => this.matchPhase(p));
+    }
+
+    isExactMatch(errorFingerprint: string, phaseIds: string[]) {
+        return this.matchFingerprint(errorFingerprint) && phaseIds.every(p => this.matchPhase(p));
+    }
+
+
     get isProxy() { return isTestIssueProxy(this) }
     get key() { return this.id ?? this.errorFingerprints.at(0)! }
     get displayName() {
@@ -163,8 +172,24 @@ export abstract class TestIssueProxy {
     set externalIssueKey(value: string | undefined) { this._getOrCreateTransient().externalIssueKey = value; this.setUpdated(); }
     set phases(value: {phaseId: string, testId: string}[] | undefined) { this._getOrCreateTransient().phases = value; this.setUpdated(); }
 
+    matchFingerprint(errorFingerprint: string): boolean {
+        return (this._transient ?? this._item).matchFingerprint(errorFingerprint);
+    }
+
+    matchPhase(phaseId: string): boolean {
+        return (this._transient ?? this._item).matchPhase(phaseId);
+    }
+
+    matchTest(testId: string): boolean {
+        return (this._transient ?? this._item).matchTest(testId);
+    }
+
     isMatch(errorFingerprint: string, phaseIds: string[]) {
-        return (this._transient ?? this._item).matchFingerprint(errorFingerprint) && phaseIds.some(p => (this._transient ?? this._item).matchPhase(p));
+        return (this._transient ?? this._item).isMatch(errorFingerprint, phaseIds);
+    }
+
+    isExactMatch(errorFingerprint: string, phaseIds: string[]) {
+        return (this._transient ?? this._item).isExactMatch(errorFingerprint, phaseIds);
     }
 
     get isProxy() { return isTestIssueProxy(this) }
