@@ -9,8 +9,13 @@
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/RingBuffer.h"
+#include "Containers/MpscQueue.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "HAL/Event.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
@@ -103,6 +108,13 @@ namespace UE::IoStore
 			TEXT("iostore.ContentTrackerEnabled"),
 			bContentTrackerEnabled,
 			TEXT("When enabled, referenced bytes for each active content handle is tracked.")
+			);
+
+		static int32 InstallerThreadPriorityIndex = int32(TPri_BelowNormal);
+		static FAutoConsoleVariableRef CVar_InstallerThreadPriority(
+			TEXT("iostore.InstallerThreadPriority"),
+			InstallerThreadPriorityIndex,
+			TEXT("Thread priority of the IoStore installer thread, as an EThreadPriority int value. Switchable at runtime.")
 			);
 	}
 
@@ -501,6 +513,91 @@ void FOnDemandContentTracker::GetCacheUsageByHandle(TArray<FOnDemandInstallHandl
 #endif // UE_ONDEMAND_CONTENT_TRACKING_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
+class FInstallerThread : public FRunnable
+{
+public:
+	FInstallerThread()
+	{
+		CurrentThreadPriority = EThreadPriority(CVars::InstallerThreadPriorityIndex);
+		Thread.Reset(FRunnableThread::Create(this, TEXT("IoService.Installer"), 0, CurrentThreadPriority));
+	}
+
+	~FInstallerThread()
+	{
+		Thread.Reset();
+	}
+
+	void SubmitWork(const TCHAR* DebugName, TFunction<void()> Work)
+	{
+		WorkQueue.Enqueue(FWork{DebugName, MoveTemp(Work)});
+		WakeEvent->Trigger();
+	}
+
+	void WaitUntilIdle(FTimespan Timeout)
+	{
+		TSharedPtr<FEventRef> Done = MakeShared<FEventRef>(); // this is shared in case the Wait times out - the event needs to outlive this function
+
+		SubmitWork(
+			TEXT("WaitBarrier"), 
+			[Done] { (*Done)->Trigger(); });
+
+		(*Done)->Wait(uint32(Timeout.GetTotalMilliseconds()));
+	}
+
+private:
+	struct FWork
+	{
+		const TCHAR*      DebugName;
+		TFunction<void()> Work;
+	};
+
+	virtual uint32 Run() override
+	{
+		while (!bStop.load(std::memory_order_relaxed))
+		{
+			UpdateThreadPriorityIfNeeded();
+			
+			FWork Item;
+			while (WorkQueue.Dequeue(Item))
+			{
+				Item.Work();
+			}
+			WakeEvent->Wait();
+		}
+
+		FWork Item;
+		while (WorkQueue.Dequeue(Item))
+		{
+			Item.Work();
+		}
+
+		return 0;
+	}
+
+	virtual void Stop() override
+	{
+		bStop.store(true, std::memory_order_relaxed);
+		WakeEvent->Trigger();
+	}
+
+	void UpdateThreadPriorityIfNeeded()
+	{
+		const EThreadPriority DesiredPriority = EThreadPriority(CVars::InstallerThreadPriorityIndex);
+		if (DesiredPriority != CurrentThreadPriority)
+		{
+			FPlatformProcess::SetThreadPriority(DesiredPriority);
+			CurrentThreadPriority = DesiredPriority;
+		}
+	}
+
+	TUniquePtr<FRunnableThread> Thread;
+	FEventRef                   WakeEvent;
+	TMpscQueue<FWork>           WorkQueue;
+	std::atomic_bool            bStop{false};
+	EThreadPriority             CurrentThreadPriority;
+};
+
+////////////////////////////////////////////////////////////////////////////////
 uint32 FOnDemandContentInstaller::FRequest::NextSeqNo = 0;
 
 TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::ConsumeError()
@@ -534,7 +631,7 @@ FOnDemandContentInstaller::FRequest::FInstall::~FInstall() = default;
 
 FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore)
 	: IoStore(InIoStore)
-	, InstallerPipe(TEXT("IoStoreOnDemandInstallerPipe"))
+	, InstallerThread(MakeUnique<FInstallerThread>())
 {
 }
 
@@ -561,10 +658,9 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 
 	FOnDemandContentInstallerStats::OnRequestEnqueued();
 
-	InstallerPipe.Launch(
+	InstallerThread->SubmitWork(
 		TEXT("ProcessIoStoreOnDemandInstallRequest"),
-		[this, Request] { ProcessInstallRequest(*Request); },
-		UE::Tasks::ETaskPriority::BackgroundLow);
+		[this, Request] { ProcessInstallRequest(*Request); });
 
 	return InstallData.Request;
 }
@@ -618,7 +714,7 @@ void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& C
 		return;
 	}
 
-	InstallerPipe.Launch(
+	InstallerThread->SubmitWork(
 		TEXT("OnDemandIoStore::CompleteReleaseContentRequest"),
 		[this, ResolvedChunks = MoveTemp(ContentHandle.ResolvedChunkEntries)]() mutable
 		{
@@ -638,13 +734,12 @@ void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& C
 					.bForceLastAccessDirty	= false
 				}, nullptr);
 			}
-		},
-		UE::Tasks::ETaskPriority::BackgroundLow);
+		});
 }
 
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
 {
-	InstallerPipe.Launch(
+	InstallerThread->SubmitWork(
 		TEXT("CancelIoStoreOnDemandInstallRequest"),
 		[this, InstallRequest]
 		{
@@ -717,7 +812,7 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 
 void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, const int32 NewPriority)
 {
-	InstallerPipe.Launch(
+	InstallerThread->SubmitWork(
 		TEXT("UpdateIoStoreOnDemandInstallRequestPriority"),
 		[this, InstallRequest, NewPriority]
 		{
@@ -841,10 +936,9 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 			break;
 		}
 
-		InstallerPipe.Launch(
+		InstallerThread->SubmitWork(
 			TEXT("OnDemandContentInstaller::ExecuteRequest"),
-			[this, NextRequest] { ExecuteRequest(*NextRequest); },
-			UE::Tasks::ETaskPriority::BackgroundLow);
+			[this, NextRequest] { ExecuteRequest(*NextRequest); });
 
 		// If we aren't doing an install request, we only allow one running request so 
 		// stop trying to dequeue requests.
@@ -1254,14 +1348,13 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 				ChunkInfo.PartitionHash(HttpRequest.EntryIndex),
 				[this, ChunkHash, RequestId = PendingChunkRequest->RequestId](FIoHttpResponse&& HttpResponse)
 				{
-					InstallerPipe.Launch(
+					InstallerThread->SubmitWork(
 						TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
 						[this, ChunkHash, RequestId, HttpResponse = MoveTemp(HttpResponse)]() mutable
 						{
 							FIoBuffer Chunk = HttpResponse.GetBody();
 							ProcessDownloadedChunk(ChunkHash, RequestId, HttpResponse.GetErrorCode(), HttpResponse.GetStatusCode(), MoveTemp(Chunk));
-						},
-						UE::Tasks::ETaskPriority::BackgroundLow);
+						});
 				});
 		}
 
@@ -2035,7 +2128,7 @@ void FOnDemandContentInstaller::Shutdown()
 	}
 
 	// Need special handling to cancel install requests
-	InstallerPipe.Launch(TEXT("OnDemandContentInstallerShutdown"),
+	InstallerThread->SubmitWork(TEXT("OnDemandContentInstallerShutdown"),
 		[this]
 		{
 			TUniqueLock Lock(Mutex);
@@ -2068,7 +2161,7 @@ void FOnDemandContentInstaller::Shutdown()
 			break;
 		}
 
-		InstallerPipe.WaitUntilEmpty(FTimespan::FromSeconds(1.0));
+		InstallerThread->WaitUntilIdle(FTimespan::FromSeconds(1.0));
 		{
 			TUniqueLock Lock(Mutex);
 			if (RunningRequests.IsEmpty())
