@@ -760,7 +760,7 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 {
 	if (!bIsGeometryCacheOutputSupported)
 	{
-		const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_Title", "Dataflow Editor");
+		const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_NotSupportedTitle", "Dataflow Editor");
 		const FText Message = LOCTEXT("DataflowEditor_GenerateGeometryCache_Message", "Writing to a geometry cache is not supported for this type of asset");
 		constexpr float MessageDuration = 5.f;
 		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, Message, MessageDuration);
