@@ -159,7 +159,8 @@ class FShadeGaussianSplatCS : public FGlobalShader
 	// Permutations
 	class FCoordinateSpace : SHADER_PERMUTATION_INT ("COORDINATE_SPACE", 3);
 	class FGpuDrivenPipeline : SHADER_PERMUTATION_BOOL("GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE");
-	using FPermutationDomain = TShaderPermutationDomain<FCoordinateSpace, FGpuDrivenPipeline>;
+	class FSHDegree : SHADER_PERMUTATION_INT ("SH_DEGREE", 4);
+	using FPermutationDomain = TShaderPermutationDomain<FCoordinateSpace, FGpuDrivenPipeline, FSHDegree>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Scene data
@@ -191,9 +192,6 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		// Per-component overrides
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER(float, OpacityScale)
-
-		// Lighting
-		SHADER_PARAMETER(uint32, SHDegree)
 
 		// Output
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FShadedGaussianSplatData>, RWShadedGaussianSplatBuffer)
@@ -1227,6 +1225,7 @@ static void RenderProxyInternal(
 		FShadeGaussianSplatCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FShadeGaussianSplatCS::FCoordinateSpace>(static_cast<int>(RenderProxy.SHCoordinateSpace));
 		PermutationVector.Set<FShadeGaussianSplatCS::FGpuDrivenPipeline>(bGpuDrivenPipeline);
+		PermutationVector.Set<FShadeGaussianSplatCS::FSHDegree>(FMath::Clamp(RenderProxy.SHDegree, 0, 3));
 		TShaderMapRef<FShadeGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
 		FShadeGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeGaussianSplatCS::FParameters>();
 		{
@@ -1256,9 +1255,6 @@ static void RenderProxyInternal(
 			// Per-component overrides
 			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
 			PassParameters->OpacityScale     = RenderProxy.OpacityScale;
-
-			// Lighting
-			PassParameters->SHDegree = RenderProxy.SHDegree;
 
 			// Output
 			PassParameters->RWShadedGaussianSplatBuffer = GraphBuilder.CreateUAV(ShadedGaussianSplatBuffer);

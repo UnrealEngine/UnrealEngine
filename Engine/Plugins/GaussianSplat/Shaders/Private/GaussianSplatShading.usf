@@ -15,6 +15,10 @@
 #define COORDINATE_SPACE COORDINATE_SPACE_LH_FRU
 #endif
 
+#ifndef SH_DEGREE
+#define SH_DEGREE 3
+#endif
+
 struct FGaussianSplatData
 {
 	float3 Position;
@@ -42,9 +46,6 @@ float3 SHScale;
 float3 SHBias;
 float4 ColorScale;
 float4 ColorBias;
-
-// Lighting
-int SHDegree;
 
 // Per-component overrides
 float PointScaleFactor;
@@ -140,7 +141,7 @@ float3 CalculateColor(uint Index, float3 Direction)
 #else // COORDINATE_SPACE == COORDINATE_SPACE_LH_FRU
 #endif
 
-	const uint SHDimension = (SHDegree + 1) * (SHDegree + 1);
+	const uint SHDimension = (SH_DEGREE + 1) * (SH_DEGREE + 1);
 	float3 Coefs[16];
 
 	uint ReadOffset = Index * BufferStride;
@@ -175,7 +176,7 @@ float3 CalculateColor(uint Index, float3 Direction)
 	}
 
 	Color = FGaussianSplatSHConstants::SH_C0 * Coefs[0];
-	if (SHDegree >= 1)
+#if SH_DEGREE >= 1
 	{
 		const float X = Direction.x;
 		const float Y = Direction.y;
@@ -186,7 +187,7 @@ float3 CalculateColor(uint Index, float3 Direction)
 			+ FGaussianSplatSHConstants::SH_C1 * Z * Coefs[2]
 			- FGaussianSplatSHConstants::SH_C1 * X * Coefs[3]
 			;
-		if (SHDegree >= 2)
+#if SH_DEGREE >= 2
 		{
 			const float XX = X * X;
 			const float YY = Y * Y;
@@ -203,7 +204,7 @@ float3 CalculateColor(uint Index, float3 Direction)
 				+ FGaussianSplatSHConstants::SH_C2_4 * (XX - YY) * Coefs[8]
 				;
 
-			if (SHDegree >= 3)
+#if SH_DEGREE >= 3
 			{
 				Color = Color
 					+ FGaussianSplatSHConstants::SH_C3_0 * Y * (3.0f * XX - YY) * Coefs[9]
@@ -215,10 +216,13 @@ float3 CalculateColor(uint Index, float3 Direction)
 					+ FGaussianSplatSHConstants::SH_C3_6 * X * (XX - 3.0f * YY) * Coefs[15]
 					;
 			}
+#endif // SH_DEGREE >= 3
 		}
+#endif // SH_DEGREE >= 2
 	}
-	
-	// Clamp to minimum positive denormal 
+#endif // SH_DEGREE >= 1
+
+	// Clamp to minimum positive denormal
 	Color = max(Color + 0.5f, 6.10352e-5);
 	// Convert sRGB -> Linear
 	Color = select(Color > 0.04045f, pow(Color * (1.0f / 1.055f) + 0.0521327f, 2.4f), Color * (1.0f / 12.92f));
