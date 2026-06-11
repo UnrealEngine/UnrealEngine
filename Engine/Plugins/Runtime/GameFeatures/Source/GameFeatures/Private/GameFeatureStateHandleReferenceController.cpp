@@ -92,6 +92,15 @@ bool FGameFeatureStateRefCount::RemoveRefAndRequiresDowngrading(const FGuid& Sta
 	return bNeedsDowngrading;
 }
 
+void FGameFeatureStateRefCount::MoveRef(const FGuid& FromStateHandleId, const FGuid& ToStateHandleId)
+{
+	EGameFeaturePluginState MovedDestState = EGameFeaturePluginState::Uninitialized;
+	if (OwnerToDestState.RemoveAndCopyValue(FromStateHandleId, MovedDestState))
+	{
+		AddRef(ToStateHandleId, MovedDestState);
+	}
+}
+
 bool FGameFeatureStateRefCount::GetHighestRefCountDestPluginState(EGameFeaturePluginState& OutDestPluginState) const
 {
 	if (OwnerToDestState.IsEmpty())
@@ -758,6 +767,14 @@ void FGameFeatureStateHandleReferenceController::MergeGameFeatureStateHandle(con
 	if (FromStateHandle == nullptr || ToStateHandle == nullptr)
 	{
 		return;
+	}
+
+	for (const FString& PluginName : FromStateHandle->GetPlugins())
+	{
+		if (FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginName))
+		{
+			RefCount->MoveRef(From.GetUniqueId(), To.GetUniqueId());
+		}
 	}
 
 	// this will leave FromStateHandle with no GFPs it owns
