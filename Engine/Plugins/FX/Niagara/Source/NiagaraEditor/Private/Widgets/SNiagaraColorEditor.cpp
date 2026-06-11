@@ -19,6 +19,10 @@ void SNiagaraColorEditor::Construct(const FArguments& InArgs)
 	Color = InArgs._Color;
 	ExpandComponents = InArgs._ExpandComponents;
 	LabelText = InArgs._LabelText;
+	ComponentLabelOverrides[0] = InArgs._RedLabel;
+	ComponentLabelOverrides[1] = InArgs._GreenLabel;
+	ComponentLabelOverrides[2] = InArgs._BlueLabel;
+	ComponentLabelOverrides[3] = InArgs._AlphaLabel;
 	MinDesiredColorBlockWidth = InArgs._MinDesiredColorBlockWidth;
 	OnColorChangedDelegate = InArgs._OnColorChanged;
 	OnBeginEditingDelegate = InArgs._OnBeginEditing;
@@ -113,12 +117,12 @@ void SNiagaraColorEditor::UpdateComponentWidgets()
 				SAssignNew(ComponentGrid, SGridPanel)
 				.Visibility(this, &SNiagaraColorEditor::GetComponentsVisibility)
 			];
-		ConstructComponentWidgets(ComponentGrid.ToSharedRef(), LOCTEXT("RedLabel", "Red"), 0);
-		ConstructComponentWidgets(ComponentGrid.ToSharedRef(), LOCTEXT("GreenLabel", "Green"), 1);
-		ConstructComponentWidgets(ComponentGrid.ToSharedRef(), LOCTEXT("BlueLabel", "Blue"), 2);
+		ConstructComponentWidgets(ComponentGrid.ToSharedRef(), 0);
+		ConstructComponentWidgets(ComponentGrid.ToSharedRef(), 1);
+		ConstructComponentWidgets(ComponentGrid.ToSharedRef(), 2);
 		if (bShowAlpha)
 		{
-			ConstructComponentWidgets(ComponentGrid.ToSharedRef(), LOCTEXT("AlphaLabel", "Alpha"), 3);
+			ConstructComponentWidgets(ComponentGrid.ToSharedRef(), 3);
 		}
 		bComponentsConstructed = true;
 	}
@@ -168,7 +172,7 @@ void SNiagaraColorEditor::ExpanderExpandedChanged(bool bIsExpanded)
 	}
 }
 
-void SNiagaraColorEditor::ConstructComponentWidgets(TSharedRef<SGridPanel> ComponentGrid, FText ComponentLabelText, int32 ComponentIndex)
+void SNiagaraColorEditor::ConstructComponentWidgets(TSharedRef<SGridPanel> ComponentGrid, int32 ComponentIndex)
 {
 	ComponentGrid->AddSlot(0, ComponentIndex)
 	.VAlign(VAlign_Center)
@@ -177,7 +181,7 @@ void SNiagaraColorEditor::ConstructComponentWidgets(TSharedRef<SGridPanel> Compo
 	[
 		SNew(STextBlock)
 		.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
-		.Text(ComponentLabelText)
+		.Text(this, &SNiagaraColorEditor::GetComponentLabel, ComponentIndex)
 	];
 	ComponentGrid->AddSlot(1, ComponentIndex)
 	.Padding(0, 2, 0, 2)
@@ -197,6 +201,31 @@ void SNiagaraColorEditor::ConstructComponentWidgets(TSharedRef<SGridPanel> Compo
 		.BroadcastValueChangesPerKey(false)
 		.MinDesiredValueWidth(50)
 	];
+}
+
+FText SNiagaraColorEditor::GetComponentLabel(int32 ComponentIndex) const
+{
+	if (ComponentIndex >= 0 && ComponentIndex < UE_ARRAY_COUNT(ComponentLabelOverrides))
+	{
+		const TAttribute<FText>& OverrideLabel = ComponentLabelOverrides[ComponentIndex];
+		if (OverrideLabel.IsSet())
+		{
+			const FText OverrideText = OverrideLabel.Get();
+			if (!OverrideText.IsEmptyOrWhitespace())
+			{
+				return OverrideText;
+			}
+		}
+	}
+
+	switch (ComponentIndex)
+	{
+		case 0:	return LOCTEXT("RedLabel", "Red");
+		case 1:	return LOCTEXT("GreenLabel", "Green");
+		case 2:	return LOCTEXT("BlueLabel", "Blue");
+		case 3:	return LOCTEXT("AlphaLabel", "Alpha");
+		default: return FText::GetEmpty();
+	}
 }
 
 TOptional<float> SNiagaraColorEditor::GetComponentValue(int32 ComponentIndex) const
