@@ -391,18 +391,28 @@ namespace UE::UAF::AnimNodeEditor
 		FString ClipboardText;
 		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
 
-		// Replace in-place only when the clicked modifier is the same type as the clipboard's; otherwise insert
-		// a new modifier at the clicked position (shifting the clicked one - and the rest - down).
-		const bool bReplaceInPlace = (GetModifierStructAt(Index) == PastedStruct);
+		const int32 NumModifiers = GetNumModifiers();
+
+		// Replace in-place when the clicked modifier is the same type as the clipboard's,
+		// otherwise insert a new modifier at the clicked position, or append, if Index is not valid
+		const bool bAppend = (Index < 0 || Index >= NumModifiers);
+		const bool bReplaceInPlace = !bAppend && (GetModifierStructAt(Index) == PastedStruct);
 
 		FScopedTransaction Transaction(LOCTEXT("PasteModifierTransaction", "Paste Modifier"));
 
-		if (!bReplaceInPlace)
+		int32 TargetIndex = Index;
+		if (bAppend)
+		{
+			ArrayInterface->AddItem();
+			TargetIndex = GetNumModifiers() - 1;
+		}
+		else if (!bReplaceInPlace)
 		{
 			ArrayInterface->Insert(Index);
+			TargetIndex = Index;
 		}
 
-		if (TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(Index))
+		if (TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(TargetIndex))
 		{
 			ElementHandle->SetValueFromFormattedString(ClipboardText, EPropertyValueSetFlags::DefaultFlags);
 		}
