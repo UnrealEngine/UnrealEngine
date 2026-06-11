@@ -659,7 +659,6 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 								MoveTemp(DownloadSpec),
 								TArray<FString>(),
 								TArray<FString>(),
-								FStringView(),
 								UE::Zen::Build::EBuildTransferRequestFlags::Append);
 						});
 
