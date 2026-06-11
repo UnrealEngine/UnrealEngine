@@ -166,7 +166,7 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenProper
 	return EOverriddenPropertyOperation::None;
 }
 
-EOverriddenPropertyOperation FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(bool* bOutInherited, const FOverriddenPropertyNode** OutEndNode)
+EOverriddenPropertyOperation FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(TNotNull<UObject*> Owner, bool* bOutInherited, const FOverriddenPropertyNode** OutEndNode)
 {
 	if (bOutInherited)
 	{
@@ -177,12 +177,26 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetCurrentOverridde
 		*OutEndNode = nullptr;
 	}
 
-	EOverriddenPropertyOperation Operation = EOverriddenPropertyOperation::None;
-	if (OverriddenPortTextPropertyPath && OverriddenProperties)
+	// During initialization objects don't yet have overrides, so we can early return here.
+	// Also, OS scopes might not be aligned for NewObject calls (they don't need to as we early return here in this case).
+	if (Owner->HasAnyFlags(RF_NeedInitialization))
 	{
-		Operation = OverriddenProperties->GetOverriddenPropertyOperation(OverriddenPortTextPropertyPath->GetRootIterator(), bOutInherited, OutEndNode);
+		return EOverriddenPropertyOperation::None;
 	}
-	return Operation;
+	
+	// Test if an OverridableSerialization scope is active.
+	if (!OverriddenPortTextPropertyPath || !OverriddenProperties)
+	{
+		return EOverriddenPropertyOperation::None;
+	}
+	
+	// Test that the scopes are aligned correctly.
+	if (!ensureMsgf(OverriddenProperties->GetOwner() == Owner, TEXT("Incorrect owner passed. Scopes are mismatching!")))
+	{
+		return EOverriddenPropertyOperation::None;
+	}
+	
+	return OverriddenProperties->GetOverriddenPropertyOperation(OverriddenPortTextPropertyPath->GetRootIterator(), bOutInherited, OutEndNode);
 }
 
 bool FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property)
@@ -696,6 +710,16 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 	if (OutEndNode)
 	{
 		*OutEndNode = nullptr;
+	}
+
+	if (PropertyIterator) // Some input validation
+	{
+		const FProperty* FirstProperty = PropertyIterator->Property;
+		UClass* OwnerClass = FirstProperty ? FirstProperty->GetOwnerClass() : nullptr;
+		if (!ensureMsgf(OwnerClass && Owner && Owner->IsA(OwnerClass), TEXT("Invalid input passed to %hs."), __FUNCTION__))
+		{
+			return EOverriddenPropertyOperation::None;
+		}
 	}
 
 	const void* SubValuePtr = Data;

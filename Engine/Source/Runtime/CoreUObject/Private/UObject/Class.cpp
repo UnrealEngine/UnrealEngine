@@ -2733,7 +2733,7 @@ void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* Defau
 	const FObjectInitializer* ObjInitializer = FUObjectThreadContext::Get().TopInitializer();
 
 	// We might have to consider overrides.
-	EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation() : EOverriddenPropertyOperation::None;
+	EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(Owner) : EOverriddenPropertyOperation::None;
 	
 	// Dynamic instancing allows the instance graph to infer when to instance subobjects instead of requiring the
 	// explicit 'CPF_InstancedReference' flag. This also means the code below intentionally visits all properties
