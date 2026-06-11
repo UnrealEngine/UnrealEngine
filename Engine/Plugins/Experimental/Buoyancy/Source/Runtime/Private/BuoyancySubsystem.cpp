@@ -278,6 +278,7 @@ void UBuoyancySubsystem::ApplyRuntimeSettings(const UBuoyancyRuntimeSettings* In
 	BuoyancySettings.bSplineKeyCacheGrid = InSettings->bEnableSplineKeyCacheGrid;
 	BuoyancySettings.SplineKeyCacheGridSize = InSettings->SplineKeyCacheGridSize; 
 	BuoyancySettings.SplineKeyCacheLimit = InSettings->SplineKeyCacheLimit;
+	BuoyancySettings.bCullInteractionsByOceanSpline = InSettings->bCullInteractionsByOceanSpline;
 
 	// Based on server/client/editor, determine if we should generate callbacks.
 	// If we're editor, always generate callbacks. If we're not editor, only
@@ -1216,7 +1217,7 @@ bool FBuoyancySubsystemSimCallback::QuerySpline(
 				// define the carved out area that is land.
 				const FVector RightVector = FVector::CrossProduct(ClosestPointDerivative, FVector::UpVector);
 				const float DiffProj = FVector::DotProduct(RightVector, LateralDiff);
-				if (DiffProj > SMALL_NUMBER) { return false; }
+				if (BuoyancySettings->bCullInteractionsByOceanSpline && DiffProj > SMALL_NUMBER) { return false; }
 				break;
 			}
 		}
