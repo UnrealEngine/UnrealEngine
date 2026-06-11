@@ -336,8 +336,26 @@ namespace UE::UAF::AnimNodeEditor
 				StructBuilder.AddCustomBuilder(ModifierDetails);
 			}
 
-			// "Add Modifier" button after the modifier list
+			// "Add Modifier" button after the modifier list. Paste Appends pasted modifier
+			TWeakPtr<FModifierListController> ControllerWeak = ModifierController;
 			StructBuilder.AddCustomRow(LOCTEXT("AddModifier", "Add Modifier"))
+				// The row only shows Copy/Paste menu entries when BOTH actions are bound, so bind a disabled Copy
+				.CopyAction(FUIAction(
+					FExecuteAction::CreateLambda([]() {}),
+					FCanExecuteAction::CreateLambda([]() { return false; })))
+				.PasteAction(FUIAction(
+					FExecuteAction::CreateLambda([ControllerWeak]()
+						{
+							if (TSharedPtr<FModifierListController> Controller = ControllerWeak.Pin())
+							{
+								Controller->PasteModifier(INDEX_NONE); // append
+							}
+						}),
+					FCanExecuteAction::CreateLambda([ControllerWeak]()
+						{
+							TSharedPtr<FModifierListController> Controller = ControllerWeak.Pin();
+							return Controller.IsValid() && Controller->CanPasteModifier();
+						})))
 				.NameContent()
 				.HAlign(HAlign_Left)
 				[
