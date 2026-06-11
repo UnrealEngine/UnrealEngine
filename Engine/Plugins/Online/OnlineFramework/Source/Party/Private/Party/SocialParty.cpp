@@ -2026,20 +2026,31 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 		CancelJoinInProgressRequest();
 	}
 
-	RequestJoinInProgressComplete = CompletionDelegate;
 	FPartyMemberJoinInProgressRequest Request;
 	Request.Target = TargetMember.GetPrimaryNetId();
 	Request.Time = FDateTime::UtcNow().ToUnixTimestamp();
 
 	UE_LOGF(LogParty, Log, "RequestJoinInProgress: Sending request Target=%ls Time=%lld", *Request.Target.ToDebugString(), Request.Time);
+	bool bSetJoinInProgressDataRequest = false;
 	for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
 	{
 		if (RequestingMember && ensure(RequestingMember->IsLocalPlayer()))
 		{
 			RequestingMember->GetMutableRepData().SetJoinInProgressDataRequest(Request);
+			bSetJoinInProgressDataRequest = true;
 		}
 	}
-	RunJoinInProgressTimer();
+
+	if (bSetJoinInProgressDataRequest)
+	{
+		RequestJoinInProgressComplete = CompletionDelegate;
+		RunJoinInProgressTimer();
+	}
+	else
+	{
+		UE_LOGF(LogParty, Warning, "RequestJoinInProgress: No local players exist -- ignoring.");
+		CompletionDelegate.ExecuteIfBound(EPartyJoinDenialReason::JoinAttemptAborted);
+	}
 }
 
 void USocialParty::CancelJoinInProgressRequest()
