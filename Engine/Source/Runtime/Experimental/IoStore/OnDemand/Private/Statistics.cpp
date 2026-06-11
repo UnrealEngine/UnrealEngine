@@ -604,8 +604,7 @@ CSV_DEFINE_STAT(Iax, InstallerAvgCacheHitPct);
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteKB) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDecodeErrorCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadKB) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadCount) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheEvictedKB)
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadCount)
 
 ON_DEMAND_INSTALL_CAS_TYPE_LIST(DEFINE_CAS_STATS_FOR_CSV)
 #undef DEFINE_CAS_STATS_FOR_CSV
@@ -706,7 +705,6 @@ struct FInstallCacheAnalytics
 	uint64 PurgeErrorCount = 0;
 	uint64 DefragCount = 0;
 	uint64 DefragErrorCount = 0;
-	uint64 EvictedBytes = 0;
 	uint64 JournalCommitCount = 0;
 	uint64 JournalCommitErrorCount = 0;
 	uint64 ReadCount = 0;
@@ -760,7 +758,6 @@ struct FInstallCacheCounters
 		, ReadCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/ReadCount"),				LexToString(InCasType)), TraceCounterDisplayHint_None)
 		, PurgeCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/PurgeCount"),			LexToString(InCasType)), TraceCounterDisplayHint_None)
 		, DefragCount(TraceCounterNameType_Dynamic,				*FString::Printf(TEXT("Iax/InstallCache/%s/DefragCount"),			LexToString(InCasType)), TraceCounterDisplayHint_None)
-		, EvictedBytes(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/EvictedBytes"),			LexToString(InCasType)), TraceCounterDisplayHint_Memory)
 		, ReadErrorCount(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/ReadErrorCount"),		LexToString(InCasType)), TraceCounterDisplayHint_None)
 		, ReadDecodeErrorCount(TraceCounterNameType_Dynamic,	*FString::Printf(TEXT("Iax/InstallCache/%s/ReadDecodeErrorCount"),	LexToString(InCasType)), TraceCounterDisplayHint_None)
 		, CasType(InCasType)
@@ -776,7 +773,6 @@ struct FInstallCacheCounters
 	FCounterAtomicInt ReadCount;
 	FCounterAtomicInt PurgeCount;
 	FCounterAtomicInt DefragCount;
-	FCounterAtomicInt EvictedBytes;
 	FCounterAtomicInt ReadErrorCount;
 	FCounterAtomicInt ReadDecodeErrorCount;
 
@@ -902,7 +898,6 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadDecodeErrorCount), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.ReadBytes)), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheEvictedKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.EvictedBytes)), ECsvCustomStatOp::Set) \
 				} \
 			}
 
@@ -1007,9 +1002,8 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 			{
 				const int64 WriteCount = InstallCacheCounters.FlushCount.Get();
 				const int64 WriteBytes = InstallCacheCounters.FlushedBytes.Get();
-				const int64 EvictionBytes = InstallCacheCounters.EvictedBytes.Get();
-				UE_LOGF(LogIoStoreOnDemand, Log, "%ls InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB, EvictedBytes=%.2lf MiB",
-					LexToString(CasType), WriteCount, double(WriteBytes) / 1024.0 / 1024.0, double(EvictionBytes) / 1024.0 / 1024.0);
+				UE_LOGF(LogIoStoreOnDemand, Log, "%ls InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB",
+					LexToString(CasType), WriteCount, double(WriteBytes) / 1024.0 / 1024.0);
 			}
 		}
 
@@ -1282,7 +1276,6 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 			Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
 			Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
 			Sb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
-			Sb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters.EvictedBytes.Get()).ToString();
 			AddInfo(FString(Sb.ToView()));
 		}
 	}
@@ -1907,7 +1900,6 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		XANALYTIC(IadInstallCachePurgeErrorCount, CurrentInstallCacheAnalytics[Index].PurgeErrorCount) \
 		XANALYTIC(IadInstallCacheDefragCount, CurrentInstallCacheAnalytics[Index].DefragCount) \
 		XANALYTIC(IadInstallCacheDefragErrorCount, CurrentInstallCacheAnalytics[Index].DefragErrorCount) \
-		XANALYTIC(IadInstallCacheEvictedBytes, CurrentInstallCacheAnalytics[Index].EvictedBytes) \
 		XANALYTIC(IadInstallCacheJournalCommitCount, CurrentInstallCacheAnalytics[Index].JournalCommitCount) \
 		XANALYTIC(IadInstallCacheJournalCommitErrorCount, CurrentInstallCacheAnalytics[Index].JournalCommitErrorCount) \
 		XANALYTIC(IadInstallCacheMaxSize, CurrentInstallCacheAnalytics[Index].MaxCacheSize) \
@@ -2004,48 +1996,6 @@ void FOnDemandContentInstallerStats::LogAnalytics()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker()
-	: Now(FDateTime::UtcNow())
-	, Buckets{
-			// Days, Hours, Minutes, Seconds
-			FAgeBucket{.Max{ 0, 0, 10, 0}},
-			FAgeBucket{.Max{ 0, 1,  0, 0}},
-			FAgeBucket{.Max{ 0, 8,  0, 0}},
-			FAgeBucket{.Max{ 1, 0,  0, 0}},
-			FAgeBucket{.Max{ 7, 0,  0, 0}},
-			FAgeBucket{.Max{14, 0,  0, 0}},
-			FAgeBucket{.Max{21, 0,  0, 0}},
-			FAgeBucket{.Max{28, 0,  0, 0}},
-			FAgeBucket{.Max{35, 0,  0, 0}},
-			FAgeBucket{}
-		}
-{
-	static_assert(UE_ARRAY_COUNT(Buckets) == 10);
-}
-
-void FOnDemandInstallCacheStats::FChunkAgeBucketTracker::OnChunkRemoved(int64 ChunkCreationTicks)
-{
-	const FTimespan Age = Now - FDateTime(ChunkCreationTicks);
-	for (FAgeBucket& Bucket : Buckets)
-	{
-		if (Age < Bucket.Max)
-		{
-			++Bucket.Count;
-			break;
-		}
-	}
-}
-
-FString FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FAgeBucket::GetNameString() const
-{
-	if (Max < FTimespan::MaxValue())
-	{
-		return TEXT("ChunkAge") + Max.ToString(TEXT("%dd_%hh_%mm"));
-	}
-
-	return TEXT("ChunkAgeMax");
-}
-
 void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 {
 	if (Result.HasError())
@@ -2225,19 +2175,9 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 	EOnDemandInstallCasType CasType, 
 	int64 LastAccessTicks, 
 	int64 LastModificationTicks, 
-	const FChunkAgeBucketTracker& RemovedChunkCreationTicks,
-	uint64 TotalEvictedChunkSize,
+	TConstArrayView<int64> RemovedChunkCreationTicks,
 	bool bFromDefrag)
 {
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.EvictedBytes.Add(TotalEvictedChunkSize);
-
-	{
-		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
-		InstallCacheAnalytics.EvictedBytes += TotalEvictedChunkSize;
-	}
-
 	const FDateTime Now = FDateTime::UtcNow();
 	const FDateTime BlockAccess(LastAccessTicks);
 	const FDateTime BlockModification(LastModificationTicks);
@@ -2260,9 +2200,52 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 		BlockModAge = Now - BlockModification;
 	}
 
+	struct FAgeBucket
+	{
+		FTimespan Max = FTimespan::MaxValue();
+		int32 Count = 0;
+
+		FString GetNameString() const
+		{
+			if (Max < FTimespan::MaxValue())
+			{
+				return TEXT("ChunkAge") + Max.ToString(TEXT("%dd_%hh_%mm"));
+			}
+
+			return TEXT("ChunkAgeMax");
+		}
+	};
+
+	// Days, Hours, Minutes, Seconds
+	FAgeBucket Buckets[] = {
+		FAgeBucket{.Max{ 0, 0, 10, 0}},
+		FAgeBucket{.Max{ 0, 1,  0, 0}},
+		FAgeBucket{.Max{ 0, 8,  0, 0}},
+		FAgeBucket{.Max{ 1, 0,  0, 0}},
+		FAgeBucket{.Max{ 7, 0,  0, 0}},
+		FAgeBucket{.Max{14, 0,  0, 0}},
+		FAgeBucket{.Max{21, 0,  0, 0}},
+		FAgeBucket{.Max{28, 0,  0, 0}},
+		FAgeBucket{.Max{35, 0,  0, 0}},
+		FAgeBucket{}
+	};
+
+	for (const int64 Ticks : RemovedChunkCreationTicks)
+	{
+		const FTimespan Age = Now - FDateTime(Ticks);
+		for (FAgeBucket& Bucket : Buckets)
+		{
+			if (Age < Bucket.Max)
+			{
+				++Bucket.Count;
+				break;
+			}
+		}
+	}
+
 	FOnDemandImmediateAnalytic Event{ TEXT("IadCacheBlockDeleted") };
 
-	Event.AnalyticsArray.Reserve(4 + UE_ARRAY_COUNT(RemovedChunkCreationTicks.Buckets));
+	Event.AnalyticsArray.Reserve(4 + UE_ARRAY_COUNT(Buckets));
 	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray,
 		TEXT("BlockAgeMinutes"), BlockAccessAge.GetTotalMinutes(),
 		TEXT("BlockModAgeMinutes"), BlockModAge.GetTotalMinutes(),
@@ -2270,7 +2253,7 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 		TEXT("CasType"), LexToString(CasType)
 	);
 
-	for (const FChunkAgeBucketTracker::FAgeBucket& Bucket : RemovedChunkCreationTicks.Buckets)
+	for (const FAgeBucket& Bucket : Buckets)
 	{
 		Event.AnalyticsArray.Emplace(Bucket.GetNameString(), Bucket.Count);
 	}
