@@ -552,4 +552,98 @@ bool FPCGCustomHLSLAuthoredAndInferredCoexistTest::RunTest(const FString& Parame
     });
 }
 
+/**
+ * GPU test: CustomHLSL atomics under thread contention (AtomicAddInt and AtomicMaxUint).
+ *
+ *   CustomHLSL (Custom kernel, FixedThreadCount threads, single-element attribute set output) -> Gather
+ *
+ * A Custom kernel dispatches a hard-coded number of threads, decoupled from the output element count.
+ * The output attribute set has a single element, so every thread contends on the same slot:
+ *   AtomicAddInt(1)           : NumThreads threads each add 1 -> Counter == NumThreads
+ *   AtomicMaxUint(ThreadIndex): max over all thread indices   -> Peak == NumThreads - 1
+ * The single-element output is zero-initialized (bInitializeToZero), matching how PCG's built-in
+ * atomic kernels seed their counters, so the atomics build from a known base. AtomicAddInt detects
+ * lost updates (a non-atomic add would land below NumThreads); AtomicMaxUint confirms the largest
+ * contender wins. Both atomics store Int attributes (there is no Uint kernel attribute type), so the
+ * results read back as int32.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGCustomHLSLAtomicsTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.CustomHLSL.Atomics",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLAtomicsTest::RunTest(const FString& Parameters)
+{
+    FPCGGPUGraphTestRunner Runner;
+
+    constexpr int32 NumThreads = 64;
+
+    // Custom kernel: a fixed number of threads, all contending on a single-element attribute set output.
+    UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+    UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+    HLSLSettings->SetKernelType(EPCGKernelType::Custom);
+    HLSLSettings->DispatchThreadCount = EPCGDispatchThreadCount::Fixed;
+    HLSLSettings->FixedThreadCount = NumThreads;
+
+    // No input pin: thread count is fixed and the output is custom-initialized.
+    HLSLSettings->InputPins.Empty();
+
+    // Single-element attribute set output, zero-initialized so the atomics start from a known 0.
+    HLSLSettings->OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier{ EPCGDataType::Param }) };
+    FPCGPinPropertiesGPUStruct& OutGPU = HLSLSettings->OutputPins[0].PropertiesGPU;
+    OutGPU.InitializationMode = EPCGPinInitMode::Custom;
+    OutGPU.DataCount = 1;
+    OutGPU.ElementCount = 1;
+    OutGPU.bInitializeToZero = true;
+
+    // Every thread targets data 0, element 0 of the output. ThreadIndex is the global thread id.
+    HLSLSettings->SetSourceText(
+        TEXT("Out_AtomicAddInt(0u, 0u, 'Counter', 1);\n")
+        TEXT("Out_AtomicMaxUint(0u, 0u, 'Peak', ThreadIndex);\n")
+    );
+
+    // Useful to add gather node to grab output data from.
+    UPCGGatherSettings* GatherSettings = nullptr;
+    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+    Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+    TArray<FPCGDataCollection> OutNodeData;
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+    {
+        return false;
+    }
+
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    {
+        const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
+        if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
+        {
+            return false;
+        }
+
+        const UPCGMetadata* Metadata = OutParams->ConstMetadata();
+        if (!TestNotNull(TEXT("Output has metadata"), Metadata))
+        {
+            return false;
+        }
+
+        const FPCGMetadataAttribute<int32>* CounterAttr = Metadata->GetConstTypedAttribute<int32>(FName(TEXT("Counter")));
+        const FPCGMetadataAttribute<int32>* PeakAttr = Metadata->GetConstTypedAttribute<int32>(FName(TEXT("Peak")));
+        if (!TestNotNull(TEXT("Output has 'Counter' int32 attribute"), CounterAttr) ||
+            !TestNotNull(TEXT("Output has 'Peak' int32 attribute"), PeakAttr))
+        {
+            return false;
+        }
+
+        bool bResult = true;
+        const int32 ActualCounter = CounterAttr->GetValueFromItemKey(0);
+        const int32 ActualPeak = PeakAttr->GetValueFromItemKey(0);
+        bResult &= TestEqual(*FString::Printf(TEXT("AtomicAddInt under %d-thread contention (expected %d, got %d)"), NumThreads, NumThreads, ActualCounter), ActualCounter, NumThreads);
+        bResult &= TestEqual(*FString::Printf(TEXT("AtomicMaxUint under %d-thread contention (expected %d, got %d)"), NumThreads, NumThreads - 1, ActualPeak), ActualPeak, NumThreads - 1);
+        return bResult;
+    });
+}
+
 #endif // WITH_EDITOR
