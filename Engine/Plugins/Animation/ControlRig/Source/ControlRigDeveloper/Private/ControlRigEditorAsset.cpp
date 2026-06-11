@@ -20,6 +20,7 @@
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
+#include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
@@ -110,7 +111,7 @@ void IControlRigEditorAssetInterface::CommonInitialization(const FObjectInitiali
 	Asset->GetValidator() = ObjectInitializer.CreateDefaultSubobject<UControlRigValidator>(Asset.GetObject(), TEXT("ControlRigValidator"));
 	Asset->GetDebugBoneRadius() = 1.f;
 
-	Asset->GetExposesAnimatableControls() = false;
+	Asset->SetExposesAnimatableControls(false);
 
 	UObject* FoundHierarchy = StaticFindObjectFastInternal( /*Class=*/ URigHierarchy::StaticClass(), Asset->GetDefaultHierarchyOuter(), TEXT("Hierarchy"), EFindObjectFlags::ExactClass );
 	if (!FoundHierarchy)
@@ -1006,16 +1007,33 @@ void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveCo
 	GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings.bFoldAssignments = true;
 	GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings.bFoldLiterals = true;
 
-	GetExposesAnimatableControls() = false;
-	GetHierarchy()->ForEach<FRigControlElement>([this](FRigControlElement* ControlElement) -> bool
+	bool bHasControls = false;
+	bool bHasAnimatableControls = false;
+	GetHierarchy()->ForEach<FRigControlElement>([this, &bHasControls, &bHasAnimatableControls](FRigControlElement* ControlElement) -> bool
     {
+		// The rig has at least one control on it.
+		bHasControls = true;
+
 		if (GetHierarchy()->IsAnimatable(ControlElement))
 		{
-			GetExposesAnimatableControls() = true;
+			bHasAnimatableControls = true;
+			// An animatable control also satisfies bHasControls, so we can stop scanning.
 			return false;
 		}
+		// Keep iterating in case a later control is animatable.
 		return true;
 	});
+	SetSupportsControls(bHasControls);
+	SetExposesAnimatableControls(bHasAnimatableControls);
+
+	// SupportedEventNames was just refreshed by IRigVMEditorAssetInterface::PreSave (UpdateSupportedEventNames),
+	// so this reflects the events the compiled rig actually exposes. Mirrors UControlRig::SupportsBackwardsSolve().
+	// Only the current "Backwards Solve" name is tested here, not the legacy "Inverse" that the sequencer bake filter
+	// also matches: these entry names come from a fresh recompile, and older "Inverse" events are remapped to the
+	// current name when legacy assets load (see the influence-map event-name remap in UControlRig), so a freshly-saved
+	// rig never carries "Inverse". Note the bake filter keys off SupportedEventNames directly, not this bool — this tag
+	// is for display / future consumers — so the two cannot disagree on freshly-saved (or freshly-cooked) content.
+	SetSupportsInversion(GetRigVMAssetInterface()->GetSupportedEventNames().Contains(FRigUnit_InverseExecution::EventName));
 
 	if(IsControlRigModule())
 	{
@@ -3436,24 +3454,38 @@ FName UControlRigEditorAsset::GetItemTypeDisplayName() const
 	return EmptyDisplayName;
 }
 
-bool& UControlRigEditorAsset::GetSupportsInversion()
+bool UControlRigEditorAsset::GetSupportsInversion() const
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
 	{
 		return RuntimeAsset->GetSupportsInversion();
 	}
-	static bool bSupportsInversion = false;
-	return bSupportsInversion;
+	return false;
 }
 
-bool& UControlRigEditorAsset::GetSupportsControls()
+void UControlRigEditorAsset::SetSupportsInversion(bool bInSupportsInversion)
+{
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		RuntimeAsset->SetSupportsInversion(bInSupportsInversion);
+	}
+}
+
+bool UControlRigEditorAsset::GetSupportsControls() const
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
 	{
 		return RuntimeAsset->GetSupportsControls();
 	}
-	static bool bSupportsControls = false;
-	return bSupportsControls;
+	return false;
+}
+
+void UControlRigEditorAsset::SetSupportsControls(bool bInSupportsControls)
+{
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		RuntimeAsset->SetSupportsControls(bInSupportsControls);
+	}
 }
 
 TSoftObjectPtr<USkeletalMesh> UControlRigEditorAsset::GetPreviewSkeletalMesh() const
@@ -3485,14 +3517,21 @@ TSoftObjectPtr<UObject>& UControlRigEditorAsset::GetSourceCurveImport()
 	return EmptySourceCurveImport;
 }
 
-bool& UControlRigEditorAsset::GetExposesAnimatableControls()
+bool UControlRigEditorAsset::GetExposesAnimatableControls() const
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
 	{
 		return RuntimeAsset->GetExposesAnimatableControls();
 	}
-	static bool bExposesAnimatableControls = false;
-	return bExposesAnimatableControls;
+	return false;
+}
+
+void UControlRigEditorAsset::SetExposesAnimatableControls(bool bInExposesAnimatableControls)
+{
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		RuntimeAsset->SetExposesAnimatableControls(bInExposesAnimatableControls);
+	}
 }
 
 bool& UControlRigEditorAsset::GetAllowMultipleInstances()

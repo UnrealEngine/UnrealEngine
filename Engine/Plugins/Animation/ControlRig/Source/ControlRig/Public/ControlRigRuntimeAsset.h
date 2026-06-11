@@ -42,11 +42,14 @@ public:
 	virtual EControlRigType GetControlRigType() const = 0;
 	virtual void SetItemTypeDisplayName(FName& InName) = 0;
 	virtual FName GetItemTypeDisplayName() const = 0;
-	virtual bool& GetSupportsInversion() = 0;
-	virtual bool& GetSupportsControls() = 0;
+	virtual bool GetSupportsInversion() const = 0;
+	virtual void SetSupportsInversion(bool bInSupportsInversion) = 0;
+	virtual bool GetSupportsControls() const = 0;
+	virtual void SetSupportsControls(bool bInSupportsControls) = 0;
 	virtual TSoftObjectPtr<UObject>& GetSourceHierarchyImport() = 0;
 	virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() = 0;
-	virtual bool& GetExposesAnimatableControls() = 0;
+	virtual bool GetExposesAnimatableControls() const = 0;
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) = 0;
 	virtual bool& GetAllowMultipleInstances() = 0;
 	virtual FRigElementKeyRedirector& GetElementKeyRedirector() = 0;
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() = 0;
@@ -80,11 +83,14 @@ public:
 	virtual EControlRigType GetControlRigType() const override { return ControlRigType; }
 	virtual void SetItemTypeDisplayName(FName& InName) override { ItemTypeDisplayName = InName; }
 	virtual FName GetItemTypeDisplayName() const override { return ItemTypeDisplayName; }
-	virtual bool& GetSupportsControls() override { return bSupportsControls; }
-	virtual bool& GetSupportsInversion() override { return bSupportsInversion; }
+	virtual bool GetSupportsControls() const override { return bSupportsControls; }
+	virtual void SetSupportsControls(bool bInSupportsControls) override { bSupportsControls = bInSupportsControls; }
+	virtual bool GetSupportsInversion() const override { return bSupportsInversion; }
+	virtual void SetSupportsInversion(bool bInSupportsInversion) override { bSupportsInversion = bInSupportsInversion; }
 	virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() override { return SourceCurveImport; }
 	virtual TSoftObjectPtr<UObject>& GetSourceHierarchyImport() override { return SourceHierarchyImport; }
-	virtual bool& GetExposesAnimatableControls() override { return bExposesAnimatableControls; }
+	virtual bool GetExposesAnimatableControls() const override { return bExposesAnimatableControls; }
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) override { bExposesAnimatableControls = bInExposesAnimatableControls; }
 	virtual bool& GetAllowMultipleInstances() override { return bAllowMultipleInstances; }
 	virtual FRigElementKeyRedirector& GetElementKeyRedirector() override { return ElementKeyRedirector; }
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() override { return ShapeLibraries; }
