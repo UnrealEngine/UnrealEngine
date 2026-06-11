@@ -498,6 +498,9 @@ namespace uba
 
 			// Shouldn't wrap (no shell metachars outside quotes)
 			{ TC("plain-app-args"),        TC("/bin/echo"), TC("hello world"), false, TC("/bin/echo hello world") },
+			// Explicit application -> arguments are literal argv; metachars in them must not wrap.
+			{ TC("explicit-app-literal-semicolon"), TC("/bin/UbaTestApp"), TC("write=sp,d spawn=read=sp,d;size=sp,9 unlink=sp"), false, TC("/bin/UbaTestApp write=sp,d spawn=read=sp,d;size=sp,9 unlink=sp") },
+			{ TC("explicit-app-literal-pipe"),      TC("/bin/UbaTestApp"), TC("a|b"), false, TC("/bin/UbaTestApp a|b") },
 			{ TC("plain-empty-app"),       TC(""), TC("/bin/echo hello"),     false, TC("/bin/echo hello") },
 			{ TC("gt-inside-singlequotes"),TC(""), TC("/bin/grep -e '^>' file"), false, TC("/bin/grep -e '^>' file") },
 			{ TC("gt-inside-doublequotes"),TC(""), TC("/bin/grep -e \">>>\" file"), false, TC("/bin/grep -e \">>>\" file") },
