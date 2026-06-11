@@ -7,6 +7,7 @@
 #include "GenericPlatform/InputDeviceRegistry.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"	// For FApp::GetDeltaTime()
+#include "Tasks/Task.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputDeviceSubsystem)
 
@@ -635,6 +636,25 @@ void UInputDeviceSubsystem::HandleInputDeviceDescriptorChanged(const FInputDevic
 
 void UInputDeviceSubsystem::SetMostRecentlyUsedHardwareDevice(const FInputDeviceId InDeviceId, const FHardwareDeviceIdentifier& InHardwareId)
 {
+	// This function can be entered from the input thread, i.e. from HandleInputDeviceDescriptorChanged.
+	// But we only want to actually do any modifications to our data or fire our delegates on the game thread.
+	if (!IsInGameThread())
+	{
+		TWeakObjectPtr<UInputDeviceSubsystem> WeakThis(this);
+		UE::Tasks::Launch(
+			UE_SOURCE_LOCATION,
+			[WeakThis, InDeviceId, InHardwareId]()
+			{
+				if (UInputDeviceSubsystem* StrongThis = WeakThis.Get())
+				{
+					StrongThis->SetMostRecentlyUsedHardwareDevice(InDeviceId, InHardwareId);
+				}
+			},
+			LowLevelTasks::ETaskPriority::Normal,
+			UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		return;
+	}
+
 	UE_LOGF(LogInputDeviceProperties, Verbose, "SetMostRecentlyUsedHardwareDevice: DeviceId=%d, Hardware=%ls",
 		InDeviceId.GetId(), *InHardwareId.ToString());
 
