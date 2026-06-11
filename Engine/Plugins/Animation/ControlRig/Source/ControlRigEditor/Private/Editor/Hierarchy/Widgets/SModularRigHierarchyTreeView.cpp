@@ -514,6 +514,17 @@ void SModularRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent, c
 									return true;
 								});
 
+							// Display modules that have no instance, for example because their module asset is missing, 
+							// too to display warnings for these. 
+							ModularRig->GetModularRigModel().ForEachModule([&](const FRigModuleReference* Reference)
+								{
+									if (!ModularRig->FindModule(Reference->Name))
+									{
+										AddElement(Reference->Name.ToString(), FString());
+									}
+									return true;
+								});
+
 							if (RootElements.Num() > 0)
 							{
 								AddSpacerElement();

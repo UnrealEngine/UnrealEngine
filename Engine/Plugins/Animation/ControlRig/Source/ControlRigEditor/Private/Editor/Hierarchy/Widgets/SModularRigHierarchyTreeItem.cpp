@@ -3,8 +3,8 @@
 #include "SModularRigHierarchyTreeItem.h"
 
 #include "ControlRigEditorStyle.h"
+#include "Editor/Hierarchy/Models/ModularRigHierarchyElementWarning.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
-#include "Editor/ModularRigHierarchyConnectorWarning.h"
 #include "Editor/SRigConnectorTargetWidget.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
@@ -221,7 +221,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 		.Visibility_Lambda([this]()
 			{
 				const TSharedPtr<FModularRigHierarchyTreeElement> TreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
-				const TSharedPtr<FModularRigHierarchyConnectorWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
+				const TSharedPtr<FModularRigHierarchyElementWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
 
 				const EVisibility Visiblity = Warning.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
 
@@ -230,7 +230,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 		.ToolTipText_Lambda([this]()
 			{
 				const TSharedPtr<FModularRigHierarchyTreeElement> TreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
-				const TSharedPtr<FModularRigHierarchyConnectorWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
+				const TSharedPtr<FModularRigHierarchyElementWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
 
 				const FText& WarningText = Warning.IsValid() ? Warning->GetTooltip() : FText::GetEmpty();
 
@@ -239,7 +239,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 		.Image_Lambda([this]()
 			{
 				const TSharedPtr<FModularRigHierarchyTreeElement> TreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
-				const TSharedPtr<FModularRigHierarchyConnectorWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
+				const TSharedPtr<FModularRigHierarchyElementWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
 
 				const FSlateBrush* Brush = Warning.IsValid() ? Warning->GetBrush() : nullptr;
 

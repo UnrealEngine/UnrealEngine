@@ -4,9 +4,9 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "ControlRigEditorStyle.h"
+#include "Editor/Hierarchy/Models/ModularRigHierarchyElementWarning.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyViewModel.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
-#include "Editor/ModularRigHierarchyConnectorWarning.h"
 #include "Engine/Texture2D.h"
 #include "ModularRig.h"
 #include "ModularRigController.h"
@@ -60,7 +60,7 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 
 	const FRigHierarchyModulePath ConnectorModulePath(ModuleName.ToString(), ConnectorName);
 	const FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-	Warning = FModularRigHierarchyConnectorWarning::TryCreate(Editor.ToSharedRef(), ConnectorKey, ModuleName);
+	Warning = FModularRigHierarchyElementWarning::TryCreate(Editor.ToSharedRef(), ModuleName, ConnectorKey);
 
 	if (ModularRig)
 	{

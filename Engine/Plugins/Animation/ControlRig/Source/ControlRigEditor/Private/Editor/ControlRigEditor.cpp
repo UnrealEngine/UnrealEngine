@@ -384,6 +384,32 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 		{
 			ControlRigBlueprint->GetModularRigController()->OnModified().AddSP(SharedRef(), &FControlRigBaseEditor::HandleModularRigModified);
 			ControlRigBlueprint->OnModularRigCompiled().AddSP(SharedRef(), &FControlRigBaseEditor::HandlePostCompileModularRigs);
+
+			// Log if a modular rig contains modules that miss their rig module assets
+			TArray<FString> UnresolvedModuleNames;
+			ControlRigBlueprint->GetModularRigModel().ForEachModule([&UnresolvedModuleNames](const FRigModuleReference* InModuleReference) -> bool
+			{
+				FControlRigAssetStrongReference AssetReference = InModuleReference->ControlRigAssetReference.Get();
+				if (!AssetReference.IsValid())
+				{
+					AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true);
+				}
+				if (!AssetReference.IsValid())
+				{
+					UnresolvedModuleNames.Add(InModuleReference->Name.ToString());
+				}
+				return true;
+			});
+
+			if (!UnresolvedModuleNames.IsEmpty())
+			{
+				UE_LOGF(
+					LogControlRig,
+					Warning,
+					"%ls: Control Rig Module(s) could not be found. They will still show in the Module Hierarchy but won't be functional in the rig.\nMissing Control Rig Module Assets: %ls",
+					*ControlRigBlueprint->GetObject()->GetPathName(),
+					*FString::Join(UnresolvedModuleNames, TEXT(", ")));
+			}
 		}
 	}
 
