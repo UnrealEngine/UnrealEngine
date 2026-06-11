@@ -30,6 +30,9 @@ public:
 	static void RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback);
 	static FString GetEligibilityRegionStatic();
 
+	/* Routes through Swift StoreKit.RequestReviewAction in the MarketplaceKitWrapper framework */
+	static void RequestStoreReviewAsync();
+
 	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);
 	/* Returns the MarketplaceType */

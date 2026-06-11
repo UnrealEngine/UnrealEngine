@@ -193,6 +193,22 @@ void FMarketplaceKitModule::RequestCTTokenAsync(TDelegate<void(bool Success, FSt
 	});
 }
 
+void FMarketplaceKitModule::RequestStoreReviewAsync()
+{
+	if (!MKW_RequestStoreReview)
+	{
+		UE_LOGF(LogMarketplaceKit, Warning, "MKW_RequestStoreReview unavailable; MarketplaceKitWrapper framework not loaded");
+		return;
+	}
+
+	MKW_RequestStoreReview([](bool Success, const char* Output)
+	{
+		UE_LOGF(LogMarketplaceKit, Log, "MKW_RequestStoreReview callback [%ls] %ls",
+			Success ? TEXT("SUCCESS") : TEXT("FAILURE"),
+			UTF8_TO_TCHAR(Output ? Output : ""));
+	});
+}
+
 void FMarketplaceKitModule::GetEligibilityRegionAsync()
 {
 	// Check the symbol directly rather than IsMarketplaceKitWrapperAvailable() since that checks

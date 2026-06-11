@@ -5,6 +5,8 @@ import Foundation
 import MarketplaceKit
 #endif
 import os
+import StoreKit
+import UIKit
 
 @objc
 enum AppDistributorType : Int
@@ -131,6 +133,31 @@ enum AppDistributorType : Int
 	}
 }
 
+@objcMembers class AppReviewWrapper : NSObject
+{
+	public static func requestReview(_ completionHandler: @escaping (Bool, String) -> Void)
+	{
+		Task { @MainActor in
+			if #available(iOS 17.0, visionOS 2.0, *)
+			{
+				let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+				guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+				else
+				{
+					completionHandler(false, "No active UIWindowScene")
+					return
+				}
+				AppStore.requestReview(in: scene)
+				completionHandler(true, "RequestReviewAction dispatched")
+			}
+			else
+			{
+				completionHandler(false, "iOS 17.0 / visionOS 2.0 not available")
+			}
+		}
+	}
+}
+
 // MARK: - C-exported entry points for dlopen/dlsym
 
 public typealias MKW_GetCurrentCallback = @convention(c) (Int, UnsafePointer<CChar>?) -> Void
@@ -164,6 +191,18 @@ public func MKW_RequestCTToken(_ callback: @escaping MKW_BoolStringCallback)
 public func MKW_GetEligibilityRegion(_ callback: @escaping MKW_BoolStringCallback)
 {
 	AppDistributorWrapper.getEligibilityRegion
+	{ (success: Bool, output: String) in
+		output.withCString
+		{ cStr in
+			callback(success, cStr)
+		}
+	}
+}
+
+@_cdecl("MKW_RequestStoreReview")
+public func MKW_RequestStoreReview(_ callback: @escaping MKW_BoolStringCallback)
+{
+	AppReviewWrapper.requestReview
 	{ (success: Bool, output: String) in
 		output.withCString
 		{ cStr in

@@ -20,6 +20,7 @@ typedef void (*MKW_BoolStringCallback)(bool Success, const char* Output);
 extern void MKW_GetCurrent(MKW_GetCurrentCallback Callback) __attribute__((weak_import));
 extern void MKW_RequestCTToken(MKW_BoolStringCallback Callback) __attribute__((weak_import));
 extern void MKW_GetEligibilityRegion(MKW_BoolStringCallback Callback) __attribute__((weak_import));
+extern void MKW_RequestStoreReview(MKW_BoolStringCallback Callback) __attribute__((weak_import));
 
 #ifdef __cplusplus
 }
