@@ -13,6 +13,8 @@
 class IXRSystemIdentifier
 {
 public:
+	virtual ~IXRSystemIdentifier() = default;
+
 	/**
 	 * Returns a unique identifier that's supposed to represent the third party 
 	 * system that this object is part of (Vive, Oculus, etc.).

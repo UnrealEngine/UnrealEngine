@@ -15,6 +15,7 @@ TCircularHistoryBuffer<ElementType>::TCircularHistoryBuffer(uint32 InitialCapaci
 template<typename ElementType>
 ElementType& TCircularHistoryBuffer<ElementType>::Add(const ElementType& Element)
 {
+	checkSlow(Capacity() > 0);
 	Elements[Head] = Element;
 	ElementType& EntryRef = Elements[Head];
 
@@ -187,7 +188,7 @@ void TCircularHistoryBuffer<ElementType>::Realign()
 
 		// [G][H][I][C][D][E][F] => [C][D][E][F][D][E][F]
 		const uint32 MoveCount = Capacity - Head;
-		FMemory::Memcpy(BufferPtr, BufferPtr + Head, sizeof(ElementType) * Head);
+		FMemory::Memmove(BufferPtr, BufferPtr + Head, sizeof(ElementType) * MoveCount);
 
 		// [C][D][E][F][D][E][F] => [C][D][E][F][G][H][I]
 		FMemory::Memcpy(BufferPtr + MoveCount, TempBuffer.GetData(), sizeof(ElementType) * TempBuffer.Num());

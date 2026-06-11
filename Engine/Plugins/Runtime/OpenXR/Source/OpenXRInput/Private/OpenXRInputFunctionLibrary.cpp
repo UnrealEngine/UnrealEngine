@@ -14,7 +14,6 @@ UOpenXRInputFunctionLibrary::UOpenXRInputFunctionLibrary(const FObjectInitialize
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UOpenXRInputFunctionLibrary::BeginXRSession(const TSet<UInputMappingContext*>& InputMappingContexts)
 {
 	TSet<TObjectPtr<UInputMappingContext>> Contexts;
@@ -36,7 +35,6 @@ bool UOpenXRInputFunctionLibrary::BeginXRSession(const TSet<UInputMappingContext
 
 	return UHeadMountedDisplayFunctionLibrary::EnableHMD(true);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UOpenXRInputFunctionLibrary::EndXRSession()
 {

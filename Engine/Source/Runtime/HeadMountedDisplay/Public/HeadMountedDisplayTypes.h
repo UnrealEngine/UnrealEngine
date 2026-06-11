@@ -137,7 +137,7 @@ namespace EXRSystemFlags
 /**
 * The Spectator Screen Mode controls what the non-vr video device displays on platforms that support one.
 * Not all modes are universal.
-* Modes SingleEyeCroppedToFill, Texture, and MirrorPlusTexture are supported on all.
+* Modes SingleEyeCroppedToFill, Texture, and TexturePlusEye are supported on all.
 */
 UENUM()
 enum class ESpectatorScreenMode : uint8

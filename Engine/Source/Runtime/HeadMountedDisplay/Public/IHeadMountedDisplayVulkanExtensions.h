@@ -12,6 +12,8 @@
 class IHeadMountedDisplayVulkanExtensions
 {
 public:
+	virtual ~IHeadMountedDisplayVulkanExtensions() = default;
+
 	virtual bool GetVulkanInstanceExtensionsRequired(TArray<const ANSICHAR*>& Out) = 0;
 	virtual bool GetVulkanDeviceExtensionsRequired(struct VkPhysicalDevice_T *pPhysicalDevice, TArray<const ANSICHAR*>& Out) = 0;
 

@@ -37,7 +37,7 @@ public:
 
 	/**
 	* Change the texture displayed on the social screen
-	* @param	InTexture: new Texture2D
+	* @param	InTexture: new Texture
 	*/
 	virtual void SetSpectatorScreenTexture(UTexture* InTexture) = 0;
 
@@ -48,12 +48,13 @@ public:
 
 	/**
 	* Setup the layout for ESpectatorScreenMode::TexturePlusEye.
-	* @param	EyeRectMin: min of screen rectangle the eye will be drawn in.  0-1 normalized.
-	* @param	EyeRectMax: max of screen rectangle the eye will be drawn in.  0-1 normalized.
-	* @param	TextureRectMin: min of screen rectangle the texture will be drawn in.  0-1 normalized.
-	* @param	TextureRectMax: max of screen rectangle the texture will be drawn in.  0-1 normalized.
-	* @param	bDrawEyeFirst: if true the eye is drawn before the texture, if false the reverse.
-	* @param	bClearBlack: if true the render target will be drawn black before either rect is drawn.
+	* @param	Layout : FSpectatorScreenModeTexturePlusEyeLayout
+	*				EyeRectMin: min of screen rectangle the eye will be drawn in.  0-1 normalized.
+	*				EyeRectMax: max of screen rectangle the eye will be drawn in.  0-1 normalized.
+	*				TextureRectMin: min of screen rectangle the texture will be drawn in.  0-1 normalized.
+	*				TextureRectMax: max of screen rectangle the texture will be drawn in.  0-1 normalized.
+	*				bDrawEyeFirst: if true the eye is drawn before the texture, if false the reverse.
+	*				bClearBlack: if true the render target will be drawn black before either rect is drawn.
 	*/
 	virtual void SetSpectatorScreenModeTexturePlusEyeLayout(const FSpectatorScreenModeTexturePlusEyeLayout& Layout) = 0;
 };
