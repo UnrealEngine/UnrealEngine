@@ -1254,6 +1254,14 @@ void FAutomationControllerManager::AddPingResult(const FGuid& ResponderInstanceI
 	}
 }
 
+void FAutomationControllerManager::ResetDevicePingTimes()
+{
+	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
+	{
+		TestRunningArray[Index].LastPingTime = 0;
+	}
+}
+
 void FAutomationControllerManager::UpdateTests()
 {
 	const double kIgnoreAsFrameHitchDelta = 2.0f;
