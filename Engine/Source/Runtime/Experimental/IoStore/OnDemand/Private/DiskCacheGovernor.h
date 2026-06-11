@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/CoreMiscDefines.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 #include <atomic>
 
@@ -36,9 +37,11 @@ public:
 
 	virtual				~IDiskCacheGovernor() = default;
 	virtual void		ConfigureStreamingCache(const FConfig& Config) = 0;
-	virtual int32		TryBeginWriteToStreamingCache(uint32 DemandPercent) = 0;
-	virtual int32		EndWriteToStreamingCache(uint32 UnusedAllowance) = 0;
+	virtual int32		TryBeginWriteToStreamingCache(uint32 DemandPercent, uint32 MinAllowanceBytes = 0, uint32 MaxAllowanceBytes = 0) = 0;
+	virtual int32		EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand) = 0;
 	virtual void		OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) = 0;
+	virtual int32		TryBeginWriteToInstallCache(uint32 DemandPercent, uint32 MinAllowanceBytes = 0, uint32 MaxAllowanceBytes = 0) = 0;
+	virtual int32		EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand) = 0;
 
 	static TUniquePtr<IDiskCacheGovernor> MakeDiskCacheGovernor();
 };
@@ -52,9 +55,12 @@ public:
 			UE_NONCOPYABLE(FDiskCacheGovernor);
 
 	void	ConfigureStreamingCache(const FConfig& Config) override;
-	int32	TryBeginWriteToStreamingCache(uint32 DemandPercent) override;
-	int32	EndWriteToStreamingCache(uint32 UnusedAllowance) override;
+	int32	TryBeginWriteToStreamingCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override;
+	int32	EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand) override;
 	void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) override;
+
+	int32	TryBeginWriteToInstallCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override { return MAX_int32; } // no throttling
+	int32	EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand) override { return 0; }
 
 private:
 	struct FCacheState;
@@ -91,27 +97,57 @@ private:
 // IDiskCacheGovernor implementation that paces writes by honoring the live
 // FPlatformWriteInfo budget reported by IPlatformWriteMonitorModule each frame.
 //
-// enable with [Ias]:FileCache.UsePlatformWriteMonitor=true
+// Manages both IAS (streaming cache) and IAD (install cache) write bandwidth,
+// splitting AdvisedWriteRate dynamically based on demand from each system.
 class FPlatformWriteMonitorGovernor : public IDiskCacheGovernor
 {
 public:
-	FPlatformWriteMonitorGovernor() = default;
+	FPlatformWriteMonitorGovernor();
 	UE_NONCOPYABLE(FPlatformWriteMonitorGovernor);
 
 	void	ConfigureStreamingCache(const FConfig& InConfig) override;
-	int32	TryBeginWriteToStreamingCache(uint32 InDemandPercent) override;
-	int32	EndWriteToStreamingCache(uint32 InUnusedAllowance) override;
+	int32	TryBeginWriteToStreamingCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes) override;
+	int32	EndWriteToStreamingCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand) override;
 	void	OnInstallCacheFlushed(uint64 InByteCount, uint32 InOpCount) override {}
+	int32	TryBeginWriteToInstallCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes) override;
+	int32	EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand) override;
 
 private:
-	static int32  GetMaxWaitCycles();
-	static double GetCappedDeltaTime();
+	struct FSystemState
+	{
+		const char* Name; // used for debug logging
+		uint32	CurrentDemand     = 0;
+		double	WriteRate         = 0.0; // bytes/s
+		double	OpsRate           = 0.0; // ops/min
+		int64	NextAllowedCycles = 0;
+		uint32	OpsPerWrite;
+		uint32	OpsPerFlush;
+		uint32	MinDemandWriteThreshold             = 0; // only used on ops-limited platforms
+		int64	NextLowDemandCycles   = 0; // pacing for the low-demand suppression path (see TryBeginWrite)
+	};
+
+	// op costs per write cycle derived from JournaledCache.cpp and OnDemandInstallCache.cpp
+	static const uint32 IasOpsPerWrite = 1; // WriteFile to .bin
+	static const uint32 IasOpsPerFlush = 3; // WriteFile .jrn + CreateFile .jrn reopen + CreateFile .bin reopen
+	static const uint32 IadOpsPerWrite = 6; // CreateFile + WriteFile + FlushFile (CAS) + WriteFile x2 + FlushFile (journal)
+	static const uint32 IadOpsPerFlush = 0; // each write triggers a flush anyway - we never request one - so it's factored into the write cost instead
+
+	static int32	GetMaxWaitCycles();
+	static int32	GetMinWaitCycles();
+	static double	GetCappedDeltaTime();
+
+	void	RecomputeRates();
+	int32	TryBeginWrite(FSystemState& State, bool bWillFlush, uint32 MinAllowanceBytes = 0, uint32 MaxAllowanceBytes = MAX_int32);
+	int32	EndWrite(FSystemState& State);
+
+	mutable FCriticalSection	StatesLock;
+	FSystemState			    IasState;
+	FSystemState			    IadState;
+	uint32					    IasOpCount = 0;
+	uint32					    IasMaxWritesBeforeFlush = 1;
 
 	FDemand	Demand;
-	uint32	CommitBufferSize  = 0;
-	uint32	MaxOpsBeforeFlush = 1;
-	uint32	OpCount           = 0;
-	int64	NextAllowedCycles = 0;
+	float IadBias = 0.2f;	// 0-1 bias for IAD vs IAS
 };
 
 

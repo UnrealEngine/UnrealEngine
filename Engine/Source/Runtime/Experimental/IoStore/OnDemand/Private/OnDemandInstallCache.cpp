@@ -20,6 +20,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoChunkEncoding.h"
@@ -2895,6 +2897,7 @@ private:
 	uint64						MaxJournalSize;
 
 	TArray<FCacheState>			CacheStates;
+	FEventRef					ShutdownEvent{EEventMode::ManualReset};
 
 #if UE_IAD_DEBUG_CONSOLE_CMDS
 	TArray<IConsoleCommand*> ConsoleCommands;
@@ -3170,6 +3173,8 @@ void FOnDemandInstallCache::Initialize(FSharedBackendContextRef Context)
 
 void FOnDemandInstallCache::Shutdown()
 {
+	ShutdownEvent->Trigger();
+
 	for (FCacheState& CacheState : CacheStates)
 	{
 		int32 FlushedChunkCount = 0;
@@ -5683,11 +5688,39 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	// This should be the only thread writing to CurrentBlock
 	FCasBlockId CurrentBlockId = CacheState.CurrentBlock;
 
+	// Track remaining bytes for demand reporting across governor cycles
+	uint64 RemainingBytes = Chunks.TotalSize;
 	int32 ChunkIdx = 0;
 
 	OutFlushedChunkCount = 0;
 	while (ChunkIdx < Chunks.Chunks.Num())
 	{
+		// Demand is relative to how full the buffer is, but also artificially boosted when defragging
+		const uint32 IadDemand = bFromDefrag ? 100 : uint32(FMath::Min(RemainingBytes * 100 / FPendingChunks::MaxPendingBytes, uint64(100)));
+
+		int32 Allowance;
+		for (;;)
+		{
+			const uint32 NextChunkSize = uint32(Chunks.Chunks[ChunkIdx].GetSize());
+			const uint32 MaxAllowanceBytes = uint32(FMath::Min(RemainingBytes, uint64(MAX_uint32)));
+			Allowance = Governor.TryBeginWriteToInstallCache(IadDemand, NextChunkSize, MaxAllowanceBytes);
+			if (Allowance >= 0)
+			{
+				break;
+			}
+			else
+			{
+				const double WaitSeconds = double(-Allowance) * FPlatformTime::GetSecondsPerCycle();
+
+				if (ShutdownEvent->Wait(FTimespan::FromSeconds(WaitSeconds)))
+				{
+					FResult Result = MakeCasError<void>(CacheState.Cas.GetType(), ECasErrorCode::WriteBlockFailed, EIoErrorCode::Cancelled, TEXT("Chunk flush aborted: shutdown requested"));
+					FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
+					return Result;
+				}
+			}
+		}
+
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
 		
 		// Only open for append if continuing a block.
@@ -5716,16 +5749,25 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		
 		const FCasAddr*		ChunkAddrBegin = &Chunks.ChunkAddrs[ChunkIdx];
 		const int64*		ChunkTimestampBegin = Chunks.CreationUtcTicks.IsEmpty() ? nullptr : &Chunks.CreationUtcTicks[ChunkIdx];
+		uint64				CycleBytesWritten = 0;
 
 		Offsets.Reset();
 		while (ChunkIdx < Chunks.Chunks.Num())
 		{
-			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + Chunks.Chunks[ChunkIdx].GetSize() > CacheState.Cas.GetMaxBlockSize())
+			const uint64 ChunkSize = Chunks.Chunks[ChunkIdx].GetSize();
+
+			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + ChunkSize > CacheState.Cas.GetMaxBlockSize())
 			{
 				break;
 			}
 
-			if (!ensure(Chunks.Chunks[ChunkIdx].GetSize() <= CacheState.Cas.GetMaxBlockSize()))
+			// Honor governor allowance at chunk granularity; always write at least one chunk per cycle
+			if (CycleBytesWritten > 0 && CycleBytesWritten + ChunkSize > uint64(Allowance))
+			{
+				break;
+			}
+
+			if (!ensure(ChunkSize <= uint64(CacheState.Cas.GetMaxBlockSize())))
 			{
 				UE_LOGFMT(LogIoStoreOnDemand, Error, "{CasType} CAS - Chunk is larger then block size ({ChunkAddr})",
 					("CasType", LexToString(CacheState.Cas.GetType())), 
@@ -5734,7 +5776,9 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 			const FIoBuffer& Chunk = Chunks.Chunks[ChunkIdx];
 			Offsets.Add(CasBlockOffset + Ar.Tell());
-			Ar.Serialize(const_cast<uint8*>(Chunk.GetData()), Chunk.GetSize());
+			Ar.Serialize(const_cast<uint8*>(Chunk.GetData()), ChunkSize);
+			CycleBytesWritten += ChunkSize;
+			RemainingBytes -= ChunkSize;
 
 			++ChunkIdx;
 		}
@@ -5840,6 +5884,11 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 		TotalJournalBytes	+= JrnlBytesWritten;
 		TotalOpCount		+= JrnlOps;
+
+		// Report post-cycle demand so the governor (and IAS) see current IAD pressure
+		const uint32 PostDemand = uint32(FMath::Min(RemainingBytes * 100 / FPendingChunks::MaxPendingBytes, uint64(100)));
+		const uint32 UnusedAllowance = uint32(FMath::Max(int64(0), int64(Allowance) - int64(CycleBytesWritten)));
+		Governor.EndWriteToInstallCache(UnusedAllowance, PostDemand);
 
 		if (ChunkIdx < Chunks.Chunks.Num())
 		{

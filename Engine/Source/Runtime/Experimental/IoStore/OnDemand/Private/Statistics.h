@@ -188,6 +188,8 @@ public:
 		uint64 ReferencedSize,
 		uint64 FragmentedSize) IAS_STATISTICS_IMPL()
 	static void OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize) IAS_STATISTICS_IMPL()
+	static void OnGovernorRatesUpdated(double IasRateMiBps, double IadRateMiBps, uint32 IasDemandPercent, uint32 IadDemandPercent) IAS_STATISTICS_IMPL()
+	static bool HasGovernorRates() IAS_STATISTICS_IMPL(false)
 };
 
 #undef IAS_STATISTICS_IMPL

@@ -1404,6 +1404,7 @@ public:
 	bool			Load();
 	void			Drop();
 	uint32			GetDemand() const;
+	uint32			GetPendingBytes() const;
 	bool			Has(uint64 Key) const;
 	FGetToken		Get(uint64 Key, FIoBuffer& OutData) const;
 	bool			Put(uint64 Key, FIoBuffer& Data);
@@ -1478,6 +1479,12 @@ void FCache::Drop()
 uint32 FCache::GetDemand() const
 {
 	return Demand.load(std::memory_order_relaxed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FCache::GetPendingBytes() const
+{
+	return MemCache.GetUsed();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2188,7 +2195,8 @@ void FServiceThread::ReceiveWork()
 uint32 FServiceThread::UpdateCache(FCache* Cache)
 {
 	uint32 Demand = Cache->GetDemand();
-	int32 Allowance = Governor->TryBeginWriteToStreamingCache(Demand);
+	uint32 UsedBytes = Cache->GetPendingBytes();
+	int32 Allowance = Governor->TryBeginWriteToStreamingCache(Demand, 0, UsedBytes);
 	if (Allowance <= 0)
 	{
 		return -Allowance;
@@ -2202,10 +2210,11 @@ uint32 FServiceThread::UpdateCache(FCache* Cache)
 
 	uint32 AllowanceUsed = Cache->WriteMemToDisk(Allowance);
 	uint32 Unused = Allowance - AllowanceUsed;
+	Demand = Cache->GetDemand();
 	TRACE_COUNTER_SET(IasAllowance, Unused);
 	TRACE_COUNTER_ADD(IasOpCount, 1);
 
-	int32 WaitCycles = Governor->EndWriteToStreamingCache(Unused);
+	int32 WaitCycles = Governor->EndWriteToStreamingCache(Unused, Demand);
 	if (WaitCycles < 0)
 	{
 		WaitCycles = -WaitCycles;
