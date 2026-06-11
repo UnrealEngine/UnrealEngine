@@ -30,14 +30,18 @@ class IHttpRouter;
 namespace UE::ToolsetRegistry
 {
 
+/** Local child process backing the stdio transport. Defined in the .cpp. */
+class FMCPStdioProcess;
+
 /**
  * A toolset that connects to an external MCP (Model Context Protocol) server.
  *
  * Use the async factory Create() to construct an instance. Depending on the FConfig settings
- * the factory will use one of three startup paths:
- *   - OAuth 2.0 Authorization Code + PKCE  (bOAuth = true)
- *   - Streamable HTTP transport             (bStreamableHTTP = true)
- *   - Legacy HTTP+SSE transport             (default)
+ * the factory will use one of these startup paths:
+ *   - Local stdio transport                 (Transport == Stdio)
+ *   - OAuth 2.0 Authorization Code + PKCE   (bOAuth = true; HTTP transports only)
+ *   - Streamable HTTP transport             (Transport == StreamableHTTP)
+ *   - Legacy HTTP+SSE transport             (Transport == SSE, default)
  *
  * Transport options:
  *   Legacy SSE (MCP pre-2025-03-26):
@@ -66,14 +70,23 @@ public:
 		FString ServerUrl;
 		/** Optional API key sent as "Authorization: Bearer <ApiKey>". */
 		FString ApiKey;
-		/** Use Streamable HTTP transport (MCP spec 2025-03-26) instead of legacy SSE. */
-		bool    bStreamableHTTP = false;
-		/** Use OAuth 2.0 Authorization Code + PKCE instead of a static API key. */
-		bool    bOAuth          = false;
+
+		/** Wire transport. Mutually exclusive by construction. */
+		enum class ETransport : uint8 { SSE, StreamableHTTP, Stdio };
+		ETransport Transport = ETransport::SSE;
+
+		/** Use OAuth 2.0 Authorization Code + PKCE instead of a static API key. Auth axis,
+		 *  orthogonal to Transport; only valid with the HTTP transports. */
+		bool    bOAuth = false;
 		/** OAuth 2.0 client ID (optional - leave empty for dynamic client registration). */
 		FString OAuthClientId;
 		/** OAuth 2.0 scope string, e.g. "read:me offline_access". */
 		FString OAuthScope;
+
+		/** Executable path to launch. */
+		FString ExePath;
+		/** Command-line arguments. */
+		TArray<FString> Args;
 	};
 
 	/**
@@ -194,6 +207,18 @@ private:
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise,
 		bool bAllowAuthRetry, bool bAllowSessionRetry = true);
 
+	// ---- Stdio transport ----
+	void StartStdioHandshake();
+	TFuture<TSharedPtr<FJsonObject>> SendStdioRequest(const FString& Method, TSharedPtr<FJsonObject> Params);
+	void SendStdioNotification(const FString& Method);
+	bool OnStdioTick(float DeltaTime);
+	void HandleStdioLine(const FString& Line);
+	void DecodeAndHandleStdioLine(const uint8* Data, int32 Len); // UTF-8-decode one framed line, then HandleStdioLine
+	void OnStdioCompleted(int32 ReturnCode);
+	bool OnStdioTimeout(float DeltaTime);
+	void FailStdioHandshake(const FString& Stage);
+	void ShutdownStdio(); // stop tickers, kill child, join reader thread (called from the destructor)
+
 	// ---- Mid-session recovery (coalesced retry: 401 -> token refresh; 404+-32000 -> session reinit) ----
 	enum class ERetryKind : uint8 { Auth, Session };
 
@@ -263,6 +288,20 @@ private:
 
 	// ---- Streamable HTTP state ----
 	FString StreamableSessionId;
+
+	// ---- Stdio state ----
+	// SPSC byte queue: reader thread (OnBytes) produces, game thread (OnStdioTick) consumes.
+	struct FStdioStreamState
+	{
+		TQueue<TArray<uint8>, EQueueMode::Spsc> Queue;
+	};
+	TSharedPtr<FMCPStdioProcess>                       StdioProcess;
+	TSharedPtr<FStdioStreamState, ESPMode::ThreadSafe> StdioStreamState;
+	FTSTicker::FDelegateHandle                         StdioTickerHandle;
+	FTSTicker::FDelegateHandle                         StdioTimeoutHandle;
+	TArray<uint8>                                      StdioBuffer;
+	// FPlatformTime::Seconds() of the last stdout byte; drives the inactivity watchdog in OnStdioTick.
+	double                                             LastStdioActivitySeconds = 0.0;
 
 	// ---- Request tracking ----
 	int32 NextRequestId = 0;
