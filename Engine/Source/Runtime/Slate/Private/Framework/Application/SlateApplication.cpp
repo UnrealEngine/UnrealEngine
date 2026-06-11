@@ -46,6 +46,8 @@
 #include "Framework/Notifications/SlateAsyncTaskNotificationImpl.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
+#include "HAL/InputThread.h"
 #include "Framework/Docking/TabCommands.h"
 #include "Framework/Docking/TabManager.h"
 #include "Math/UnitConversion.h"
@@ -768,6 +770,12 @@ void FPopupSupport::SendNotifications( const FWidgetPath& WidgetsUnderCursor )
 
 void FSlateApplication::SetPlatformApplication(const TSharedRef<class GenericApplication>& InPlatformApplication)
 {
+	FInputThread::FScopedSuspend InputThreadSuspend;
+
+	// Tear the pipeline down on the outgoing application before we re-point it (restores its real
+	// handler and unregisters its game-thread consumer). No-op when threaded input is disabled.
+	PlatformApplication->ShutdownInputProcessing();
+
 	PlatformApplication->SetMessageHandler(MakeShareable(new FGenericApplicationMessageHandler()));
 #if WITH_ACCESSIBILITY
 	PlatformApplication->SetAccessibleMessageHandler(MakeShareable(new FGenericAccessibleMessageHandler()));
@@ -778,11 +786,17 @@ void FSlateApplication::SetPlatformApplication(const TSharedRef<class GenericApp
 #if WITH_ACCESSIBILITY
 	PlatformApplication->SetAccessibleMessageHandler(CurrentApplication->GetAccessibleMessageHandler());
 #endif
+
+	FGenericPlatformInputPump::Get().SetApplication(PlatformApplication);
+	
+	PlatformApplication->InitializeInputProcessing();
 }
 
 void FSlateApplication::OverridePlatformApplication(TSharedPtr<class GenericApplication> InPlatformApplication)
 {
 	PlatformApplication = InPlatformApplication;
+
+	FGenericPlatformInputPump::Get().SetApplication(PlatformApplication);
 
 	if (PlatformApplication && PlatformApplication->Cursor)
 	{
@@ -813,6 +827,8 @@ TSharedRef<FSlateApplication> FSlateApplication::Create(const TSharedRef<class G
 	// Note: Important to establish the static PlatformApplication property first, as the FSlateApplication ctor relies on it
 	PlatformApplication = InPlatformApplication;
 
+	FGenericPlatformInputPump::Get().SetApplication(PlatformApplication);
+
 	CurrentApplication = MakeShareable( new FSlateApplication() );
 	CurrentBaseApplication = CurrentApplication;
 
@@ -822,6 +838,10 @@ TSharedRef<FSlateApplication> FSlateApplication::Create(const TSharedRef<class G
 #if WITH_ACCESSIBILITY
 	PlatformApplication->SetAccessibleMessageHandler(CurrentApplication->GetAccessibleMessageHandler());
 #endif
+
+	// Stand up the input pipeline. If the input thread is enabled, then a proxy message handler will be 
+	// set up to queue input events in a safe way.
+	PlatformApplication->InitializeInputProcessing();
 
 	// The grid needs to know the size and coordinate system of the desktop.
 	// Some monitor setups have a primary monitor on the right and below the
@@ -1548,6 +1568,12 @@ void FSlateApplication::PollGameDeviceState()
 	{
 		// Don't poll when a modal window open or intra frame debugging is happening
 		PlatformApplication->PollGameDeviceState( GetDeltaTime() );
+
+		// Input thread support. If the input thread is on, the above call to PollGameDeviceState
+		// will have pushed a bunch of input events to the queue, and now we will process them.
+		// If the input thread is off, then the queue will be empty, and all the events would have
+		// executed immediately. 
+		PlatformApplication->ProcessGameThreadInputEvents();
 	}
 }
 
