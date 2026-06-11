@@ -6,7 +6,7 @@
 #include "AutoRTFM/Metrics.h"
 #include "MemoryStats.h"
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 namespace AutoRTFM
 {

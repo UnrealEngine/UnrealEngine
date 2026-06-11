@@ -4,7 +4,7 @@
 
 #define INSTRUMENTATION_FUNCTION_BASE_ATTRIBUTES __declspec(safebuffers) __attribute__((disable_sanitizer_instrumentation))
 
-#if defined(__AUTORTFM) && __AUTORTFM
+#if defined(__epic_clang__) && __epic_clang__
 	#include "AutoRTFM/Constants.h"
 	// autortfm_mode_internal are prevented from being inlined, so we only use that attribute on entry points
 	#define INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES INSTRUMENTATION_FUNCTION_BASE_ATTRIBUTES __attribute__((autortfm(autortfm_mode_internal)))

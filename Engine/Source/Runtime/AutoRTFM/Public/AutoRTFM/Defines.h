@@ -4,14 +4,14 @@
 
 #include "AutoRTFM/Constants.h"
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
-#define UE_AUTORTFM 1  // Compiler is 'verse-clang'
+#if (defined(__epic_clang__) && __epic_clang__)
+#define UE_AUTORTFM 1  // Compiler is 'EpicClang'
 #else
 #define UE_AUTORTFM 0
 #endif
 
-#if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
-#define UE_AUTORTFM_ENABLED 1  // Compiled with '-fautortfm'
+#if (defined(__AUTORTFM__) && __AUTORTFM__)
+#define UE_AUTORTFM_ENABLED 1  // EpicClang with AutoRTFM instrumentation enabled ('-fautortfm')
 #else
 #define UE_AUTORTFM_ENABLED 0
 #endif

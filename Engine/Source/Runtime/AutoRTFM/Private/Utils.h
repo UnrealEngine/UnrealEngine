@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "AutoRTFM/Defines.h"
 #include "BuildMacros.h"
@@ -402,4 +402,4 @@ private:
 	__builtin_unreachable();
 }
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

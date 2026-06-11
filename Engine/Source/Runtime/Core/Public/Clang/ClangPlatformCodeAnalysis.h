@@ -150,7 +150,7 @@
 #endif
 
 	// Thread-sanitiser annotation functions.
-	#if defined(__AUTORTFM) && __AUTORTFM
+	#if defined(__epic_clang__) && __epic_clang__
 		// both open and closed code call directly, no closed variant or trampoline generated.
 		#include "AutoRTFM/Constants.h"
 		#define ANNOTATE_FUNC_ATTRIBUTES __attribute__((autortfm(autortfm_mode_internal)))

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(__AUTORTFM) && __AUTORTFM
+#if defined(__epic_clang__) && __epic_clang__
 
 #include "Sanitizer.h"
 
@@ -586,4 +586,4 @@ bool AnyTransactionsInFlight()
 
 #endif  // AUTORTFM_SANITIZER
 
-#endif  // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__epic_clang__) && __epic_clang__

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "AutoRTFM.h"
 
@@ -68,4 +68,4 @@ inline const char* ToString(ETransactionResult Result)
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

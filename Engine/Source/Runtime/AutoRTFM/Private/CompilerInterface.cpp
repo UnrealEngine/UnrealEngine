@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/CAPI.h"
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/ReportHazard.h"
@@ -439,4 +439,4 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_llvm_missing_function
 
 }  // namespace AutoRTFM
 
-#endif  // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__epic_clang__) && __epic_clang__

@@ -81,7 +81,7 @@ Source Code
     |  CodeGen wraps non-default-mode call sites with begin_mode / end_mode markers
     |     and brackets static-local initializers with begin_mode(open) + pre/post
     |     hooks, both via standard Clang EHScopeStack cleanups
-    |  Defines __AUTORTFM=1, __AUTORTFM_ENABLED=0|1
+    |  Defines __epic_clang__=1, __AUTORTFM__=0|1
     v
 [LLVM IR with resolved autortfm attributes and mode markers]
     |
@@ -120,8 +120,8 @@ Source Code
   InstrumentationPass, which handles the open-to-closed function redirect entries).
 
 **Preprocessor macros** (set unconditionally in `InitPreprocessor.cpp`):
-- `__AUTORTFM=1` -- always defined when this compiler is used.
-- `__AUTORTFM_ENABLED=0|1` -- reflects whether `-fautortfm` is active.
+- `__epic_clang__=1` -- always defined when this compiler is used.
+- `__AUTORTFM__=0|1` -- reflects whether `-fautortfm` is active.
 
 **Sanitizer:** `-fsanitize=autortfm` is defined in `Sanitizers.def` and supported on
 all toolchains. It enables the open-write sanitizer that detects conflicting writes

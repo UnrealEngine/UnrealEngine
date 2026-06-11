@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "LongJump.h"
 
@@ -97,4 +97,4 @@ __attribute__((noinline)) __attribute((naked)) void FLongJump::RestoreContext(vo
 
 #endif  // AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

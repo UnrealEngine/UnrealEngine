@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(__AUTORTFM) && __AUTORTFM
+#if defined(__epic_clang__) && __epic_clang__
 
 #include "AutoRTFM.h"
 
@@ -29,4 +29,4 @@ AUTORTFM_SANITIZER_INTERNAL void ClosedWrite(TransactionID ID, void* Ptr, size_t
 }  // namespace AutoRTFM::Sanitizer
 
 #endif  //  AUTORTFM_SANITIZER
-#endif  // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__epic_clang__) && __epic_clang__

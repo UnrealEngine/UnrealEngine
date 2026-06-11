@@ -347,7 +347,7 @@ bool ShouldRetryNestedTransactionsToo()
 }  // namespace ForTheRuntime
 }  // namespace AutoRTFM
 
-#if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
+#if (defined(__AUTORTFM__) && __AUTORTFM__)
 #include "AutoRTFM/Constants.h"
 #include "CallNest.h"
 #include "Context.h"
@@ -1124,4 +1124,4 @@ extern "C" void autortfm_check_abi(void* const Ptr, const size_t Size) noexcept
 }
 }  // namespace AutoRTFM
 
-#endif  // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__epic_clang__) && __epic_clang__

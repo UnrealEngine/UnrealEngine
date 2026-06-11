@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 namespace AutoRTFM
 {
@@ -34,4 +34,4 @@ struct FStackRange
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

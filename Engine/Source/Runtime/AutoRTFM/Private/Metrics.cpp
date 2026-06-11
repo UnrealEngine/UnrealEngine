@@ -10,7 +10,7 @@
 namespace AutoRTFM
 {
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 FAutoRTFMMetrics GAutoRTFMMetrics;
 
@@ -73,7 +73,7 @@ void UpdateMemoryUsageHistogram()
 	GAutoRTFMMetrics.ActiveTransactionPeakMemoryUsage = 0;
 }
 
-#else  // __AUTORTFM off
+#else  // __epic_clang__ off
 
 void ResetAutoRTFMMetrics() {}
 

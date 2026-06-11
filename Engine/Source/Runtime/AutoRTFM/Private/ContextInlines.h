@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "AutoRTFM/Defines.h"
 #include "Context.h"
@@ -82,4 +82,4 @@ UE_AUTORTFM_FORCEINLINE void FContext::DeferUntilRetry(TTask<void()>&& Callback)
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

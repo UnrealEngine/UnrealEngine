@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "AutoRTFM.h"
 
@@ -66,4 +66,4 @@ struct AUTORTFM_OPEN FThreadID final
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

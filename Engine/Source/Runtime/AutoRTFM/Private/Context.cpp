@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "Context.h"
 #include "ContextInlines.h"
@@ -544,4 +544,4 @@ void FContext::Throw()
 
 }  // namespace AutoRTFM
 
-#endif  // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__epic_clang__) && __epic_clang__

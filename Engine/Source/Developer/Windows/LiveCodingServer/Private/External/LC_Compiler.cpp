@@ -164,7 +164,7 @@ Process::Environment compiler::CreateEnvironmentCacheEntry(const wchar_t* absolu
 		{
 			return Process::Environment { 0u, nullptr };
 		}
-		else if (string::Matches(toolFilename.GetString(), L"verse-clang-cl.exe"))
+		else if (string::Matches(toolFilename.GetString(), L"EpicClang-cl.exe"))
 		{
 			return Process::Environment { 0u, nullptr };
 		}

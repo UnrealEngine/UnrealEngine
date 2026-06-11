@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+#if (defined(__epic_clang__) && __epic_clang__)
 
 #include "ExternAPI.h"
 #include "MemoryStats.h"
@@ -99,4 +99,4 @@ static inline void Delete(T* Ptr)
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__epic_clang__) && __epic_clang__)

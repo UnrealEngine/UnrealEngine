@@ -2,5 +2,5 @@
 
 // RUN: clang++ -std=c++17 -fno-exceptions %linux_x64_options -S -emit-llvm -o - %s
 
-static_assert(__AUTORTFM == 1);
-static_assert(__AUTORTFM_ENABLED == 0);
+static_assert(__epic_clang__ == 1);
+static_assert(__AUTORTFM__ == 0);
