@@ -57,11 +57,6 @@ static bool IsStructMeta(FStructSchemaHandle SchemaHandle, TConstArrayView<FStru
 	return IsStructMetaCache.Emplace(BindId, bIsStructMeta);
 }
 
-FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms)
-: Customs(InCustoms)
-{
-}
-
 FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
 : Customs(InCustoms)
 {
