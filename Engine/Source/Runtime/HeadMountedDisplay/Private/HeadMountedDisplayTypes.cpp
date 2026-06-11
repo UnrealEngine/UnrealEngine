@@ -34,6 +34,7 @@ void FHMDViewMesh::BuildMesh(const FVector2D Positions[], uint32 VertexCount, EH
 		.SetInitActionInitializer()
 		.DetermineInitialState();
 
+	check(NumIndices <= MAX_uint16);
 	const FRHIBufferCreateDesc IndexCreateDesc =
 		FRHIBufferCreateDesc::CreateIndex<uint16>(TEXT("FHMDViewMesh"), NumIndices)
 		.AddUsage(EBufferUsageFlags::Static)

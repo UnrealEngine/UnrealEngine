@@ -46,7 +46,7 @@ public:
 	virtual bool IsHMDConnected() = 0;
 
 	/**
-	 * Whether or not switching to stereo is enabled; if it is false, then EnableStereo(true) will do nothing.
+	 * Whether or not switching to stereo is enabled; if it is false, then EnableHMD(true) will do nothing.
 	 */
 	virtual bool IsHMDEnabled() const = 0;
 

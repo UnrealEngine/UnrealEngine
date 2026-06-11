@@ -31,9 +31,9 @@ public:
 	 * NOTE: that these IDs are NOT interoperable across XR systems (vive vs. oculus, 
 	 * etc.). Using an ID from one system with another will have undefined results. 
 	 *
-	 * @param  DeviceListOut	A list of 
+	 * @param  DeviceListOut	A list of renderable devices this function adds to.
 	 *
-	 * @return True if the DeviceList was successfully updated, otherwise false. 
+	 * @return True if the DeviceList was successfully updated, otherwise false.
 	 */
 	virtual bool EnumerateRenderableDevices(TArray<int32>& DeviceListOut) = 0;
 
@@ -53,7 +53,7 @@ public:
 	 * 
 	 * @param  ControllerHand	The UE specific hand identifier you want a system specific device ID for.
 	 *
-	 * @return A device ID that is specific to this XRSystem (can only be interpreted by other members belonging to the same IXRSystemIdentifier) 
+	 * @return A device ID that is specific to this XRSystem (can only be interpreted by other members belonging to the same IXRSystemIdentifier) or INDEX_NONE.
 	 */
 	virtual int32 GetDeviceId(EControllerHand ControllerHand) = 0;
 

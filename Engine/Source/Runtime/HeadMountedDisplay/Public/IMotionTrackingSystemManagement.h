@@ -47,8 +47,8 @@ public:
 	/**
 	* Returns true if the specified device is supposed to be tracked
 	*
-	* @param PlayerIndex				(in) The index of the player.
-	* @param Hand						(in) The tracked device type.
+	* @param ControllerIndex				(in) The index of the player.
+	* @param DeviceHand						(in) The tracked device type.
 	*
 	* @return (Boolean) true if the specified device is set to be tracked.
 	*/
@@ -57,8 +57,8 @@ public:
 	/**
 	* Enaable tracking of the specified controller, by player index and tracked device type.
 	*
-	* @param PlayerIndex				(in) The index of the player.
-	* @param Hand						(in) The device type.
+	* @param ControllerIndex				(in) The index of the player.
+	* @param DeviceHand						(in) The device type.
 	*
 	* @return (Boolean) true if the specified device is now set to be tracked.  This could fail due to tracking limits, or on invalid input.
 	*/
@@ -67,8 +67,8 @@ public:
 	/**
 	* Disable tracking of the specified controller, by player index and tracked device type.
 	*
-	* @param PlayerIndex				(in) The index of the player.
-	* @param Hand						(in) The tracked device type.
+	* @param ControllerIndex				(in) The index of the player.
+	* @param DeviceHand						(in) The tracked device type.
 	*/
 	virtual void DisableMotionTrackingOfDevice(const int32 ControllerIndex, const EControllerHand DeviceHand) = 0;
 

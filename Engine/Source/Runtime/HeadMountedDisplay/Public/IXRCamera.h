@@ -21,8 +21,8 @@ class USceneComponent;
 class  IXRCamera : public IIdentifiableXRDevice
 {
 public:
-	IXRCamera() {}
-	
+	virtual ~IXRCamera() = default;
+
 	/**
 	 * Set the view offset mode to assume an implied HMD position
 	 */

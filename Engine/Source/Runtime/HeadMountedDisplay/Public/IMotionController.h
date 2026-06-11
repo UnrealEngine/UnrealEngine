@@ -121,7 +121,14 @@ public:
 		FVector Direction;
 		double Angle;
 		AngularVelocityAsAxisAndLength.ToDirectionAndLength(Direction, Angle);
-		return FQuat(Direction, 1.0).Rotator() * Angle; // Note FQuat cannot represent >180 degree roration, so we build a quaternion of the correct axis for 1 radian and then scale the resulting rotator by the actual number of radians.
+		if (!Direction.IsNearlyZero())
+		{
+			return FQuat(Direction, 1.0).Rotator() * Angle; // Note FQuat cannot represent >180 degree roration, so we build a quaternion of the correct axis for 1 radian and then scale the resulting rotator by the actual number of radians.
+		}
+		else
+		{
+			return FRotator::ZeroRotator;
+		}
 	}
 
 	/**
@@ -134,7 +141,7 @@ public:
 	/**
 	 * Called to request the motion sources that this IMotionController provides
 	 *
-	 * @param Sources	A motion source enumerator object that IMotionControllers can add source names to
+	 * @param SourcesOut	A motion source enumerator object that IMotionControllers can add source names to
 	 */
 	virtual void EnumerateSources(TArray<FMotionControllerSource>& SourcesOut) const = 0;
 
@@ -155,7 +162,7 @@ public:
 	* Add a set of enhanced input user settings to the motion controller. This allows the motion controller to support
 	* Enhanced Input actions.
 	*
-	* @param InputConfig		The path to the enhanced user input settings asset
+	* @param InputSettings		The enhanced input user settings.
 	*
 	* @return			False if the input config can't be attached to the session, true otherwise
 	*/
