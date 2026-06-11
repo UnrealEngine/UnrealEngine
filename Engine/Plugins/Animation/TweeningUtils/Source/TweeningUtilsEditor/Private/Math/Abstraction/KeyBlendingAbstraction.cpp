@@ -60,7 +60,7 @@ struct FStaticBlendFunctionData
 
 static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 11, "Extend this array");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 12, "Extend this array");
 	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
 	static FStaticBlendFunctionData Data[Num] =
 	{
@@ -140,6 +140,13 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			LOCTEXT("BlendToWave.Abbreviation", "BW"),
 			LOCTEXT("BlendToWave.Description", "Offsets the selected keys along a sinusoid sampled at each key's frame number."),
 			TEXT("BlendToWave")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToBuffer, FTweeningUtilsCommands::Get().SetTweenBlendToBuffer,
+			LOCTEXT("BlendToBuffer.Label", "Blend To Buffer"),
+			LOCTEXT("BlendToBuffer.Abbreviation", "BB"),
+			LOCTEXT("BlendToBuffer.Description", "Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves."),
+			TEXT("BlendToBuffer")
 		)
 	};
 

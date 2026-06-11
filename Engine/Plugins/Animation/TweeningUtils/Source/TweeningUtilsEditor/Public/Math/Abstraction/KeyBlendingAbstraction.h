@@ -43,6 +43,9 @@ enum class EBlendFunction : uint8
 	// Offsets each blended key along a sinusoid sampled at the key's frame number.
 	BlendToWave,
 
+	// Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves.
+	BlendToBuffer,
+
 	// Steps for adding a new function:
 	// 1. Add the function to KeyBlendingFunctions.h (consider splitting implementation to KeyBlendingFunctions_[YourFunc].cpp).
 	// 2. Extend this enum

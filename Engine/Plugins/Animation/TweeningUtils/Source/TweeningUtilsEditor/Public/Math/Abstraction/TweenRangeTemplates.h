@@ -58,7 +58,7 @@ constexpr bool SupportsTweenRange(EBlendFunction BlendFunction)
 {
 	// This function could use SFINAE but this way is easier to generate static_assert and remind developers to implement TweenRange with.
 	static_assert(
-		static_cast<int32>(EBlendFunction::Num) == 11,
+		static_cast<int32>(EBlendFunction::Num) == 12,
 		"Does the blend function you added support TweenRange? If so, specialize TweenRange and update this function."
 		); // TweenRange is supported if all inputs to your tween function can be determined by one of the FContiguousKeyRanges::GetX functions.
 
@@ -93,7 +93,7 @@ constexpr int32 NumBlendFunctionsSupportingTweenRange()
 constexpr bool SupportsExtrapolation(EBlendFunction BlendFunction)
 {
 	static_assert(
-		static_cast<int32>(EBlendFunction::Num) == 11,
+		static_cast<int32>(EBlendFunction::Num) == 12,
 		"Decide whether the new blend function should support extrapolation (scrub-outside-keys behavior)."
 		);
 

@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "CurveEditorTypes.h"
 #include "TweenModel.h"
+#include "Containers/Map.h"
 #include "Math/ContiguousKeyMapping.h"
 #include "Misc/Attribute.h"
 #include "Misc/FrameRate.h"
@@ -43,12 +45,13 @@ public:
 protected:
 
 	/**
+	 * @param InCurveId The curve the current key belongs to. Lets subclasses vary the offset per curve (e.g. a per-curve noise seed).
 	 * @param InScaledBlendValue The blend value already scaled by the model's scale mode (see FTweenModel::ScaleBlendValue).
 	 * @param InCurrentKey The current key being blended (use its Y as the base value to offset from).
 	 * @param InFrameNumber The current key's time expressed as a (display) frame number.
 	 * @return The new Y value the current key should have.
 	 */
-	virtual double ComputeBlendedValue(double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const = 0;
+	virtual double ComputeBlendedValue(const FCurveModelID& InCurveId, double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const = 0;
 
 	/** Optional hook called at the start of each blend (drag). Use to (re)initialize per-drag state, e.g. a random seed. */
 	virtual void OnStartBlend() {}
@@ -66,7 +69,7 @@ protected:
 	FFrameRate DisplayRate = FFrameRate(30, 1);
 };
 
-/** Tween tool that offsets blended keys' values by Perlin noise, with a fresh random seed each drag. */
+/** Tween tool that offsets blended keys' values by Perlin noise, with a fresh random seed per curve each drag. */
 class FCurveNoiseTweenModel : public FCurveKeyOffsetTweenModel
 {
 public:
@@ -77,16 +80,19 @@ protected:
 
 	//~ Begin FCurveKeyOffsetTweenModel Interface
 	UE_API virtual void OnStartBlend() override;
-	UE_API virtual double ComputeBlendedValue(double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const override;
+	UE_API virtual double ComputeBlendedValue(const FCurveModelID& InCurveId, double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const override;
 	//~ End FCurveKeyOffsetTweenModel Interface
 
 private:
 
-	/** Random offset into the noise field, re-rolled each drag so the pattern differs every time. */
-	double SeedOffset = 0.0;
+	/**
+	 * Random offset into the noise field per blended curve, re-rolled each drag so the pattern differs every time and
+	 * each curve gets its own independent noise (so identical curves don't pick up the exact same jitter).
+	 */
+	TMap<FCurveModelID, double> SeedOffsetByCurve;
 };
 
-/** Tween tool that offsets blended keys' values along a sinusoid. */
+/** Tween tool that offsets blended keys' values along a sinusoid. Blends identically for every curve. */
 class FCurveWaveTweenModel : public FCurveKeyOffsetTweenModel
 {
 public:
@@ -96,7 +102,7 @@ public:
 protected:
 
 	//~ Begin FCurveKeyOffsetTweenModel Interface
-	UE_API virtual double ComputeBlendedValue(double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const override;
+	UE_API virtual double ComputeBlendedValue(const FCurveModelID& InCurveId, double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const override;
 	//~ End FCurveKeyOffsetTweenModel Interface
 };
 }
