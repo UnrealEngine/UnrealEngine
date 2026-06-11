@@ -2454,6 +2454,11 @@ void FOpenXRHMD::DestroySession()
 	// FlushRenderingCommands must be called outside of SessionLock since some rendering threads will also lock this mutex.
 	FlushRenderingCommands();
 
+	if (RenderBridge.IsValid())
+	{
+		RenderBridge->FlushRHISubmissionThread();
+	}
+
 	// Clear all the tracked devices
 	ResetTrackedDevices();
 
@@ -3779,7 +3784,12 @@ FDefaultStereoLayers_LayerRenderParams FOpenXRHMD::CalculateEmulatedLayerRenderP
 
 void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
 {
-	ensure(IsInRenderingThread());
+	if (!ensure(IsInRenderingThread()))
+	{
+		UE_LOGF(LogHMD, Error, "%hs called from outside render thread", __FUNCTION__);
+		return;
+	}
+	
 	if (!RenderBridge)
 	{
 		// Frame submission is not necessary in a headless session.
@@ -3872,14 +3882,17 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 
 		UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i EnqueueLambda OnBeginRendering_RHIThread", HMDThreadString(), PipelinedFrameStateRendering.WaitCount);
 		// For now, leaving swapchain acquisition outside of an RDG pass to make sure the swapchain is acquired early enough.
-		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
-		{
-			IRHICommandContext* Context = &InRHICmdList.GetContext();
-			RenderBridge->RunOnRHISubmissionThread([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain, Context]()
+		GraphBuilder.RHICmdList.EnqueueLambda(
+			[this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain]
+			(FRHICommandListImmediate& InRHICmdList)
 			{
-				OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain);
+				IRHICommandContext* Context = &InRHICmdList.GetContext();
+				RenderBridge->RunOnRHISubmissionThread(
+					[this, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain, Context]()
+					{
+						OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain);
+					});
 			});
-		});
 	}
 }
 
