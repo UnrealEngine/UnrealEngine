@@ -281,7 +281,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	.Padding(5)
 	[
 		SNew(STextBlock)
-		.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Description"))
+		.Text(NSLOCTEXT("SourceControl.SubmitPanel", "Description", "Description"))
 	];
 
 	Contents->AddSlot()
