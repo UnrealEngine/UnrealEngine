@@ -79,13 +79,35 @@ FText SDataflowSimulationViewport::GetDisplayString() const
 
 	FText DisplayText;
 
+	// Show what the viewport is currently displaying, set by the last user action (live sim / scrub / record).
+	if (const TSharedPtr<FDataflowSimulationScene> SimulationScene = GetSimulationScene())
+	{
+		FText ModeText;
+		switch (SimulationScene->GetPreviewMode())
+		{
+		case EDataflowPreviewMode::LiveSimulation:
+			ModeText = LOCTEXT("SimulationModeLive", "Mode: Live Simulation");
+			break;
+		case EDataflowPreviewMode::CachePlayback:
+			ModeText = LOCTEXT("SimulationModeCachePlayback", "Mode: Cache Playback");
+			break;
+		case EDataflowPreviewMode::Recording:
+			ModeText = LOCTEXT("SimulationModeRecording", "Mode: Recording");
+			break;
+		default:
+			ModeText = LOCTEXT("SimulationModeAnimation", "Mode: Animation");
+			break;
+		}
+		DisplayText = ConcatenateLine(DisplayText, ModeText);
+	}
+
 	const TMap<FName, TUniquePtr<IDataflowSimulationVisualization>>& Visualizations = FDataflowSimulationVisualizationRegistry::GetInstance().GetVisualizations();
 	for (const TPair<FName, TUniquePtr<IDataflowSimulationVisualization>>& Visualization : Visualizations)
 	{
 		FText Text = Visualization.Value->GetDisplayString(GetSimulationScene().Get());
 		DisplayText = ConcatenateLine(DisplayText, Text);
 	}
-	
+
 	return DisplayText;
 }
 
