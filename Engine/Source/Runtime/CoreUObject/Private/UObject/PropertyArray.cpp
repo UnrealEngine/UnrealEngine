@@ -1407,7 +1407,7 @@ void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNo
 
 		// We might have to consider overrides.
 		const FOverriddenPropertyNode* OverrideNode = nullptr;
-		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
 		
 		int32 DefaultElementIndex = 0;
 		for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)

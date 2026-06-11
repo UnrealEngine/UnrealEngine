@@ -135,7 +135,7 @@ public:
 	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
 
 	/** Retrieve the current overridden property operation set by the overridable serialization scopes (FEnableOverridablePropertyScope, FOverridablePropertyPathScope).  */
-	COREUOBJECT_API static EOverriddenPropertyOperation GetCurrentOverriddenPropertyOperation(bool* bOutInherited = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr);
+	COREUOBJECT_API static EOverriddenPropertyOperation GetCurrentOverriddenPropertyOperation(TNotNull<UObject*> Owner, bool* bOutInherited = nullptr, const FOverriddenPropertyNode** OutEndNode = nullptr);
 	
 	/**
 	 * Call during the import text

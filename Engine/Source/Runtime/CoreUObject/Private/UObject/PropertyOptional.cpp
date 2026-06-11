@@ -478,7 +478,7 @@ void FOptionalProperty::InstanceSubobjects(void* Data, void const* DefaultData, 
 		&& (ValueProperty->ContainsInstancedObjectProperty() || InOwner->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 	{
 		const void* DefaultValue = nullptr;
-		if (DefaultData && FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation() != EOverriddenPropertyOperation::Replace)
+		if (DefaultData && FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner) != EOverriddenPropertyOperation::Replace)
 		{
 			DefaultValue = GetValuePointerForReadIfSet(DefaultData);
 		}

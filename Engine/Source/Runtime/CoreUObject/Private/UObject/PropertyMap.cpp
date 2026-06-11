@@ -1448,7 +1448,7 @@ void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 	{
 		// We might have to consider overrides.
 		const FOverriddenPropertyNode* OverrideNode = nullptr;
-		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
 		
 		FScriptMapHelper DefaultMapHelper(this, DefaultData);
 		for (FScriptMapHelper::FIterator It(MapHelper.CreateIterator()); It; ++It)

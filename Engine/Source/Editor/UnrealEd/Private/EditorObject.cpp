@@ -989,7 +989,14 @@ const TCHAR* ImportObjectProperties( FImportObjectParams& InParams )
 		// Update the object properties to point to the newly imported component objects.
 		// Templates inside classes never need to have components instanced.
  		if ( !InParams.SubobjectRoot->HasAnyFlags(RF_ClassDefaultObject) )
-		{
+ 		{
+ 			FOverriddenPropertySet* OverriddenProperties = nullptr;
+ 			if (InParams.SubobjectOuter && FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization))
+ 			{
+ 				OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(InParams.SubobjectOuter);
+ 			}
+ 			FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
+ 			
 			UObject* SubobjectArchetype = InParams.SubobjectOuter->GetArchetype();
 			InParams.ObjectStruct->InstanceSubobjectTemplates(InParams.DestData, SubobjectArchetype, SubobjectArchetype->GetClass(),
 				InParams.SubobjectOuter, &InstanceGraph);
@@ -1933,6 +1940,13 @@ const TCHAR* ImportObjectsPropertiesStep(FMultiStepsImportObjectParams& InParams
 		// Templates inside classes never need to have components instanced.
 		if (!InParams.SubobjectRoot->HasAnyFlags(RF_ClassDefaultObject))
 		{
+			FOverriddenPropertySet* OverriddenProperties = nullptr;
+			if (InParams.SubobjectOuter && FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization))
+			{
+				OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(InParams.SubobjectOuter);
+			}
+			FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
+			
 			UObject* SubobjectArchetype = InParams.SubobjectOuter->GetArchetype();
 			InParams.ObjectStruct->InstanceSubobjectTemplates(InParams.DestData, SubobjectArchetype, SubobjectArchetype->GetClass(),
 				InParams.SubobjectOuter, &InstanceGraph);
