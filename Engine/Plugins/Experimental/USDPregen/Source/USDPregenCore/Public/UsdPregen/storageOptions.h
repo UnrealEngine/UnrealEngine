@@ -27,7 +27,7 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 ///     options.storagePluginName = "json_storage";
 ///     options.manifestDir = "/tmp/manifests";
 ///     options.packageSubPathTemplate
-///         = "assets/${$DEFINITION_NAME}/${$PERMUTATION_ID}";
+///         = "assets/${$DEFINITION_NAME}/${permutations/id_$PERMUTATION_ID}";
 ///     auto storage = StoragePluginRegistry::GetInstance().Create(options);
 struct StorageOptions
 {
@@ -54,9 +54,9 @@ struct StorageOptions
 	/// Syntax and recognized placeholders are documented on
 	/// StoragePlugin::ResolvePackageSubPathTemplate.
 	///
-	/// Example: "assets/${$DEFINITION_NAME}/${$PERMUTATION_ID}" with
-	/// name "tree_02" and permutation "2559017893" produces
-	/// "assets/tree_02/2559017893"
+	/// Example: "assets/${$DEFINITION_NAME}/${permutations/id_$PERMUTATION_ID}"
+	/// with name "tree_02" and permutation "85e22dfb35c5" produces
+	/// "assets/tree_02/permutations/id_85e22dfb35c5"
 	///
 	/// Empty => plugin default
 	/// (StoragePlugin::DefaultPackageSubPathTemplate).

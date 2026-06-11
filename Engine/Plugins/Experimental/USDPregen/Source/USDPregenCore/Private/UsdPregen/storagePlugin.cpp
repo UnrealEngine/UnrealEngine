@@ -470,7 +470,7 @@ const std::string&
 StoragePlugin::DefaultPackageSubPathTemplate()
 {
 	static const std::string sTemplate =
-		"assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}";
+		"assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/id_$PERMUTATION_ID}";
 	return sTemplate;
 }
 

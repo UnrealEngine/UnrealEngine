@@ -32,9 +32,9 @@ public:
 	 * 	- DEFINITION_NAME = "Ball"
 	 * 	- DEFINITION_VERSION = "" (or no value)
 	 * 	- PERMUTATION_ID = "my_perm"
-	 * 	- templateStr = "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}"
+	 * 	- templateStr = "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/id_$PERMUTATION_ID}"
 	 *
-	 * Then the import will end up producing the path "assets/Ball/permutations/my_perm"
+	 * Then the import will end up producing the path "assets/Ball/permutations/id_my_perm"
 	 *
 	 * Recognized $PLACEHOLDERS:
 	 *   DEFINITION_NAME    - definitions.back().GetName()
@@ -51,7 +51,7 @@ public:
 	 *                        missing keys both resolve to empty.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, config, Category = "USD Pregen")
-	FString PackageSubPathTemplate = TEXT("assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}");
+	FString PackageSubPathTemplate = TEXT("assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/id_$PERMUTATION_ID}");
 
 	/**
 	 * Pipeline stack used for USD Pregen scene imports via Interchange.
