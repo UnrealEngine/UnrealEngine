@@ -6,6 +6,7 @@
 #include "AnimAssetFindReplace.h"
 #include "IWorkspaceEditor.h"
 #include "Param/ParamType.h"
+#include "UAFEditorSearchScope.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 
 #include "AnimNextAssetFindReplaceVariables.generated.h"
@@ -22,14 +23,6 @@ namespace UE::Workspace
 struct FWorkspaceDocument;
 }
 
-UENUM()
-enum class ESearchScope : uint8
-{
-	Global, // Filter against assets with AnimNext variable exports
-	Workspace, // Filter against assets within workspace and any of their asset references (declaration or reference)
-	Asset // Filter against currently open asset and its recursive reference chain
-};
-
 /** Find, replace and remove AnimNext variable references across assets */
 UCLASS(MinimalAPI, DisplayName="UAF Variables")
 class UAnimNextAssetFindReplaceVariables : public UAnimAssetFindReplaceProcessor
@@ -39,8 +32,6 @@ class UAnimNextAssetFindReplaceVariables : public UAnimAssetFindReplaceProcessor
 public:
 	UAnimNextAssetFindReplaceVariables() = default;
 
-	static FSlateIcon GetIconFromSearchScope(ESearchScope InSearchScope);
-	
 	// Begin UAnimAssetFindReplaceProcessor interface
 	virtual FString GetFindResultStringFromAssetData(const FAssetData& InAssetData) const override;
 	virtual TConstArrayView<UClass*> GetSupportedAssetTypes() const override;

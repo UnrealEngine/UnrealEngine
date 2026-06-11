@@ -4,10 +4,18 @@
 
 #include "CoreMinimal.h"
 #include "FindInGraph.h"
+#include "UAFEditorSearchScope.h"
 
 class FAssetEditorToolkit;
-class URigVMFunctionReferenceNode;
+class UEdGraph;
+class UEdGraphNode;
+class UUAFRigVMAsset;
 class SSearchBox;
+
+namespace UE::Workspace
+{
+	class IWorkspaceEditor;
+}
 
 namespace UE::UAF::Editor
 {
@@ -41,6 +49,8 @@ public:
 /** Widget for searching for items that are part of a AnimNextRigVMAsset Graph */
 class SFindInAnimNextRigVMAsset : public SFindInGraph
 {
+public:
+	void Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit);
 
 protected:
 
@@ -52,10 +62,17 @@ protected:
 	virtual bool MatchTokensInNode(const UEdGraphNode* Node, const TArray<FString>& Tokens) override;
 	//~ End SFindInGraph Interface
 
+	/** Build the scope-selector combo button content menu. */
+	TSharedRef<SWidget> BuildScopeMenu();
+
+	void SetSearchScope(ESearchScope InSearchScope);
+	bool IsSearchScopeEnabled(ESearchScope InSearchScope) const;
+	ECheckBoxState IsCurrentSearchScope(ESearchScope InSearchScope) const;
+
 protected:
 
-	/** Function Node that may be relevant in the middle of a search */
-	const URigVMFunctionReferenceNode* CurrentFunctionReferenceNode = nullptr;
+	/** Current search scope. Default: Workspace, matching variables find/replace behavior. */
+	ESearchScope CurrentSearchScope = ESearchScope::Workspace;
 };
 
 } // namespace UE::UAF::Editor
