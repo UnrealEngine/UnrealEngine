@@ -389,12 +389,14 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 			.OnValueChanged_Lambda([this](double NewValue) {
 				if (ViewerState)
 				{
+					NewValue = FMath::Clamp(NewValue, 0, ViewerState->GetHeatmapCellMaxThreshold() * M2ToCm2);
 					ViewerState->SetHeatmapCellMinThreshold(NewValue * Cm2ToM2, false);
 				}
 			})
 			.OnValueCommitted_Lambda([this](double NewValue, ETextCommit::Type CommitType) {
 				if (ViewerState)
 				{
+					NewValue = FMath::Clamp(NewValue, 0, ViewerState->GetHeatmapCellMaxThreshold() * M2ToCm2);
 					ViewerState->SetHeatmapCellMinThreshold(NewValue * Cm2ToM2, true);
 				}
 			})
@@ -424,12 +426,14 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 			.OnValueChanged_Lambda([this](double NewValue) {
 				if (ViewerState)
 				{
+					NewValue = FMath::Clamp(NewValue, ViewerState->GetHeatmapCellMinThreshold() * M2ToCm2, 8000);
 					ViewerState->SetHeatmapCellMaxThreshold(NewValue * Cm2ToM2, false);
 				}
 			})
 			.OnValueCommitted_Lambda([this](double NewValue, ETextCommit::Type CommitType) {
 				if (ViewerState)
 				{
+					NewValue = FMath::Clamp(NewValue, ViewerState->GetHeatmapCellMinThreshold() * M2ToCm2, 8000);
 					ViewerState->SetHeatmapCellMaxThreshold(NewValue * Cm2ToM2, true);
 				}
 			})
@@ -449,7 +453,7 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 
 	{
 		TSharedRef<SWidget> CellSizeWidget = SNew(Private::SNumericMenuPropertyEntry)
-			.MinValue(1000).MaxValue(12800)
+			.MinValue(SettingsBounds::MinCellSize).MaxValue(SettingsBounds::MaxCellSize)
 			.Label(LOCTEXT("CellSizeLabel", "Cell Size"))
 			.ToolTip(LOCTEXT("CellSizeToolTip", "Cell Size"))
 			.Value_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellSize() : 0;})
@@ -457,13 +461,8 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 			.OnValueCommitted_Lambda([this](double NewValue, ETextCommit::Type CommitType) {
 				if (ViewerState)
 				{
+					NewValue = FMath::Clamp(NewValue, SettingsBounds::MinCellSize, SettingsBounds::MaxCellSize);
 					ViewerState->SetHeatmapCellSize((uint32)NewValue);
-				}
-			})
-			.OnValueChanged_Lambda([this](double NewValue) {
-				if (ViewerState)
-				{
-					ViewerState->SetHeatmapCellSize((uint32)NewValue, false);
 				}
 			})
 			.OnResetValue_Lambda([this]() {

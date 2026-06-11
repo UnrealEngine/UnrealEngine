@@ -388,11 +388,11 @@ TSharedRef<SWidget> SCVDMetricsHistogramPanelView::GetHistogramSettingsMenuConte
 		})
 		.OnValueChanged_Lambda([this](double InValue)
 		{
-			HistogramData->LowerThreshold = InValue;
+			HistogramData->LowerThreshold = FMath::Clamp(InValue, 0, HistogramData->UpperThreshold - 0.05);
 		})
 		.OnValueCommitted_Lambda([this](double InValue, ETextCommit::Type InCommit)
 		{
-			HistogramData->LowerThreshold = InValue;
+			HistogramData->LowerThreshold = FMath::Clamp(InValue, 0, HistogramData->UpperThreshold - 0.05);
 			UpdateHistogram();
 		})
 		.TypeInterface(ExponentialFormat);
@@ -409,11 +409,11 @@ TSharedRef<SWidget> SCVDMetricsHistogramPanelView::GetHistogramSettingsMenuConte
 		})
 		.OnValueChanged_Lambda([this](double InValue)
 		{
-			HistogramData->UpperThreshold = InValue;
+			HistogramData->UpperThreshold = FMath::Max(InValue, HistogramData->LowerThreshold + 0.05);
 		})
 		.OnValueCommitted_Lambda([this](double InValue, ETextCommit::Type InCommit)
 		{
-			HistogramData->UpperThreshold = InValue;
+			HistogramData->UpperThreshold = FMath::Max(InValue, HistogramData->LowerThreshold + 0.05);
 			UpdateHistogram();
 		})
 		.TypeInterface(ExponentialFormat);
