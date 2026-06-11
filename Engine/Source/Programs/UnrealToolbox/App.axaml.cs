@@ -65,6 +65,7 @@ namespace UnrealToolbox
 
 			ServiceCollection serviceCollection = new ServiceCollection();
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
+			serviceCollection.AddSingleton(deployConfig.Current.SelfUpdate);
 			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
 			serviceCollection.AddSingleton<ToolboxDiagnosticsInfoProvider>();
