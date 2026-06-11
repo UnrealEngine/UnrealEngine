@@ -31,9 +31,9 @@ namespace UE::Zen::Build
 	struct FBuildReference;
 }
 
-DECLARE_DELEGATE_TwoParams(FPreBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+DECLARE_DELEGATE_OneParam(FPreBuildTransfer, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
 
-DECLARE_DELEGATE_TwoParams(FPreOplogBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+DECLARE_DELEGATE_OneParam(FPreOplogBuildTransfer, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
 
 DECLARE_DELEGATE_FourParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
 	FStringView /*Name*/,

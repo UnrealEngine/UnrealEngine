@@ -760,9 +760,8 @@ public:
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
 						.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
 						.PreBuildTransfer_Lambda([this]
-							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
+							(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 							{
-								InHostOverride = HostOverride;
 								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
 								if (bAppendFiles)
 								{
@@ -790,9 +789,8 @@ public:
 								}
 							})
 						.PreOplogBuildTransfer_Lambda([this]
-							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
+							(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 							{
-								InHostOverride = HostOverride;
 								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
 								// We want oplogs to always download "clean"
 								RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
@@ -997,6 +995,12 @@ private:
 	void SetHostOverride(FString InHostOverride)
 	{
 		HostOverride = InHostOverride;
+		// Also push the selection to the build service instance so it applies to build
+		// list / list-namespaces / ls commands, not just downloads.
+		if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstanceManager->GetBuildServiceInstance())
+		{
+			ServiceInstance->SetHostOverride(HostOverride);
+		}
 	}
 
 	bool CompareHostOverride(FString InHostOverride) const

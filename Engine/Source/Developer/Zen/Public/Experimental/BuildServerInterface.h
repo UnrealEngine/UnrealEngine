@@ -177,7 +177,9 @@ public:
 	UE_API void Connect(bool bAllowInteractive, FOnConnectionComplete&& OnConnectionComplete = {});
 	UE_API void RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete = {});
 	[[nodiscard]] UE_API EConnectionState GetConnectionState() const;
-	[[nodiscard]] UE_API FAnsiStringView GetEffectiveDomain() const;
+	[[nodiscard]] UE_API FStringView GetEffectiveDomain() const;
+
+	UE_API void SetHostOverride(FStringView InHostOverride);
 
 	[[nodiscard]] TMulticastDelegateRegistration<void(const FIoStatus& /*Status*/)>& OnRefreshNamespacesAndBucketsComplete() { return RefreshNamespacesAndBucketsComplete; }
 
@@ -198,7 +200,6 @@ public:
 		FString&& DownloadSpecJSONContents = FString(),
 		TArray<FString>&& PartIds = TArray<FString>(),
 		TArray<FString>&& PartNames = TArray<FString>(),
-		FStringView HostOverride = FStringView(),
 		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge
 		);
 	UE_API FBuildTransfer StartOplogBuildTransfer(
@@ -212,7 +213,6 @@ public:
 		FStringView Namespace,
 		FStringView Bucket,
 		FName TargetPlatformName,
-		FStringView HostOverride = FStringView(),
 		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean
 		);
 	UE_API FBuildTransfer RepeatBuildTransfer(FBuildTransfer ExistingTransfer);
@@ -259,7 +259,8 @@ private:
 	std::atomic<bool> bBuildTransferThreadStopping = false;
 
 	FServiceSettings Settings;
-	FAnsiString EffectiveDomain;
+	FString ResolvedHost;
+	FString HostOverride;
 };
 
 bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildRecord& OutBuildRecord);

@@ -334,14 +334,14 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, bAllowInteractive, OnConnectionComplete = MoveTemp(OnConnectionComplete)]()
 	{
-		TAnsiStringBuilder<256> ResolvedHost;
+		TAnsiStringBuilder<256> PendingResolvedHost;
 		double ResolvedLatency;
 		FHttpHostBuilder HostBuilder;
 		HostBuilder.AddFromString(Settings.GetHost());
-		bool bHostResolvingSucceeded = HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency);
+		bool bHostResolvingSucceeded = HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, PendingResolvedHost, ResolvedLatency);
 		
 		// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
-		EffectiveDomain = ResolvedHost;
+		ResolvedHost = *WriteToString<128>(PendingResolvedHost);
 
 		if (!bHostResolvingSucceeded)
 		{
@@ -688,7 +688,6 @@ FBuildServiceInstance::StartBuildTransfer(
 	FString&& DownloadSpecJSONContents,
 	TArray<FString>&& PartIds,
 	TArray<FString>&& PartNames,
-	FStringView HostOverride,
 	EBuildTransferRequestFlags RequestFlags)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
@@ -726,7 +725,6 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	FStringView Namespace,
 	FStringView Bucket,
 	FName TargetPlatformName,
-	FStringView HostOverride,
 	EBuildTransferRequestFlags RequestFlags)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
@@ -1015,10 +1013,10 @@ FBuildServiceInstance::GetConnectionState() const
 	return ConnectionState.load(std::memory_order_relaxed);
 }
 
-FAnsiStringView
+FStringView
 FBuildServiceInstance::GetEffectiveDomain() const
 {
-	return EffectiveDomain;
+	return HostOverride.IsEmpty() ? ResolvedHost : HostOverride;
 }
 
 void
@@ -1037,7 +1035,8 @@ FBuildServiceInstance::Initialize()
 bool
 FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel InteractionLevel)
 {
-	if (GetEffectiveDomain().StartsWith("http://localhost"))
+	FString Host = HostOverride.IsEmpty() ? *ResolvedHost : HostOverride;
+	if (Host.StartsWith(TEXT("http://localhost")))
 	{
 		UE_LOGF(LogBuildServiceInstance, Log, "Skipping authorization for connection to localhost.");
 		return true;
@@ -1074,7 +1073,7 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	bool bWasInteractiveLogin = false;
 
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::TryGet();
-	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *WriteToString<64>(EffectiveDomain), InteractionLevel, GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
+	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *Host, InteractionLevel, GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
 	{
 		if (bWasInteractiveLogin)
 		{
@@ -1175,8 +1174,24 @@ FBuildServiceInstance::GetAccessToken() const
 FString
 FBuildServiceInstance::AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const
 {
-	return FString::Printf(TEXT("%s --host %hs --access-token \"%s\""),
-			InCommandLineArgs, *EffectiveDomain, *GetAccessToken());
+	FString Result = InCommandLineArgs;
+
+	if (HostOverride.IsEmpty())
+	{
+		Result += FString::Printf(TEXT(" --host \"%s\" --access-token \"%s\""), *ResolvedHost, *GetAccessToken());
+	}
+	else
+	{
+		Result += FString::Printf(TEXT(" --override-host \"%s\" --access-token \"%s\""), *HostOverride, *GetAccessToken());
+	}
+
+	return Result;
+}
+
+void
+FBuildServiceInstance::SetHostOverride(FStringView InHostOverride)
+{
+	HostOverride = InHostOverride;
 }
 
 bool
@@ -1348,17 +1363,14 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		{
 		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
-			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --host %hs --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
-				*EffectiveDomain, *DestinationDirectory, *State->Namespace, *State->Bucket,
+			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --%hs \"%s\" --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
+				State->HostOverride.IsEmpty() ? "host" : "override-host",
+				State->HostOverride.IsEmpty() ? *ResolvedHost : *State->HostOverride,
+				*DestinationDirectory, *State->Namespace, *State->Bucket,
 				*WriteToString<64>(State->BuildId),
 				State->IncludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --wildcard \""), State->IncludeFilter, TEXT("\"")),
 				State->ExcludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --exclude-wildcard \""), State->ExcludeFilter, TEXT("\"")),
 				*OidcTokenExecutableFilename));
-
-				if (!State->HostOverride.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --override-host \"%s\""), *State->HostOverride);
-				}
 
 				if (!State->PartIds.IsEmpty())
 				{
@@ -1497,15 +1509,12 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\""),
 						*DestinationProjectId, *DestinationOplogId));
 				}
-				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --builds %hs --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
-					*DestinationProjectId, *DestinationOplogId, *EffectiveDomain,
+				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --%hs \"%s\" --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
+					*DestinationProjectId, *DestinationOplogId,
+					State->HostOverride.IsEmpty() ? "builds" : "builds-override-host",
+					State->HostOverride.IsEmpty() ? *ResolvedHost : *State->HostOverride,
 					*State->Namespace, *State->Bucket,
 					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename));
-
-				if (!State->HostOverride.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --builds-override-host \"%s\""), *State->HostOverride);
-				}
 			}
 			break;
 		}

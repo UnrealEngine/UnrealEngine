@@ -1957,9 +1957,8 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 			DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(Group.DisplayName));
 		}
 
-		FString HostOverride;
 		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean;
-		PreOplogBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+		PreOplogBuildTransfer.ExecuteIfBound(RequestFlags);
 
 		FBuildServiceInstance::FBuildTransfer BuildTransfer =
 			ServiceInstance->StartOplogBuildTransfer(
@@ -1973,7 +1972,6 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 				Group.Namespace,
 				Artifact.BuildRecord.BucketId,
 				TargetPlatformName,
-				HostOverride,
 				RequestFlags);
 		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName, Group.CommitIdentifier);
 	}
@@ -1990,9 +1988,8 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 		}
 		FPaths::MakePlatformFilename(DestinationFolder);
 
-		FString HostOverride;
 		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge;
-		PreBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+		PreBuildTransfer.ExecuteIfBound(RequestFlags);
 
 		FBuildServiceInstance::FBuildTransfer BuildTransfer =
 			ServiceInstance->StartBuildTransfer(
@@ -2006,7 +2003,6 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 				MoveTemp(DownloadSpecJSONContents),
 				TArray<FString>(),
 				MoveTemp(PartNames),
-				HostOverride,
 				RequestFlags);
 		FString BuildTransferName = FString::Printf(TEXT("%s%s"), *Group.DisplayName, DownloadSpecJSONContents.IsEmpty() ? TEXT("") : TEXT("*"));
 		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, BuildTransferName, ArtifactName, Group.CommitIdentifier);
