@@ -61,6 +61,14 @@ enum class EMVVMDeveloperConversionFunctionFilterType : uint8
 	AllowedList UMETA(DisplayName="Conversion Function Library"),
 };
 
+UENUM()
+enum class EMVVMMaterialParameterValidationMode : uint8
+{
+	Off  UMETA(DisplayName = "Off"),
+	Warn UMETA(DisplayName = "Warn"),
+	Error UMETA(DisplayName = "Error"),
+};
+
 
 /**
  * Implements the settings for the MVVM Editor
@@ -161,6 +169,16 @@ public:
 
 	UPROPERTY(EditAnywhere, config, Category = "Features")
 	bool bAllowConditionBinding = true;
+
+	/**
+	 * Compile-time validator for Conversion functions with a Material Parameter.
+	 * Catches typo'd or unset ParameterName, unresolvable destinations (null brush material,
+	 * chained empty paths, non-material resources, asset load failures, cross-mode swaps).
+	 * Off: Validator does not run.
+	 * Warn / Error: Emits compile warnings / errors.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "Validation")
+	EMVVMMaterialParameterValidationMode MaterialParameterValidationMode = EMVVMMaterialParameterValidationMode::Warn;
 
 	/** Allow to create an instanced viewmodel directly in the view editor. */
 	UPROPERTY(EditAnywhere, config, Category = "Features", meta=(DisplayName="Experimental - Can Create Viewmodel In View"))
