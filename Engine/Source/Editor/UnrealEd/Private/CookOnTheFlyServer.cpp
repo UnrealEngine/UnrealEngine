@@ -251,8 +251,6 @@ static FAutoConsoleVariableRef CVarCookTimeCVarControl(
 ///////////////////////////////////////////////////////////////
 UCookOnTheFlyServer* UCookOnTheFlyServer::ActiveCOTFS = nullptr;
 
-static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
-
 namespace UE::Cook
 {
 
@@ -4779,10 +4777,10 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 #if ENABLE_COOK_STATS
 			++DetailedCookStats::NumRequestedLoads;
 #endif
-			// Declare the package as being referenced by the ScriptPackageNameEngine; we look for this in
+			// Declare the package as being referenced by the NAME_EnginePackage; we look for this in
 			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
 			// referencer.
-			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ScriptPackageNameEngine, PackageAccessTrackingOps::NAME_Load);
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(NAME_EnginePackage, PackageAccessTrackingOps::NAME_Load);
 			LoadedPackage = LoadPackage(nullptr, *FileName, LOAD_None);
 		}
 		if (IsValid(LoadedPackage) && LoadedPackage->IsFullyLoaded())
@@ -4863,7 +4861,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		}
 		check(PackageStreamEvent.EventType == EPackageStreamEvent::PackageLoad);
 
-		if (Instigator.Referencer == ScriptPackageNameEngine)
+		if (Instigator.Referencer == NAME_EnginePackage)
 		{
 			// A load by the cooker, expected, no need to queue it as discovered.
 			continue;

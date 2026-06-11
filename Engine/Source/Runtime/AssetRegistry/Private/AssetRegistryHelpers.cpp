@@ -258,7 +258,7 @@ void UAssetRegistryHelpers::GetBlueprintAssets(const FARFilter& InFilter, TArray
 
 	// Search for all blueprints and then check BlueprintParentClassPaths in the results
 	Filter.ClassPaths.Reset(1);
-	Filter.ClassPaths.Add(FTopLevelAssetPath(FName("/Script/Engine"), FName("BlueprintCore")));
+	Filter.ClassPaths.Add(FTopLevelAssetPath(NAME_EnginePackage, FName("BlueprintCore")));
 	Filter.bRecursiveClasses = true;
 
 	auto FilterLambda = [&OutAssetData, &BlueprintParentClassPaths](const FAssetData& AssetData)

@@ -1110,7 +1110,6 @@ TArray<FGuid, TInlineAllocator<1>> GetCustomVersions(UClass& Class, FCustomVersi
 	// (Note the UClass BlueprintGeneratedClass is not the same as the c++ UBlueprintGeneratedClass)
 	// We therefore add on the CustomVersions used by UBlueprintGeneratedClass::SerializeDefaultObject into
 	// the CustomVersions for the UClass named BlueprintGeneratedClass
-	static const FName NAME_EnginePackage(TEXT("/Script/Engine"));
 	static const FName NAME_BlueprintGeneratedClass(TEXT("BlueprintGeneratedClass"));
 	if (Class.GetFName() == NAME_BlueprintGeneratedClass && Class.GetPackage()->GetFName() == NAME_EnginePackage)
 	{

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Misc/AssetRegistryInterface.h"
 #include "UObject/CompiledInObjectPtr.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/PropertyOptional.h"
@@ -718,8 +719,6 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
 
-	static FName LongEnginePackageName("/Script/Engine");
-
 	TArray<UClass*> NewClasses;
 	TArray<UClass*> NewClassesInCoreUObject;
 	TArray<UClass*> NewClassesInEngine;
@@ -729,7 +728,7 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		{
 			NewClassesInCoreUObject.Add(Class);
 		}
-		else if (PackageName == LongEnginePackageName)
+		else if (PackageName == NAME_EnginePackage)
 		{
 			NewClassesInEngine.Add(Class);
 		}
