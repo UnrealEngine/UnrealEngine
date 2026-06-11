@@ -41,6 +41,12 @@ namespace HordeAgent.Leases
 		public Task<LeaseResult> Result { get; private set; }
 
 		/// <summary>
+		/// Time (UTC) at which the lease started executing, set when <see cref="Start"/> is called. Used by
+		/// the lease manager to enforce a wall-clock execution cap. Null until the lease has been started.
+		/// </summary>
+		public DateTime? StartTimeUtc { get; private set; }
+
+		/// <summary>
 		/// Whether the lease has been cancelled
 		/// </summary>
 		public bool IsCancelled => _cancellationSource.IsCancellationRequested;
@@ -87,6 +93,7 @@ namespace HordeAgent.Leases
 		/// </summary>
 		public void Start(ISession session, ISystemMetrics systemMetrics, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
 		{
+			StartTimeUtc = DateTime.UtcNow;
 			Result = Task.Run(async () =>
 			{
 				try
@@ -272,7 +279,17 @@ namespace HordeAgent.Leases
 				}
 			}
 
-			await process.WaitForExitAsync(CancellationToken.None);
+			try
+			{
+				await process.WaitForExitAsync(cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				// A cancelled wait must not leave the child (and its descendants) running. Kill the tree
+				// before propagating so the lease does not leak a live process group.
+				process.Kill();
+				throw;
+			}
 			return process.ExitCode;
 		}
 
