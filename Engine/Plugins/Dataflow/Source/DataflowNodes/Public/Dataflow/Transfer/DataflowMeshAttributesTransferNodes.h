@@ -145,6 +145,19 @@ struct FDataflowTriangleLabelsProxy: public FDataflowAttributeProxy
 };
 
 /**
+ * Method used to compute transferred attribute values.
+ * Mirrors UE::Geometry::FTransferAttributes::ETransferMethod so it can be exposed as a UPROPERTY.
+ */
+UENUM()
+enum class EDataflowTransferMeshAttributesMethod : uint8
+{
+	/** For every target vertex, copy the value from the closest point on the source surface. */
+	ClosestPointOnSurface,
+	/** Similar to ClosestPointOnSurface, but vertices without a match have their values smoothly interpolated from the matched vertices. */
+	Inpaint
+};
+
+/**
  * Dataflow node that transfers mesh attributes (skin weights, morph targets, polygroups, triangle labels)
  * from SourceMesh onto Mesh using the UE::Geometry::FTransferAttributes operator.
  * Attributes to transfer are configured via the AttributeProxies instanced-struct array.
@@ -162,6 +175,9 @@ public:
 	
 	FTransferMeshAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
+	/** Reads Mesh and SourceMesh from Context, transfer proxies and writes the modified mesh back as the node's output. */
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	
 	/** The destination mesh modified in-place during evaluation. */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Mesh, DataflowIntrinsic))
 	TObjectPtr<UDataflowMesh> Mesh;
@@ -182,10 +198,30 @@ public:
 	UPROPERTY(EditAnywhere, Category = Attributes, meta = (ExcludeBaseStruct, BaseStruct = "/Script/DataflowNodes.DataflowAttributeProxy"))
 	TArray<FInstancedStruct> AttributeProxies;
 
+	/** How attribute values are transferred to the target mesh. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	EDataflowTransferMeshAttributesMethod TransferMethod = EDataflowTransferMeshAttributesMethod::ClosestPointOnSurface;
+
+	/** Radius for searching the closest source point. If negative, all points are considered. */
+	UPROPERTY(EditAnywhere, Category = Options, Meta = (UIMin = -1, UIMax = 2, ClampMin = -1, ClampMax = 2, EditCondition = "TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint", EditConditionHides))
+	float SearchRadius = 0.05f;
+
+	/** Maximum angle (in degrees) between target and source point normals for a match. If negative, normals are ignored. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (EditCondition = "TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint", EditConditionHides))
+	float NormalThreshold = 30.f;
+
+	/**
+	 * If true, when the closest point fails the normal threshold test, retry with a flipped normal.
+	 * Helps with layered meshes whose inner and outer layers have opposing normals.
+	 */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (EditCondition = "TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint", EditConditionHides))
+	bool bLayeredMeshSupport = false;
+
+	/** If true, build the cotangent Laplacian on the intrinsic Delaunay mesh. Only used by the Inpaint method. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (EditCondition = "TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint", EditConditionHides))
+	bool bUseIntrinsicLaplacian = false;
+
 private:
-	
-	/** Reads Mesh and SourceMesh from Context, transfer proxies and writes the modified mesh back as the node's output. */
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 	/**
 	 * Constructs an FTransferAttributes operator from InSrcDynaMesh and InOutDstDynaMesh then invokes TransferAttributesToMesh.
