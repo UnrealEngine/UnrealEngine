@@ -16,10 +16,10 @@ struct FCustomizableObjectAnimationSlot
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	FName Name;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 };
 
@@ -41,9 +41,9 @@ public:
 
 	CUSTOMIZABLEOBJECT_API virtual bool Merge(const TNotNull<UAssetUserData*> Other) override;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	FGameplayTagContainer AnimationGameplayTag;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	TArray<FCustomizableObjectAnimationSlot> AnimationSlots;
 };
