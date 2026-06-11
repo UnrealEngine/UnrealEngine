@@ -33,13 +33,6 @@ namespace NiagaraRibbonRendererPropertiesPrivate
 	TArray<TWeakObjectPtr<UNiagaraRibbonRendererProperties>> RibbonRendererPropertiesToDeferredInit;
 }
 
-FNiagaraRibbonShapeCustomVertex::FNiagaraRibbonShapeCustomVertex()
-	: Position(0.0f)
-	, Normal(0.0f)
-	, TextureV(0.0f)
-{
-}
-
 FNiagaraRibbonUVSettings::FNiagaraRibbonUVSettings()
 	: DistributionMode(ENiagaraRibbonUVDistributionMode::ScaledUsingRibbonSegmentLength)
 	, LeadingEdgeMode(ENiagaraRibbonUVEdgeMode::Locked)

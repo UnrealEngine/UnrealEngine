@@ -107,16 +107,14 @@ struct FNiagaraRibbonShapeCustomVertex
 {
 	GENERATED_BODY();
 
-	FNiagaraRibbonShapeCustomVertex();
+	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
+	FVector2f Position = FVector2f::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
-	FVector2f Position;
+	FVector2f Normal = FVector2f::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
-	FVector2f Normal;
-
-	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
-	float TextureV;
+	float TextureV = 0.0f;
 };
 
 UENUM()
@@ -421,6 +419,16 @@ public:
 	/** When true the custom cross-section is treated as a closed loop (last vertex connects back to the first). Disable for an open strip. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
 	uint8 bCustomShapeClosed : 1 = 1;
+
+#if WITH_EDITORONLY_DATA
+	/** When true each custom vertex's V coordinate is auto-generated from its normalized distance along the cross-section. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bAutoGenerateCustomTextureV : 1 = 0;
+
+	/** When true each custom vertex's normal is auto-generated to point outward from the cross-section origin. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bAutoGenerateCustomNormals : 1 = 0;
+#endif
 
 	/** Defines the tessellation mode allowing custom tessellation parameters or disabling tessellation entirely. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Tessellation", meta = (DisplayName = "Mode"))
