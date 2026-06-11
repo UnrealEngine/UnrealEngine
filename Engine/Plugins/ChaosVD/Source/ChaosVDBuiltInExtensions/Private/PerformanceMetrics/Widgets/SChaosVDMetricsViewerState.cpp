@@ -87,19 +87,19 @@ uint32 FChaosVDMetricsViewerState::GetHeatmapCellSize() const
 
 void FChaosVDMetricsViewerState::SetHeatmapCellSize(uint32 InValue, bool bSendUpdateEvent)
 {
-	HeatmapCellSize = InValue;
+	HeatmapCellSize = FMath::Max(InValue, Chaos::VD::PerformanceMetrics::SettingsBounds::MinCellSize);
 
 	if(bSendUpdateEvent)
 	{
-		UChaosVDMetricsViewSettings::SetHeatmapCellSize(InValue);
+		UChaosVDMetricsViewSettings::SetHeatmapCellSize(HeatmapCellSize);
 
-		HeatmapCellSizeChangedDelegate.Broadcast(InValue);
+		HeatmapCellSizeChangedDelegate.Broadcast(HeatmapCellSize);
 	}
 }
 
 void FChaosVDMetricsViewerState::ResetHeatmapCellSize()
 {
-	SetHeatmapCellSize(800);
+	SetHeatmapCellSize(Chaos::VD::PerformanceMetrics::SettingsBounds::MinCellSize);
 }
 
 void FChaosVDMetricsViewerState::SetEditorModeTools(const TWeakPtr<FEditorModeTools> InWeakEditorModeTools)
