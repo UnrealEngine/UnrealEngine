@@ -1,0 +1,130 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "InterfaceInstance.h"
+#include "VerseModifierStackEntry.h"
+#include "VerseRational.h"
+#include "Cancelable.h"
+#include "VerseModifier.h"
+#include "StructUtils/StructView.h"
+#include "Templates/ValueOrError.h"
+#include "VerseModifierStackImpl.generated.h"
+
+#define UE_API VERSEMODIFIER_API
+
+struct FVerseValue;
+
+namespace verse
+{
+class modifier;
+class cancelable;
+class modifier_stack;
+class modifier_stack_entry;
+}
+
+// Entry wrapper to act as a public interface for entries
+// Note: Not designed to be stored for any length of time or serialized. Does not implement GC.
+struct FVerseModifierStackEntry
+{
+	friend verse::modifier_stack;
+
+	FVerseModifierStackEntry(TNonNullPtr<const verse::modifier_stack> InStack, TNonNullPtr<verse::modifier_stack_entry> InEntry, TInterfaceInstance<verse::modifier> InModifier)
+		: Stack(InStack)
+		, Entry(InEntry)
+		, Modifier(InModifier)
+	{
+	}
+
+	// Get the modifier
+	TInterfaceInstance<verse::modifier> GetModifier() const
+	{
+		return Modifier;
+	}
+
+	// When we try to network a modifier that is not part of our outer chain, modifiers that are not replicated as root objects must be duplicated 
+	// to successfully replicate them
+	UE_API void OverrideModifierForNetworking() const;
+	UE_API static TOptional<TInterfaceInstance<verse::modifier>> OverrideModifierForNetworking(TInterfaceInstance<verse::modifier> InModifier, UObject* InOuter);
+
+	const FVerseRational& GetPosition() const
+	{
+		return Entry->Position;
+	}
+
+	TInterfaceInstance<verse::cancelable> GetCancelable() const
+	{
+		return Entry.Get();
+	}
+
+	// Get the stack that owns this entry
+	TNonNullPtr<const verse::modifier_stack> GetStack() const
+	{
+		return Stack;
+	}
+
+private:
+	TNonNullPtr<verse::modifier_stack_entry> GetEntry() const
+	{
+		return Entry;
+	}
+
+private:
+	TNonNullPtr<const verse::modifier_stack> Stack;
+	TNonNullPtr<verse::modifier_stack_entry> Entry;
+	mutable TInterfaceInstance<verse::modifier> Modifier;
+};
+
+// Implementation wrapper that allows for hooks into modifier stacks for 'behind the scenes' work, such as animation.
+UCLASS(MinimalAPI, Abstract)
+class UVerseModifierStackImpl : public UObject
+{
+	GENERATED_BODY()
+
+	friend verse::modifier_stack;
+	friend verse::modifier_stack_entry;
+
+private:
+	// Called after a modifier is added to the stack (clients/servers/standalone)
+	virtual void OnModifierAdded(const FVerseModifierStackEntry& InEntry) PURE_VIRTUAL(UVerseModifierStackImpl::OnModifierAdded,);
+
+	// Called after a modifier is removed from the stack (clients/servers/standalone)
+	virtual void OnModifierRemoved(const FVerseModifierStackEntry& InEntry) PURE_VIRTUAL(UVerseModifierStackImpl::OnModifierRemoved,);
+
+	// Called after modifiers have been changed.
+	// Called for each add/remove on the server/standalone, but can be called for bulk adds/removes on clients as entries are replicated
+	virtual void OnModifiersChanged() PURE_VIRTUAL(UVerseModifierStackImpl::OnModifiersChanged,);
+
+	// Called on clients after entries are replicated
+	void OnEntriesReplicated();
+
+public:
+	// Get the stack that hosts this implementation
+	UE_API TNonNullPtr<verse::modifier_stack> GetStack() const;
+
+	// Get the number of stack entries
+	UE_API int32 GetNumStackEntries() const;
+
+	// Get the stack entry at the specified index. 
+	// If the entry is not yet initialized (e.g. because of replication), an empty optional will be returned
+	UE_API TOptional<FVerseModifierStackEntry> GetStackEntry(int32 InIndex) const;
+
+protected:
+	// Wrapper around modifier_stack::NotifyEntryAdded to allow implementations to manage entry lifetime callbacks (such as those in serialized stacks)
+	UE_API void NotifyEntryAdded(const FVerseModifierStackEntry& InEntry) const;
+
+	// Wrapper around modifier_stack::NotifyEntryRemoved to allow implementations to manage entry lifetime callbacks (such as those in serialized stacks)
+	UE_API void NotifyEntryRemoved(const FVerseModifierStackEntry& InEntry) const;
+
+protected:
+	// Set of current stack entries, used on clients to detect diffs and alloc/dealloc modifier impls
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> ReplicatedEntries;
+
+private:
+	// The stack that hosts this impl
+	TNonNullPtr<verse::modifier_stack> StackPrivate{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
+};
+
+#undef UE_API

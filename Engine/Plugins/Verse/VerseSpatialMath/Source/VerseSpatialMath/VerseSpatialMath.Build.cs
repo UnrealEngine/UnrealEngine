@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class VerseSpatialMath : ModuleRules
+{
+	public VerseSpatialMath(ReadOnlyTargetRules Target) : base(Target)
+	{
+		SetupVerse("/Verse.org", VerseScope.PublicAPI);
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CorePreciseFP",
+				"VerseNative",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"CoreUObject",
+				"Solaris",
+				"uLangCore",
+				"Verse",
+				"VerseSimulationMetadata",
+			}
+		);
+	}
+}
