@@ -299,7 +299,7 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 	case Intrinsic::invariant_end:
 	case Intrinsic::experimental_noalias_scope_decl:
 	case Intrinsic::X86Intrinsics::x86_sse2_pause:
-		return UninterestingWrite::BenignInstuction;
+		return UninterestingWrite::BenignInstruction;
 		
 	case Intrinsic::AARCH64Intrinsics::aarch64_neon_st1x2:
 		// stores two 16-byte registers

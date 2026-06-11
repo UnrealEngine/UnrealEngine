@@ -57,7 +57,7 @@ The compiler work is split across:
    `autortfm` attribute stamped by the frontend and never observe `infer`.
 
 All source changes to upstream LLVM/Clang are minimal hooks that delegate to
-out-of-tree code in `Engine/Programs/EpicClang/Source/`.
+out-of-tree code in `Engine/Source/Programs/EpicClang/Source/`.
 
 ---
 
@@ -825,7 +825,7 @@ The open sanitizer is simpler than the closed visitor:
 
 ## Out-of-Tree Sources
 
-All substantive implementation lives under `Engine/Programs/EpicClang/`:
+All substantive implementation lives under `Engine/Source/Programs/EpicClang/`:
 
 | Path | Purpose |
 |------|---------|
@@ -850,8 +850,7 @@ All substantive implementation lives under `Engine/Programs/EpicClang/`:
 
 The Source files are compiled into the LLVM tree via `PARTIAL_SOURCES_INTENDED`
 directives in `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
-`clang/lib/AST/CMakeLists.txt`, with paths spelled relative to the
-`${EPIC_CLANG_DIR}` CMake variable (e.g. `${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/Passes.cpp`).
+`clang/lib/AST/CMakeLists.txt`.
 
 ---
 
@@ -901,7 +900,7 @@ directives in `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
 ## Building the Compiler
 
 The EpicClang compiler toolchain (which hosts AutoRTFM) is built using a Go
-build script at `Engine/Programs/EpicClang/build.go`.
+build script at `Engine/Source/Programs/EpicClang/build.go`.
 
 ### Prerequisites
 
@@ -918,7 +917,7 @@ engine tree.
 Run from anywhere within the UE project tree:
 
 ```
-go run Engine/Programs/EpicClang/build.go
+go run Engine/Source/Programs/EpicClang/build.go
 ```
 
 This runs the default actions: **build**, **test**, **deploy**.
@@ -983,7 +982,7 @@ The build script performs these steps in order:
 1. **Sync LLVM source** -- Fetches LLVM from `github.com/llvm/llvm-project.git` at
    the tag specified for the version (currently `llvmorg-20.1.8` for LLVM 20). The
    source is checked out to `Engine/Intermediate/EpicClang/llvm-20/source/`. The
-   script then applies the series of patch files from `Engine/Programs/EpicClang/Patches/LLVM20/`
+   script then applies the series of patch files from `Engine/Source/Programs/EpicClang/Patches/LLVM20/`
    (one git format-patch file per logical change) on top of the tag. Each patch
    corresponds to one CL; currently there are four: `0001-AutoRTFM-core.patch`,
    `0002-AutoRTFM-clangd.patch`, `0003-Reproducible-builds.patch`, and
@@ -1006,7 +1005,7 @@ The build script performs these steps in order:
    clangd) using a bootstrap Clang from `$UE_SDKS_ROOT`. Key CMake settings:
    - LLVM projects: `clang;lld;clang-tools-extra`
    - Targets: `AArch64;X86`
-   - `-DEPIC_CLANG_DIR=<path>` -- points to `Engine/Programs/EpicClang/`; the
+   - `-DEPIC_CLANG_DIR=<path>` -- points to `Engine/Source/Programs/EpicClang/`; the
      patched `CMakeLists.txt` files spell out-of-tree source paths as
      `${EPIC_CLANG_DIR}/Source/...`
    - `-DCMAKE_PROJECT_LLVM_INCLUDE=.../InjectIncludeDirectories.cmake` -- injects
@@ -1019,7 +1018,7 @@ The build script performs these steps in order:
    cross-compilation toolchain from the CarefullyRedist SDK. Uses the Windows build's
    native tools (`-DLLVM_NATIVE_TOOL_DIR=...`) for tablegen.
 
-6. **Run tests** -- Executes the lit test suite in `Engine/Programs/EpicClang/Lit/` twice:
+6. **Run tests** -- Executes the lit test suite in `Engine/Source/Programs/EpicClang/Lit/` twice:
    - Once with `-autortfm-verify` enabled (full verification)
    - Once without verification
 
@@ -1052,7 +1051,7 @@ Engine/Intermediate/EpicClang/
       install/linux/                  # Linux Clang install
       test/windows/                   # Test output
 
-Engine/Programs/EpicClang/
+Engine/Source/Programs/EpicClang/
   build.go                            # Build script
   build.bat                           # Convenience wrapper around build.go
   CMake/                              # CMake toolchain and include-injection files
@@ -1089,7 +1088,7 @@ The build supports PGO to optimize the compiler itself:
 
 The build script bidirectionally syncs between the local LLVM source tree
 (`Engine/Intermediate/EpicClang/llvm-20/source/`) and the patch files in
-`Engine/Programs/EpicClang/Patches/LLVM20/`. Each patch file corresponds to one
+`Engine/Source/Programs/EpicClang/Patches/LLVM20/`. Each patch file corresponds to one
 commit on top of the upstream LLVM tag.
 
 - **Edit LLVM source directly** in the `source/` directory and commit with a
@@ -1140,4 +1139,4 @@ closed instrumentation.
 **Platform:** Linux only (x86-64 and AArch64). The pass is not enabled on Windows.
 
 The EpicTSAN lit tests live alongside the AutoRTFM tests in
-`Engine/Programs/EpicClang/Lit/EpicTSAN/`.
+`Engine/Source/Programs/EpicClang/Lit/EpicTSAN/`.

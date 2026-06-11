@@ -149,10 +149,10 @@ struct DoesNotWrite {};
 // A write that isn't relevant to AutoRTFM.
 enum class UninterestingWrite
 {
-	OtherAddressSpace, // The write to was a non-zero address space
-	StackAllocation,   // The write is to a stack allocation
-	HeapAllocation,    // The write is to a fresh heap allocation
-	BenignInstuction,  // The instruction is known to have no AutoRTFM effects
+	OtherAddressSpace,  // The write to was a non-zero address space
+	StackAllocation,    // The write is to a stack allocation
+	HeapAllocation,     // The write is to a fresh heap allocation
+	BenignInstruction,  // The instruction is known to have no AutoRTFM effects
 };
 
 // A write instruction that is disallowed because it is atomic
