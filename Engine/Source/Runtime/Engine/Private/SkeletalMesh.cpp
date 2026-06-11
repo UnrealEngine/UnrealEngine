@@ -4259,6 +4259,18 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 		// Additionally cache derived data for any other platforms we care about.
 		PrepareDerivedDataForActiveTargetPlatforms();
 	}
+	else
+	{
+		// Make sure that we have empty bulk data objects for each fo the source models, since
+		// the source models assume that the bulk data objects are always present, even if they
+		// contain nothing.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		for (FSkeletalMeshSourceModel& SourceModel: SourceModels)
+		{
+			SourceModel.Initialize(this);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	// check the MinLOD values are all within range
 	FPerQualityLevelInt QualityLocalMinLOD;
