@@ -155,6 +155,25 @@ public:
 class FOnDemandInstallCacheStats
 {
 public:
+	class FChunkAgeBucketTracker
+	{
+	public:
+		FChunkAgeBucketTracker() IAS_STATISTICS_IMPL()
+
+		void OnChunkRemoved(int64 ChunkCreationTicks) IAS_STATISTICS_IMPL()
+
+		struct FAgeBucket
+		{
+			const FTimespan Max = FTimespan::MaxValue();
+			int32 Count = 0;
+
+			FString GetNameString() const IAS_STATISTICS_IMPL(FString())
+		};
+
+		const FDateTime Now;
+		FAgeBucket Buckets[10];
+	};
+
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
 	static void OnPutChunk(EOnDemandInstallCasType CasType, uint64 ChunkSize) IAS_STATISTICS_IMPL()
 	static void OnFlush(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
@@ -178,7 +197,8 @@ public:
 		EOnDemandInstallCasType CasType, 
 		int64 LastAccessTicks, 
 		int64 LastModificationTicks,
-		TConstArrayView<int64> RemovedChunkCreationTicks,
+		const FChunkAgeBucketTracker& RemovedChunkCreationTicks,
+		uint64 TotalEvictedChunkSize,
 		bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		EOnDemandInstallCasType CasType,
