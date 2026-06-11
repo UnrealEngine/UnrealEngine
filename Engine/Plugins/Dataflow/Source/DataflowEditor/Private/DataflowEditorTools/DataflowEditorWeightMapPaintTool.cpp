@@ -204,10 +204,19 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 
 	SetToolDisplayName(LOCTEXT("ToolName", "Paint Weight Maps"));
 
-	// Hide all meshes in the DataflowConstructionScene, as we will be painting onto our own Preview mesh
+	// Hide all meshes in the DataflowConstructionScene, as we will be painting onto our own Preview mesh.
+	// Also re-hide on every scene rebuild: OnToolEnded -> ResetConstructionScene -> UpdateConstructionScene
+	// recreates components default-visible, which (with auto-relaunch on cancel) would occlude our preview.
 	if (const TSharedPtr<FDataflowConstructionScene> Scene = Mode->GetDataflowConstructionScene().Pin())
 	{
 		Scene->SetVisibility(false);
+		Scene->OnConstructionSceneUpdated.AddWeakLambda(this, [WeakScene = TWeakPtr<FDataflowConstructionScene>(Scene)]()
+		{
+			if (const TSharedPtr<FDataflowConstructionScene> PinnedScene = WeakScene.Pin())
+			{
+				PinnedScene->SetVisibility(false);
+			}
+		});
 	}
 
 	// create dynamic mesh component to use for live preview
