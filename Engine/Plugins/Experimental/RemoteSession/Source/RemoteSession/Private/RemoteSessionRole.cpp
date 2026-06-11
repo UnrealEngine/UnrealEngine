@@ -117,6 +117,7 @@ void FRemoteSessionRole::CloseConnections()
 	PendingState = ConnectionState::Unknown;
 	RemoteVersion = TEXT("");
 	RemoteBuildInfo.Reset();
+	RemoteHelloV2Pairs.Reset();
 	LastPingTime = 0;
 	SecondsForPeerResponse = 0;
 	LastReponseTime = 0;
@@ -494,6 +495,7 @@ void FRemoteSessionRole::SendHelloV2()
 	Packet->SetPath(kHelloV2EndPoint);
 	WriteNamedPair(*Packet, TEXT("BuildInfo"), IRemoteSessionModule::GetClientBuildInfo());
 	// Future v2-only fields are added here as additional named pairs.
+	AppendExtraHelloV2Pairs(*Packet);
 	OSCConnection->SendPacket(Packet);
 }
 
@@ -543,10 +545,23 @@ void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 
 void FRemoteSessionRole::OnReceiveHelloV2(IBackChannelPacket& Message)
 {
-	const TMap<FString, FString> Pairs = ReadNamedPairs(Message);
-	if (const FString* BuildInfo = Pairs.Find(TEXT("BuildInfo")))
+	RemoteHelloV2Pairs = ReadNamedPairs(Message);
+	if (const FString* BuildInfo = RemoteHelloV2Pairs.Find(TEXT("BuildInfo")))
 	{
 		RemoteBuildInfo = *BuildInfo;
+	}
+
+	NotifyChannelsOfRemoteCapabilities();
+}
+
+void FRemoteSessionRole::NotifyChannelsOfRemoteCapabilities()
+{
+	for (const TSharedPtr<IRemoteSessionChannel>& Channel : Channels)
+	{
+		if (Channel.IsValid())
+		{
+			Channel->OnRemoteCapabilitiesUpdated(RemoteHelloV2Pairs);
+		}
 	}
 }
 
@@ -703,6 +718,9 @@ bool FRemoteSessionRole::OpenChannel(const FRemoteSessionChannelInfo& Info)
 
 		UE_LOGF(LogRemoteSession, Log, "OpenChannel: Created Channel %ls with mode %ls", *Info.Type, *ModeString);
 		Channels.Add(NewChannel);
+
+		// Propagate already-received V2 hello pairs so channels created after the handshake still see them.
+		NewChannel->OnRemoteCapabilitiesUpdated(RemoteHelloV2Pairs);
 
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
 

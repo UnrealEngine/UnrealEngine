@@ -144,6 +144,12 @@ protected:
 	/* Children of RemoteSessionRole can use this function to extend the information that a package will carry */
 	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) {};
 
+	/* Children of RemoteSessionRole can use this function to add extra named pairs to the V2 hello payload. */
+	virtual void	AppendExtraHelloV2Pairs(IBackChannelPacket& /*Packet*/) {}
+
+	/* Push the latest parsed V2 hello pairs to every currently open channel. */
+	void			NotifyChannelsOfRemoteCapabilities();
+
 	/* Queues the next state to be processed on the next tick. It's an error to call this when there is another state pending */
 	void			SetPendingState(const ConnectionState InState);
 
@@ -181,6 +187,9 @@ protected:
 	FString					RemotePixelStreamingVersion;
 
 	FString					RemoteBuildInfo;
+
+	/* Latest V2 hello pairs received from the peer. Cached so channels created after V2 arrival still see them. */
+	TMap<FString, FString>	RemoteHelloV2Pairs;
 
 private:
 	void			RemoveRouteDelegates();

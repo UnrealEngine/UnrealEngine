@@ -118,6 +118,19 @@ public:
 	virtual void OnEndGesture() override;
 
 	/**
+	 * Native gesture events. Forwarding is gated by bForwardNativeGestures (default off; enabled by the
+	 * input channel when the host advertises NativeGestures=1 in HelloV2). PlatformUserId and DeviceId
+	 * are dropped on the wire; on playback the host resolves its default input device and owning user
+	 * (a valid, non-NONE id is required or Slate's gesture routing crashes).
+	 */
+	virtual bool OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId) override;
+	virtual bool OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId) override;
+	virtual bool OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId) override;
+
+	/** Toggle native-gesture forwarding. Driven by the input channel after HelloV2 negotiation. */
+	void SetForwardNativeGestures(bool bEnable) { bForwardNativeGestures = bEnable; }
+
+	/**
 	 * Raw touch events
 	 */
 	virtual bool OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId) override;
@@ -140,6 +153,11 @@ protected:
 	bool ConvertToNormalizedScreenLocation(const FVector2D& InLocation, FVector2f& OutLocation);
 	FVector2D ConvertFromNormalizedScreenLocation(const FVector2f& ScreenLocation);
 
+	/** Serialize+send a native gesture, normalizing position-carrying gestures (tap/long-press) through the input rect. Returns false if dropped (position outside the rect). */
+	bool RecordNativeGesture(const TCHAR* MsgName, EGestureEvent GestureType, EGesturePhase Phase, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice);
+	/** Reverse of RecordNativeGesture's position handling: denormalize tap/long-press positions back into host space on playback. */
+	FVector2D ResolveNativeGestureDelta(EGestureEvent GestureType, EGesturePhase Phase, const FVector2f& WireDelta);
+
 	void RecordMessage(const TCHAR* MsgName, const TArray<uint8>& Data);
 
 	virtual void PlayOnKeyChar(FArchive& Ar);
@@ -149,6 +167,10 @@ protected:
 	virtual void PlayOnBeginGesture(FArchive& Ar);
 	virtual void PlayOnTouchGesture(FArchive& Ar);
 	virtual void PlayOnEndGesture(FArchive& Ar);
+
+	virtual void PlayOnNativeGestureBegin(FArchive& Ar);
+	virtual void PlayOnNativeGestureUpdate(FArchive& Ar);
+	virtual void PlayOnNativeGestureEnd(FArchive& Ar);
 
 	virtual void PlayOnTouchStarted(FArchive& Ar);
 	virtual void PlayOnTouchMoved(FArchive& Ar);
@@ -175,6 +197,7 @@ protected:
 
 	IRecordingMessageHandlerWriter*		OutputWriter;
 	bool								bConsumeInput;
+	bool								bForwardNativeGestures = false;
 	TWeakPtr<SWindow>					PlaybackWindow;
 	TWeakPtr<FSceneViewport>			PlaybackViewport;
 

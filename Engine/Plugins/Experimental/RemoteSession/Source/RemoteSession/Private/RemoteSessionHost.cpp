@@ -6,6 +6,7 @@
 #include "BackChannel/Protocol/OSC/BackChannelOSCConnection.h"
 #include "Framework/Application/SlateApplication.h"
 #include "BackChannel/Transport/IBackChannelSocketConnection.h"
+#include "GenericPlatform/GenericPlatformApplicationMisc.h"
 #include "RemoteSessionModule.h"
 #include "Trace/Trace.inl"
 #include "Engine/Engine.h"
@@ -243,6 +244,15 @@ void FRemoteSessionHost::AppendExtraInfoToBackChannelPacket(TBackChannelSharedPt
 		}
 #endif //ENABLE_PIXEL_STREAMING_2
 	}
+}
+
+void FRemoteSessionHost::AppendExtraHelloV2Pairs(IBackChannelPacket& Packet)
+{
+	// Advertise whether the host is set up to accept native gesture events. Clients use this to
+	// gate gesture-event forwarding, so older clients without this CL simply ignore the pair.
+	const FString Value = FGenericPlatformApplicationMisc::AreNativeGesturesEnabled() ? TEXT("1") : TEXT("0");
+	Packet.Write(TEXT("Key"), FString(TEXT("NativeGestures")));
+	Packet.Write(TEXT("Value"), Value);
 }
 
 void FRemoteSessionHost::OnReceiveHello(IBackChannelPacket& Message)
