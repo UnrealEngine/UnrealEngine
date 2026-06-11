@@ -88,6 +88,7 @@ namespace UE::ModelContextProtocol
 	}
 
 	// @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#image-content
+	UE_API TSharedRef<FJsonObject> MakeImageContentObject(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 	UE_API FModelContextProtocolToolResult MakeImageResult(const FString& MimeType, TArrayView<uint8> Data, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 	UE_API FModelContextProtocolToolResult MakeImageResult(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 
