@@ -4743,7 +4743,7 @@ void AcquireGCLock()
 	const double StartTime = FPlatformTime::Seconds();
 	FGCCSyncObject::Get().GCLock();
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-	if (FPlatformProperties::RequiresCookedData() && ElapsedTime > 0.001)
+	if (FPlatformProperties::RequiresCookedData() && !FPlatformProperties::IsProgram() && ElapsedTime > 0.001)
 	{
 		UE_LOGF(LogGarbage, Warning, "%f ms for acquiring GC lock", ElapsedTime * 1000);
 	}
