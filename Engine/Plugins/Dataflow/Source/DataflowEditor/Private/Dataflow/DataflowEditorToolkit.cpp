@@ -1630,6 +1630,24 @@ void FDataflowPreviewSceneDescriptionCustomization::CustomizeDetails(IDetailLayo
 	{
 		DetailBuilder.EditCategory(*ContentTypeObjects.Key).AddExternalObjects(ContentTypeObjects.Value, EPropertyLocation::Common, PropertyParams);
 	}
+
+	// Geometry cache output is opt-in per asset (default off). The category's properties hide via EditConditionHides, but its
+	// CallInEditor buttons are surfaced by category regardless, so hide the whole category when the asset has not opted in.
+	TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
+	DetailBuilder.GetObjectsBeingCustomized(CustomizedObjects);
+	bool bGeometryCacheSupported = false;
+	for (const TWeakObjectPtr<UObject>& CustomizedObject : CustomizedObjects)
+	{
+		if (const UDataflowSimulationSceneDescription* const SceneDescription = Cast<UDataflowSimulationSceneDescription>(CustomizedObject.Get()))
+		{
+			bGeometryCacheSupported = SceneDescription->bIsGeometryCacheOutputSupported;
+			break;
+		}
+	}
+	if (!bGeometryCacheSupported)
+	{
+		DetailBuilder.HideCategory(TEXT("Geometry Cache"));
+	}
 }
 
 TSharedRef<class IDetailCustomization> FDataflowEditorToolkit::CustomizePreviewSceneDescription() const
@@ -2110,8 +2128,9 @@ void FDataflowEditorToolkit::StartDataflowSimulation() const
 	if(HasSimulationManager())
 	{
 		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
-		
+
 		SimulationManager->SetSimulationEnabled(true);
+		SimulationScene->SetPreviewMode(EDataflowPreviewMode::LiveSimulation);
 	}
 }
 
@@ -2123,6 +2142,7 @@ void FDataflowEditorToolkit::StepDataflowSimulation() const
 
 		SimulationManager->SetSimulationEnabled(true);
 		SimulationManager->SetSimulationStepping(true);
+		SimulationScene->SetPreviewMode(EDataflowPreviewMode::LiveSimulation);
 	}
 }
 
@@ -2131,8 +2151,9 @@ void FDataflowEditorToolkit::PauseDataflowSimulation() const
 	if(HasSimulationManager())
 	{
 		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
-		
+
 		SimulationManager->SetSimulationEnabled(false);
+		SimulationScene->SetPreviewMode(EDataflowPreviewMode::LiveSimulation);
 	}
 }
 
@@ -2141,8 +2162,9 @@ void FDataflowEditorToolkit::StopDataflowSimulation() const
 	if(HasSimulationManager())
 	{
 		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
-		
+
 		SimulationManager->SetSimulationEnabled(false);
+		SimulationScene->SetPreviewMode(EDataflowPreviewMode::LiveSimulation);
 	}
 }
 
