@@ -174,7 +174,7 @@ class TestIssueContext {
                         .find(([e,]) => fingerprints.indexOf(e) >= 0)?.[1]
                             .find(key => {
                                 const phase = this.phases?.get(key);
-                                return !!phase && issue.phases?.some(p => p.phaseId === phase.id)
+                                return !!phase && issue.matchPhase(phase.id);
                             }
                         );
             return !!phaseKey;
@@ -252,20 +252,20 @@ class TestIssueContext {
     }
 
     updateUnAcknowledgeIssues() {
-        this._unAcknowlegeIssues = this.errorFingerprints.filter(([fingerprint, phases]) => {
-                const phaseIds = Array.from(phases);
-                return !this._knownIssues?.some(k => k.isMatch(fingerprint, phaseIds));
-            }).map(([fingerprint, phases]) => {
-                const phaseIds = Array.from(phases);
+        this._unAcknowlegeIssues = this.errorFingerprints.entries().map(([fingerprint, phases]) => {
+                const matchingKnownIssues = this._knownIssues?.filter(k => k.matchFingerprint(fingerprint));
+                if (!matchingKnownIssues) return;
+                const unMatchedPhases = phases.values().filter(pid => !matchingKnownIssues.some(k => k.matchPhase(pid))).toArray();
+                if (!unMatchedPhases.length) return;
                 if (!!this._unAcknowlegeIssues) {
                     // look if previous un-acknowledge issue list does contain the fingerprint.
-                    const issue = this._unAcknowlegeIssues.find(i => i.matchFingerprint(fingerprint) && phaseIds.some(p => i.matchPhase(p)));
+                    const issue = this._unAcknowlegeIssues.find(i => i.isExactMatch(fingerprint, unMatchedPhases));
                     if (!!issue) return issue;
                 }
                 const issue = new TestIssue([fingerprint]);
-                issue.phases = phaseIds.map(phaseId => ({ testId: this.testStatus.test.id, phaseId: phaseId }));
+                issue.phases = unMatchedPhases.map(phaseId => ({ testId: this.testStatus.test.id, phaseId: phaseId }));
                 return issue;
-            });
+            }).filter(i => !!i).toArray();
         this.setUpdated();
     }
 
@@ -719,12 +719,14 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
 
     return <Stack verticalFill>
             <Stack horizontal verticalAlign="start" verticalFill>
-                <Stack style={{ paddingTop: 8, paddingRight: 4, cursor: 'pointer' }} onClick={() => container.toggle()}>
-                    <FontIcon style={{ fontSize: 13 }} iconName={container.flag() ? "ChevronDown" : "ChevronRight"} />
-                </Stack>
-                <Stack style={{ paddingTop: 7, paddingRight: 2, cursor: 'default', width: 18 }} title={outcome}>
-                    {!outcome && <Spinner size={SpinnerSize.xSmall} />}
-                    {!!outcome && <FontIcon style={{ fontSize: 15, color: getPhaseOutcomeColor(outcome) }} iconName={"SquareShapeSolid"} />}
+                <Stack horizontal verticalAlign="center" style={{height: 28}}>
+                    <Stack style={{ paddingRight: 4, cursor: 'pointer' }} onClick={() => container.toggle()}>
+                        <FontIcon style={{ fontSize: 13 }} iconName={container.flag() ? "ChevronDown" : "ChevronRight"} />
+                    </Stack>
+                    <Stack style={{ paddingRight: 2, cursor: 'default', width: 18 }} title={outcome}>
+                        {!outcome && <Spinner size={SpinnerSize.xSmall} />}
+                        {!!outcome && <FontIcon style={{ fontSize: 16, color: getPhaseOutcomeColor(outcome) }} iconName={"SquareShapeSolid"} />}
+                    </Stack>
                 </Stack>
                 <Stack onClick={() => container.toggle(true)} style={{ overflow: 'hidden'}} grow verticalFill>
                     <EditableTextField
@@ -754,9 +756,9 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
 
     const phaseCount = useMemo(() => {
         const phaseIds = issue.errorFingerprints
-            .reduce((set, fingerprint) => statusContext.errorFingerprints.has(fingerprint)? set.union(statusContext.errorFingerprints.get(fingerprint)) : set , new Set());
+            .reduce((set, fingerprint) => statusContext.errorFingerprints.has(fingerprint)? set.union(statusContext.errorFingerprints.get(fingerprint)) : set , new Set<string>());
         
-        return phaseIds.values().filter(pid => issue.phases?.some(p => p.phaseId === pid)).toArray().length;
+        return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
     }, [issue, issue.updated, statusContext]);
 
     return <Stack style={{ paddingTop: 4 }} tokens={{childrenGap: 5}} horizontal>
@@ -925,7 +927,7 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                 .then((results) => {
                     if (cancelled) return;
                     const byPhaseKey = results.reduce((map, phase) => {
-                        const key = phase.errorFingerprint! + phase.key;
+                        const key = phase.key;
                         const list = map.get(key) ?? [];
                         list.push(phase);
                         map.set(key, list);
@@ -998,13 +1000,12 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                                 const firstPhase = phases.at(0);
                                 if (!firstPhase) return null;
                                 const issue = container.item;
-                                const hasMultipleFingerprints = issue.errorFingerprints.filter(f => phases.some(p => p.errorFingerprint === f)).length > 1;
+                                const hasMultipleFingerprints = container.item.errorFingerprints.filter(f => phases.some(p => p.errorFingerprint === f)).length > 1;
                                 return <PhaseResultDetails
-                                            key={`p-${firstPhase.errorFingerprint!}-${firstPhase.key}`}
+                                            key={`p-${firstPhase.key}`}
                                             issue={issue}
                                             phases={phases}
                                             expanded={!index}
-                                            isFingerprintVisible={hasMultipleFingerprints}
                                             onClick={(phase) => statusContext.openPhaseView(phase)}
                                             onFork={issue.isProxy && (hasMultipleFingerprints || issue.phases!.length > 1)? (phase) => setConfirmForkingShown(phase) : undefined}
                                         />
@@ -1016,7 +1017,7 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
             </Stack>
 });
 
-const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, expanded?: boolean, isFingerprintVisible?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = ({phases, issue, expanded, isFingerprintVisible, onClick, onFork}) => {
+const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = ({phases, issue, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
     const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.at(0)!);
 
@@ -1030,23 +1031,22 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
     const metas = useMemo(() => phases.map(p => p.testMetadata!), [phases]);
     const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(phases.map(p => p.testMetadata).filter(m => !!m)), [phases]);
     const isSamePlatform = useMemo(() => !!commonKeys?.includes('Platform'), [phases]);
-    const platformValues = useMemo(() => Array.from(new Set(metas.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
-    const metaValues = useMemo(() => isSamePlatform? Array.from(new Set(metas.map(m =>  m.getValuesExcept(commonKeys).at(0) || m.getValues().findLast(() => true)))): platformValues, [metas]);
+    const metaValues = useMemo(() => Array.from(new Set(metas.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
+    const fingerprints = useMemo(() => Array.from(new Set(phases.map(p => p.errorFingerprint!))), [phases]);
 
     const customClasses = getCustomClasses();
 
     return <Stack>
             <Stack
                 style={{...issueStyles.phaseTag, cursor: 'pointer'}}
-                horizontal horizontalAlign="start" tokens={{childrenGap: 5}}
+                horizontal horizontalAlign="start" verticalAlign="center" tokens={{childrenGap: 5}}
                 onClick={() => setEventExpanded(!eventExpanded)}>
                 <Stack style={{ paddingTop: 3, paddingRight: 2 }}>
                     <FontIcon style={{ fontSize: 13 }} iconName={eventExpanded ? "ChevronDown" : "ChevronRight"} />
                 </Stack>
-                <Stack style={{ paddingTop: 2, paddingRight: 2 }} title={selectedMeta.outcome}>
-                    <FontIcon style={{ fontSize: 13, color: getPhaseOutcomeColor(selectedMeta.outcome) }} iconName={"SquareShapeSolid"} />
+                <Stack style={{ paddingTop: 2, paddingRight: 2, position: 'relative' }} title={`${selectedMeta.outcome} [${fingerprints.map(f => `!${f.slice(0, 2)}`).join(', ')}]`} horizontal horizontalAlign="center" verticalAlign="center">
+                    <FontIcon style={{ fontSize: 15, color: getPhaseOutcomeColor(selectedMeta.outcome) }} iconName={"SquareShapeSolid"} />
                 </Stack>
-                {!!isFingerprintVisible && <Text style={{ fontSize: 13, userSelect: 'none', fontWeight: 60, opacity: 0.4 }}>[!{selectedMeta.errorFingerprint?.slice(0, 2)}]</Text>}
                 <Text
                     style={{maxWidth: 'calc(100vw - 500px)', fontSize: 13, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
                     title={selectedMeta.name}>{selectedMeta.name}</Text>
@@ -1060,6 +1060,11 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 <Stack style={{maxHeight: 600, paddingTop: 4, paddingBottom: 15, paddingLeft: 10, paddingRight: 10}}>
                     <Stack horizontal tokens={{childrenGap: 6}}>
                         <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
+                            {!!selectedMeta.testSession &&
+                                <Text style={{fontSize: 12, fontWeight: 600}}>
+                                    {projectStore.streamById(selectedMeta.testSession!.streamId)?.fullname ?? selectedMeta.testSession!.streamId}
+                                </Text>
+                            }
                             <ChangeButton job={jobContext?.job} />
                             {!!jobContext &&
                                 <CommandBarButton
@@ -1085,28 +1090,29 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                                     styles={{ root: { padding: "2px 6px 2px 6px" } }}
                                     iconProps={{ iconName: "BranchFork" }}
                                     onClick={() => { onFork(selectedMeta) }}
-                                    text="Fork Issue"
+                                    text={`Fork Issue !${selectedMeta.errorFingerprint!.slice(0, 2)}`}
                                 />
                             }
                         </Stack>
                         <Stack horizontal horizontalAlign="end" tokens={{childrenGap: 6}} style={{overflow: 'hidden'}} grow>
-                            {phases.slice(0, 10).map(phase => {
+                            {phases.slice(0, 8).map(phase => {
                                 const isSelected = selectedMeta === phase;
                                 const color = isSelected? "#035ca1" : (dashboard.darktheme? "#ffffff4d":"#0000004d")
-                                const meta = phase.testMetadata;
+                                const meta = phase.testMetadata!;
+                                const metaValues = meta.getValuesExcept(commonKeys);
                                 const metaValue = !isSamePlatform ?
-                                        meta?.getValue('Platform') || meta?.getValuesExcept(commonKeys).join(' / ')
-                                        : meta?.getValuesExcept(commonKeys).at(0) || meta?.getValues().findLast(() => true);
+                                        [meta.getValue('Platform'), metaValues.at(-1) !== meta.getValue('Platform')? metaValues.at(-1) : undefined].filter(m => !!m).join(' / ')
+                                        : metaValues.at(0) || meta.getValues().at(-1);
                                 return <Stack key={`m-${phase.testMetadata!.id}`}
                                         onClick={() => setSelectedMeta(phase)}
-                                        title={meta?.getValuesExcept(commonKeys).join(' / ')}
+                                        title={metaValues.join(' / ')}
                                         styles={{root: { selectors: { ':hover': { filter: 'brightness(1.8)' } } }}}
                                         style={{padding: '2px 10px', backgroundColor: color, borderRadius: '5px 5px 0 0', cursor: 'pointer'}}
                                         ><Text style={{whiteSpace: 'nowrap', color: isSelected? 'white' : undefined}}>{metaValue}</Text></Stack>
                                 })}
-                            {phases.length > 10 &&
+                            {phases.length > 8 &&
                                 <Stack
-                                title={`${phases.slice(10).length} more platforms`}
+                                title={`${phases.slice(8).length} more environments`}
                                 style={{padding: '2px 10px', backgroundColor: dashboard.darktheme? "#ffffff4d":"#0000004d", borderRadius: '5px 5px 0 0', cursor: 'default'}}>
                                     <Text>...</Text></Stack>}
                         </Stack>
@@ -1120,7 +1126,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
 const TestIssueFingerprint: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, fingerprint: string, onCancel?: (string) => void }> = ({ issue, statusContext, fingerprint, onCancel }) => {
     const countOccurrences = useMemo(() => statusContext.errorFingerprints.has(fingerprint)
         && statusContext.errorFingerprints.get(fingerprint).values()
-            .filter(pid => issue.phases?.some(p => pid === p.phaseId)).toArray().length, [statusContext, fingerprint, issue]);
+            .filter(pid => issue.matchPhase(pid)).toArray().length, [statusContext, fingerprint, issue]);
 
     return <Stack style={{...issueStyles.linkTag}}>
                 <HoverCard                                
