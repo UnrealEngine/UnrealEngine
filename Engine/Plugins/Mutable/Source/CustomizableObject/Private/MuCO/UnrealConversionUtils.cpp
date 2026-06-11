@@ -1508,7 +1508,8 @@ namespace UnrealConversionUtils
 		const int32 LODIndex = Context->LODIndex;
 		USkeletalMesh *const SkeletalMesh = Context->SkeletalMesh.Get();
 
-		if (!Context->OriginalLOD->RenderSections.IsValidIndex(SectionIndex))
+		if (!Context->OriginalLOD->RenderSections.IsValidIndex(SectionIndex) ||
+			Context->OriginalLOD->RenderSections[SectionIndex].bDisabled)
 		{
 			return;
 		}
