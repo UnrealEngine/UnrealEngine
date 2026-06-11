@@ -717,7 +717,10 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* ParentName = "UE:ParentName";
 		inline constexpr const char* UniqueName = "UE:UniqueName";
 		inline constexpr const char* GeomPropImage = "UE:GeomPropImage";
-		inline constexpr const char* GeomPropSparseVolume = "UE:GeomPropSparseVolume";
+		inline constexpr const char* GeomPropName = "UE:GeomPropName";
+
+		UE_DEPRECATED(5.8, "Unified with GeomPropName; use that instead.")
+		inline constexpr const char* GeomPropSparseVolume = "UE:GeomPropName";
 	}
 
 	namespace Category

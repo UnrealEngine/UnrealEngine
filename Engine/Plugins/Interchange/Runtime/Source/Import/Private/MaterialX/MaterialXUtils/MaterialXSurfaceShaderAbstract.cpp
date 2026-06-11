@@ -608,6 +608,15 @@ void FMaterialXSurfaceShaderAbstract::ConnectImageInputToOutput(const FConnectNo
 		{
 			// Add a custom attribute that this image node is in fact a geompropvalue converted to an image, in order to update the TextureSample material expression with the baked texture
 			TextureShaderNode->AddBooleanAttribute(mx::Attributes::GeomPropImage, true);
+
+			// Carry the geompropvalue (primvar) name through to the Interchange shader node, so the
+			// USD pipeline can pair this TextureSample with the right entry in GeomPropValueNames
+			// by name instead of by traversal order (see AddPrimvarBakingAttributes in
+			// SchemaHandlerUtils.cpp).
+			if (Connect.UpstreamNode->hasAttribute(mx::Attributes::GeomPropName))
+			{
+				TextureShaderNode->AddStringAttribute(mx::Attributes::GeomPropName, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropName).c_str());
+			}
 		}
 		UInterchangeShaderPortsAPI::ConnectOuputToInputByName(Connect.ParentShaderNode, Connect.InputChannelName, TextureShaderNode->GetUniqueID(), OutputChannel);
 	}
@@ -1377,9 +1386,9 @@ void FMaterialXSurfaceShaderAbstract::ConnectSparseVolumeInputToOutput(const FCo
 	// we'll set the SparseVolumeTexture in the PostProcessFactory
 	int32 OutputIndex = Connect.OutputName == "outA" ? 0 : 1;
 	UInterchangeShaderNode* TextureShaderNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), TEXT("SparseVolumeTextureSampleParameter"));
-	if (Connect.UpstreamNode->hasAttribute(mx::Attributes::GeomPropSparseVolume))
+	if (Connect.UpstreamNode->hasAttribute(mx::Attributes::GeomPropName))
 	{
-		TextureShaderNode->AddStringAttribute(UE::Interchange::USD::Primvar::ShaderNodeSparseVolumeTextureSample, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropSparseVolume).c_str());
+		TextureShaderNode->AddStringAttribute(UE::Interchange::USD::Primvar::ShaderNodeSparseVolumeTextureSample, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropName).c_str());
 	}
 	const std::string& OutputTypeA = Connect.UpstreamNode->getNodeDef()->getOutput("outA")->getType();
 	
