@@ -489,7 +489,6 @@ private:
 #define UE_IAX_MEMORY_COUNTER(Name, Type) Type G##Name[(uint8)EHttpRequestType::NUM_SOURCES] = {{TEXT(UE_STRINGIZE(Ias/Name)), TraceCounterDisplayHint_None}, {TEXT(UE_STRINGIZE(Iad/Name)), TraceCounterDisplayHint_Memory}};
 
 // cache stats
-static uint32			GCacheBootMs = 0;
 FCounterAtomicInt		GCacheErrorCount(TEXT("Iax/StreamingCache/CacheErrorCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheDecodeErrorCount(TEXT("Iax/StreamingCache/DecodeErrorCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheGetCount(TEXT("Iax/StreamingCache/GetCount"), TraceCounterDisplayHint_None);
@@ -1237,7 +1236,6 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 			{
 				CachingText << TEXT(" | Rejected: ") << FText::AsMemory(GCacheRejectBytes.Get()).ToString();
 			}
-			CachingText << TEXT(" (Boot: ") << GCacheBootMs << TEXT("ms)");
 			const double SuspendedSeconds = GCacheSuspendedSeconds.Get();
 			if (SuspendedSeconds > 0.0)
 			{
@@ -1570,11 +1568,6 @@ void FOnDemandIoBackendStats::GetIasCacheStats(uint64& OutUsed, uint64& OutMaxSi
 {
 	OutUsed = GCacheCachedBytes.Get();
 	OutMaxSize = GCacheMaxBytes;
-}
-
-void FOnDemandIoBackendStats::OnCacheBootMs(uint64 TimeMs)
-{
-	GCacheBootMs = uint32(TimeMs);
 }
 
 void FOnDemandIoBackendStats::OnCacheError()
