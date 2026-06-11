@@ -1321,10 +1321,12 @@ bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupU
 
 	for (const FName& ModuleName : ModuleNamesToDelete)
 	{
-		const FRigModuleReference* ModuleToDelete = Model->FindModule(ModuleName);
-		Model->DeletedModules.Add(*Module);
-		Model->DeletedModules.Last().CachedChildren.Reset();
-		Model->Modules.RemoveSingle(*ModuleToDelete);
+		if (const FRigModuleReference* ModuleToDelete = Model->FindModule(ModuleName))
+		{
+			Model->DeletedModules.Add(*ModuleToDelete);
+			Model->DeletedModules.Last().CachedChildren.Reset();
+			Model->Modules.RemoveSingle(*ModuleToDelete);
+		}
 	}
 	
 	Model->UpdateCachedChildren();
@@ -1386,7 +1388,7 @@ bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupU
 #if WITH_EDITOR
 	TransactionPtr.Reset();
 #endif
-	return false;
+	return true;
 }
 
 FName UModularRigController::RenameModule(const FName& InModuleName, const FName& InNewName, bool bSetupUndo)
