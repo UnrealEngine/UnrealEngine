@@ -642,7 +642,7 @@ EEditorBuildResult UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(UWor
 	const bool bSuccess = FEditorBuildUtils::RunWorldPartitionBuilder(PackageToReloadOnSuccess,
 		LOCTEXT("WorldPartitionBuildMeshPartitionProgress", "Building Mesh Partition..."),
 		LOCTEXT("WorldPartitionBuildMeshPartitionCancelled", "Building Mesh Partition cancelled!"),
-		LOCTEXT("WorldPartitionBuildMeshPartitionFailed", "Errors occured during the build process, please refer to the logs ('WPMeshPartitionBuilderLog.txt')."),
+		LOCTEXT("WorldPartitionBuildMeshPartitionFailed", "Errors occurred during the build process, please refer to the logs ('WPMeshPartitionBuilderLog.txt')."),
 		Arguments, OnProcRunningTick);
 
 	return bSuccess ? EEditorBuildResult::Success : EEditorBuildResult::Skipped;
@@ -890,7 +890,11 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
 							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
 
-							Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Section, Task.ModifierGroup, SectionMesh);
+							if (Task.BuildVariant.bBuildChannelResources)
+							{
+								Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Section, Task.ModifierGroup, SectionMesh);
+							}
+							
 							Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Section, SectionMesh, ModifierPtrs);
 
 							InitialUnits.Add(MeshPartition::MakeTransformerUnit(Section, MakeShared<const MeshPartition::FMeshData>(MoveTemp(SectionMesh))));

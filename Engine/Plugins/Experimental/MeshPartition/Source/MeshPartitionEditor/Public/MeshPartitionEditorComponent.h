@@ -217,13 +217,14 @@ public:
 	 * Callers must ensure the section's BuildInfo is up-to-date before calling.
 	 * @param InSection The section to finalize.
 	 * @param InMesh The built mesh data (shared ownership for transformer pipeline).
-	 * @param InChannels Pre-built channel data (texture, texcoord metrics, table).
+	 * @param InChannels Pre-built channel data (texture, texcoord metrics, table), or invalid when the
+	 *                   build variant has bBuildChannelResources disabled and no channel texture exists.
 	 * @param InModifierGroup The modifier group for this section.
 	 */
-	UE_API void ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*				InSection,
-										TSharedPtr<const MeshPartition::FMeshData>		InMesh,
-										const MeshPartition::FSectionChannels&			InChannels,
-										const MeshPartition::FModifierGroup&			InModifierGroup);
+	UE_API void ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
+										TSharedPtr<const MeshPartition::FMeshData>			InMesh,
+										TSharedPtr<const MeshPartition::FSectionChannels>	InChannels,
+										const MeshPartition::FModifierGroup&				InModifierGroup);
 
 	/**
 	* Called when a modifier contributing to the MegaMesh changed. Will invalidate and trigger a rebuilt of changed areas.

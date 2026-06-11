@@ -122,7 +122,8 @@ namespace MeshPartitionSeparateWorldBuilderLocals
 
 void ApplyGridCellToSection(ACompiledSection*					InCompiledSection,
 							const FCachedModifierGroupBuild&	InCachedBuild,
-							UMeshPartitionEditorComponent*		InEditorComponent)
+							UMeshPartitionEditorComponent*		InEditorComponent,
+							const bool							bInBuildChannelResources)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::ApplyGridCellToSection);
 
@@ -137,13 +138,14 @@ void ApplyGridCellToSection(ACompiledSection*					InCompiledSection,
 		return;
 	}
 
-	if (!ensure(InCachedBuild.Channels.IsValid()))
+	// Channels are only built when the variant opts into channel resources; require them only then.
+	if (bInBuildChannelResources && !ensure(InCachedBuild.Channels.IsValid()))
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning, "No section channels for grid cell (%d,%d,%d) — leaving as placeholder.", GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
 		return;
 	}
 
-	InEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, *CellMeshPtr, *InCachedBuild.Channels, InCachedBuild.ModifierGroup);
+	InEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, *CellMeshPtr, InCachedBuild.Channels, InCachedBuild.ModifierGroup);
 	InCompiledSection->SetIsPlaceholder(false);
 
 	UE_LOGF(LogMegaMeshEditor, Verbose, "Built grid cell (%d,%d,%d): %p %ls (%d vertices, %d tris)",
@@ -687,7 +689,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 			BuildInfo.ModifiersHash = CachedBuild->ModifiersHash;
 			InCompiledSection->SetBuildInfo(BuildInfo);
 
-			MeshPartitionSeparateWorldBuilderLocals::ApplyGridCellToSection(InCompiledSection, *CachedBuild, MeshPartitionEditorComponent);
+			MeshPartitionSeparateWorldBuilderLocals::ApplyGridCellToSection(InCompiledSection, *CachedBuild, MeshPartitionEditorComponent, BuildVariant.bBuildChannelResources);
 			return;
 		}
 	}
@@ -753,10 +755,13 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 			BuilderSettings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
 		}
 
-		MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-		ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-		ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-		BuilderSettings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+		if (BuildVariant.bBuildChannelResources)
+		{
+			MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
+			ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
+			ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
+			BuilderSettings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+		}
 	}
 
 	constexpr bool bShouldEverAllowDDC = true;
@@ -775,7 +780,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 		if (CachedBuild != nullptr)
 		{
-			MeshPartitionSeparateWorldBuilderLocals::ApplyGridCellToSection(InCompiledSection, *CachedBuild, MeshPartitionEditorComponent);
+			MeshPartitionSeparateWorldBuilderLocals::ApplyGridCellToSection(InCompiledSection, *CachedBuild, MeshPartitionEditorComponent, BuildVariant.bBuildChannelResources);
 		}
 		else
 		{
@@ -790,9 +795,12 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	TSharedPtr<const FMeshData> ProcessedMesh = TaskHandle.GetTask()->GetMesh();
 	TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = TaskHandle.GetTask()->GetSectionChannels();
 
-	if (ensure(ProcessedMesh.IsValid()) && ensure(SectionChannel.IsValid()))
+	// Channels are only built when the variant opts into channel resources; require them only then.
+	const bool bChannelsValidOrSkipped = !BuildVariant.bBuildChannelResources || ensure(SectionChannel.IsValid());
+
+	if (ensure(ProcessedMesh.IsValid()) && bChannelsValidOrSkipped)
 	{
-		MeshPartitionEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, ProcessedMesh, *SectionChannel, ModifierGroup);
+		MeshPartitionEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, ProcessedMesh, SectionChannel, ModifierGroup);
 		InCompiledSection->SetIsPlaceholder(false);
 
 		UE_LOGF(LogMegaMeshEditor, Verbose, "Built Compiled Section: %p %ls (%d bases, %d vertices, %d tris)",

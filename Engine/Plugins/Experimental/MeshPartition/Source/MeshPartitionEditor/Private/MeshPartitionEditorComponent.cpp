@@ -437,10 +437,13 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	// Editor preview path: quality is set via MeshPartition.Preview.UVQuality. Compiled-section paths always use UVQuality at Full
 	Settings.TexcoordGenerationOptions->UVQuality = CVarMeshPartition_PreviewSectionUVQuality.GetValueOnGameThread() == 1 ? EChannelUVUnwrapQuality::Preview : EChannelUVUnwrapQuality::Full;
 
-	MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-	ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-	ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-	Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+	if (GetPreviewBuildVariant().bBuildChannelResources)
+	{
+		MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
+		ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
+		ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
+		Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+	}
 
 	if (BuildModifierFilterFunc.IsSet())
 	{
@@ -827,7 +830,7 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 
 void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
 															TSharedPtr<const MeshPartition::FMeshData>			InMesh,
-															const MeshPartition::FSectionChannels&				InChannels,
+															TSharedPtr<const MeshPartition::FSectionChannels>	InChannels,
 															const MeshPartition::FModifierGroup&				InModifierGroup)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::ApplyBuiltMeshToSection);
@@ -856,7 +859,10 @@ void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::AComp
 
 	ensureMsgf(PreparedSections[0] == InSection, TEXT("PrepareCompiledSections did not reuse the provided section actor."));
 
-	MeshPartition::ApplyChannels(InSection, InChannels, Definition->GetMaterialCacheTexelSize());
+	if (BuildVariant.bBuildChannelResources && InChannels.IsValid())
+	{
+		MeshPartition::ApplyChannels(InSection, *InChannels, Definition->GetMaterialCacheTexelSize());
+	}
 
 	TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = InModifierGroup.AllResolvedModifierPtrs();
 	PostBuildSectionMesh(InSection, *InMesh, ModifierPtrs);
