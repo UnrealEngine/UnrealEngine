@@ -302,6 +302,26 @@ namespace HordeAgent
 		public bool LogOptionalInputFailureAsWarning { get; set; } = false;
 
 		/// <summary>
+		/// Hard wall-clock cap on how long any single lease may execute before the agent forcibly
+		/// terminates it. Acts as a last-resort backstop against a wedged lease (e.g. a job driver that
+		/// stops producing output but never exits) that would otherwise hold the lease - and, for a job,
+		/// the batch - open indefinitely. The cap fires the same graceful-then-forced shutdown path as a
+		/// server-initiated cancel. The default is deliberately set just beyond the server-side 24h job
+		/// step timeout so the server's own (gentler) timeout acts first and this only fires if that fails.
+		/// A non-positive value disables the cap.
+		/// </summary>
+		public TimeSpan MaxLeaseDuration { get; set; } = TimeSpan.FromHours(25.0);
+
+		/// <summary>
+		/// Wall-clock cap on the post-failure job batch cleanup process. Cleanup runs after a job lease
+		/// has already failed or been terminated, so it must be bounded independently of the lease itself
+		/// to stop a wedged cleanup driver from re-introducing the very hang the lease cap guards against.
+		/// The default is generous because cleanup can legitimately involve a long-running Perforce
+		/// workspace teardown. A non-positive value disables the cap.
+		/// </summary>
+		public TimeSpan MaxJobCleanupDuration { get; set; } = TimeSpan.FromHours(4.0);
+
+		/// <summary>
 		/// Gets the current server settings
 		/// </summary>
 		/// <returns>The current server settings</returns>

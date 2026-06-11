@@ -84,7 +84,13 @@ namespace HordeAgent.Leases
 							}
 							catch (Exception ex)
 							{
-								_logger.LogInformation(ex, "Error deleting log file {File}: {Message}", fileInfo.FullName, ex.Message);
+								// A lease log file still locked well past its max age is a leading "stuck lease"
+								// signal: the per-lease logger is only released when the lease handler returns, so
+								// a file held open this long means a lease task is still wedged. Surface it at
+								// Warning with the lease id (the filename stem) and age rather than swallowing it.
+								string leaseId = Path.GetFileNameWithoutExtension(fileInfo.Name);
+								double ageDays = (DateTime.UtcNow - fileInfo.LastWriteTimeUtc).TotalDays;
+								_logger.LogWarning(ex, "Lease log file for lease {LeaseId} is still locked after {AgeDays:F1} days and could not be deleted (possible stuck lease): {File}", leaseId, ageDays, fileInfo.FullName);
 							}
 						}
 					}
