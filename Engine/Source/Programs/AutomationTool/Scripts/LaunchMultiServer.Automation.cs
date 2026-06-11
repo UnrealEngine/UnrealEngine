@@ -656,8 +656,9 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		/// <param name="LaunchType">The type of app to launch</param>
 		/// <param name="AppTitle">The title of the window (we will try to name the console windows & game windows this)</param>
 		/// <param name="AdditionalArguments">Any additional arguments to pass on the command-line</param>
+		/// <returns>The launched process, or null if it could not be started.</returns>
 		/// <exception cref="AutomationException"></exception>
-		protected void ExecuteApp(ProcessLaunchType LaunchType, string AppTitle, string AdditionalArguments)
+		protected virtual IProcessResult ExecuteApp(ProcessLaunchType LaunchType, string AppTitle, string AdditionalArguments)
 		{
 			const int PauseBetweenProcessMS = 100;
 
@@ -702,10 +703,11 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			}
 			Args = Args.Trim();
 
+			IProcessResult NewProcess = null;
 			PushDir(Path.GetDirectoryName(App));
 			try
 			{
-				var NewProcess = Run(App, Args, null, ERunOptions.Default | ERunOptions.NoWaitForExit | ERunOptions.NoStdOutRedirect);
+				NewProcess = Run(App, Args, null, ERunOptions.Default | ERunOptions.NoWaitForExit | ERunOptions.NoStdOutRedirect);
 				if (NewProcess != null)
 				{
 					// Remove started process so it won't be killed on UAT exit.
@@ -729,6 +731,8 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			{
 				PopDir();
 			}
+
+			return NewProcess;
 		}
 
 		/// <summary>
