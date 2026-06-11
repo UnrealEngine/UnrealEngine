@@ -744,13 +744,10 @@ namespace uba
 			}
 		}
 
-		if (isDir || contentSize == 0)
-		{
-			if (isDir)
-				out.name.Append(TCV("$d"));
-			else
-				out.name.Append(TCV("$f"));
-		}
+		if (isDir)
+			out.name.Append(TCV("$d"));
+		else if (contentSize == 0)
+			out.name.Append(TCV("$f"));
 #if 0
 		else if (isCompressed && fileNameView.EndsWith(TCV(".obj")) && m_sharedMemory.GetUsed() > 16ull*1024*1024*1024)
 		{
