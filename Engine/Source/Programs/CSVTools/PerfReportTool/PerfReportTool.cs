@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.280.1";
+		private static string VersionString = "4.280.2";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1307,6 +1307,9 @@ namespace PerfReportTool
 					writer.WriteNumberValue(0);
 				}
 				writer.WriteEndArray();
+				// Flush after each stat array so Utf8JsonWriter's internal buffer drains to
+				// the FileStream instead of growing to hold the whole (hundreds-of-MB) document.
+				writer.Flush();
 			}
 
 			// Synthetic 'stripped' array. stripMask==null means no strip ranges configured → all zeros.
