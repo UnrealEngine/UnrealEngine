@@ -1,0 +1,179 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TestUtils.h"
+#include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
+#include "Containers/VersePath.h"
+#include "ISolarisIde.h"
+#include "ISolarisModule.h"
+#include "ISolarisRuntime.h"
+#include "VerseTestScriptCmd.TestUtils.autortfm_some_class.gen.ipp"
+#include "VerseTestScriptCmd.TestUtils.gen.ipp"
+#include "VerseTestScriptCmd.TestUtils.native_class.gen.ipp"
+
+#include "VerseVM/VVMVerseClass.h"
+#include <cstdio>
+
+#include "VerseValue.h"
+
+namespace verse {
+
+int64 TestUtils::BitcastFloatToInt(double F)
+{
+    int64 Result;
+    static_assert(sizeof(Result) == sizeof(F), "Expected sizeof(int64) == sizeof(double)");
+
+    memcpy(&Result, &F, sizeof(Result));
+    return Result;
+}
+
+TOptional<EVerseTrue> TestUtils::CauseAutoRTFMLanguageAbort()
+{
+    // Call a cstdio function that has no closed implementation.
+    // When run from the closed, the attempt to call a function with no closed
+    // variant will trigger a EContextStatus::AbortedByLanguage failure and
+    // will throw to the inner AutoRTFM::Close() or AutoRTFM::Transact().
+    // When run without AutoRTFM instrumentation the function will be
+    // successfully called and will return EVerseTrue::Value.
+    [[maybe_unused]] int Ignored = feof(stdout);
+    return {EVerseTrue::Value};
+}
+
+TOptional<EVerseTrue> TestUtils::CauseAutoRTFMRuntimeAbort()
+{
+    if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+    {
+        AutoRTFM::AbortTransaction();
+    }
+    return {EVerseTrue::Value};
+}
+
+void TestUtils::CauseAutoRTFMCascadingAbort()
+{
+    if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+    {
+        AutoRTFM::CascadingAbortTransaction();
+    }
+}
+
+TOptional<EVerseTrue> TestUtils::CauseAutoRTFMRetryTransaction()
+{
+    if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+    {
+        if (AutoRTFM::ForTheRuntime::GetRetryTransaction() == AutoRTFM::ForTheRuntime::RetryNestedToo)
+        {
+            // If the testing mode is --autortfm-retry=nestedtoo, then we'll already
+            // be retrying every transaction. Without this check, bDoRetry will
+            // be flipped by both AutoRTFM::CascadingRetryTransaction() and by
+            // RetryNestedToo, and the transaction will be retried forever with no
+            // forward progress.
+            return {EVerseTrue::Value};
+        }
+
+        static bool bDoRetry = true;
+
+        if (bDoRetry)
+        {
+            AutoRTFM::OnRetry([] { bDoRetry = false; });
+            AutoRTFM::CascadingRetryTransaction();
+        }
+        else
+        {
+            AutoRTFM::OnAbort([] { bDoRetry = true; });
+            AutoRTFM::OnCommit([] { bDoRetry = true; });
+        }
+    }
+
+    return {EVerseTrue::Value};
+}
+
+TNonNullPtr<verse::autortfm_some_class> TestUtils::MakeAutoRTFMObject() { return NewObject<autortfm_some_class>(); }
+
+int64 TestUtils::GetAndSetNativeStatic(int64 I)
+{
+    static int64 Cache = 0;
+    const int64 Return = Cache;
+    Cache = I;
+
+    // Wipe the static back to its original state when the transaction ends (so that we don't have cross test bleeding).
+    AutoRTFM::OnComplete([&] { Cache = 0; });
+    AutoRTFM::OnRetry([&] { Cache = 0; });
+
+    return Return;
+}
+
+bool TestUtils::InvokeDecides(TVerseFunction<void(FDecidesContext, int64)> F, int64 Arg)
+{
+    return FDecidesContext::Transact([&](FDecidesContext Context) {
+               TIfNoRuntimeError<TOptional<EVerseTrue>> Result = F(FExecutionContext::GetActiveContext(), Context, Arg);
+               return Result ? *Result : TOptional<EVerseTrue>{};
+           })
+        .IsSet();
+}
+
+TOptional<EVerseTrue> TestUtils::InvokeTransacts(TVerseFunction<void(FDecidesContext)> F)
+{
+    FDecidesContext Context(FDecidesContext::EDefaultContruct::UnsafeDoNotUse);
+    TIfNoRuntimeError<TOptional<EVerseTrue>> Result = F(FExecutionContext::GetActiveContext(), Context);
+    return Result ? *Result : TOptional<EVerseTrue>{};
+}
+
+TOptional<EVerseTrue> TestUtils::InvokeTransactsNested(TVerseFunction<void(FDecidesContext)> F)
+{
+    return FDecidesContext::Transact([&](FDecidesContext Context) {
+        TIfNoRuntimeError<TOptional<EVerseTrue>> Result = F(FExecutionContext::GetActiveContext(), Context);
+        return Result ? *Result : TOptional<EVerseTrue>{};
+    });
+}
+
+TOptional<verse::type> TestUtils::AreClassesEqual(verse::type lhs, verse::type rhs)
+{
+    TOptional<verse::type> Result;
+    if (lhs.IsEqualUnsafeDoNotUse(rhs))
+    {
+        Result = lhs;
+    }
+    return Result;
+}
+
+#if WITH_VERSE_BPVM
+TArray<string> TestUtils::GetVersePathsOfModuleScopedInstances(verse::type SubTypeOf)
+{
+    TArray<string> VersePaths;
+#if WITH_EDITORONLY_DATA
+    TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+    TArray<FModuleScopedInstance> Instances;
+    Runtime->GatherAllModuleScopedInstances(
+        Instances, SubTypeOf.AsUEClassCheckedUnsafeDoNotUse(), ISolIdeDataSource::DefaultDataSourceName);
+    VersePaths.Reserve(Instances.Num());
+    for (const FModuleScopedInstance& Instance : Instances)
+    {
+        VersePaths.Add(FStringToVerseString(Instance.VersePath.ToString()));
+    }
+#endif
+    return VersePaths;
+}
+
+TArray<string> TestUtils::GetVersePathsOfEditableClasses(verse::type SubTypeOf)
+{
+    TArray<string> VersePaths;
+#if WITH_EDITORONLY_DATA
+    TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+    TArray<UVerseClass*> Classes;
+    Runtime->GatherAllEditableClasses(
+        Classes, SubTypeOf.AsUEClassCheckedUnsafeDoNotUse(), ISolIdeDataSource::DefaultDataSourceName);
+    VersePaths.Reserve(Classes.Num());
+    for (UVerseClass* Class : Classes)
+    {
+        const UE::Core::FVersePath VersePath = Class->GetVersePath();
+        if (VersePath.IsValid())
+        {
+            VersePaths.Add(FStringToVerseString(VersePath.ToString()));
+        }
+    }
+#endif
+    return VersePaths;
+}
+#endif // WITH_VERSE_BPVM
+
+}

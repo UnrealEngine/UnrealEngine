@@ -1,0 +1,278 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TestPredicts.h"
+#include "VerseTestScriptCmd.TestPredictsManagedObjects.func_listener_test_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsManagedObjects.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_net_relevancy.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_setobjectid.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsManagedObjects.some_managed_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeEvent.some_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsPredictedBool.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsPredictedBool.predicted_bool_test_class.gen.ipp"
+
+#include "VerseEvent.h"
+#include "VersePredicts.h"
+
+namespace verse {
+
+static TMap<FVersePredictsNode, managed_with_net_relevancy*> SomeManagedObjectWithNetRelevancy_Client;
+static managed_with_net_relevancy* SomeManagedObjectWithNetRelevancy_Server;
+
+void managed_with_net_relevancy::Crash()
+{
+    UE_LOG(LogTemp, Fatal, TEXT("managed_with_net_relevancy::Crash called - shouldn't get here"));
+}
+
+void managed_with_net_relevancy::SetNetRelevantForClient(bool bRelevant, int64 ClientID)
+{
+    FVersePredictsNode Node{int32(ClientID)};
+
+    if (bRelevant)
+    {
+        RelevantForNode.Add(Node);
+    }
+    else
+    {
+        RelevantForNode.Remove(Node);
+    }
+
+    VersePredicts().DebugSetObjectRelevancy(this, Node, bRelevant);
+
+    if (bRelevant && !SomeManagedObjectWithNetRelevancy_Client.Contains(Node))
+    {
+        TGuardValue NodeIDGuard{Verse::Predicts::Testing::NodeID, Node.Value};
+        managed_with_net_relevancy*& Added =
+            SomeManagedObjectWithNetRelevancy_Client.Add(Node, NewObject<managed_with_net_relevancy>());
+        Added->RelevantForNode.Add(Node);
+    }
+    else if (!bRelevant && SomeManagedObjectWithNetRelevancy_Client.Contains(Node))
+    {
+        // when a managed object becomes irrelevant to some client, the client will deallocate
+        // the object altogether; this can happen in any order and isn't necessarily in sync
+        // with <predicts>.
+        SomeManagedObjectWithNetRelevancy_Client.FindChecked(Node)->MarkAsGarbage();
+        SomeManagedObjectWithNetRelevancy_Client.Remove(Node);
+    }
+}
+
+TOptional<FVerseValue> func_listener_test_class::FireSelfAt(int64 Index) const
+{
+    if (Index < 0 || Index >= int64(Fires.Num()))
+    {
+        return NullOpt;
+    }
+    UObject* Obj = Fires[int32(Index)].SelfObject.Get();
+    if (!Obj)
+    {
+        return NullOpt;
+    }
+    return FVerseValue{TObjectPtr<UObject>{Obj}};
+}
+
+TOptional<int64> func_listener_test_class::FireFuncIDAt(int64 Index) const
+{
+    if (Index < 0 || Index >= int64(Fires.Num()))
+    {
+        return NullOpt;
+    }
+    return int64(Fires[int32(Index)].FuncCellID.Value);
+}
+
+void func_listener_test_class::StartListening()
+{
+    FClientOnPredictsFuncRegistered Delegate =
+        FClientOnPredictsFuncRegistered::CreateWeakLambda(this, [this](const FPredictsFuncRegistration& Reg) {
+            Fires.Add({Reg.FuncCellID, TWeakObjectPtr<UObject>{Reg.SelfObject}});
+        });
+    ListenerHandle = VersePredicts().ClientAddPredictsFuncRegistrationListener(Event.Get(), ::MoveTemp(Delegate));
+}
+
+void func_listener_test_class::StopListening()
+{
+    VersePredicts().ClientRemovePredictsFuncRegistrationListener(Event.Get(), ListenerHandle);
+    ListenerHandle = {};
+}
+
+namespace TestPredictsManagedObjects {
+static bool bClientPretendManagedObjectsHaventReplicatedYet;
+static some_managed_class* SomeManagedObject;
+static TArray<func_listener_test_class*> FuncListenerTestObjects_Server;
+static TMap<FVersePredictsNode, TMap<int32, func_listener_test_class*>> FuncListenerTestObjects_Client;
+void ClientCallPredictsReplicationRetryFunc() { VersePredicts().DebugCallPendingNextTickFunctions(); }
+
+void Setup()
+{
+    bClientPretendManagedObjectsHaventReplicatedYet = false;
+    SomeManagedObject = nullptr;
+    SomeManagedObjectWithNetRelevancy_Client = {};
+    SomeManagedObjectWithNetRelevancy_Server = nullptr;
+    FuncListenerTestObjects_Server = {};
+    FuncListenerTestObjects_Client = {};
+
+    IVersePredictsModule& Predicts = VersePredicts();
+
+    static const TCHAR* SomeManagedObjectID_1 = TEXT("some_managed_obj_1");
+    Predicts.WithManagedObjectHandler(
+        TEXT("TestPredictsManagedObjects_1"), [&](FVersePredictsManagedObjectHandler& Handler) {
+            Handler.ServerClaimObject = [](UObject* Obj) -> bool { return !!Cast<some_managed_class>(Obj); };
+
+            Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info) {
+                check(Obj == SomeManagedObject);
+                FString ObjectID{SomeManagedObjectID_1};
+                Info.ManagedID << ObjectID;
+            };
+
+            Handler.ClientFindObjectWithID = [&](FVersePredictsManagedObjectClient& Info) -> UObject* {
+                if (bClientPretendManagedObjectsHaventReplicatedYet)
+                {
+                    return nullptr;
+                }
+
+                FString ManagedID;
+                Info.ManagedID << ManagedID;
+                if (ManagedID == SomeManagedObjectID_1)
+                {
+                    if (!SomeManagedObject->PredictsNode.IsValid())
+                    {
+                        SomeManagedObject->PredictsNode = Info.Node;
+                    }
+                    return SomeManagedObject;
+                }
+
+                return nullptr;
+            };
+        });
+
+    static const TCHAR* SomeManagedObjectID_2 = TEXT("some_managed_obj_2");
+    Predicts.WithManagedObjectHandler(
+        TEXT("TestPredictsManagedObjects_2"), [&](FVersePredictsManagedObjectHandler& Handler) {
+            Handler.ServerClaimObject = [](UObject* Obj) -> bool { return !!Cast<managed_with_setobjectid>(Obj); };
+
+            Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info) {
+                auto* SomeManagedObj = Cast<managed_with_setobjectid>(Obj);
+                check(SomeManagedObj);
+                FString ObjectID{SomeManagedObjectID_2};
+                Info.ManagedID << ObjectID;
+            };
+
+            Handler.ClientSetObjectID = [&](UObject* InObj, FVersePredictsManagedObjectClient& Info) {
+                FString ManagedID;
+                Info.ManagedID << ManagedID;
+
+                ULANG_ENSURE(ManagedID == SomeManagedObjectID_2);
+                managed_with_setobjectid* Obj = CastChecked<managed_with_setobjectid>(InObj);
+
+                // by the time this native handler is invoked by predicts-core, the objects'
+                // <predicts> fields must have been initialized
+                if (ULANG_ENSURE(Obj->Event.Get().IsInitialized()))
+                {
+                    // the value of this field is returned by GetSecretInt() and is compared to 23
+                    // in the unit test; this is how we actually make sure that `SetObjectID` (this
+                    // function) was invoked at all
+                    Obj->SecretInt = 23;
+                }
+            };
+        });
+
+    static const TCHAR* SomeManagedObjectID_3 = TEXT("some_managed_obj_3");
+    Predicts.WithManagedObjectHandler(
+        TEXT("TestPredictsManagedObjects_3"), [&](FVersePredictsManagedObjectHandler& Handler) {
+            Handler.ServerClaimObject = [](UObject* Obj) -> bool { return !!Cast<managed_with_net_relevancy>(Obj); };
+
+            Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info) {
+                FString ObjectID{SomeManagedObjectID_3};
+                Info.ManagedID << ObjectID;
+            };
+
+            Handler.ServerGetIrisRelevancyInfo = [](UObject*) -> FIrisRelevancyInfo {
+                return {FIrisRelevancyInfo::EStatus::Tracked};
+            };
+
+            Handler.ClientFindObjectWithID = [&](FVersePredictsManagedObjectClient& Info) -> UObject* {
+                if (bClientPretendManagedObjectsHaventReplicatedYet)
+                {
+                    return nullptr;
+                }
+
+                FString ManagedID;
+                Info.ManagedID << ManagedID;
+                if (ManagedID == SomeManagedObjectID_3)
+                {
+                    auto** Result = SomeManagedObjectWithNetRelevancy_Client.Find(Info.Node);
+                    return Result ? *Result : nullptr;
+                }
+
+                return nullptr;
+            };
+
+            Handler.ClientIsObjectValid = [&](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool {
+                auto* Managed = CastChecked<managed_with_net_relevancy>(Obj);
+                return Managed->RelevantForNode.Contains(Info.Node);
+            };
+        });
+
+    Predicts.WithManagedObjectHandler(
+        TEXT("TestPredictsManagedObjects_FuncListener"), [&](FVersePredictsManagedObjectHandler& Handler) {
+            Handler.ServerClaimObject = [](UObject* Obj) -> bool { return !!Cast<func_listener_test_class>(Obj); };
+
+            Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info) {
+                int32 Index = FuncListenerTestObjects_Server.Find(Cast<func_listener_test_class>(Obj));
+                check(Index != INDEX_NONE);
+                Info.ManagedID << Index;
+            };
+
+            Handler.ClientFindObjectWithID = [&](FVersePredictsManagedObjectClient& Info) -> UObject* {
+                int32 Index{0};
+                Info.ManagedID << Index;
+                TMap<int32, func_listener_test_class*>& ClientMap = FuncListenerTestObjects_Client.FindOrAdd(Info.Node);
+                func_listener_test_class*& Slot = ClientMap.FindOrAdd(Index);
+                if (!Slot)
+                {
+                    TGuardValue NodeIDGuard{Verse::Predicts::Testing::NodeID, Info.Node.Value};
+                    Slot = NewObject<func_listener_test_class>();
+                }
+                return Slot;
+            };
+
+            // StartListening must run post-field-apply so Event.Get() is the replicated shell.
+            Handler.ClientSetObjectID = [](UObject* InObj, FVersePredictsManagedObjectClient& Info) {
+                TGuardValue NodeIDGuard{Verse::Predicts::Testing::NodeID, Info.Node.Value};
+                CastChecked<func_listener_test_class>(InObj)->StartListening();
+            };
+        });
+}
+
+TNonNullPtr<managed_with_net_relevancy> ServerMakeManagedObjectWithNetRelevancy()
+{
+    ULANG_ASSERT(!SomeManagedObjectWithNetRelevancy_Server);
+    SomeManagedObjectWithNetRelevancy_Server = NewObject<managed_with_net_relevancy>();
+    return SomeManagedObjectWithNetRelevancy_Server;
+}
+
+TNonNullPtr<some_managed_class> ServerMakeManagedObject()
+{
+    ULANG_ASSERT(!SomeManagedObject);
+    SomeManagedObject = NewObject<some_managed_class>();
+    return SomeManagedObject;
+}
+
+TNonNullPtr<func_listener_test_class> ServerMakeFuncListenerTestObject()
+{
+    func_listener_test_class* NewTestObject = NewObject<func_listener_test_class>();
+    FuncListenerTestObjects_Server.Add(NewTestObject);
+    return NewTestObject;
+}
+
+void ClientPretendManagedObjectsHaventReplicatedYet(bool Value)
+{
+    bClientPretendManagedObjectsHaventReplicatedYet = Value;
+}
+}
+
+namespace TestPredictsPredictedBool {
+TNonNullPtr<predicted_bool_test_class> ServerMakePredictedBoolTestObject()
+{
+    return NewObject<predicted_bool_test_class>();
+}
+}
+}

@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "VerseTestScriptCmd.reference_test_base.gen.h"
+
+namespace verse {
+
+class reference_test_base : public UObject
+{
+    REFERENCE_TEST_BASE_BODY();
+
+public:
+    void ValidateObjectInstanceGraph();
+};
+
+}

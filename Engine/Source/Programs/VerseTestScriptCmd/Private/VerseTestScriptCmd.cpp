@@ -1,0 +1,5663 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AutoRTFM.h"
+#include "AutoRTFM/AutoRTFMTestingUE.h"
+#include "AutoRTFM/AutoRTFMUE.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
+#include "ISolarisIde.h"
+#include "ISolarisModule.h"
+#include "IVerseModule.h"
+#include "Injections.h"
+#include "Misc/FileHelper.h" // for FFileHelper
+#include "Misc/ScopeExit.h"  //for ON_SCOPE_EXIT
+#include "SolBuildDiagnostic.h"
+#include "SolarisCVars.h"
+#include "Templates/Function.h"
+#include "TestSerialization.h"
+#include "TestUtils/PlaceholderObjectForContentScope.h"
+#include "TestUtils/TickQueue.h"
+#include "TestUtils/VerseErrorLogs.h"
+#include "ULangUEUtils.h" // for FULangConversionUtils
+#include "VVMULangNames.h"
+#include "VerseComputationLimitControl.h"
+#include "VerseContentScope.h"
+#include "VerseExportMetadataInjection.h"
+#include "VerseFunction.h"
+#include "VersePredicts.h"
+#include "VerseProfilingLibrary.h" // for event delegates
+#include "VerseRuntimeType.h"
+#include "VerseStm.h"
+#include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMRuntimeError.h"
+#include "test_vni.h"
+
+#include "uLang/Common/Common.h"
+#include "uLang/Common/Containers/Set.h"
+#include "uLang/Common/Misc/FloatingPointState.h"
+#include "uLang/Common/Text/FilePathUtils.h"
+#include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Common/Text/Unicode.h"
+#include "uLang/CompilerPasses/IPostSemanticAnalysisFilter.h"
+#include "uLang/CompilerPasses/IPostVstFilter.h"
+#include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()
+#include "uLang/HostServices/FileSystem.h"
+#include "uLang/HostServices/ProcessUtils.h"
+#include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "uLang/Semantics/AstPrinter.h"
+#include "uLang/Semantics/DeprecatedUsageTelemetryInjection.h"
+#include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/QualifierUtils.h"
+#include "uLang/SourceProject/SourceDataProject.h"
+#include "uLang/SourceProject/SourceProjectWriter.h"
+#include "uLang/SourceProject/VerseVersion.h"
+#include "uLang/Syntax/VstNode.h"
+#include "uLang/Syntax/vsyntax_types.h"
+#include "uLang/Toolchain/AvailableAttributeVstFilter.h"
+#include "uLang/Toolchain/CommandLine.h"
+#include "uLang/Toolchain/ModularFeatureManager.h"
+#include "uLang/Toolchain/ProgramBuildManager.h"
+#include "uLang/Toolchain/Toolchain.h"
+
+#include "CoroUtils.h"
+#include "VerseFunctionReport.h"
+#include "VerseNativeCVars.h"
+#include "VerseTestScriptCmd.ProfUtils.gen.h"
+#include "VerseTestScriptCmd.gen.h"
+#include "VerseTestScriptCmd.gen.ipp"
+#include "VerseTestScriptCmd.serialization_version.gen.h"
+#if WITH_VERSE_BPVM
+#include "ScriptDisassembler.h"
+#else // !WITH_VERSE_BPVM
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#include "TestSamplingProfiler.h"
+#include "VerseVM/VVMBytecodePrinting.h"
+#include "VerseVM/VVMDebugger.h"
+#include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMGlobalHeapPtr.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMSamplingProfiler.h"
+#include "VerseVM/VVMSocketDebugger.h"
+#include "VerseVM/VVMValue.h"
+#endif // WITH_VERSE_BPVM
+#include "VerseVM/VVMCVars.h"
+
+#ifdef VK_FRAMEWORK
+#include "IVersePrintModule.h"
+#endif
+
+#include <errno.h>  // for errno
+#include <stdio.h>  // for vsprintf(), FILENAME_MAX
+#include <string.h> // for strerror()
+
+ULANG_THIRD_PARTY_INCLUDES_START
+#include "HAL/Event.h"
+#include "HAL/ExceptionHandling.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/AssertionMacros.h"
+#include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/ScopedTimers.h"
+#include "RequiredProgramMainCPPInclude.h"
+#include "Templates/UnrealTemplate.h"
+#include "Tests/CaptureWarningContext.h"
+#include "UObject/Script.h"
+#include "UObject/Stack.h"
+#include "rapidjson/document.h"
+ULANG_THIRD_PARTY_INCLUDES_END
+
+IMPLEMENT_APPLICATION(VerseTestScriptCmd, "VerseTestScriptCmd");
+
+namespace {
+
+enum class EAssertType
+{
+    Assert,
+    AssertRuntimeError,
+    AssertSuccessOrRuntimeError
+};
+
+struct SAssert
+{
+    uLang::TArray<uLang::CUTF8String> _AssertOptions;
+    EAssertType _AssertType;
+    Verse::SLocus _Locus;
+
+    uLang::CUTF8String PackageName;
+    uLang::CUTF8String PackageVersePath;
+    uLang::CUTF8String ModuleName;
+    uLang::CUTF8String AssertFunctionName;
+};
+
+constexpr int32_t MaxNumPersistentVars = 4;
+
+struct SRuntimeErrorInfo
+{
+    Verse::ERuntimeDiagnostic Diagnostic;
+    FString Message;
+};
+
+struct SState
+{
+    // The numbers of different types of commands that were executed.
+    size_t NumAssertCommands{0};
+    size_t NumAssertValidCommands{0};
+    size_t NumAssertValidSyntaxCommands{0};
+    size_t NumAssertRuntimeErrorCommands{0};
+    size_t NumAssertSyntaxErrorCommands{0};
+    size_t NumAssertSemanticErrorCommands{0};
+    size_t NumAssertIrErrorCommands{0};
+    size_t NumAssertLinkErrorCommands{0};
+    size_t NumAssertLinkValidCommands{0};
+    size_t NumAssertRoundtripCommands{0};
+    size_t NumAssertDigestGeneratedCommands{0};
+    size_t NumAssertUsedAssetsCommands{0};
+    size_t NumAssertPersistenceSnapshotCommands{0};
+    size_t NumAssertOrRuntimeError{0};
+    size_t NumAmalgamated{0};
+
+    // The number of errors that occurred.
+    size_t NumErrors{0};
+    size_t NumAstNodesWithoutType{0};
+
+    // The path to the current script file.
+    uLang::CUTF8String CurrentSourceFilePath;
+
+    // Map from path to source file, will be modified by the compiler if the source code is modified before compiled,
+    // e.g., due to auto qualification.
+    uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> PathToSource;
+
+    // The current Solaris VST package
+    uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> FloatingVSTPackages;
+
+    // The source code locations for the 'assert' commands in the script that is currently being processed.
+    TArray<SAssert> Asserts;
+
+    // The locus of the currently executing assert.
+    uLang::TOptional<SAssert> CurrentAssert;
+
+    // Whether to expect a runtime error in the currently executing code.
+    bool bExpectRuntimeError{false};
+
+    // The last runtime error diagnostic that occurred, if any.
+    ::TOptional<SRuntimeErrorInfo> LastRuntimeError;
+
+    // The loaded source project
+    ::TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject;
+
+    // Whether to print the tests that are about to run to aid debugging when a debugger isn't available.
+    bool bTraceTests;
+
+    // Whether or not to amalgamate the digests in the source project before running the tests.
+    bool bAmalgamateDigests;
+    bool bStopAfterSemanticAnalysis;
+
+    // Whether or not to auto-qualify all possible identifiers in the source project before running the tests.
+    bool bQualifyIdentifiers;
+    // Whether or not to print the auto qualified code.
+    bool bPrintQualifiedCode;
+
+    // If set to `true`, generates the sample `CrashReportClient`-compatible XML files whenever a Verse runtime error is
+    // encountered.
+    bool bReportRuntimeErrors;
+
+    // Whether to update the localization reference files based on the output from this run.
+    bool bUpdateLocalizationReferenceFiles{false};
+
+    // Whether to ignore the localization reference files.
+    bool bIgnoreLocalizationReferenceFiles{false};
+
+    // Whether to print anything on a successful run.
+    bool bVerbose;
+
+    // Whether Verse sampling was requested (via `-sample`, `-sample=<path>`, or `-test-profiler`).
+    bool bSampleEnabled = false;
+
+    // Destination for a kept `.utrace` when `-sample=<path>` is passed; empty means collect-only.
+    FString SampleTraceFile;
+
+    // True when we opened our own file trace (vs. enabling the Verse channel on an existing live session).
+    bool bSampleTraceToFile = false;
+
+    // A queue of refcounted Verse calls, pending execution on a future tick.
+    FTickQueue TickQueue = {};
+    enum class ENextTickGC
+    {
+        None,
+        Incremental,
+        Full
+    };
+    ENextTickGC NextTickGC{ENextTickGC::None};
+};
+SState GState;
+
+constexpr const char* DefaultVersePath = "/Verse.org/VerseTests";
+constexpr uLang::EVerseScope DefaultVerseScope = uLang::EVerseScope::InternalAPI;
+constexpr bool bDefaultAllowExperimental = true;
+
+template <typename... ArgsType> void AlwaysLog(uLang::ELogVerbosity Verbosity, ArgsType&&... Args)
+{
+    ULANG_LOGF(Verbosity, uLang::ForwardArg<ArgsType>(Args)...);
+}
+
+template <typename... ArgsType> void AlwaysLog(ArgsType&&... Args)
+{
+    AlwaysLog(uLang::ELogVerbosity::Display, uLang::ForwardArg<ArgsType>(Args)...);
+}
+
+template <typename... ArgsType> void VerboseLog(ArgsType&&... Args)
+{
+    if (GState.bVerbose)
+    {
+        AlwaysLog(uLang::ForwardArg<ArgsType>(Args)...);
+    }
+}
+
+template <typename... ArgsType> void TraceLog(ArgsType&&... Args)
+{
+    if (GState.bTraceTests)
+    {
+        AlwaysLog(uLang::ELogVerbosity::Display, uLang::ForwardArg<ArgsType>(Args)...);
+    }
+}
+
+#ifdef VK_FRAMEWORK
+struct FTestPrintHandler : IVersePrintHandler
+{
+    void Print(verse::string const& Message, TOptional<double> const&, TOptional<verse::color> const&) override
+    {
+        verse::CoroUtils::LogEvent(Message);
+    }
+
+    void Print(TNonNullPtr<verse::message>,
+               TOptional<double> const&,
+               TOptional<verse::color> const&,
+               const UObject*) override
+    {
+        unimplemented();
+    }
+};
+static FTestPrintHandler GTestPrintHandler;
+#endif
+
+} // namespace
+
+FSolIdeConfig GetDefaultIdeConfig(ESolIdeFlags AdditionalFlags = ESolIdeFlags::None)
+{
+    const FSolIdeConfig Config{.Flags = ESolIdeFlags::WithPackageUsage | AdditionalFlags,
+                               .VersePath = DefaultVersePath,
+                               .VerseScope = DefaultVerseScope,
+                               .VerseVersion = Verse::Version::LatestUnstable,
+                               .bAllowExperimental = bDefaultAllowExperimental};
+    return Config;
+}
+
+namespace uLang {
+// Filter to convert the Verse dialect of VerseTestScriptCmd to Verse that can be compiled
+class AUTORTFM_DISABLE CTestScriptVstFilter : public IPostVstFilter
+{
+public:
+    CTestScriptVstFilter(bool bPrintVst) : _bPrintVst(bPrintVst) {}
+
+    //~ Begin IPostVstFilter interface
+    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+                        const SBuildContext& BuildContext) override;
+    //~ End IPostVstFilter interface
+
+    //~ Begin IModuleFeature interface
+    virtual int32_t GetPriority() const override
+    {
+        // Ensure this filter is evaluated *after* the CValidateLociVstFilter.
+        return 0;
+    }
+    //~ End IModuleFeature interface
+
+private:
+    const bool _bPrintVst;
+};
+
+// Filter to validate that all VST nodes have valid loci
+class AUTORTFM_DISABLE CValidateLociVstFilter : public IPostVstFilter
+{
+public:
+    //~ Begin IPostVstFilter interface
+    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+                        const SBuildContext& BuildContext) override;
+    //~ End IPostVstFilter interface
+
+    //~ Begin IModuleFeature interface
+    virtual int32_t GetPriority() const override
+    {
+        // Ensure this filter is evaluated *before* the CTestScriptVstFilter.
+        return 1;
+    }
+    //~ End IModuleFeature interface
+};
+
+// Filter to validate that all AST expressions have valid types.
+class AUTORTFM_DISABLE CValidateExpressionTypesFilter : public IPostSemanticAnalysisFilter
+{
+public:
+    //~ Begin IPostSemanticAnalysisFilter interface
+    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult,
+                           const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                           const SBuildContext& BuildContext,
+                           const SProgramContext& ProgramContext) override;
+    //~ End IPostVstFilter interface
+};
+
+// Filter to print the AST.
+class AUTORTFM_DISABLE CPrintAstFilter : public IPostSemanticAnalysisFilter
+{
+public:
+    CPrintAstFilter(bool bPrintAst) : _bPrintAst(bPrintAst) {}
+
+    //~ Begin IPostSemanticAnalysisFilter interface
+    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult,
+                           const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                           const SBuildContext& BuildContext,
+                           const SProgramContext& ProgramContext) override;
+    //~ End IPostVstFilter interface
+private:
+    const bool _bPrintAst;
+};
+
+class AUTORTFM_DISABLE CStopAfterSemanticAnalysis : public uLang::IPostSemAnalysisInjection
+{
+public:
+    virtual bool Ingest(const uLang::TSRef<uLang::CSemanticProgram>&,
+                        const uLang::SProgramContext&,
+                        const uLang::SBuildContext&) override
+    {
+        return GState.bStopAfterSemanticAnalysis;
+    }
+};
+
+// This checks that after semantic analysis, we do not have any more unresolved identifiers
+// in the AST, which would mean that we wouldn't be able to fully-qualify them.
+class AUTORTFM_DISABLE CValidateNoUnresolvedIdentifiersFilter final : public IPostSemanticAnalysisFilter
+{
+public:
+    CValidateNoUnresolvedIdentifiersFilter(const bool bValidate) : _bValidate(bValidate) {}
+
+    //~ Begin IPostSemanticAnalysisFilter interface
+    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult,
+                           const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                           const SBuildContext& BuildContext,
+                           const SProgramContext& ProgramContext) override;
+    //~ End IPostVstFilter interface
+
+    bool VerifyAllQualified(const TSRef<CSemanticProgram>& Program);
+
+    const bool _bValidate;
+};
+
+// This checks that after semantic analysis, all resolved identifiers have valid definitions
+// that can be associated with them.
+class AUTORTFM_DISABLE CValidateResolvedIdentifiersFilter final : public IPostSemanticAnalysisFilter
+{
+public:
+    CValidateResolvedIdentifiersFilter(const bool bValidate) : _bValidate(bValidate) {}
+
+    //~ Begin IPostSemanticAnalysisFilter interface
+    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult,
+                           const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                           const SBuildContext& BuildContext,
+                           const SProgramContext& ProgramContext) override;
+    //~ End IPostVstFilter interface
+
+private:
+    const bool _bValidate;
+};
+
+// Filter to print the AST.
+class AUTORTFM_DISABLE CPrintIrFilter : public IPostIrFilter
+{
+public:
+    CPrintIrFilter(bool bPrintIr) : _bPrintIr(bPrintIr) {}
+
+    //~ Begin IPostIrFilter interface
+    virtual void FilterIr(const TSRef<CSemanticProgram>& IrResult,
+                          const SBuildContext& BuildContext,
+                          const SProgramContext& ProgramContext) override;
+    //~ End IPostVstFilter interface
+private:
+    const bool _bPrintIr;
+};
+
+void ReportCommon(const char* Message,
+                  const CUTF8String& SnippetPath,
+                  const STextRange& Range,
+                  EDiagnosticSeverity Severity = EDiagnosticSeverity::Error,
+                  EDiagnostic Diagnostic = EDiagnostic::Ok)
+{
+    CUTF8String FormattedMsg = SGlitch::FormattedString(Message, SnippetPath.AsCString(), Range, Severity, Diagnostic);
+
+    ELogVerbosity Verbosity = ELogVerbosity::Display;
+
+    switch (Severity)
+    {
+    case EDiagnosticSeverity::Warning:
+        Verbosity = ELogVerbosity::Warning;
+        break;
+    case EDiagnosticSeverity::Error:
+        Verbosity = ELogVerbosity::Error;
+        break;
+    case EDiagnosticSeverity::Info:
+    case EDiagnosticSeverity::Ok:
+        Verbosity = ELogVerbosity::Display;
+        break;
+
+    default:
+        ULANG_ERRORF("Encountered an unexpected severity level!");
+    };
+
+    AlwaysLog(Verbosity, "%s", FormattedMsg.AsCString());
+}
+
+void ReportError(const STextRange& Range, const char* Message)
+{
+    ReportCommon(Message, GState.CurrentSourceFilePath, Range);
+}
+
+void ReportGlitch(const TSRef<SGlitch>& Glitch)
+{
+    ReportCommon(Glitch->_Result._Message.AsCString(),
+                 Glitch->_Locus._SnippetPath,
+                 Glitch->_Locus._Range,
+                 Glitch->_Result.GetInfo().Severity,
+                 Glitch->_Result._Id);
+}
+
+void ReportSolDiagnostic(const FSolDiagnostic& Diagnostic)
+{
+    // FDiagnosticLocus is 1-based; STextRange is 0-based and SGlitch::FormattedString re-adds +1.
+    STextRange Range(FMath::Max(0, Diagnostic.Location.RowSpan.X - 1),
+                     FMath::Max(0, Diagnostic.Location.ColSpan.X - 1),
+                     FMath::Max(0, Diagnostic.Location.RowSpan.Y - 1),
+                     FMath::Max(0, Diagnostic.Location.ColSpan.Y - 1));
+
+    EDiagnosticSeverity Severity = EDiagnosticSeverity::Ok;
+
+    PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
+    switch (Diagnostic.Info.Severity)
+    {
+    case ::ELogVerbosity::Error:
+        Severity = EDiagnosticSeverity::Error;
+        break;
+    case ::ELogVerbosity::Warning:
+        Severity = EDiagnosticSeverity::Warning;
+        break;
+    case ::ELogVerbosity::Display:
+        Severity = EDiagnosticSeverity::Info;
+        break;
+    default:
+        ULANG_ERRORF("Encountered an unexpected glitch severity level!");
+    };
+    PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
+
+    ReportCommon(TCHAR_TO_UTF8(*Diagnostic.Info.Message),
+                 FULangConversionUtils::FStringToULangStr(Diagnostic.Location.FilePath),
+                 Range,
+                 Severity,
+                 GetDiagnosticFromReferenceCode(Diagnostic.Info.ReferenceCode));
+}
+
+void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
+{
+    if (Info.GetType() == EBlueprintExceptionType::Tracepoint)
+    {
+        return;
+    }
+
+    // Don't report error if it occurred while executing an assert_runtime_error
+    if (GState.bExpectRuntimeError ||
+        (GState.CurrentAssert && GState.CurrentAssert->_AssertType ==
+                                     Cases<EAssertType::AssertRuntimeError, EAssertType::AssertSuccessOrRuntimeError>))
+    {
+        return;
+    }
+
+    ++GState.NumErrors;
+
+    // Don't produce our own error message if the exception occurred while not executing an assertion.
+    if (GState.CurrentAssert)
+    {
+        ReportError(GState.CurrentAssert->_Locus, "Unexpected runtime exception");
+    }
+}
+
+void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message)
+{
+    GState.LastRuntimeError = SRuntimeErrorInfo{Diagnostic, Message.ToString()};
+
+    if (GState.bReportRuntimeErrors)
+    {
+        const ::TArray<::TPair<FString, FString>> AdditionalGameDataProperties = {
+            {Verse::GenericCrashContextProjectIdTag, TEXT("d7a5c656-4d78-3a59-3eab-87909b03cf46")}, // dummy ID
+            {Verse::GenericCrashContextLinkCodeTag, TEXT("0000-0000-0000")},                        // dummy code
+        };
+
+        TStringBuilder<128> ModulesString;
+        ModulesString.Append(TEXT("Modules" LINE_TERMINATOR));
+        ModulesString.Append(TEXT("d49de184-4430-9c1a-3e72-48bd9ff3ff70 v613" LINE_TERMINATOR)); // dummy ID and version
+        const ::TArray<::TPair<FString, FString>> AdditionalGameDataSections = {
+            {Verse::GenericCrashContextModulesTag, FString(ModulesString)}};
+
+        const bool bReportSent = ISolarisModule::Get().ReportVerseRuntimeErrorToCrashReporter(
+            Diagnostic,
+            Message,
+            {},
+            {},
+            AdditionalGameDataProperties,
+            AdditionalGameDataSections,
+            Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths);
+        if (!bReportSent)
+        {
+            AlwaysLog(uLang::ELogVerbosity::Error, "Failed to send Verse runtime error report!");
+        }
+    }
+}
+
+AUTORTFM_OPEN
+void ReportVerseProfileEvents(const char* UserTag, double TimeInMs, const FProfileLocus& Locus)
+{
+    if (UserTag && UserTag[0] != '\0')
+    {
+        ULANG_LOGF(Display,
+                   "%s(%ld,%ld, %ld,%ld): Profile: %s %lf ms",
+                   *Locus.SnippetPath,
+                   Locus.BeginRow,
+                   Locus.BeginColumn,
+                   Locus.EndRow,
+                   Locus.EndColumn,
+                   UserTag,
+                   TimeInMs);
+    }
+    else
+    {
+        ULANG_LOGF(Display,
+                   "%s(%ld,%ld, %ld,%ld): Profile: %lf ms",
+                   *Locus.SnippetPath,
+                   Locus.BeginRow,
+                   Locus.BeginColumn,
+                   Locus.EndRow,
+                   Locus.EndColumn,
+                   TimeInMs);
+    }
+}
+
+template <typename IntType>
+bool ParseIntLiteral(const CUTF8String& String,
+                     IntType& OutValue,
+                     IntType MinValue = std::numeric_limits<IntType>::min(),
+                     IntType MaxValue = std::numeric_limits<IntType>::max())
+{
+    char* End = nullptr;
+    const long long ValueAsLongLong = ::strtoll(String.AsCString(), &End, 0);
+    if (ValueAsLongLong < static_cast<long long>(MinValue) || ValueAsLongLong > static_cast<long long>(MaxValue) ||
+        End - String.AsCString() != String.ByteLen())
+    {
+        return false;
+    }
+
+    OutValue = static_cast<IntType>(ValueAsLongLong);
+    return true;
+}
+
+bool ParseExpectedErrorIntLiterals(const Verse::Vst::Macro& MacroNode,
+                                   const CUTF8String& MacroName,
+                                   const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ErrorNodes,
+                                   TArray<uint16_t>& OutExpectedErrorCodes,
+                                   const SBuildContext& BuildContext)
+{
+    // Require that there's at least one literal integer error code.
+    if (ErrorNodes.IsEmpty())
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          CUTF8String("%s's parentheses must contain at least 1 error code.", MacroName.AsCString())),
+            SGlitchLocus(&MacroNode));
+        return false;
+    }
+
+    bool bResult = true;
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& ErrorNode : ErrorNodes)
+    {
+        if (!ErrorNode->IsA<Verse::Vst::IntLiteral>())
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSemantic_Internal, "expected integer literal"),
+                SGlitchLocus(&*ErrorNode));
+            bResult = false;
+        }
+        else
+        {
+            // Parse the expected error code.
+            Verse::Vst::IntLiteral& ExpectedErrorNode = ErrorNode->As<Verse::Vst::IntLiteral>();
+            uint16_t ExpectedErrorCode = 0;
+            if (!ParseIntLiteral(ExpectedErrorNode.GetStringValue(), ExpectedErrorCode))
+            {
+                // Require that the error code is in the right range for EDiagnostic.
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                  CUTF8String("%s error code must be an integer in the range %i..%i",
+                                              MacroName.AsCString(),
+                                              0,
+                                              UINT16_MAX)),
+                    SGlitchLocus(&MacroNode));
+                bResult = false;
+            }
+            OutExpectedErrorCodes.Add(ExpectedErrorCode);
+        }
+    }
+
+    return bResult;
+}
+
+bool ParseBoolLiteral(const CUTF8String& String, bool& OutValue)
+{
+    static const CUTF8StringView TrueString("true"), FalseString("false");
+    if (String == TrueString)
+    {
+        OutValue = true;
+        return true;
+    }
+    if (String == FalseString)
+    {
+        OutValue = false;
+        return true;
+    }
+    return false;
+}
+
+void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
+                                    Verse::Vst::Node& PackageOrModule,
+                                    const SBuildContext& BuildContext);
+
+struct SNamedArgument
+{
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> _Name;
+    Verse::Vst::TNodeRef<Verse::Vst::Node> _Value;
+};
+
+TOptional<SNamedArgument> ProcessNamedArgument(const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArgNode,
+                                               const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    auto ReportMalformedArg = [&]() {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          "Malformed argument: expected named argument of the form '?Name:=Value'."),
+            SGlitchLocus(ArgNode));
+    };
+
+    if (!ArgNode->IsA<Definition>())
+    {
+        ReportMalformedArg();
+        return {};
+    }
+
+    const TNodeRef<Definition> ArgDefinition = ArgNode.As<Definition>();
+    if (ArgDefinition->GetChildCount() != 2 || !ArgDefinition->GetChildren()[0]->IsA<PrePostCall>())
+    {
+        ReportMalformedArg();
+        return {};
+    }
+
+    const TNodeRef<PrePostCall> ArgNamePrePostCall = ArgDefinition->GetChildren()[0].As<PrePostCall>();
+    if (ArgNamePrePostCall->GetChildCount() != 2 ||
+        ArgNamePrePostCall->GetChildren()[0]->GetTag<PrePostCall::Op>() != PrePostCall::Op::Option ||
+        ArgNamePrePostCall->GetChildren()[1]->GetTag<PrePostCall::Op>() != PrePostCall::Op::Expression ||
+        !ArgNamePrePostCall->GetChildren()[0]->IsA<Clause>() ||
+        !ArgNamePrePostCall->GetChildren()[1]->IsA<Identifier>())
+    {
+        ReportMalformedArg();
+        return {};
+    }
+
+    const TNodeRef<Identifier> ArgNameIdentifier = ArgNamePrePostCall->GetChildren()[1].As<Identifier>();
+    if (ArgNameIdentifier->IsQualified())
+    {
+        ReportMalformedArg();
+        return {};
+    }
+
+    if (!ArgDefinition->GetChildren()[1]->IsA<Clause>())
+    {
+        ReportMalformedArg();
+        return {};
+    }
+
+    const TNodeRef<Clause> ArgValueClause = ArgDefinition->GetChildren()[1].As<Clause>();
+    if (ArgValueClause->GetChildCount() != 1)
+    {
+        ReportMalformedArg();
+        return {};
+    }
+    const TNodeRef<Node>& ArgValueNode = ArgValueClause->GetChildren()[0];
+
+    return TOptional<SNamedArgument>{SNamedArgument{ArgNameIdentifier, ArgValueNode}};
+}
+
+void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
+                         Verse::Vst::Project& ProjectNode,
+                         const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    // Validate that the macro has two clauses
+    if (MacroNode.GetChildCount() != 3 || MacroNode.GetClause(0)->GetChildCount() < 2 ||
+        !MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>() ||
+        !(MacroNode.GetClause(0)->GetChildren()[1]->IsA<PathLiteral>() ||
+          MacroNode.GetClause(0)->GetChildren()[1]->IsA<StringLiteral>()))
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' macro."), SGlitchLocus(&MacroNode));
+    }
+    else
+    {
+        Clause& SettingsClause = *MacroNode.GetClause(0);
+
+        // Handle the optional parameters.
+        // Examples:
+        // vpackage(P, /Verse.org/VerseTests/Module, ?Scope:=InternalAPI) {...}
+        // vpackage(P, /Verse.org/VerseTests/Module, ?Role:=GeneralCompatConstraint, ?Scope:=InternalAPI) {...}
+        // vpackage(P, /Verse.org/VerseTests/Module, ?VerseVersion:=1) {...}
+        TOptional<EPackageRole> MaybeRole;
+        TOptional<EVerseScope> MaybeVerseScope;
+        TOptional<TArray<uLang::CUTF8String>> MaybeDependencies;
+        TOptional<uint32_t> MaybeVerseVersion;
+        TOptional<uint32_t> MaybeUploadedAtFNVersion;
+        TOptional<bool> MaybeAllowExperimental;
+        TOptional<bool> MaybeAllowNative;
+        TOptional<EVersePackageType> MaybePackageType;
+        for (int ArgIndex = 2; ArgIndex < SettingsClause.GetChildCount(); ++ArgIndex)
+        {
+            TOptional<SNamedArgument> NamedArgument =
+                ProcessNamedArgument(SettingsClause.GetChildren()[ArgIndex], BuildContext);
+            if (!NamedArgument)
+            {
+                return;
+            }
+            const TNodeRef<Identifier>& ArgNameIdentifier = NamedArgument->_Name;
+            const TNodeRef<Node>& ArgValueNode = NamedArgument->_Value;
+
+            if (ArgNameIdentifier->GetSourceText() == "Dependencies")
+            {
+                // Handle ?Dependencies:=(Id0, Id1, ..., IdN)
+                if (ArgValueNode->IsA<Parens>())
+                {
+                    TArray<uLang::CUTF8String> Dependencies;
+                    for (const TNodeRef<Node>& DependencyNameNode : ArgValueNode->As<Parens>().GetChildren())
+                    {
+                        if (DependencyNameNode->IsA<Identifier>())
+                        {
+                            Dependencies.Add(DependencyNameNode->As<Identifier>().GetSourceText());
+                        }
+                        else if (DependencyNameNode->IsA<StringLiteral>())
+                        {
+                            Dependencies.Add(DependencyNameNode->As<StringLiteral>().GetSourceText());
+                        }
+                        else
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              "Malformed 'vpackage' dependency name."),
+                                SGlitchLocus(DependencyNameNode));
+                        }
+                    }
+                    MaybeDependencies = Move(Dependencies);
+                }
+                if (!MaybeDependencies.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' dependencies field."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "Role")
+            {
+                // Handle ?Role:=Identifier
+                if (ArgValueNode->IsA<Identifier>())
+                {
+                    MaybeRole = ToPackageRole(ArgValueNode->As<Identifier>().GetSourceText());
+                }
+                if (!MaybeRole.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' role value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "Scope")
+            {
+                // Handle ?Scope:=Identifier
+                if (ArgValueNode->IsA<Identifier>())
+                {
+                    MaybeVerseScope = ToVerseScope(ArgValueNode->As<Identifier>().GetSourceText());
+                }
+                if (!MaybeVerseScope.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' scope value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "VerseVersion")
+            {
+                // Handle ?VerseVersion:=Integer
+                if (const IntLiteral* ArgValueIntLiteral = ArgValueNode->AsNullable<IntLiteral>())
+                {
+                    uint32_t VerseVersion = 0;
+                    if (ParseIntLiteral(ArgValueIntLiteral->GetStringValue(),
+                                        VerseVersion,
+                                        Verse::Version::Minimum,
+                                        Verse::Version::Maximum))
+                    {
+                        MaybeVerseVersion = VerseVersion;
+                    }
+                    else
+                    {
+                        // Require that the version is in the right range.
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(EDiagnostic::ErrSystem_InvalidVerseVersion,
+                                          CUTF8String("VerseVersion must be an integer in the range %u..%u",
+                                                      Verse::Version::Minimum,
+                                                      Verse::Version::Maximum)),
+                            SGlitchLocus(ArgValueNode));
+                    }
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(SGlitchResult(EDiagnostic::ErrSystem_InvalidVerseVersion,
+                                                                          "Malformed 'vpackage' version value."),
+                                                            SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "UploadedAtFNVersion")
+            {
+                // Handle ?UploadedAtFNVersion:=<uint32_t>
+                if (ArgValueNode->IsA<IntLiteral>())
+                {
+                    const CUTF8String& VersionAsText = ArgValueNode->As<IntLiteral>().GetSourceText();
+                    if (VersionAsText.IsFilled())
+                    {
+                        MaybeUploadedAtFNVersion.Emplace(
+                            FCString::Atoi(*FULangConversionUtils::ULangStrToFString(VersionAsText)));
+                    }
+                }
+                if (!MaybeUploadedAtFNVersion.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(
+                            EDiagnostic::ErrSemantic_Internal,
+                            "Malformed 'vpackage' UploadedAtFNVersion value. Expected an integer representing the "
+                            "Fortnite release version (without the dot separator for the major/minor version)."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "AllowExperimental")
+            {
+                // Handle ?AllowExperimental:=(Yes|No)
+                bool bAllowExperimental = bDefaultAllowExperimental;
+                if (ArgValueNode->IsA<Identifier>() &&
+                    ParseBoolLiteral(ArgValueNode->As<Identifier>().GetSourceText(), bAllowExperimental))
+                {
+                    MaybeAllowExperimental = bAllowExperimental;
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "Malformed 'vpackage' AllowExperimental value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "AllowNative")
+            {
+                // Handle ?AllowNative:=(Yes|No)
+                bool bAllowNative = false;
+                if (ArgValueNode->IsA<Identifier>() &&
+                    ParseBoolLiteral(ArgValueNode->As<Identifier>().GetSourceText(), bAllowNative))
+                {
+                    MaybeAllowNative = bAllowNative;
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' AllowNative value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "PackageType")
+            {
+                // Handle ?PackageType:=Identifier
+                if (ArgValueNode->IsA<Identifier>())
+                {
+                    ::TOptional<EVersePackageType> MaybeUEPackageType = ToVersePackageType(
+                        FULangConversionUtils::ULangStrToFString(ArgValueNode->As<Identifier>().GetSourceText()));
+                    if (MaybeUEPackageType)
+                    {
+                        MaybePackageType = MaybeUEPackageType.GetValue();
+                        ;
+                    }
+                }
+                if (!MaybePackageType.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' package type value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(
+                        EDiagnostic::ErrSemantic_Internal,
+                        CUTF8String(
+                            "Unknown 'vpackage' named argument '%s'. Known named arguments: "
+                            "AllowExperimental, Dependencies, Role, Scope, UploadedAtFNVersion, and VerseVersion.",
+                            ArgNameIdentifier->GetSourceText().AsCString())),
+                    SGlitchLocus(ArgNameIdentifier));
+                return;
+            }
+        }
+
+        // Create new package node
+        CUTF8String PackageName = SettingsClause.GetChildren()[0]->As<Identifier>().GetSourceText();
+        if (MaybePackageType.Get(EVersePackageType::Content) == EVersePackageType::Assets)
+        {
+            PackageName =
+                CUTF8String("%s/%s", PackageName.AsCString(), Verse::Names::GetAssetsSubPathForPackageName<UTF8CHAR>());
+        }
+        TNodeRef<Package> NewPackage = TNodeRef<Package>::New(PackageName);
+        NewPackage->SetWhence(MacroNode.Whence());
+
+        if (SettingsClause.GetChildren()[1]->IsA<PathLiteral>())
+        {
+            NewPackage->_VersePath = SettingsClause.GetChildren()[1]->As<PathLiteral>().GetSourceText();
+        }
+        else if (SettingsClause.GetChildren()[1]->IsA<StringLiteral>())
+        {
+            NewPackage->_VersePath = SettingsClause.GetChildren()[1]->As<StringLiteral>().GetSourceText();
+        }
+        else
+        {
+            // Shouldn't be reachable due to the checks at the beginning of the function.
+            ULANG_UNREACHABLE();
+        }
+
+        if (MaybeRole)
+        {
+            NewPackage->_Role = *MaybeRole;
+        }
+
+        if (MaybeVerseScope)
+        {
+            NewPackage->_VerseScope = *MaybeVerseScope;
+        }
+
+        if (MaybeDependencies)
+        {
+            NewPackage->_DependencyPackages = *MaybeDependencies;
+        }
+
+        if (MaybeUploadedAtFNVersion)
+        {
+            NewPackage->_UploadedAtFNVersion = *MaybeUploadedAtFNVersion;
+        }
+
+        if (MaybeAllowExperimental)
+        {
+            NewPackage->_bAllowExperimental = *MaybeAllowExperimental;
+        }
+
+        if (MaybeAllowNative && *MaybeAllowNative)
+        {
+            // Set a fake VNI destination directory to indicate that this package allows native bindings
+            NewPackage->_VniDestDir = "Dummy";
+        }
+
+        NewPackage->_VerseVersion = MaybeVerseVersion;
+
+        ProjectNode.AppendChild(NewPackage);
+
+        // Process the package children.
+        ProcessPackageOrModuleChildren(MacroNode, *NewPackage, BuildContext);
+    }
+}
+
+void ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNode, const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    // Validate that the macro has two clauses, and the first clause has a single identifier child.
+    if (MacroNode.GetChildCount() != 3 || MacroNode.GetClause(0)->GetChildCount() != 1 ||
+        !MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>())
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vmodule' macro."), SGlitchLocus(&MacroNode));
+    }
+    else
+    {
+        // Create new module node
+        TNodeRef<Module> NewModule =
+            TNodeRef<Module>::New(MacroNode.GetClause(0)->GetChildren()[0]->As<Identifier>().GetSourceText());
+        NewModule->SetWhence(MacroNode.Whence());
+        ParentNode.AppendChild(NewModule);
+
+        // Process the module children.
+        ProcessPackageOrModuleChildren(MacroNode, *NewModule, BuildContext);
+    }
+}
+
+void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
+                        const CUTF8String& MacroName,
+                        TArray<CUTF8String>& OutAssertOptions,
+                        const SBuildContext& BuildContext);
+
+void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
+                                  const CUTF8String& MacroName,
+                                  Verse::Vst::Macro& MacroNode,
+                                  const CUTF8String& ParentModuleName,
+                                  const CUTF8String& ParentPackageName,
+                                  const CUTF8String& ParentPackageVersePath,
+                                  const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    // Validate the macro has a single clause containing 1+ children.
+    TArray<uLang::CUTF8String> AssertOptions;
+    if (MacroNode.GetChildCount() == 3)
+    {
+        ParseAssertOptions(MacroNode, MacroName, AssertOptions, BuildContext);
+    }
+    else if (MacroNode.GetChildCount() != 2)
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal, "'assert' macro must have exactly 1 clause."),
+            SGlitchLocus(&MacroNode));
+        return;
+    }
+
+    const TNodeRef<Clause> AssertThunkBody =
+        MacroNode.GetChildCount() == 3 ? MacroNode.TakeClause(1) : MacroNode.TakeClause(0);
+    if (AssertThunkBody->GetChildCount() == 0)
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          "'assert' macro clause must contain at least one expression."),
+            SGlitchLocus(AssertThunkBody));
+    }
+    else if (AssertThunkBody->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          "'assert' macro clause must not be preceded by a keyword."),
+            SGlitchLocus(AssertThunkBody));
+    }
+    else
+    {
+        // Move the assert condition to an if expression that converts false|any to false|true.
+        // if(<condition>) {return true } else {return false}
+
+        // Create a function that contains the assert clause as its body.
+        const CUTF8String AssertFunctionName("assert%d", GState.Asserts.Num());
+
+        const auto AssertThunkCall = TNodeRef<PrePostCall>::New(
+            TNodeRef<Identifier>::New(AssertFunctionName, MacroNode.Whence()), MacroNode.Whence());
+        AssertThunkCall->AppendCallArgs(false,
+                                        TNodeRef<Clause>::New(MacroNode.Whence(), Clause::EForm::NoSemicolonOrNewline));
+        AssertThunkCall->AppendAux(
+            TNodeRef<Clause>::New(TNodeRef<Identifier>::New("decides", MacroNode.Whence()).As<Node>(),
+                                  MacroNode.Whence(),
+                                  Clause::EForm::IsAppendAttributeHolder));
+        TNodeRef<Definition> AssertThunkDef = TNodeRef<Definition>::New(
+            MacroNode.Whence(),
+            TNodeRef<TypeSpec>::New(
+                MacroNode.Whence(), AssertThunkCall, TNodeRef<Identifier>::New("void", MacroNode.Whence())),
+            AssertThunkBody);
+
+        EAssertType AssertType;
+        if (MacroName == "assert")
+        {
+            AssertType = EAssertType::Assert;
+        }
+        else if (MacroName == "assert_runtime_error")
+        {
+            AssertType = EAssertType::AssertRuntimeError;
+        }
+        else
+        {
+            ULANG_ASSERT(MacroName == "assert_success_or_runtime_error");
+            AssertType = EAssertType::AssertSuccessOrRuntimeError;
+        }
+        GState.Asserts.Add(SAssert{AssertOptions,
+                                   AssertType,
+                                   MacroNode.Whence(),
+                                   ParentPackageName,
+                                   ParentPackageVersePath,
+                                   ParentModuleName,
+                                   AssertFunctionName});
+        NewParent->AppendChild(AssertThunkDef);
+    }
+}
+
+bool IsEvaluationAssertMacroName(const CUTF8String& MacroName)
+{
+    return MacroName == "assert" || MacroName == "assert_runtime_error" ||
+           MacroName == "assert_success_or_runtime_error";
+}
+
+void ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode,
+                         Verse::Vst::Node& ParentNode,
+                         const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    // Validate that the macro has exactly one clause
+    if (OuterMacroNode.GetChildCount() != 2)
+    {
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'snippet' macro."),
+            SGlitchLocus(&OuterMacroNode));
+        return;
+    }
+
+    // Create new snippet node and transfer children over
+    static int32_t SnippetId = 0;
+    char SnippetNameText[20];
+    ::snprintf(SnippetNameText, sizeof(SnippetNameText), "Snippet%d", ++SnippetId);
+    TNodeRef<Snippet> NewSnippet = TNodeRef<Snippet>::New(SnippetNameText);
+    NewSnippet->SetWhence(OuterMacroNode.Whence());
+    ParentNode.AppendChild(NewSnippet);
+    Node::TransferChildren(OuterMacroNode.GetClause(0), NewSnippet);
+
+    for (int ChildIndex = 0; ChildIndex < NewSnippet->GetChildCount(); ++ChildIndex)
+    {
+        TNodeRef<Node> ChildNode = NewSnippet->GetChildren()[ChildIndex];
+        if (Macro* MacroNode = ChildNode->AsNullable<Macro>())
+        {
+            if (const Identifier* MacroIdentifier = MacroNode->GetName()->AsNullable<Identifier>())
+            {
+                const CUTF8String MacroName = MacroIdentifier->GetSourceText();
+                if (!IsEvaluationAssertMacroName(MacroName))
+                {
+                    continue;
+                }
+
+                const Module* ParentModule = ParentNode.AsNullable<Module>();
+                if (!ParentModule)
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "runtime `assert`s should either appear at the top level, "
+                                      "or inside a `vpackage { vmodule { snippet { ... } } }`."),
+                        SGlitchLocus(&ParentNode));
+                    continue;
+                }
+
+                const Package* ParentPackage = ParentModule->GetParent()->AsNullable<Package>();
+                if (!ParentPackage)
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "runtime `assert`s should either appear at the top level, "
+                                      "or inside a `vpackage { vmodule { snippet { ... } } }`."),
+                        SGlitchLocus(ParentModule->GetParent()));
+                    continue;
+                }
+
+                ChildNode->RemoveFromParent(ChildIndex--);
+                ProcessEvaluationAssertMacro(NewSnippet,
+                                             MacroName,
+                                             *MacroNode,
+                                             ParentModule->_Name,
+                                             ParentPackage->_Name,
+                                             ParentPackage->_VersePath,
+                                             BuildContext);
+            }
+        }
+    }
+}
+
+void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
+                                    Verse::Vst::Node& PackageOrModule,
+                                    const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    // Filter children of package macro for nested submodules and snippets
+    for (int32_t PackageChildIndex = 0; PackageChildIndex < MacroNode.GetClause(1)->GetChildCount();
+         ++PackageChildIndex)
+    {
+        TNodeRef<Node> ChildNode = MacroNode.GetClause(1)->GetChildren()[PackageChildIndex];
+        ChildNode->RemoveFromParent(PackageChildIndex--);
+        if (ChildNode->IsA<Macro>())
+        {
+            Macro& ChildMacroNode = ChildNode->As<Macro>();
+            if (ChildMacroNode.GetName()->IsA<Identifier>())
+            {
+                const Identifier& ChildMacroIdentifier = ChildMacroNode.GetName()->As<Identifier>();
+                const CUTF8String& ChildMacroName = ChildMacroIdentifier.GetSourceText();
+                // Nested submodule?
+                if (ChildMacroName == "vmodule")
+                {
+                    ProcessModuleMacro(ChildMacroNode, PackageOrModule, BuildContext);
+                    continue;
+                }
+                // Snippet?
+                if (ChildMacroName == "snippet")
+                {
+                    ProcessSnippetMacro(ChildMacroNode, PackageOrModule, BuildContext);
+                    continue;
+                }
+            }
+        }
+
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          CUTF8String("'%s' macros may only contain other modules and snippets.",
+                                      MacroNode.GetName()->As<Identifier>().GetSourceCStr())),
+            SGlitchLocus(ChildNode.Get()));
+    }
+}
+
+void ProcessTopLevelModules(Verse::Vst::Snippet& VstSnippet, const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    // Find and process top-level module macros
+    for (int32_t TopLevelChildIndex = 0; TopLevelChildIndex < VstSnippet.GetChildCount(); ++TopLevelChildIndex)
+    {
+        TNodeRef<Node> TopLevelNode = VstSnippet.GetChildren()[TopLevelChildIndex];
+        if (TopLevelNode->IsA<Macro>())
+        {
+            Macro& MacroNode = TopLevelNode->As<Macro>();
+            if (MacroNode.GetName()->IsA<Identifier>())
+            {
+                const Identifier& MacroIdentifier = MacroNode.GetName()->As<Identifier>();
+                const CUTF8String& MacroName = MacroIdentifier.GetSourceText();
+                if (MacroName == "vpackage")
+                {
+                    TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    ProcessPackageMacro(
+                        MacroNode, *const_cast<Project*>(VstSnippet.GetParentOfType<Project>()), BuildContext);
+                }
+                else if (MacroName == "vmodule")
+                {
+                    TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    ProcessModuleMacro(
+                        MacroNode, *const_cast<Package*>(VstSnippet.GetParentOfType<Package>()), BuildContext);
+                }
+                else if (MacroName == "snippet")
+                {
+                    TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    ProcessSnippetMacro(
+                        MacroNode, *const_cast<Package*>(VstSnippet.GetParentOfType<Package>()), BuildContext);
+                }
+            }
+        }
+    }
+}
+
+void ProcessValidBuildError(const Verse::SLocus& AssertLocus,
+                            const char* MacroName,
+                            bool bSucceeded,
+                            const TSRefArray<SGlitch>& Glitches)
+{
+    // Process the semantic analyzer results.
+    const char* SuccessCStr = "";
+    int32_t GlitchNum = Glitches.Num();
+
+    if (!bSucceeded)
+    {
+        SuccessCStr = "failed";
+        ++GState.NumErrors;
+    }
+    else if (GlitchNum)
+    {
+        SuccessCStr = "passed";
+        ++GState.NumErrors;
+    }
+    else
+    {
+        // passed with no glitches
+        return;
+    }
+
+    if (GlitchNum)
+    {
+        ReportError(AssertLocus,
+                    CUTF8String("%s %s, but produced %i glitch%s:",
+                                MacroName,
+                                SuccessCStr,
+                                Glitches.Num(),
+                                Glitches.Num() == 1 ? "" : "es")
+                        .AsCString());
+
+        for (const TSRef<SGlitch>& Glitch : Glitches)
+        {
+            ReportGlitch(Glitch);
+        }
+
+        AlwaysLog("  ----------");
+    }
+    else
+    {
+        ReportError(AssertLocus, CUTF8String("%s failed - though no glitches were registered!", MacroName).AsCString());
+    }
+}
+
+bool IsCompilerResultSuccess(ECompilerResult CompilerResult)
+{
+    return (CompilerResult & ECompilerResult::CompileMask_Failure) == ECompilerResult::Compile_NoOp;
+}
+
+enum class EAssertValidOrInvalidStage
+{
+    SemanticAnalysis,
+    Ir,
+    Link
+};
+
+struct SAssertValidOrInvalidAttributes
+{
+    bool bDependsOnLibrary{false};
+};
+
+SAssertValidOrInvalidAttributes
+AnalyzeAssertValidOrInvalidAttributes(const Verse::Vst::TNodePtr<Verse::Vst::Clause>& MacroNameAux)
+{
+    SAssertValidOrInvalidAttributes Result;
+    if (MacroNameAux)
+    {
+        for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : MacroNameAux->GetChildren())
+        {
+            const Verse::Vst::Clause& ChildClause = Child->As<Verse::Vst::Clause>();
+
+            if (ChildClause.GetChildCount() != 1)
+            {
+                ReportError(ChildClause.Whence(),
+                            "Expected clause containing a single identifier in test macro attribute.");
+            }
+            else if (const Verse::Vst::Identifier* Identifier =
+                         ChildClause.GetChildren()[0]->AsNullable<Verse::Vst::Identifier>())
+            {
+                if (Identifier->GetSourceText() == "depends_on_library")
+                {
+                    Result.bDependsOnLibrary = true;
+                }
+                else
+                {
+                    ReportError(
+                        Identifier->Whence(),
+                        CUTF8String("Unknown test macro attribute '%s'.", Identifier->GetSourceText().AsCString())
+                            .AsCString());
+                }
+            }
+            else
+            {
+                ReportError(ChildClause.Whence(),
+                            "Expected clause containing a single identifier in test macro attribute.");
+            }
+        }
+    }
+    return Result;
+}
+
+void FillInProjectAndPackage(Verse::Vst::TNodeRef<Verse::Vst::Project>& AssertProject,
+                             Verse::Vst::TNodeRef<Verse::Vst::Package>& AssertPackage,
+                             const Verse::SLocus& AssertLocus,
+                             const SAssertValidOrInvalidAttributes& Attributes,
+                             const SBuildContext& BuildContext,
+                             const EAssertValidOrInvalidStage Stage)
+{
+    using namespace Verse::Vst;
+
+    AssertProject->SetWhence(AssertLocus);
+
+    // Create an Vst Module, and Snippet containing the children of the clause.
+    AssertPackage->SetWhence(AssertLocus);
+    AssertPackage->_VersePath = DefaultVersePath;
+    AssertPackage->_VerseScope = DefaultVerseScope;
+    AssertPackage->_VerseVersion = Verse::Version::LatestUnstable;
+    if (Stage != EAssertValidOrInvalidStage::Link)
+    {
+        AssertPackage->_VniDestDir =
+            "AssertCppModule"; // Specify fake cpp module name so that we can use the <@native> attribute
+    }
+
+    // Add the floating packages to the generated project for the assert. Note that the order is significant as the VST
+    // packages are assumed to be sorted in topological order according to their dependencies.
+    for (const TNodeRef<Node>& FloatingPackageNode : GState.FloatingVSTPackages)
+    {
+        const Package& FloatingPackage = FloatingPackageNode->As<Package>();
+        if (Attributes.bDependsOnLibrary || BuildContext._BuiltInPackageNames.Contains(FloatingPackage._Name))
+        {
+            AssertProject->AppendChildAt(FloatingPackageNode, 0);
+            AssertPackage->_DependencyPackages.Add(FloatingPackage._Name);
+        }
+    }
+
+    AssertPackage->_bAllowExperimental = bDefaultAllowExperimental;
+
+    // Append the assert package after the other packages that it depends on.
+    AssertProject->AppendChild(AssertPackage);
+}
+
+bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLocus,
+                                 const SAssertValidOrInvalidAttributes& Attributes,
+                                 const Verse::Vst::TNodeRef<Verse::Vst::Clause>& Clause,
+                                 const char* PrefixString,
+                                 SBuildContext& BuildContext,
+                                 EAssertValidOrInvalidStage Stage)
+{
+    using namespace Verse::Vst;
+
+    TraceLog("TRACE: %s(%d,%d, %d,%d): Executing assert",
+             GState.CurrentSourceFilePath.AsCString(),
+             AssertLocus.BeginRow() + 1,
+             AssertLocus.BeginColumn() + 1,
+             AssertLocus.EndRow() + 1,
+             AssertLocus.EndColumn() + 1);
+
+    SBuildManagerParams BuildManagerParams;
+    TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
+
+    TNodeRef<Project> AssertProject = TNodeRef<Project>::New(CUTF8String("%sProject", PrefixString));
+    TNodeRef<Package> AssertPackage = TNodeRef<Package>::New(CUTF8String("%sPackage", PrefixString));
+    FillInProjectAndPackage(AssertProject, AssertPackage, AssertLocus, Attributes, BuildContext, Stage);
+
+    const TNodeRef<Snippet> AssertSnippet = TNodeRef<Snippet>::New(GState.CurrentSourceFilePath);
+    AssertSnippet->SetWhence(AssertLocus);
+    Node::TransferChildren(Clause, AssertSnippet);
+    AssertPackage->AppendChild(AssertSnippet);
+
+    // Run the semantic analyzer on the package.
+    TOptional<TSRef<CSemanticProgram>> Program;
+    ProcessTopLevelModules(*AssertSnippet, BuildContext);
+    // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
+    // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
+    // FIXME! happen *before* the version attribute filter, but this is filter also applies the SemanticAnalyzer
+    // FIXME! that needs to happen *after* the version filter.
+    CAvailableAttributeVstFilter::StaticFilter(AssertProject, BuildContext);
+    ECompilerResult CompilerResult = PBM->SemanticAnalyzeVst(Program, AssertProject, BuildContext);
+    if (!IsCompilerResultSuccess(CompilerResult))
+    {
+        return false;
+    }
+    ULANG_ASSERTF(
+        Program.IsSet(),
+        "SemanticAnalyzeVst did not return an error code, but did not initialize the output CSemanticProgram.");
+
+    if (Stage != EAssertValidOrInvalidStage::SemanticAnalysis)
+    {
+        CompilerResult = PBM->IrGenerateProgram(*Program, BuildContext);
+    }
+
+    if (!IsCompilerResultSuccess(CompilerResult))
+    {
+        return false;
+    }
+
+    if (Stage == EAssertValidOrInvalidStage::Link)
+    {
+        CompilerResult = PBM->AssembleProgram(*Program, BuildContext);
+
+        ELinkerResult LinkerResult = ELinkerResult::Link_Skipped;
+        if (IsCompilerResultSuccess(CompilerResult))
+        {
+            LinkerResult = PBM->Link(BuildContext);
+        }
+
+        if (LinkerResult > ELinkerResult::Link_Success)
+        {
+            ISolarisModule::Get().GetRuntime()->ReleasePackage(
+                FULangConversionUtils::ULangStrToFName(AssertPackage->_Name));
+            ISolarisModule::Get().GetRuntime()->DeleteAllLinkTasks();
+        }
+
+        // Make sure the Unreal objects created by assembling/linking the program are cleaned up.
+        TraceLog("TRACE: Calling CollectGarbage with non-incremental purge.");
+        CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+        return IsCompilerResultSuccess(CompilerResult) && LinkerResult <= ELinkerResult::Link_Success;
+    }
+
+    return true;
+}
+
+void ProcessAssertValid(const Verse::SLocus& AssertLocus,
+                        const SAssertValidOrInvalidAttributes& Attributes,
+                        const Verse::Vst::TNodePtr<Verse::Vst::Clause>& ArgClause,
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause,
+                        const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    TOptional<bool> MaybeExpectUseOfExperimentalDefinition;
+    TOptional<bool> MaybeExpectUseOfDeprecatedDefinition;
+    TOptional<bool> MaybeExpectUseOfDiscontinuedDefinition;
+    TOptional<int32_t> MaybeExpectedNumPersistentWeakMaps;
+
+    // Parses an `?ExpectUseOf*Definition:=false|true` named argument. Returns true if the value
+    // was a recognized boolean identifier, false otherwise (and reports a glitch).
+    auto ParseBoolNamedArg = [&](const TNodeRef<Node>& Value, const char* ArgName, TOptional<bool>& Out) -> bool {
+        if (Value->IsA<Identifier>())
+        {
+            CUTF8StringView ValueString = Value->As<Identifier>().GetSourceText();
+            if (ValueString == "true")
+            {
+                Out = true;
+                return true;
+            }
+            if (ValueString == "false")
+            {
+                Out = false;
+                return true;
+            }
+        }
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          CUTF8String("Malformed %s value: expected 'true' or 'false'.", ArgName)),
+            SGlitchLocus(Value));
+        return false;
+    };
+
+    if (ArgClause)
+    {
+        for (const TNodeRef<Node>& ArgNode : ArgClause->GetChildren())
+        {
+            TOptional<SNamedArgument> NamedArgument = ProcessNamedArgument(ArgNode, BuildContext);
+            if (!NamedArgument)
+            {
+                return;
+            }
+            const TNodeRef<Identifier>& ArgNameIdentifier = NamedArgument->_Name;
+            const TNodeRef<Node>& ArgValueNode = NamedArgument->_Value;
+
+            if (ArgNameIdentifier->GetSourceText() == "ExpectedNumPersistentWeakMaps")
+            {
+                // Handle ?ExpectedNumPersistentWeakMaps:=Integer
+                if (const IntLiteral* ArgValueIntLiteral = ArgValueNode->AsNullable<IntLiteral>())
+                {
+                    int32_t ExpectedNumPersistentWeakMaps = 0;
+                    if (ParseIntLiteral(
+                            ArgValueIntLiteral->GetStringValue(), ExpectedNumPersistentWeakMaps, 0, INT32_MAX))
+                    {
+                        MaybeExpectedNumPersistentWeakMaps = ExpectedNumPersistentWeakMaps;
+                    }
+                    else
+                    {
+                        // Require that the version is in the right range.
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(
+                                EDiagnostic::ErrSystem_InvalidVerseVersion,
+                                CUTF8String("ExpectedNumPersistentWeakMaps must be an integer in the range %u..%u",
+                                            0,
+                                            INT32_MAX)),
+                            SGlitchLocus(ArgValueNode));
+                    }
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSystem_InvalidVerseVersion,
+                                      "Malformed 'assert_valid' ExpectedNumPersistentWeakMaps value."),
+                        SGlitchLocus(ArgValueNode));
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "ExpectUseOfExperimentalDefinition")
+            {
+                ParseBoolNamedArg(
+                    ArgValueNode, "ExpectUseOfExperimentalDefinition", MaybeExpectUseOfExperimentalDefinition);
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "ExpectUseOfDeprecatedDefinition")
+            {
+                ParseBoolNamedArg(
+                    ArgValueNode, "ExpectUseOfDeprecatedDefinition", MaybeExpectUseOfDeprecatedDefinition);
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "ExpectUseOfDiscontinuedDefinition")
+            {
+                ParseBoolNamedArg(
+                    ArgValueNode, "ExpectUseOfDiscontinuedDefinition", MaybeExpectUseOfDiscontinuedDefinition);
+            }
+            else
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                  CUTF8String("Unknown 'assert_valid' named argument '%s'. Known named arguments: "
+                                              "ExpectedNumPersistentWeakMaps, ExpectUseOfExperimentalDefinition, "
+                                              "ExpectUseOfDeprecatedDefinition, ExpectUseOfDiscontinuedDefinition.",
+                                              ArgNameIdentifier->GetSourceText().AsCString())),
+                    SGlitchLocus(ArgNameIdentifier));
+            }
+        }
+    }
+
+    // TODO: this should go all the way through linking instead of just IR generation, but doing so causes subsequent
+    // compilations to fail to link against task.
+    SBuildContext NestedBuildContext;
+    NestedBuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+        AssertLocus, Attributes, BodyClause, "Valid", NestedBuildContext, EAssertValidOrInvalidStage::Ir);
+
+    ProcessValidBuildError(AssertLocus, "assert_valid", bSucceeded, NestedBuildContext._Diagnostics->GetGlitches());
+
+    if (bSucceeded)
+    {
+        auto CheckExpectedUse = [&](const TOptional<bool>& Maybe, bool bActual, const char* MetadataName) {
+            if (Maybe.IsSet() && Maybe.GetValue() != bActual)
+            {
+                ReportError(AssertLocus,
+                            CUTF8String("assert_valid successfully compiled, but with unexpected %s metadata. "
+                                        "Expected: %s, Actual: %s",
+                                        MetadataName,
+                                        Maybe.GetValue() ? "true" : "false",
+                                        bActual ? "true" : "false")
+                                .AsCString());
+            }
+        };
+        CheckExpectedUse(MaybeExpectUseOfExperimentalDefinition,
+                         NestedBuildContext._Diagnostics->HasUseOfExperimentalDefinition(),
+                         "use-of-experimental-definitions");
+        CheckExpectedUse(MaybeExpectUseOfDeprecatedDefinition,
+                         NestedBuildContext._Diagnostics->HasUseOfDeprecatedDefinition(),
+                         "use-of-deprecated-definitions");
+        CheckExpectedUse(MaybeExpectUseOfDiscontinuedDefinition,
+                         NestedBuildContext._Diagnostics->HasUseOfDiscontinuedDefinition(),
+                         "use-of-discontinued-definitions");
+
+        if (MaybeExpectedNumPersistentWeakMaps.IsSet())
+        {
+            const int32_t ExpectedNumPersistentWeakMaps = MaybeExpectedNumPersistentWeakMaps.GetValue();
+            if (ExpectedNumPersistentWeakMaps != NestedBuildContext._Diagnostics->GetStatistics().NumPersistentWeakMaps)
+            {
+                ReportError(AssertLocus,
+                            CUTF8String("assert_valid successfully compiled, but processed an unexpected number of "
+                                        "persistent weak maps. Expected: %i, Actual: %i",
+                                        ExpectedNumPersistentWeakMaps,
+                                        NestedBuildContext._Diagnostics->GetStatistics().NumPersistentWeakMaps)
+                                .AsCString());
+            }
+        }
+    }
+}
+
+CUTF8StringView Trim(CUTF8StringView StringView)
+{
+    int Begin = 0;
+    int End = StringView.ByteLen();
+    while (Begin < End && StringView[Begin] == Cases<' ', '\n', '\r', '\t'>)
+    {
+        ++Begin;
+    }
+    while (End > Begin && StringView[End - 1] == Cases<' ', '\n', '\r', '\t'>)
+    {
+        --End;
+    }
+    return StringView.SubView(Begin, End - Begin);
+}
+
+bool CompileWithAutoQualification(const Verse::SLocus& AssertLocus,
+                                  const SAssertValidOrInvalidAttributes& Attributes,
+                                  const CUTF8String& ExpectedString,
+                                  const Verse::Vst::TNodeRef<Verse::Vst::Clause>& Clause,
+                                  SBuildContext& BuildContext,
+                                  EAssertValidOrInvalidStage Stage)
+{
+    using namespace Verse::Vst;
+
+    TraceLog("TRACE: %s(%d,%d, %d,%d): Executing assert",
+             GState.CurrentSourceFilePath.AsCString(),
+             AssertLocus.BeginRow() + 1,
+             AssertLocus.BeginColumn() + 1,
+             AssertLocus.EndRow() + 1,
+             AssertLocus.EndColumn() + 1);
+
+    SBuildManagerParams BuildManagerParams;
+    TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
+
+    TNodeRef<Project> AssertProject = TNodeRef<Project>::New("AutoQualificationProject");
+    TNodeRef<Package> AssertPackage = TNodeRef<Package>::New("AutoQualificationPackage");
+    FillInProjectAndPackage(AssertProject, AssertPackage, AssertLocus, Attributes, BuildContext, Stage);
+
+    TNodeRef<Snippet> AssertSnippet = TNodeRef<Snippet>::New(GState.CurrentSourceFilePath);
+    AssertSnippet->SetWhence(AssertLocus);
+    Node::TransferChildren(Clause, AssertSnippet);
+    AssertPackage->AppendChild(AssertSnippet);
+
+    // Run the semantic analyzer on the package.
+    TOptional<TSRef<CSemanticProgram>> Program;
+    int UserCodeStart = AssertProject->GetChildCount();
+    ProcessTopLevelModules(*AssertSnippet, BuildContext);
+    // Verify that exactly one child was added
+    if (UserCodeStart + 1 != AssertProject->GetChildCount())
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            uLang::SGlitchResult(
+                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                uLang::CUTF8String(
+                    "The assert_auto_qualification %s contain one top level expression, most often a 'vpackage'.",
+                    UserCodeStart + 1 < AssertProject->GetChildCount() ? "can only" : "must")),
+            uLang::SGlitchLocus(Clause));
+        return false;
+    }
+
+    // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
+    // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
+    // FIXME! happen *before* the version attribute filter, but this is filter also applies the SemanticAnalyzer
+    // FIXME! that needs to happen *after* the version filter.
+    CAvailableAttributeVstFilter::StaticFilter(AssertProject, BuildContext);
+    ECompilerResult CompilerResult = PBM->SemanticAnalyzeVst(Program, AssertProject, BuildContext);
+    if (!IsCompilerResultSuccess(CompilerResult))
+    {
+        ++GState.NumErrors;
+        return false;
+    }
+
+    ULANG_ASSERTF(
+        Program.IsSet(),
+        "SemanticAnalyzeVst did not return an error code, but did not initialize the output CSemanticProgram.");
+
+    for (int Index = UserCodeStart; Index < AssertProject->GetChildCount(); ++Index)
+    {
+        Verse::Vst::TNodeRef<Verse::Vst::Node>& Child = AssertProject->AccessChildren()[Index];
+        const TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> FailedIdentification =
+            QualifyAllAnalyzedIdentifiers(BuildContext._Params._bVerbose, *Program, Child);
+
+        if (FailedIdentification.Num() != 0 && BuildContext._Params._bVerbose)
+        {
+            VerboseLog("Could not qualify %d identifiers", FailedIdentification.Num());
+            // TODO: list the failed identifications
+        }
+
+        const CUTF8String AutoQualifiedCode = FULangConversionUtils::FStringToULangStr(
+            FULangConversionUtils::ULangStrToFString(Verse::PrintVst(Child)).Replace(TEXT("\r\n"), TEXT("\n")));
+
+        if (Trim(AutoQualifiedCode) != Trim(ExpectedString))
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                uLang::SGlitchResult(uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                     uLang::CUTF8String("Expected\n%s\ngot:\n%s\n",
+                                                        ExpectedString.AsCString(),
+                                                        AutoQualifiedCode.AsCString())),
+                uLang::SGlitchLocus(Clause));
+            return false;
+        }
+    }
+    return true;
+}
+
+void ProcessAssertAutoQualification(const Verse::SLocus& AssertLocus,
+                                    const SAssertValidOrInvalidAttributes& Attributes,
+                                    const CUTF8String& ExpectedString,
+                                    const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause,
+                                    const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+    SBuildContext NestedBuildContext;
+    NestedBuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    const bool bSucceeded = CompileWithAutoQualification(
+        AssertLocus, Attributes, ExpectedString, BodyClause, NestedBuildContext, EAssertValidOrInvalidStage::Ir);
+
+    // There should be no glitches in this assert
+    for (const TSRef<SGlitch>& Glitch : NestedBuildContext._Diagnostics->GetGlitches())
+    {
+        ReportGlitch(Glitch);
+    }
+}
+
+void ProcessAssertValidSyntax(const Verse::Vst::Macro& MacroNode, const CUTF8String& ValidSource)
+{
+    SBuildManagerParams BuildManagerParams;
+    TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
+
+    const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet =
+        Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(MacroNode.GetSnippetPath());
+    Snippet->SetWhence(MacroNode.Whence()); // So we can find this snippet in the debugger
+
+    // Run the parser on the valid source code.
+    SBuildContext BuildContext;
+    const ECompilerResult CompilerResult = PBM->ParseSnippet(Snippet, ValidSource, BuildContext);
+    const bool bSucceeded = IsCompilerResultSuccess(CompilerResult);
+
+    ProcessValidBuildError(
+        MacroNode.Whence(), "assert_valid_syntax", bSucceeded, BuildContext._Diagnostics->GetGlitches());
+}
+
+void ProcessAssertBuildError(const Verse::SLocus& AssertLocus,
+                             const char* MacroName,
+                             const TArray<uint16_t>& ExpectedErrorCodes,
+                             bool bSucceeded,
+                             const TSRefArray<SGlitch>& Glitches)
+{
+    // Check that the build failed.
+    if (bSucceeded && Glitches.Num() == 0 && ExpectedErrorCodes.Num() != 0)
+    {
+        ReportError(AssertLocus,
+                    CUTF8String("%s expected compile glitch%s, but no glitches were found.",
+                                MacroName,
+                                Glitches.Num() > 1 ? "es" : "")
+                        .AsCString());
+        ++GState.NumErrors;
+    }
+    else
+    {
+        // Check that the build failed with the expected error codes.
+        bool bHasExpectedErrorCodes = true;
+        bool bDivider = false;
+
+        if (ExpectedErrorCodes.Num() != Glitches.Num())
+        {
+            bHasExpectedErrorCodes = false;
+        }
+        else
+        {
+            for (int32_t GlitchIndex = 0; GlitchIndex < Glitches.Num(); ++GlitchIndex)
+            {
+                if (Glitches[GlitchIndex]->_Result.GetInfo().ReferenceCode != ExpectedErrorCodes[GlitchIndex])
+                {
+                    bHasExpectedErrorCodes = false;
+                }
+            }
+        }
+
+        if (!bHasExpectedErrorCodes)
+        {
+            CUTF8StringBuilder ActualErrorCodeStringBuilder;
+            for (int32_t ActualErrorIndex = 0; ActualErrorIndex < Glitches.Num(); ++ActualErrorIndex)
+            {
+                if (ActualErrorIndex != 0)
+                {
+                    ActualErrorCodeStringBuilder.Append(", ");
+                }
+                ActualErrorCodeStringBuilder.AppendFormat("%u",
+                                                          Glitches[ActualErrorIndex]->_Result.GetInfo().ReferenceCode);
+            }
+            if (ExpectedErrorCodes.IsEmpty())
+            {
+                ReportError(AssertLocus,
+                            CUTF8String("%s expected no glitches, but got %i glitch%s (%s):",
+                                        MacroName,
+                                        Glitches.Num(),
+                                        Glitches.Num() == 1 ? "" : "es",
+                                        ActualErrorCodeStringBuilder.AsCString())
+                                .AsCString());
+            }
+            else
+            {
+                CUTF8StringBuilder ExpectedErrorCodeStringBuilder;
+                for (int32_t ExpectedErrorIndex = 0; ExpectedErrorIndex < ExpectedErrorCodes.Num();
+                     ++ExpectedErrorIndex)
+                {
+                    if (ExpectedErrorIndex != 0)
+                    {
+                        ExpectedErrorCodeStringBuilder.Append(", ");
+                    }
+                    ExpectedErrorCodeStringBuilder.AppendFormat("%u", ExpectedErrorCodes[ExpectedErrorIndex]);
+                }
+                ReportError(AssertLocus,
+                            CUTF8String("%s expected glitch%s (%s) but got %i different glitch%s (%s):",
+                                        MacroName,
+                                        ExpectedErrorCodes.Num() == 1 ? "" : "es",
+                                        ExpectedErrorCodeStringBuilder.AsCString(),
+                                        Glitches.Num(),
+                                        Glitches.Num() == 1 ? "" : "es",
+                                        ActualErrorCodeStringBuilder.AsCString())
+                                .AsCString());
+            }
+            for (const TSRef<SGlitch>& Glitch : Glitches)
+            {
+                ReportGlitch(Glitch);
+            }
+            bDivider = true;
+            ++GState.NumErrors;
+        }
+
+        // Add a divider
+        if (bDivider)
+        {
+            AlwaysLog("  ----------");
+        }
+    }
+}
+
+void ProcessAssertSyntaxError(const Verse::Vst::Macro& MacroNode,
+                              const TArray<uint16_t>& ExpectedErrorCodes,
+                              const CUTF8String& MalformedSource)
+{
+    SBuildManagerParams BuildManagerParams;
+    TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
+
+    const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet =
+        Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(MacroNode.GetSnippetPath());
+    Snippet->SetWhence(MacroNode.Whence()); // So we can find this snippet in the debugger
+
+    // Run the parser on the invalid source code.
+    SBuildContext BuildContext;
+    const ECompilerResult CompilerResult = PBM->ParseSnippet(Snippet, MalformedSource, BuildContext);
+    const bool bSucceeded = IsCompilerResultSuccess(CompilerResult);
+
+    // Process the parser results.
+    ProcessAssertBuildError(MacroNode.Whence(),
+                            "assert_syntax_error",
+                            ExpectedErrorCodes,
+                            bSucceeded,
+                            BuildContext._Diagnostics->GetGlitches());
+}
+
+void ProcessAssertSemanticError(const Verse::SLocus& AssertLocus,
+                                const TArray<uint16_t>& ExpectedErrorCodes,
+                                const SAssertValidOrInvalidAttributes& Attributes,
+                                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
+{
+    SBuildContext BuildContext;
+    BuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+        AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::SemanticAnalysis);
+
+    ProcessAssertBuildError(
+        AssertLocus, "assert_semantic_error", ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
+}
+
+void ProcessAssertIrError(const Verse::SLocus& AssertLocus,
+                          const TArray<uint16_t>& ExpectedErrorCodes,
+                          const SAssertValidOrInvalidAttributes& Attributes,
+                          const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
+{
+    SBuildContext BuildContext;
+    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+        AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::Ir);
+
+    ProcessAssertBuildError(
+        AssertLocus, "assert_ir_error", ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
+}
+
+void ProcessAssertLink(const Verse::SLocus& AssertLocus,
+                       const char* MacroName,
+                       const TArray<uint16_t>& ExpectedErrorCodes,
+                       const SAssertValidOrInvalidAttributes& Attributes,
+                       const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
+{
+    SBuildContext BuildContext;
+    const bool bExpectRuntimeError =
+        ExpectedErrorCodes.Contains(GetDiagnosticInfo(EDiagnostic::ErrAssembler_RuntimeError).ReferenceCode);
+    TGuardValue<bool> ExpectRuntimeErrorScope(GState.bExpectRuntimeError, bExpectRuntimeError);
+
+#if !NO_LOGGING
+    if (bExpectRuntimeError)
+    {
+        FVerseErrorLogs::Suppress();
+    }
+#endif
+
+    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+        AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::Link);
+
+    ProcessAssertBuildError(
+        AssertLocus, MacroName, ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
+
+#if !NO_LOGGING
+    if (bExpectRuntimeError)
+    {
+        FVerseErrorLogs::Unsuppress();
+    }
+#endif
+}
+
+/** Given a 'Source' program text and a 'Clause' that was parsed from 'Source', return a StringView that corresponds  */
+struct SClauseToStringResult
+{
+    CUTF8StringView Text;
+    bool bBracedClause;
+};
+SClauseToStringResult ClauseToStringView(CUTF8StringView const& Source, Verse::Vst::Clause const& Clause)
+{
+    uLang::STextRange const ClauseLocus = Clause.Whence();
+    CUTF8StringView SourceText = TextRangeToStringView(Source, ClauseLocus);
+
+    // A clause that uses braces will start and end with braces.
+    // Otherwise the clause uses significant whitespace; it will start with a newline and end with a newline or EOF.
+    const bool bBracedClause = SourceText.StartsWith("{") && SourceText.EndsWith("}");
+    if (bBracedClause)
+    {
+        // Strip out the leading '{' and trailing '}'.
+        SourceText = SourceText.SubView(1, SourceText.ByteLen() - 2);
+    }
+    else if (SourceText.StartsWith(":"))
+    {
+        // If this is a non-braced clause, then strip out the leading colon as well that demarcates that, if any.
+        SourceText = SourceText.SubViewTrimBegin(1);
+    }
+
+    // Strip out the leading newlines, because for formatting purposes we start the roundtrip syntax with a
+    // leading newline.  However; we do not strip out the trailing newline, because the full VST (i.e. the one that
+    // includes the `assert_roundtrip` macros, etc.) is already built at this point and that contains the trailing
+    // newline information that we _do_ want to compare against.
+    // This shouldn't be required, but not every type of syntax has the leading newline captured during pretty-print
+    // roundtripping at the moment because of the HACK in the VST generator to transfer the first leading newline of
+    // some clauses's first member in order to accomodate the pretty-printer to help it understand when vertical forms
+    // are desired.
+    if (SourceText.StartsWith("\r\n"))
+    {
+        SourceText = SourceText.SubViewTrimBegin(2);
+    }
+    else if (SourceText.StartsWith("\n"))
+    {
+        SourceText = SourceText.SubViewTrimBegin(1);
+    }
+
+    return {SourceText, bBracedClause};
+}
+
+void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
+                        const CUTF8String& MacroName,
+                        TArray<CUTF8String>& OutAssertOptions,
+                        const SBuildContext& BuildContext)
+{
+    using Verse::SLocus;
+    using namespace Verse::Vst;
+    for (const TNodeRef<Node>& Option : MacroNode.GetClause(0)->GetChildren())
+    {
+        if (!Option->IsA<StringLiteral>())
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                              "assert 'option' clause must only contain literal strings."),
+                SGlitchLocus(&MacroNode));
+        }
+        else
+        {
+            OutAssertOptions.Add(Option->As<StringLiteral>().GetStringValue());
+        }
+    }
+}
+
+void ReportErrorAndDetailCorrectUsage(CUTF8String&& UsageMessage,
+                                      const uLang::SBuildContext& BuildContext,
+                                      const Verse::Vst::Node& Node)
+{
+    ++GState.NumErrors;
+    BuildContext._Diagnostics->AppendGlitch(
+        SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression, MoveTemp(UsageMessage)), SGlitchLocus(&Node));
+}
+
+bool ValidateMacroIdentifier(const Verse::Vst::Node& MacroNode, const CUTF8StringView Identifier)
+{
+    return MacroNode.IsA<Verse::Vst::Macro>() &&
+           MacroNode.As<Verse::Vst::Macro>().GetName()->As<Verse::Vst::Identifier>().GetSourceText() == Identifier;
+}
+
+bool ValidateDefinition(const Verse::Vst::Node& IdentifierNode, const CUTF8StringView Identifier)
+{
+    return IdentifierNode.IsA<Verse::Vst::Definition>() &&
+           IdentifierNode.As<Verse::Vst::Definition>().GetOperandLeft().As<Verse::Vst::Identifier>()->GetSourceText() ==
+               Identifier;
+}
+
+// NOTE: (yiliang.siew) This is a clone of the enum defined in `VerseDigest.h`. There's no other reason for this other
+// than the face that `VerseDigest.h` is a private implementation detail.
+enum class EVerseDigestVariant : uint8
+{
+    PublicAndEpicInternal = 0,
+    PublicOnly = 1,
+};
+
+struct SExpectedDigestArguments
+{
+    uLang::CUTF8String PackageName;
+    EVerseDigestVariant Variant;
+};
+
+SExpectedDigestArguments
+ParseExpectedDigestArguments(const Verse::Vst::TNodeRef<Verse::Vst::Clause> ExpectedDigestArguments,
+                             const uLang::SBuildContext& BuildContext)
+{
+    auto IsLiteralCheck = [&BuildContext,
+                           &ExpectedDigestArguments](const Verse::Vst::TNodeRef<Verse::Vst::Node> Operand) {
+        if (!Operand->IsA<Verse::Vst::Clause>() || Operand->GetChildCount() != 1)
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(
+                    EDiagnostic::ErrSyntax_ExpectedExpression,
+                    CUTF8String("Unsupported expression for digest variant %s. Only literals should be specified.")),
+                SGlitchLocus(ExpectedDigestArguments));
+            return false;
+        }
+        return true;
+    };
+
+    SExpectedDigestArguments Result = {};
+
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : ExpectedDigestArguments->GetChildren())
+    {
+        if (Child->IsA<Verse::Vst::Definition>())
+        {
+            const Verse::Vst::TNodeRef<Verse::Vst::Node> LeftOperand =
+                Child->As<Verse::Vst::Definition>().GetOperandLeft();
+            if (LeftOperand->IsA<Verse::Vst::Identifier>())
+            {
+                const uLang::CUTF8String ArgumentName = LeftOperand->As<Verse::Vst::Identifier>().GetSourceText();
+                if (ArgumentName == "Package")
+                {
+                    const Verse::Vst::TNodeRef<Verse::Vst::Node> RightOperand =
+                        Child->As<Verse::Vst::Definition>().GetOperandRight();
+                    if (!RightOperand->IsA<Verse::Vst::Clause>() || RightOperand->GetChildCount() != 1)
+                    {
+                        ++GState.NumErrors;
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression,
+                                          CUTF8String("Unsupported expression for package name: %s. Only literals "
+                                                      "should be specified.")),
+                            SGlitchLocus(ExpectedDigestArguments));
+                        continue;
+                    }
+                    const Verse::Vst::Clause& PackageClause = RightOperand->As<Verse::Vst::Clause>();
+                    if (const Verse::Vst::Identifier* PackageIdentifier =
+                            PackageClause.GetChildren()[0]->AsNullable<Verse::Vst::Identifier>();
+                        PackageIdentifier)
+                    {
+                        Result.PackageName = PackageIdentifier->GetSourceText();
+                    }
+                    else
+                    {
+                        ++GState.NumErrors;
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression,
+                                          CUTF8String("Unsupported expression for package name: %s. Only literals "
+                                                      "should be specified.")),
+                            SGlitchLocus(ExpectedDigestArguments));
+                        continue;
+                    }
+                }
+            }
+            else if (LeftOperand->IsA<Verse::Vst::PrePostCall>())
+            {
+                const Verse::Vst::PrePostCall& PrePostCall = LeftOperand->As<Verse::Vst::PrePostCall>();
+                if (PrePostCall.GetChildCount() == 2 &&
+                    PrePostCall.GetChildren()[0]->GetTag<Verse::Vst::PrePostCall::Op>() ==
+                        Verse::Vst::PrePostCall::Op::Option)
+                {
+                    if (const Verse::Vst::Identifier* OptionalArgumentIdentifier =
+                            PrePostCall.GetRightmostChild()->AsNullable<Verse::Vst::Identifier>();
+                        OptionalArgumentIdentifier)
+                    {
+                        const uLang::CUTF8String ArgumentName = OptionalArgumentIdentifier->GetSourceText();
+                        if (ArgumentName == "Variant")
+                        {
+                            const Verse::Vst::TNodeRef<Verse::Vst::Node> RightOperand =
+                                Child->As<Verse::Vst::Definition>().GetOperandRight();
+                            if (!RightOperand->IsA<Verse::Vst::Clause>() || RightOperand->GetChildCount() != 1)
+                            {
+                                ++GState.NumErrors;
+                                BuildContext._Diagnostics->AppendGlitch(
+                                    SGlitchResult(
+                                        EDiagnostic::ErrSyntax_ExpectedExpression,
+                                        CUTF8String("Unsupported expression for digest variant %s. Only literals "
+                                                    "should be specified.")),
+                                    SGlitchLocus(ExpectedDigestArguments));
+                                continue;
+                            }
+                            const Verse::Vst::Clause& VariantClause = RightOperand->As<Verse::Vst::Clause>();
+                            if (const Verse::Vst::Identifier* VariantIdentifier =
+                                    VariantClause.GetChildren()[0]->AsNullable<Verse::Vst::Identifier>();
+                                VariantIdentifier)
+                            {
+                                const uLang::CUTF8String VariantText = VariantIdentifier->GetSourceText();
+                                if (VariantText == "PublicOnly")
+                                {
+                                    Result.Variant = EVerseDigestVariant::PublicOnly;
+                                }
+                                else if (VariantText == "PublicAndEpicInternal")
+                                {
+                                    Result.Variant = EVerseDigestVariant::PublicAndEpicInternal;
+                                }
+                                else
+                                {
+                                    ++GState.NumErrors;
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(
+                                            EDiagnostic::ErrSyntax_ExpectedExpression,
+                                            CUTF8String("Invalid digest variant %s specified. Acceptable values are: "
+                                                        "`PublicOnly`/`PublicAndEpicInternal`.",
+                                                        VariantText.AsCString())),
+                                        SGlitchLocus(ExpectedDigestArguments));
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                ++GState.NumErrors;
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression, "Unsupported argument."),
+                    SGlitchLocus(ExpectedDigestArguments));
+                continue;
+            }
+        }
+        else
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression, "Unsupported argument."),
+                SGlitchLocus(ExpectedDigestArguments));
+            continue;
+        }
+    }
+
+    return Result;
+}
+
+bool CheckCompileResultAndReportDiagnostics(const ECompilerResult CompileResult, const SBuildContext& BuildContext)
+{
+    for (const TSRef<SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+    {
+        ReportGlitch(Glitch);
+    }
+
+    return IsCompilerResultSuccess(CompileResult);
+}
+
+uLang::CUTF8StringView StripTrailingNewlines(const uLang::CUTF8StringView Text)
+{
+    if (Text.IsEmpty())
+    {
+        return "";
+    }
+    const uLang::UTF8Char* NewEnd = Text._End - 1;
+    for (; NewEnd != (Text._Begin - 1); --NewEnd)
+    {
+        switch (*NewEnd)
+        {
+        case '\n':
+            [[fallthrough]];
+        case '\r':
+            [[fallthrough]];
+        case '\t':
+            continue;
+        default:
+            return uLang::CUTF8StringView{Text._Begin, NewEnd + 1};
+        }
+    }
+    // Entire string is just made up of newlines
+    return "";
+};
+
+uLang::CUTF8String DeduplicateNewlinesAndTrailingWhitespace(const uLang::CUTF8StringView Text)
+{
+    uLang::CUTF8StringBuilder StringBuilder;
+    const uLang::UTF8Char* BeginChar = Text._Begin;
+    const uLang::UTF8Char* CurrentChar = Text._Begin;
+    const uLang::UTF8Char* WhitespaceBeginChar = Text._Begin;
+    bool bCurrentlyParsingNewlines = false;
+    bool bCurrentlyParsingWhitespace = false;
+    for (; CurrentChar < Text._End; ++CurrentChar)
+    {
+        switch (*CurrentChar)
+        {
+        case '\r':
+            [[fallthrough]];
+        case '\n':
+            if (bCurrentlyParsingWhitespace)
+            {
+                // If we were parsing whitespace and hit a newline again after - then the whitespace is not significant.
+                StringBuilder.Append({BeginChar, WhitespaceBeginChar});
+                StringBuilder.Append('\n');
+            }
+            else if (!bCurrentlyParsingNewlines)
+            {
+                StringBuilder.Append({BeginChar, CurrentChar + 1});
+            }
+            BeginChar = CurrentChar;
+            bCurrentlyParsingNewlines = true;
+            bCurrentlyParsingWhitespace = false;
+            break;
+        case ' ':
+            if (!bCurrentlyParsingWhitespace)
+            {
+                WhitespaceBeginChar = CurrentChar;
+            }
+            bCurrentlyParsingWhitespace = true;
+            [[fallthrough]];
+        default:
+            bCurrentlyParsingWhitespace = false;
+            bCurrentlyParsingNewlines = false;
+            break;
+        }
+    }
+    StringBuilder.Append({BeginChar, CurrentChar});
+    return StringBuilder.MoveToString();
+}
+
+void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+                                  const SBuildContext& BuildContext)
+{
+    using Verse::SLocus;
+    using namespace Verse::Vst;
+
+    // Don't apply the filter to non-.versetest files.
+    if (!VstSnippet->_Path.ToStringView().EndsWith(".versetest"))
+    {
+        return;
+    }
+
+    // Add the __TestScript class as a top-level child of the snippet.
+    const SLocus TestScriptWhence(0, 0, 0, 1);
+    TNodeRef<Clause> TestScriptModuleBody =
+        TNodeRef<Clause>::New(TestScriptWhence, Clause::EForm::HasSemicolonOrNewline);
+    TNodeRef<Macro> TestScriptModule = TNodeRef<Macro>::New(
+        TestScriptWhence, TNodeRef<Identifier>::New("module", TestScriptWhence), ClauseArray{TestScriptModuleBody});
+    TNodeRef<Definition> TestScriptModuleDef = TNodeRef<Definition>::New(
+        TestScriptWhence, TNodeRef<Identifier>::New("__TestScript", TestScriptWhence), TestScriptModule);
+
+    // We will not do the asserts at the same time as auto qualifying the identifiers.
+    if (!BuildContext._Params._bQualifyIdentifiers)
+    {
+        VstSnippet->AppendChild(TestScriptModuleDef);
+    }
+
+    // Find the Solaris package by crawling the VST
+    bool bRestoreFloatingVSTPackages = false;
+    Project* SnippetProject = const_cast<Project*>(VstSnippet->GetParentOfType<Project>());
+
+    if (!GState.FloatingVSTPackages.Num())
+    {
+        const Package* SnippetPackage = VstSnippet->GetParentOfType<Package>();
+        if (SnippetProject && SnippetPackage)
+        {
+            TArray<TNodeRef<Node>> FloatingVSTPackages =
+                SnippetProject->GetChildren().FilterByPredicate([&](const TNodeRef<Node>& Child) {
+                    return Child->GetElementType() == NodeType::Package && Child.Get() != SnippetPackage;
+                });
+            // Remove the floating packages from the project and reverse their order for easy use with PrependChildren.
+            for (int32_t Index = FloatingVSTPackages.Num() - 1; Index >= 0; --Index)
+            {
+                TNodeRef<Node>& FloatingPackage = FloatingVSTPackages[Index];
+                FloatingPackage->RemoveFromParent();
+                GState.FloatingVSTPackages.Add(Move(FloatingPackage));
+            }
+            bRestoreFloatingVSTPackages = true;
+        }
+    }
+
+    // Find top-level test script commands
+    const CUTF8String* SourceText = GState.PathToSource.Find(GState.CurrentSourceFilePath);
+    for (int32_t TopLevelChildIndex = 0; TopLevelChildIndex < VstSnippet->GetChildCount(); ++TopLevelChildIndex)
+    {
+        TNodeRef<Node> TopLevelNode = VstSnippet->GetChildren()[TopLevelChildIndex];
+        if (TopLevelNode->IsA<Macro>())
+        {
+            Macro& MacroNode = TopLevelNode->As<Macro>();
+
+            if (const Identifier* MacroIdentifier = MacroNode.GetName()->AsNullable<Identifier>())
+            {
+                const CUTF8String& MacroName = MacroIdentifier->GetSourceText();
+                if (BuildContext._Params._bQualifyIdentifiers)
+                {
+                    // When qualifying identifiers, wrap all asserts in "assert keep". This is needed since asserts may
+                    // contain incorrect code that wont compile, and auto qualification needs a VST to work. After the
+                    // VST is auto qualified it will be converted to text, with all asserts recreated with their
+                    // original source text. The next time through the compiler auto qualification wont be set and the
+                    // asserts will be processed. Note that this means that auto qualification isn't done for code
+                    // inside asserts.
+                    if (MacroName == "assert" || MacroName == "assert_runtime_error" ||
+                        MacroName == "assert_success_or_runtime_error" || MacroName == "assert_valid" ||
+                        MacroName == "assert_auto_qualification" || MacroName == "assert_valid_syntax" ||
+                        MacroName == "assert_syntax_error" || MacroName == "assert_semantic_error" ||
+                        MacroName == "assert_ir_error" || MacroName == "assert_link_error" ||
+                        MacroName == "assert_link_valid" || MacroName == "assert_roundtrip" ||
+                        MacroName == "assert_digest_generated" || MacroName == "assert_used_assets" ||
+                        MacroName == "assert_persistence_snapshot")
+                    {
+                        TNodeRef<Identifier> Name =
+                            TNodeRef<Identifier>::New(CUTF8String("assert keep"), MacroNode.Whence());
+                        if (SourceText)
+                        {
+                            CUTF8StringView Source = TextRangeToStringView(*SourceText, TopLevelNode->Whence());
+                            const TNodeRef<Node> Literal = TNodeRef<StringLiteral>::New(MacroNode.Whence(), Source);
+                            TNodeRef<Clause> Body =
+                                TNodeRef<Clause>::New(Literal, MacroNode.Whence(), Clause::EForm::Synthetic);
+                            MacroNode.ReplaceWith(Name, Body);
+                        }
+                        else
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              "Could not find source text for test script."),
+                                SGlitchLocus(&MacroNode));
+                        }
+                    }
+                }
+                else
+                {
+                    if (IsEvaluationAssertMacroName(MacroName))
+                    {
+                        // Remove the assert{...} macro from the top-level scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                        ProcessEvaluationAssertMacro(TestScriptModuleBody,
+                                                     MacroName,
+                                                     MacroNode,
+                                                     "__TestScript",
+                                                     ISolIdeDataSource::DefaultDataSourceName,
+                                                     DefaultVersePath,
+                                                     BuildContext);
+                    }
+                    else if (MacroName == "assert_valid")
+                    {
+                        // Remove the assert_valid{...} macro from the top-level scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+
+                        // Validate the macro has a single clause containing 1+ children.
+                        if (MacroNode.GetChildCount() != 2 && MacroNode.GetChildCount() != 3)
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              "'assert_valid' macro must have exactly 1 or 2 clauses."),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else
+                        {
+                            TNodePtr<Clause> ArgClause;
+                            if (MacroNode.GetChildCount() == 3)
+                            {
+                                if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_of)
+                                {
+                                    // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                                      CUTF8String("'%s' macro with 2 clauses must have both an of "
+                                                                  "clause and an in clause.",
+                                                                  MacroName.AsCString())),
+                                        SGlitchLocus(&MacroNode));
+                                }
+                                else
+                                {
+                                    ArgClause = MacroNode.GetClause(0);
+                                }
+                            }
+
+                            const TNodeRef<Clause>& BodyClause = MacroNode.GetClause(MacroNode.GetChildCount() - 2);
+                            if (BodyClause->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                            {
+                                // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
+                                BuildContext._Diagnostics->AppendGlitch(
+                                    SGlitchResult(
+                                        EDiagnostic::ErrSemantic_Internal,
+                                        CUTF8String(
+                                            "'%s' macro with 2 clauses must have both an of clause and an in clause.",
+                                            MacroName.AsCString())),
+                                    SGlitchLocus(&MacroNode));
+                            }
+
+                            // Process the assertion.
+                            ++GState.NumAssertValidCommands;
+                            ProcessAssertValid(MacroNode.Whence(),
+                                               AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                               ArgClause,
+                                               BodyClause,
+                                               BuildContext);
+                        }
+                    }
+                    else if (MacroName == "assert_auto_qualification")
+                    {
+                        // Valid usage:
+                        //   assert_auto_qualification(input){expected result}
+
+                        // Remove the assert_auto_qualification{...} macro from the top-level scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+
+                        // Validate the macro has a single clause containing the expected number of childrens.
+                        if (MacroNode.GetChildCount() != 3)
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              "'assert_auto_qualification' macro must have exactly 2 clauses."),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else
+                        {
+                            const TNodeRef<Clause>& ArgClause = MacroNode.GetClause(0);
+                            if (ArgClause->GetTag<vsyntax::res_t>() != vsyntax::res_of)
+                            {
+                                BuildContext._Diagnostics->AppendGlitch(
+                                    SGlitchResult(
+                                        EDiagnostic::ErrSemantic_Internal,
+                                        CUTF8String("'%s' macro with 2 clauses must have both an of clause and "
+                                                    "an in clause, first clause is not an of clause.",
+                                                    MacroName.AsCString())),
+                                    SGlitchLocus(&MacroNode));
+                            }
+
+                            const TNodeRef<Clause>& BodyClause = MacroNode.GetClause(1);
+                            if (BodyClause->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                            {
+                                BuildContext._Diagnostics->AppendGlitch(
+                                    SGlitchResult(
+                                        EDiagnostic::ErrSemantic_Internal,
+                                        CUTF8String("'%s' macro with 2 clauses must have both an of clause and "
+                                                    "an in clause, second clause is not an in clause.",
+                                                    MacroName.AsCString())),
+                                    SGlitchLocus(&MacroNode));
+                            }
+
+                            const SClauseToStringResult ExpectedOutput = ClauseToStringView(*SourceText, *BodyClause);
+                            const CUTF8String ExpectedString = FULangConversionUtils::FStringToULangStr(
+                                FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
+                                    .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
+
+                            // Process the assertion.
+                            ++GState.NumAssertValidCommands;
+                            ProcessAssertAutoQualification(
+                                MacroNode.Whence(),
+                                AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                ExpectedString,
+                                ArgClause,
+                                BuildContext);
+                        }
+                    }
+                    else if (MacroName == "assert_valid_syntax")
+                    {
+                        // Validate the macro has a single clause containing 1+ children.
+                        if (MacroNode.GetChildCount() != 2)
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              "'assert_valid_syntax' macro must have exactly 1 clause."),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else if (MacroNode.GetClause(0)->GetChildCount() == 0)
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(
+                                    EDiagnostic::ErrSemantic_Internal,
+                                    "'assert_valid_syntax' macro clause must contain at least one expression."),
+                                SGlitchLocus(MacroNode.GetClause(0)));
+                        }
+                        else
+                        {
+                            // Validate that the sole clause is 1+ strings, and concatenate them together into a
+                            // single string.
+                            CUTF8StringBuilder ValidSourceText;
+                            bool bHasSourceText = true;
+                            for (const TNodeRef<Node>& Child : MacroNode.GetClause(0)->GetChildren())
+                            {
+                                if (!Child->IsA<StringLiteral>())
+                                {
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(
+                                            EDiagnostic::ErrSemantic_Internal,
+                                            "assert_valid_syntax's 'in' clause must only contain literal strings."),
+                                        SGlitchLocus(&MacroNode));
+                                    bHasSourceText = false;
+                                }
+                                else
+                                {
+                                    StringLiteral& StringNode = Child->As<StringLiteral>();
+                                    ValidSourceText.Append(StringNode.GetStringValue());
+                                }
+                            }
+
+                            // Only execute the command if the 'in' clause syntax was correct.
+                            if (bHasSourceText)
+                            {
+                                ++GState.NumAssertValidSyntaxCommands;
+
+                                // Process the assert_syntax_error.
+                                ProcessAssertValidSyntax(MacroNode, ValidSourceText.MoveToString());
+                            }
+                        }
+
+                        // Afterwards, remove the assert_valid_syntax{...} macro from the top-level scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    }
+                    else if ((MacroName == "assert_syntax_error") || (MacroName == "assert_semantic_error") ||
+                             (MacroName == "assert_ir_error") || (MacroName == "assert_link_error") ||
+                             (MacroName == "assert_link_valid"))
+                    {
+                        // Validate the macro's syntax.
+                        if (MacroNode.GetChildCount() != 3 ||
+                            MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_of ||
+                            MacroNode.GetClause(1)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                        {
+                            // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              CUTF8String("'%s' macro must have both an of clause and an in clause.",
+                                                          MacroName.AsCString())),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else if (!MacroNode.GetClause(1)->GetChildCount())
+                        {
+                            // Require that the 'in' clause is not empty.
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              CUTF8String("%s's 'in' clause must have at least one child.",
+                                                          MacroName.AsCString())),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else
+                        {
+                            if (MacroName == "assert_link_valid")
+                            {
+                                // For 'assert_link_valid', the list of expected error codes (the 'of' clause) must be
+                                // empty.
+                                if (!MacroNode.GetClause(0)->IsEmpty())
+                                {
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(
+                                            EDiagnostic::ErrSemantic_Internal,
+                                            CUTF8String("%s must not specify any error codes.", MacroName.AsCString())),
+                                        SGlitchLocus(MacroNode.GetClause(0)));
+                                }
+                                else if (!GState.bStopAfterSemanticAnalysis)
+                                {
+                                    ++GState.NumAssertLinkValidCommands;
+
+                                    ProcessAssertLink(MacroNode.Whence(),
+                                                      "assert_link_valid",
+                                                      /*ExpectedErrorCodes*/ {},
+                                                      AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                                      MacroNode.GetClause(1));
+                                }
+                            }
+                            else
+                            {
+                                // For other error type, the 'of' clause must contain a list of integers representing
+                                // Verse error codes.
+                                TArray<uint16_t> ExpectedErrorCodes;
+                                if (ParseExpectedErrorIntLiterals(MacroNode,
+                                                                  MacroName,
+                                                                  MacroNode.GetClause(0)->GetChildren(),
+                                                                  ExpectedErrorCodes,
+                                                                  BuildContext))
+                                {
+                                    if (MacroName == "assert_semantic_error")
+                                    {
+                                        ++GState.NumAssertSemanticErrorCommands;
+
+                                        ProcessAssertSemanticError(
+                                            MacroNode.Whence(),
+                                            ExpectedErrorCodes,
+                                            AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                            MacroNode.GetClause(1));
+                                    }
+                                    else if (MacroName == "assert_ir_error")
+                                    {
+                                        if (!GState.bStopAfterSemanticAnalysis)
+                                        {
+                                            ++GState.NumAssertIrErrorCommands;
+
+                                            ProcessAssertIrError(
+                                                MacroNode.Whence(),
+                                                ExpectedErrorCodes,
+                                                AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                                MacroNode.GetClause(1));
+                                        }
+                                    }
+                                    else if (MacroName == "assert_link_error")
+                                    {
+                                        if (!GState.bStopAfterSemanticAnalysis)
+                                        {
+                                            ++GState.NumAssertLinkErrorCommands;
+
+                                            ProcessAssertLink(
+                                                MacroNode.Whence(),
+                                                "assert_link_error",
+                                                ExpectedErrorCodes,
+                                                AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                                MacroNode.GetClause(1));
+                                        }
+                                    }
+                                    else if (MacroName == "assert_syntax_error")
+                                    {
+                                        // Validate that the 'in' clause is a sequence of strings, and concatenate them
+                                        // together into a single string.
+                                        CUTF8StringBuilder MalformedSourceText;
+                                        bool bHasMalformedSourceText = true;
+                                        for (const TNodeRef<Node>& Child : MacroNode.GetClause(1)->GetChildren())
+                                        {
+                                            if (!Child->IsA<StringLiteral>())
+                                            {
+                                                BuildContext._Diagnostics->AppendGlitch(
+                                                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                                                  "assert_syntax_error's 'in' clause must only contain "
+                                                                  "literal strings."),
+                                                    SGlitchLocus(&MacroNode));
+                                                bHasMalformedSourceText = false;
+                                            }
+                                            else
+                                            {
+                                                StringLiteral& StringNode = Child->As<StringLiteral>();
+                                                MalformedSourceText.Append(StringNode.GetStringValue());
+                                            }
+                                        }
+
+                                        // Only execute the command if the 'in' clause syntax was correct.
+                                        if (bHasMalformedSourceText)
+                                        {
+                                            ++GState.NumAssertSyntaxErrorCommands;
+
+                                            // Process the assert_syntax_error.
+                                            CUTF8String MalformedStr(MalformedSourceText.MoveToString());
+                                            ProcessAssertSyntaxError(MacroNode, ExpectedErrorCodes, MalformedStr);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        ULANG_UNREACHABLE();
+                                    }
+                                }
+                            }
+                        }
+
+                        // Afterwards, remove the macro from the top-level scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    }
+                    else if (MacroName == "assert_roundtrip")
+                    {
+                        GState.NumAssertRoundtripCommands++;
+
+                        // Valid usage:
+                        //   # When input is the same as the expected result:
+                        //   assert_roundtrip{ input }
+                        //
+                        //   # When we expect the input to be reformatted, use:
+                        //   assert_roundtrip( input ){ expected_result }
+                        const bool bExactRoundtrip =
+                            MacroNode.GetChildCount() == 2 &&
+                            MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() == vsyntax::res_none;
+
+                        const bool bUserProvidedGold =
+                            MacroNode.GetChildCount() == 3 &&
+                            MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() == vsyntax::res_of &&
+                            MacroNode.GetClause(1)->GetTag<vsyntax::res_t>() == vsyntax::res_none;
+
+                        if (!bUserProvidedGold && !bExactRoundtrip)
+                        {
+                            GState.NumErrors++;
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              CUTF8String("'%s' valid usage is 'assert_roundtrip{ input }' or "
+                                                          "'assert_roundtrip( input ){ expected_result }'.",
+                                                          MacroName.AsCString())),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else
+                        {
+                            if (!SourceText)
+                            {
+                                BuildContext._Diagnostics->AppendGlitch(
+                                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                                  "Could not find source text for assert_roundtrip."),
+                                    SGlitchLocus(&MacroNode));
+                            }
+                            else
+                            {
+                                auto const SourceCode = ClauseToStringView(*SourceText, *MacroNode.GetClause(0));
+                                auto const ExpectedOutput =
+                                    (bUserProvidedGold) ? ClauseToStringView(*SourceText, *MacroNode.GetClause(1))
+                                                        : SourceCode;
+
+                                // TODO: (YiLiangSiew) This is not ideal, but for now, this basically means
+                                // "roundtripping ignores Windows/Unix line endings as differences." Ideally this check
+                                // _should_ be on, but requires `PrettyPrintVst` to actually allow specifying the
+                                // correct line endings first.
+                                // TODO: (yiliang.siew) We also force the first element inside the clause being printed
+                                // to drop any leading newline information it might be carrying, to ensure that it
+                                // roundtrips correctly (since the `assert_roundtrip` macro technically is ignored
+                                // during printing)
+                                TNodeRef<Clause> ClauseToPrettyPrint = MacroNode.GetClause(0).As<Verse::Vst::Clause>();
+                                if (ClauseToPrettyPrint->GetChildren().IsFilled())
+                                {
+                                    ClauseToPrettyPrint->AccessChildren()[0]->SetNumNewLinesBefore(0);
+                                }
+                                const CUTF8String PrintedSourceUtf8 = FULangConversionUtils::FStringToULangStr(
+                                    FULangConversionUtils::ULangStrToFString(
+                                        Verse::PrettyPrintClause(
+                                            ClauseToPrettyPrint, 0, SourceCode.bBracedClause ? "; " : ""))
+                                        .Replace(TEXT("\r\n"), TEXT("\n")));
+
+                                const CUTF8String ExpectedString = FULangConversionUtils::FStringToULangStr(
+                                    FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
+                                        .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
+                                const bool bMatchedExpectedResult = PrintedSourceUtf8 == ExpectedString;
+                                if (!bMatchedExpectedResult)
+                                {
+                                    GState.NumErrors++;
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(
+                                            EDiagnostic::ErrSemantic_Internal,
+                                            CUTF8String("assert_roundtrip produced:\n'%s'\nbut expected:\n'%s'",
+                                                        PrintedSourceUtf8.AsCString(),
+                                                        ExpectedString.AsCString())),
+                                        SGlitchLocus(&MacroNode));
+                                }
+                            }
+                        }
+
+                        // Afterwards, remove the macro from the top-level scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                    }
+                    else if (MacroName == "assert_digest_generated")
+                    {
+                        const char* UsageMessage = "Invalid usage. Correct usage is: `assert_digest_generated( "
+                                                   "<input> ) { <expected output> }`.";
+                        // TODO: (yiliang.siew) Extend this macro to allow validating against different variants of the
+                        // digest. Afterwards, remove the special implementation-specific macro from the top-level
+                        // scope.
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                        ++GState.NumAssertDigestGeneratedCommands;
+
+                        /*
+                         * Expected usage of this macro is:
+                         * ```
+                         * assert_digest_generated { vpackage(P0, /A, ?Scope := PublicUser) { snippet {
+                         * input_source_text }} expected_digest(P0, Variant := PublicOnly) { expected_output_text} ... }
+                         * ```
+                         */// Identifier and two clauses
+                        // TODO: (yiliang.siew) Allow for also requesting a digest variant based on a given set of Verse
+                        // paths that the current user has access to.
+
+                        // The `assert_digest_generated` macro should have just the name identifier and one argument.
+                        if (MacroNode.GetChildCount() != 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        // It should have a `vpackage` macro and then at least one `expected_digest` macro after that to
+                        // test generating different digest variants.
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
+                        if (ArgClause->GetChildCount() < 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro = ArgClause->GetChildren()[0];
+                        if (!ValidateMacroIdentifier(*VPackageMacro, "vpackage"))
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        // Force digests to be generated regardless of whatever mode the test was run with, since we are
+                        // checking the digest output.
+                        uLang::SBuildContext TempContext = {};
+                        TempContext._AddedInjections = BuildContext._AddedInjections;
+                        TempContext._BuiltInPackageNames = BuildContext._BuiltInPackageNames;
+                        if (BuildContext._PackageUsage)
+                        {
+                            TempContext._PackageUsage.SetNew(SPackageUsage{});
+                            TempContext._PackageUsage->_Packages = BuildContext._PackageUsage->_Packages;
+                        }
+                        TempContext._Params._bSemanticAnalysisOnly = false;
+                        TempContext._Params._bGenerateDigests = true;
+                        TempContext._Params._bGenerateCode = false;
+                        TempContext._Params._bQualifyIdentifiers = false;
+
+                        const Verse::SLocus AssertLocus = MacroNode.Whence();
+                        TraceLog("TRACE: %s(%d,%d, %d,%d): Executing `assert_digest_generated`...",
+                                 GState.CurrentSourceFilePath.AsCString(),
+                                 AssertLocus.BeginRow() + 1,
+                                 AssertLocus.BeginColumn() + 1,
+                                 AssertLocus.EndRow() + 1,
+                                 AssertLocus.EndColumn() + 1);
+
+                        const uLang::SBuildManagerParams BuildManagerParams = {};
+                        uLang::TSRef<uLang::CProgramBuildManager> ProgramBuildManager =
+                            uLang::TSRef<uLang::CProgramBuildManager>::New(BuildManagerParams);
+
+                        Verse::Vst::TNodeRef<Verse::Vst::Project> AssertProject =
+                            Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertDigestGeneratedProject");
+                        Verse::Vst::TNodeRef<Verse::Vst::Package> AssertPackage =
+                            Verse::Vst::TNodeRef<Verse::Vst::Package>::New("AssertDigestGeneratedPackage");
+                        Verse::Vst::TNodeRef<Verse::Vst::Snippet> AssertSnippet =
+                            Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(MacroNode.GetSnippetPath());
+                        const SAssertValidOrInvalidAttributes Attributes =
+                            AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux());
+                        FillInProjectAndPackage(AssertProject,
+                                                AssertPackage,
+                                                AssertLocus,
+                                                Attributes,
+                                                TempContext,
+                                                EAssertValidOrInvalidStage::Link);
+                        AssertSnippet->SetWhence(AssertLocus);
+                        Verse::Vst::Node::TransferChildren(
+                            ArgClause,
+                            AssertSnippet,
+                            0,
+                            0); // We only want to transfer the `vpackage` clause, and nothing else.
+                        AssertPackage->AppendChild(AssertSnippet);
+                        uLang::TOptional<uLang::TSRef<uLang::CSemanticProgram>> Program;
+                        const int32 UserCodeStart = AssertProject->GetChildCount();
+                        ProcessTopLevelModules(*AssertSnippet, TempContext);
+
+                        const uLang::CUTF8String PackageName =
+                            AssertProject->GetChildren().Last().As<Verse::Vst::Package>()->_Name;
+
+                        ECompilerResult CompileResult =
+                            ProgramBuildManager->SemanticAnalyzeVst(Program, AssertProject, TempContext);
+                        if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext) || !Program)
+                        {
+                            continue;
+                        }
+
+                        CompileResult = ProgramBuildManager->IrGenerateProgram(*Program, TempContext);
+                        if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
+                        {
+                            continue;
+                        }
+
+                        CompileResult = ProgramBuildManager->AssembleProgram(*Program, TempContext);
+                        if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
+                        {
+                            continue;
+                        }
+
+                        TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
+
+                        const uint32 NumMacros = ArgClause->GetChildCount();
+                        const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ArgClauseChildren =
+                            ArgClause->GetChildren();
+                        bool bError = false;
+                        // NOTE: (yiliang.siew) The `vpackage` clause was already transferred out above,
+                        // so we can iterate over all the remaining `expected_digest` clauses here.
+                        for (uint32 Index = 0; Index < NumMacros; ++Index)
+                        {
+                            if (bError)
+                            {
+                                break;
+                            }
+                            const Verse::Vst::Macro* ExpectedDigestMacro =
+                                ArgClauseChildren[Index]->AsNullable<Verse::Vst::Macro>();
+                            // Should have the `expected_digest` identifier, the scope argument, and the actual expected
+                            // digest text as the last argument.
+                            if (ExpectedDigestMacro->GetChildCount() != 3 ||
+                                !ValidateMacroIdentifier(*ExpectedDigestMacro, "expected_digest"))
+                            {
+                                ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ExpectedDigestMacro);
+                                bError = true;
+                                break;
+                            }
+                            const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestSettingsClause =
+                                ExpectedDigestMacro->GetClause(0);
+                            const SExpectedDigestArguments ExpectedDigestSettings =
+                                ParseExpectedDigestArguments(ExpectedDigestSettingsClause, BuildContext);
+                            const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestTextClause =
+                                ExpectedDigestMacro->GetClause(1);
+                            const CUTF8String* CurrentSourceText =
+                                GState.PathToSource.Find(GState.CurrentSourceFilePath);
+                            const SClauseToStringResult ExpectedDigestStringResult =
+                                ClauseToStringView(*CurrentSourceText, *ExpectedDigestTextClause);
+                            const uLang::CUTF8String ExpectedDigestText = FULangConversionUtils::FStringToULangStr(
+                                FULangConversionUtils::ULangStrToFString(
+                                    Verse::PrettyPrintClause(ExpectedDigestTextClause,
+                                                             0,
+                                                             ExpectedDigestStringResult.bBracedClause ? "; " : ""))
+                                    .Replace(TEXT("\r\n"), TEXT("\n")));
+
+                            ::TOptional<FVersionedDigestCode> MaybeDigest;
+                            switch (ExpectedDigestSettings.Variant)
+                            {
+                            case EVerseDigestVariant::PublicAndEpicInternal:
+                                MaybeDigest = SolarisRuntime->GetPublicAndEpicInternalDigestCodeForPackage(
+                                    FName{ExpectedDigestSettings.PackageName.AsCString()});
+                                break;
+                            case EVerseDigestVariant::PublicOnly:
+                                MaybeDigest = SolarisRuntime->GetDigestCodeForPackage(
+                                    FName{ExpectedDigestSettings.PackageName.AsCString()});
+                                break;
+                            default:
+                                ULANG_UNREACHABLE();
+                            }
+                            if (!MaybeDigest)
+                            {
+                                ++GState.NumErrors;
+                                BuildContext._Diagnostics->AppendGlitch(
+                                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                                  CUTF8String("`assert_digest_generated` failed to generate the "
+                                                              "requested digest variant.")),
+                                    SGlitchLocus(ExpectedDigestMacro));
+                                bError = true;
+                            }
+                            else
+                            {
+                                const uLang::CUTF8StringView DigestText{
+                                    reinterpret_cast<const char*>(MaybeDigest->Code.GetData()),
+                                    static_cast<size_t>(MaybeDigest->Code.Num())};
+
+                                // NOTE: (yiliang.siew) As an artifact of how the pretty printer works, it'll introduce
+                                // stray newlines after the digest clause, and also introduce additional newlines in
+                                // certain contexts, which might be impossible to replicate in the expected case. To
+                                // avoid false positives, we just remove all trailing newlines from both the
+                                // expected/actual digests. We really should just fix the pretty-printer to have this
+                                // behaviour be customizable and overhaul the VST/generator to capture all whitespace.
+                                const uLang::CUTF8String ActualText =
+                                    StripTrailingNewlines(DeduplicateNewlinesAndTrailingWhitespace(DigestText));
+                                const uLang::CUTF8String ExpectedText =
+                                    StripTrailingNewlines(DeduplicateNewlinesAndTrailingWhitespace(ExpectedDigestText));
+                                if (ActualText != ExpectedText)
+                                {
+                                    ++GState.NumErrors;
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(
+                                            EDiagnostic::ErrSemantic_Internal,
+                                            uLang::CUTF8String(
+                                                "`assert_digest_generated` produced:\n%s\nbut expected:\n%s\n",
+                                                ActualText.AsCString(),
+                                                ExpectedText.AsCString())),
+                                        SGlitchLocus(ExpectedDigestMacro));
+                                }
+                            }
+                        }
+                        if (bError)
+                        {
+                            continue;
+                        }
+                    }
+                    else if (MacroName == "assert_used_assets")
+                    {
+                        const char* UsageMessage =
+                            "Invalid usage. Correct usage is: `assert_used_assets "
+                            "{ vpackage(...){} expected_used_assets:= array{\"/asset/path\", ...}`.";
+                        // Remove top-level macro
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                        ++GState.NumAssertUsedAssetsCommands;
+
+                        /*
+                         * Expected usage of this macro is:
+                         * ```
+                         * assert_used_assets {
+                         *      vpackage(Assets, /A, ?PackageType=Asset := InternalUser) { snippet {...} }
+                         *      expected_used_assets := array{"/asset/path1", "/asset/path2"}
+                         * ```
+                         */
+
+                        // The `assert_used_assets` macro should have just the name identifier and one argument.
+                        if (MacroNode.GetChildCount() != 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        // It should have at least one pair of `vpackage` and `expected_used_assets` macros to
+                        // validate the used assets determined from the compile of the vpackage and its dependencies
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
+                        if (ArgClause->GetChildCount() < 2 || (ArgClause->GetChildCount() & 1) != 0)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        const uint32 NumMacros = ArgClause->GetChildCount();
+                        TMap<CUTF8String, FVersePackageContainer> PackageMap;
+                        for (uint32 Index = 0; Index < NumMacros; Index += 2)
+                        {
+                            bool bError = false;
+                            const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro =
+                                ArgClause->GetChildren()[Index];
+                            const Verse::Vst::TNodeRef<Verse::Vst::Node>& ExpectedUsedAssetsNode =
+                                ArgClause->GetChildren()[Index + 1];
+                            if (!ValidateMacroIdentifier(*VPackageMacro, "vpackage"))
+                            {
+                                ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                                continue;
+                            }
+
+                            // Determine the expected set of used assets after our compile
+                            TSet<FName> ExpectedUsedAssets;
+                            {
+                                if (!ValidateDefinition(*ExpectedUsedAssetsNode, "expected_used_assets"))
+                                {
+                                    bError = true;
+                                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                                    continue;
+                                }
+                                const Verse::Vst::TNodeRef<Verse::Vst::Macro>& ArrayMacroNode =
+                                    ExpectedUsedAssetsNode->As<Verse::Vst::Definition>()
+                                        .GetOperandRight()
+                                        .As<Verse::Vst::Macro>();
+                                const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArrayMacro =
+                                    ArrayMacroNode->GetChildren()[0];
+                                if (!ValidateMacroIdentifier(*ArrayMacro, "array"))
+                                {
+                                    bError = true;
+                                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                                    continue;
+                                }
+
+                                for (Verse::Vst::TNodeRef<Verse::Vst::Node> ArrayElement :
+                                     ArrayMacro->GetChildren()[1]->GetChildren())
+                                {
+                                    Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> AssetPath =
+                                        ArrayElement.As<Verse::Vst::StringLiteral>();
+                                    if (!AssetPath)
+                                    {
+                                        bError = true;
+                                        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ArrayElement);
+                                        break;
+                                    }
+
+                                    ExpectedUsedAssets.Insert(
+                                        FULangConversionUtils::ULangStrToFName(AssetPath->GetSourceText()));
+                                }
+                            }
+                            if (bError)
+                            {
+                                continue;
+                            }
+
+                            // Process the VST to pull out enough information to create the higher-level constructs for
+                            // projects, packages and source files so we can perform a build through SolarisIde.
+                            FVerseProjectContainer ProjectContainer;
+                            {
+                                uLang::SBuildContext TempContext = {};
+                                Verse::Vst::TNodeRef<Verse::Vst::Project> VstProject =
+                                    Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertDigestGeneratedProject");
+                                ProcessPackageMacro(VPackageMacro->As<Macro>(), *VstProject, TempContext);
+
+                                for (Verse::Vst::TNodeRef<Verse::Vst::Node> ProjectChild : VstProject->GetChildren())
+                                {
+                                    Verse::Vst::TNodeRef<Verse::Vst::Package> Package =
+                                        ProjectChild.As<Verse::Vst::Package>();
+                                    FVersePackageContainer& PackageContainer =
+                                        ProjectContainer.Packages.AddDefaulted_GetRef();
+
+                                    PackageContainer.Name = FULangConversionUtils::ULangStrToFString(Package->_Name);
+                                    PackageContainer.DirPath = TEXT("/generated_in_memory/");
+                                    PackageContainer.PackageType =
+                                        Verse::FPackageName::GetPackageType(*PackageContainer.Name);
+                                    PackageContainer.Settings.VerseScope = (EVersePackageScope)Package->_VerseScope;
+                                    PackageContainer.Settings.bAllowExperimental = Package->_bAllowExperimental;
+                                    PackageContainer.Settings.bEnableSceneGraph = Package->_bEnableSceneGraph;
+                                    PackageContainer.Settings.bEnableSceneGraphAnimation =
+                                        Package->_bEnableSceneGraphAnimation;
+                                    PackageContainer.Settings.VersePath =
+                                        FULangConversionUtils::ULangStrToFString(Package->_VersePath);
+                                    if (Package->_VerseVersion)
+                                    {
+                                        PackageContainer.Settings.VerseVersion = *Package->_VerseVersion;
+                                    }
+                                    if (Package->_VniDestDir)
+                                    {
+                                        PackageContainer.Settings.VniDestDir =
+                                            FULangConversionUtils::ULangStrToFString(*Package->_VniDestDir);
+                                    }
+                                    for (const CUTF8String& DependentPackage : Package->_DependencyPackages)
+                                    {
+                                        PackageContainer.Settings.DependencyPackages.Add(
+                                            FULangConversionUtils::ULangStrToFString(DependentPackage));
+                                        if (FVersePackageContainer* ExistingPackage = PackageMap.Find(DependentPackage))
+                                        {
+                                            ProjectContainer.Packages.Add(*ExistingPackage);
+                                        }
+                                    }
+                                    CUTF8StringBuilder CodeBuilder;
+                                    for (Verse::Vst::TNodeRef<Verse::Vst::Node> PackageChild : Package->GetChildren())
+                                    {
+                                        Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet =
+                                            PackageChild.As<Verse::Vst::Snippet>();
+                                        FVerseSourceFile SourceFile;
+                                        SourceFile.Filename = PackageContainer.DirPath +
+                                                              FULangConversionUtils::ULangStrToFString(Snippet->_Path);
+
+                                        FVerseSourceCode SourceCode;
+                                        CodeBuilder.Reset();
+                                        Verse::VstAsCodeSourceAppend(Snippet, CodeBuilder);
+                                        SourceFile.SetSourceCode(
+                                            {(uint8*)CodeBuilder.AsCString(), CodeBuilder.ByteLen()});
+
+                                        PackageContainer.SourceFiles.Add(MoveTemp(SourceFile));
+                                    }
+
+                                    PackageMap.Insert(Package->_Name, PackageContainer);
+                                }
+                            }
+
+// Due to the reliance on the Compiled Package Registry, incremental fingerprints and asset
+// usage testing
+// can currently only run when using the BPVM
+#if WITH_VERSE_BPVM
+                            // Compile via SolarisIde with the packages established above.
+                            // This enables us to go through all fingerprint codepaths to ensure incremental compilation
+                            // and asset generate works as we swap unchanging packages between source and digest forms
+                            {
+                                ISolarisModule& SolarisModule = ISolarisModule::Get();
+                                TSharedRef<ISolarisIde> SolarisIde =
+                                    SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage));
+                                TSharedRef<ISolIdeSourceProject> NewSourceProject =
+                                    *ISolarisModule::Get().CreateProjectSource(
+                                        TEXT("AssertUsedAssetsProject"),
+                                        ISolarisModule::EBuildMode::Incremental,
+                                        MakeIdeDiagnostics([](const FSolDiagnostic& Diagnostic) {
+                                            uLang::ReportSolDiagnostic(Diagnostic);
+                                        }),
+                                        &ProjectContainer);
+                                SolarisIde->SetSourceProject(NewSourceProject);
+
+                                FSolIdeBuildSettings Settings;
+                                Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
+                                Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
+                                Settings.bVerbose = GState.bVerbose;
+                                Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
+                                Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+                                const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+                                                                      ._bGenerateCode = true};
+
+                                // Ensure any packages that have not changed are set to External
+                                ISolarisModule::Get().IncrementalizeProjectSource(NewSourceProject, BuildParams);
+
+                                if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+                                {
+                                    bError = true;
+                                    ++GState.NumErrors;
+                                    continue;
+                                }
+
+                                // Verify the Actual UsedAssets matches the Expected
+                                FVersePackageContainer& UserPackage = ProjectContainer.Packages[0];
+                                TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
+                                const ::TArray<FName>* UsedAssets = nullptr;
+                                ::TMap<FString, ::TArray<FName>> PackageAssetMap;
+                                bool bSuccess = SolarisIde->GetUsedAssetDependencies(PackageAssetMap);
+                                if (bSuccess)
+                                {
+                                    bSuccess = false;
+                                    UsedAssets = PackageAssetMap.Find(UserPackage.Name);
+                                    if (UsedAssets)
+                                    {
+                                        bSuccess = UsedAssets->Num() == ExpectedUsedAssets.Num();
+                                        if (bSuccess)
+                                        {
+                                            for (FName AssetPath : *UsedAssets)
+                                            {
+                                                bSuccess &= ExpectedUsedAssets.Contains(AssetPath);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (!bSuccess)
+                                {
+                                    CUTF8StringBuilder ErrorBuilder;
+                                    auto PrintContainer = [](auto& Container, CUTF8StringBuilder& Builder) {
+                                        Builder.AppendFormat("[");
+                                        for (const FName AssetPath : Container)
+                                        {
+                                            Builder.AppendFormat(
+                                                "%s, ", FULangConversionUtils::FNameToULangStr(AssetPath).AsCString());
+                                        }
+                                        if (!Container.IsEmpty())
+                                        {
+                                            Builder.TrimEnd(' ');
+                                            Builder.TrimEnd(',');
+                                        }
+                                        Builder.Append("]");
+                                    };
+                                    ErrorBuilder.AppendFormat("\n\tExpected: ");
+                                    PrintContainer(ExpectedUsedAssets, ErrorBuilder);
+                                    ErrorBuilder.AppendFormat("\n\tActual: ");
+                                    PrintContainer(UsedAssets ? *UsedAssets : ::TArray<FName>{}, ErrorBuilder);
+
+                                    ++GState.NumErrors;
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(
+                                            EDiagnostic::ErrToolchain_Injection,
+                                            uLang::CUTF8String(
+                                                "`assert_used_assets` found mismatch for vpackage %s version=%d:%s",
+                                                FULangConversionUtils::FStringToULangStr(UserPackage.Name).AsCString(),
+                                                UserPackage.Settings.VerseVersion.Get(1),
+                                                ErrorBuilder.AsCString())),
+                                        SGlitchLocus(ExpectedUsedAssetsNode));
+                                }
+                            }
+#endif // #if WITH_VERSE_BPVM
+                        }
+                    }
+                    else if (MacroName == "assert_persistence_snapshot")
+                    {
+                        // FORT-1079606 skeleton: validate structure only. JSON deserialization /
+                        // round-trip comparison TODO below — will follow the `assert_digest_generated`
+                        // vpackage-transfer-then-compile pattern (see line ~2878 above).
+                        //
+                        // Expected usage:
+                        //     assert_persistence_snapshot {
+                        //         vpackage(P0, /A):
+                        //             snippet: <type & Equal() definitions>
+                        //         serialized:
+                        //             expected := <type>: <fields>
+                        //         deserialized(UploadedAtFNVersion := <int>): "<json>"
+                        //         ...
+                        //     }
+                        const char* UsageMessage = "Invalid usage. Correct usage is: `assert_persistence_snapshot { "
+                                                   "vpackage(P0, /A): snippet: <type defs> "
+                                                   "serialized: expected := <type>: <fields> "
+                                                   "deserialized(UploadedAtFNVersion := <int>): \"<json>\" ... }`.";
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                        ++GState.NumAssertPersistenceSnapshotCommands;
+
+                        if (MacroNode.GetChildCount() != 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        // Body must contain at minimum: vpackage(...), serialized:..., and one deserialized(...):...
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause = MacroNode.GetClause(0);
+                        if (BodyClause->GetChildCount() < 3)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& BodyChildren =
+                            BodyClause->GetChildren();
+
+                        // Child 0: vpackage(...) macro holding the type and Equal() definitions.
+                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageNode = BodyChildren[0];
+                        if (!ValidateMacroIdentifier(*VPackageNode, "vpackage"))
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "First child of `assert_persistence_snapshot` must be a `vpackage(...)` clause "
+                                "containing the type and `Equal()` definitions.",
+                                BuildContext,
+                                *VPackageNode);
+                            continue;
+                        }
+
+                        // Child 1: serialized: <expected := <type>: <fields>>
+                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& SerializedNode = BodyChildren[1];
+                        const Verse::Vst::Macro* SerializedMacro = SerializedNode->AsNullable<Verse::Vst::Macro>();
+                        if (!SerializedMacro || !ValidateMacroIdentifier(*SerializedNode, "serialized") ||
+                            SerializedMacro->GetChildCount() != 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage("Second child of `assert_persistence_snapshot` must be "
+                                                             "`serialized: expected := <type>: <fields>`.",
+                                                             BuildContext,
+                                                             *SerializedNode);
+                            continue;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& SerializedBody = SerializedMacro->GetClause(0);
+                        if (SerializedBody->GetChildCount() != 1 ||
+                            !ValidateDefinition(*SerializedBody->GetChildren()[0], "expected"))
+                        {
+                            ReportErrorAndDetailCorrectUsage("`serialized:` clause must contain exactly one "
+                                                             "`expected := <type>: <fields>` definition.",
+                                                             BuildContext,
+                                                             *SerializedNode);
+                            continue;
+                        }
+
+                        // Children 2..N: each must be `deserialized(UploadedAtFNVersion := <int>): "<json>"`.
+                        const uint32 NumChildren = BodyClause->GetChildCount();
+                        bool bStructureError = false;
+                        for (uint32 Index = 2; Index < NumChildren; ++Index)
+                        {
+                            const Verse::Vst::TNodeRef<Verse::Vst::Node>& ChildNode = BodyChildren[Index];
+                            const Verse::Vst::Macro* DeserializedMacro = ChildNode->AsNullable<Verse::Vst::Macro>();
+                            if (!DeserializedMacro || !ValidateMacroIdentifier(*ChildNode, "deserialized") ||
+                                DeserializedMacro->GetChildCount() != 3)
+                            {
+                                ReportErrorAndDetailCorrectUsage("Children after `serialized:` must each be "
+                                                                 "`deserialized(UploadedAtFNVersion := <int>): "
+                                                                 "\"<json>\"`.",
+                                                                 BuildContext,
+                                                                 *ChildNode);
+                                bStructureError = true;
+                                break;
+                            }
+                            // TODO(FORT-1079606): transfer-compile vpackage (cf. assert_digest_generated
+                            // at ~L2878), parse UploadedAtFNVersion int from settings clause, run
+                            // Persistence.FromJson on the body string, compare result against `expected`
+                            // via vpackage's Equal().
+                        }
+                        if (bStructureError)
+                        {
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Also look for module definitions and extract those
+    ProcessTopLevelModules(*VstSnippet, BuildContext);
+    if (SnippetProject != nullptr)
+    {
+        // FIXME! Same as above - this call should happen by way of a registered VST filter, but there
+        // FIXME! is a strict order of filters that needs to happen but isn't always possible without these
+        // FIXME! kinds of hacks
+        CAvailableAttributeVstFilter::StaticFilter(SnippetProject->GetSharedSelf().As<Project>(), BuildContext);
+    }
+
+    if (_bPrintVst)
+    {
+        AlwaysLog("%s", Verse::PrettyPrintVst(VstSnippet).AsCString());
+    }
+
+    if (bRestoreFloatingVSTPackages)
+    {
+        // "Return" the built-in package back to its owner.
+        SnippetProject->PrependChildren(GState.FloatingVSTPackages);
+        GState.FloatingVSTPackages.Reset();
+    }
+}
+
+void RecursiveValidateLocus(Verse::Vst::Node& Node, const SBuildContext& BuildContext)
+{
+    // Does this node have a locus at all?
+    bool bIsNodeLocusValid = Node.Whence().IsValid();
+    if (!bIsNodeLocusValid)
+    {
+        // Try to find a parent that has a locus
+        const Verse::Vst::Node* ParentWithLocus = nullptr;
+        for (ParentWithLocus = Node.GetParent(); ParentWithLocus; ParentWithLocus = ParentWithLocus->GetParent())
+        {
+            if (!ParentWithLocus->Whence().IsEmpty() && !ParentWithLocus->Whence().IsInvalid())
+            {
+                break;
+            }
+        }
+
+        // Report the bad locus
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                          "Found VST node with invalid locus in this approximate vicinity."),
+            SGlitchLocus(ParentWithLocus ? ParentWithLocus : &Node));
+    }
+
+    // Validate children
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : Node.GetChildren())
+    {
+        bool bIsChildLocusValid = Child->Whence().IsValid();
+        if (bIsChildLocusValid)
+        {
+            // Validate parent pointer
+            if (Child->GetParent() != &Node)
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                  "VST node's parent pointer does not point to parent."),
+                    SGlitchLocus(Child));
+            }
+
+            // Check for proper parent relationship
+            if (bIsNodeLocusValid && !Child->Whence().IsContainedIn(Node.Whence()))
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                  "VST node's locus not fully contained in parent's locus."),
+                    SGlitchLocus(Child));
+            }
+
+            // Check for proper sibling relationship
+            for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Sibling : Node.GetChildren())
+            {
+                // Only test left siblings of this child to avoid duplicate testing
+                if (Sibling == Child)
+                {
+                    break;
+                }
+
+                // Overlap?
+                bool bIsSiblingLocusValid = Sibling->Whence().IsValid();
+                if (bIsSiblingLocusValid && Child->Whence().Overlaps(Sibling->Whence()))
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "VST node's locus overlaps locus of sibling."),
+                        SGlitchLocus(&Node));
+                }
+            }
+        }
+
+        // And recurse into this child
+        RecursiveValidateLocus(*Child, BuildContext);
+    }
+}
+
+void CValidateLociVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+                                    const SBuildContext& BuildContext)
+{
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Node : VstSnippet->GetChildren())
+    {
+        RecursiveValidateLocus(*Node, BuildContext);
+    }
+}
+
+void CValidateExpressionTypesFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
+                                               const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                                               const SBuildContext& BuildContext,
+                                               const SProgramContext& ProgramContext)
+{
+    Program->_AstProject->VisitChildrenLambda(
+        [&Program, &BuildContext](SAstVisitor& RecurseVisitor, CAstNode& AstNode) {
+            if (const CExpressionBase* Expression = AstNode.AsExpression())
+            {
+                const CTypeBase* ResultType = Expression->GetResultType(*Program);
+                if (!ResultType)
+                {
+                    GState.NumAstNodesWithoutType += 1;
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      CUTF8String("Found '%s' AST node with GetResultType()==nullptr",
+                                                  Expression->GetErrorDesc().AsCString())),
+                        SGlitchLocus(Expression));
+                }
+            }
+
+            AstNode.VisitChildren(RecurseVisitor);
+        });
+}
+
+void CPrintAstFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
+                                const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                                const SBuildContext& BuildContext,
+                                const SProgramContext& ProgramContext)
+{
+    if (_bPrintAst)
+    {
+        AlwaysLog("%s", PrintAst(*Program, *Program->_AstProject).AsCString());
+    }
+}
+
+bool CValidateNoUnresolvedIdentifiersFilter::VerifyAllQualified(const TSRef<CSemanticProgram>& Program)
+{
+    const TArray<const CExpressionBase*> UnresolvedIdentifiers =
+        FindUnresolvedIdentifiers(Program, *Program->_AstProject);
+    int Count = 0;
+    CUTF8StringBuilder Msg;
+    if (UnresolvedIdentifiers.Num() != 0)
+    {
+        for (const CExpressionBase* UnresolvedIdentifier : UnresolvedIdentifiers)
+        {
+            if (const CExprIdentifierUnresolved* Unresolved =
+                    AsNullable<CExprIdentifierUnresolved>(UnresolvedIdentifier))
+            {
+                if (Unresolved->Qualifier())
+                {
+                    continue;
+                }
+            }
+            ++Count;
+            if (const Verse::Vst::Identifier* UnresolvedVstIdentifier =
+                    UnresolvedIdentifier->GetMappedVstNode()->AsNullable<Verse::Vst::Identifier>())
+            {
+                Msg.AppendFormat("%s from: %s at (%d, %d) (%d, %d)\n",
+                                 UnresolvedVstIdentifier->_OriginalCode.AsCString(),
+                                 UnresolvedVstIdentifier->FindSnippet()->GetSnippetPath().AsCString(),
+                                 UnresolvedVstIdentifier->Whence().BeginRow(),
+                                 UnresolvedVstIdentifier->Whence().BeginColumn(),
+                                 UnresolvedVstIdentifier->Whence().EndRow(),
+                                 UnresolvedVstIdentifier->Whence().EndColumn());
+            }
+        }
+    }
+    if (Count)
+    {
+        AlwaysLog(
+            (CUTF8String("%d Unresolved identifiers without qualification present after semantic analysis:\n", Count) +
+             Msg.MoveToString())
+                .AsCString());
+    }
+    return Count == 0;
+}
+
+void CValidateNoUnresolvedIdentifiersFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
+                                                       const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                                                       const SBuildContext& BuildContext,
+                                                       const SProgramContext& ProgramContext)
+{
+    if (_bValidate)
+    {
+        VerifyAllQualified(Program);
+    }
+}
+
+void CValidateResolvedIdentifiersFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
+                                                   const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
+                                                   const SBuildContext& BuildParams,
+                                                   const SProgramContext& ProgramContext)
+{
+    if (_bValidate)
+    {
+        const TArray<const CExpressionBase*> BadIdentifiers =
+            FindResolvedIdentifiersWithoutDefinitions(Program, *Program->_AstProject);
+        if (BadIdentifiers.Num() != 0)
+        {
+            CUTF8StringBuilder Msg("Resolved identifiers without valid definitions present after semantic analysis:\n");
+            for (const CExpressionBase* BadIdentifier : BadIdentifiers)
+            {
+                if (const Verse::Vst::Identifier* Identifier =
+                        BadIdentifier->GetMappedVstNode()->AsNullable<Verse::Vst::Identifier>())
+                {
+                    Msg.AppendFormat("%s from: %s at (%d, %d) (%d, %d)\n",
+                                     Identifier->_OriginalCode.AsCString(),
+                                     Identifier->FindSnippet()->GetSnippetPath().AsCString(),
+                                     Identifier->Whence().BeginRow(),
+                                     Identifier->Whence().BeginColumn(),
+                                     Identifier->Whence().EndRow(),
+                                     Identifier->Whence().EndColumn());
+                }
+            }
+            AlwaysLog(Msg.MoveToString().AsCString());
+        }
+    }
+}
+
+void CPrintIrFilter::FilterIr(const TSRef<CSemanticProgram>& Program,
+                              const SBuildContext& BuildContext,
+                              const SProgramContext& ProgramContext)
+{
+    if (_bPrintIr)
+    {
+        AlwaysLog("%s", PrintAst(*Program, *Program->GetIrProject()).AsCString());
+    }
+}
+
+static bool IsTestDisabled(const CUTF8StringView& SourceFilePath)
+{
+    bool bRet = false;
+
+    if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+    {
+        // #jira SOL-6693 - these all fail with what I suspect is actual test case issues not respecting
+        // the aborting nested transactions.
+        if (AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo())
+        {
+            bRet |= SourceFilePath.EndsWith(
+                "SOL-4389-VerseTypeInitializationDoesNotProperlyHandleInitializationOverrides.versetest");
+            bRet |= SourceFilePath.EndsWith("ClassBlockClause.versetest");
+            bRet |= SourceFilePath.EndsWith("Effects.versetest");
+            bRet |= SourceFilePath.EndsWith("defer.versetest");
+        }
+
+#if WITH_VERSE_BPVM
+        // nb: this test invokes "client-only" logic in predicts-core that asserts that autortfm is
+        //     disabled. this will change once autortfm support happens on clients.
+        bRet |= SourceFilePath.EndsWith("PredictsNetRelevancy.versetest");
+        bRet |= SourceFilePath.EndsWith("PredictsMultiplayer.versetest");
+#endif
+    }
+
+#if !WITH_VERSE_BPVM
+    {
+        const bool bIsPredictsTest = SourceFilePath.Contains("/Predicts") && SourceFilePath.EndsWith(".versetest");
+        // nb: vvm predicts tests can only run in FrankenServer mode
+        bRet |= bIsPredictsTest && !Verse::Predicts::Testing::IsFrankenServer();
+    }
+#endif
+
+    return bRet;
+}
+
+void ProcessAssertOptions(const TArray<uLang::CUTF8String>& AssertOptions, const bool bState)
+{
+    for (const uLang::CUTF8String& AssertOption : AssertOptions)
+    {
+        if (AssertOption == "AllComputationLimits")
+        {
+            VerseComputationLimitControl::SetComputationLimits(bState);
+        }
+        else if (AssertOption == "LoopIterationLimit")
+        {
+            VerseComputationLimitControl::SetLoopIterationLimit(bState);
+        }
+        else if (AssertOption == "RecursionLimit")
+        {
+            VerseComputationLimitControl::SetRecursionLimit(bState);
+        }
+        else if (AssertOption == "HangTimeLimit")
+        {
+            VerseComputationLimitControl::SetHangTimeLimit(bState);
+        }
+        else
+        {
+            ULANG_ASSERTF(
+                false, "Unknown assert option string passed in. This should have thrown a glitch during compilation!");
+        }
+    }
+}
+
+AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
+{
+    bool bRunDisabledTests = uLang::CommandLine::Get()._Switches.Contains("-run-disabled-tests");
+
+    for (auto& S : uLang::CommandLine::Get()._Switches)
+    {
+        GLog->Logf(TEXT("bRunDisabledTests '%i' %s"), bRunDisabledTests, ANSI_TO_TCHAR(*S));
+    }
+
+    if (!bRunDisabledTests && IsTestDisabled(SourceFilePath.ToStringView()))
+    {
+        GLog->Logf(TEXT("****** Test is disabled. Please fix this test ASAP: '%s' ******"),
+                   ANSI_TO_TCHAR(*SourceFilePath));
+        return true;
+    }
+
+    // We don't have an actual UWorld to use as the outer for our FContentScope, so we
+    // synthesize an empty placeholder object.
+    static UPlaceholderObjectForContentScope* PlaceholderObject = UPlaceholderObjectForContentScope::MakeRooted();
+
+    // Call each assert method
+    for (int32_t AssertIndex = 0; AssertIndex < GState.Asserts.Num(); ++AssertIndex)
+    {
+        TGuardValue<uLang::TOptional<SAssert>> CurrentAssert(GState.CurrentAssert, GState.Asserts[AssertIndex]);
+
+        const CUTF8String DecoratedString("(%s/%s:)%s",
+                                          *GState.CurrentAssert->PackageVersePath,
+                                          *GState.CurrentAssert->ModuleName,
+                                          *GState.CurrentAssert->AssertFunctionName);
+
+#if WITH_VERSE_BPVM
+        const FString TestScriptPackagePath =
+            FString(Verse::Names::GetUPackagePathForContent<UTF8CHAR>(*GState.CurrentAssert->PackageName));
+        const FString TestScriptClassAssetPath =
+            FString::Printf(TEXT("%s.%hs"), *TestScriptPackagePath, *GState.CurrentAssert->ModuleName);
+        FName UEFName = Verse::Names::VerseFuncToUEFName(DecoratedString);
+
+        // Find the assert container class generated by the Vst filter.  Note that no UClass is
+        // generated if the corresponding Verse module is empty.
+        UClass* TestScriptClass = FindObject<UClass>(nullptr, *TestScriptClassAssetPath);
+        if (!TestScriptClass)
+        {
+            return false;
+        }
+        ULANG_ASSERTF(TestScriptClass->GetDefaultObject(false),
+                      "`assert` container class doesn't have a class default object");
+#else
+        const CUTF8String ModuleVersePath(
+            "%s/%s", *GState.CurrentAssert->PackageVersePath, *GState.CurrentAssert->ModuleName);
+#endif
+
+        Verse::SLocus AssertLocus = GState.CurrentAssert->_Locus;
+        TraceLog("TRACE: %s(%d,%d, %d,%d): Executing %s",
+                 SourceFilePath.AsCString(),
+                 AssertLocus.BeginRow() + 1,
+                 AssertLocus.BeginColumn() + 1,
+                 AssertLocus.EndRow() + 1,
+                 AssertLocus.EndColumn() + 1,
+                 DecoratedString.AsCString());
+
+        // Suppress messages from stdout when executing assert_runtime_error.
+        bool bSuppressVerseErrorLogs =
+            GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertRuntimeError ||
+            GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertSuccessOrRuntimeError;
+
+        if (bSuppressVerseErrorLogs)
+        {
+            FVerseErrorLogs::Suppress();
+        }
+
+        ULANG_ASSERTF(::Verse::Stm::IsStmEmpty(),
+                      "Software Transactional Memory is out of sync before: %s",
+                      SourceFilePath.AsCString());
+
+        ProcessAssertOptions(GState.Asserts[AssertIndex]._AssertOptions, true);
+
+        verse::FExecutionContext ExecContext = verse::FExecutionContext::GetActiveContext();
+
+        TIfNoRuntimeError<::TOptional<EVerseTrue>> WrappedResult;
+        GState.LastRuntimeError.Reset();
+        TSharedRef<verse::FContentScope> ContentScope = verse::MakeContentScope(PlaceholderObject);
+
+        auto&& MaybeRunGCBefore = [](TVerseCall<void>& WeakCall, SState& State) {
+            TStrongVerseCall<void> Call{WeakCall};
+
+            switch (State.NextTickGC)
+            {
+                using enum SState::ENextTickGC;
+            case None:
+                break;
+            case Incremental:
+                unimplemented();
+                break;
+            case Full:
+                CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+                break;
+            }
+            State.NextTickGC = SState::ENextTickGC::None;
+        };
+
+#if WITH_VERSE_BPVM
+
+        UFunction* AssertUnrealFunction = TestScriptClass->GetDefaultObject(false)->FindFunction(UEFName);
+        ULANG_ASSERTF(AssertUnrealFunction, "Couldn't find assert function");
+        TVerseFunction<::TOptional<EVerseTrue>()> AssertFunction(TestScriptClass->GetDefaultObject(false), UEFName);
+
+        // Reset the script runaway execution counters.
+        GInitRunaway();
+
+        // Run a GC mark phase before each assert, but don't purge the unreachable objects immediately.
+        // This gives a chance to detect cases where the assert execution makes something reachable
+        // and then the incremental purge happening immediately afterwards triggers the issue.
+        TraceLog("TRACE: Calling CollectGarbage with incremental purge.");
+        CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, false);
+
+        // Invoke the assert-function.
+        {
+            AutoRTFM::ETransactionResult TransactResult = AutoRTFM::ETransactionResult::Committed;
+            {
+                verse::FContentScopeGuard ContentScopeGuard(ContentScope);
+                TransactResult = AutoRTFM::Transact([&WrappedResult, &AssertFunction, ExecContext] {
+                    // Reset before each call to the assert function. We do this in the transaction so
+                    // that if we need to retry the transaction, the state will be reset on the retry!
+                    verse::CoroUtils::Reset();
+                    verse::ProfUtils::Reset();
+
+                    WrappedResult = AssertFunction(ExecContext, nullptr);
+                });
+            }
+
+            // Continue processing until `TickQueue` is fully drained,
+            // stopping early if we hit a runtime error.
+            for (;;)
+            {
+                // If the transaction succeeded but the content scope was terminated...
+                if (TransactResult == AutoRTFM::ETransactionResult::Committed && ContentScope->WasTerminated())
+                {
+                    // ... this indicates an internal Verse runtime error.
+                    // Manually reset the result and stop processing.
+                    WrappedResult = TIfNoRuntimeError<::TOptional<EVerseTrue>>{};
+                    GState.TickQueue.Empty();
+                    break;
+                }
+
+                TVerseCall<void> Call;
+                if (!GState.TickQueue.Dequeue(Call))
+                {
+                    // We've fully drained the queue and can stop processing.
+                    break;
+                }
+
+                MaybeRunGCBefore(Call, GState);
+
+                // Continue execution.
+                TransactResult = AutoRTFM::Transact([&WrappedResult, &Call, ExecContext] { Call.Return(ExecContext); });
+                if (AutoRTFM::HasAborted(TransactResult))
+                {
+                    // Manually reset the result and stop processing.
+                    WrappedResult = TIfNoRuntimeError<::TOptional<EVerseTrue>>{};
+                    GState.TickQueue.Empty();
+                    break;
+                }
+            }
+
+            switch (TransactResult)
+            {
+            case AutoRTFM::ETransactionResult::AbortedByRequest:
+            case AutoRTFM::ETransactionResult::AbortedByLanguage:
+            default:
+                // The outer WrappedResult needs to be set (otherwise it signals runtime error).
+                // The inner TOptional needs to be unset to indicate failure.
+                WrappedResult = ::TOptional<EVerseTrue>{};
+                break;
+            case AutoRTFM::ETransactionResult::Committed:
+            case AutoRTFM::ETransactionResult::AbortedByCascadingAbort:
+                break;
+            }
+        }
+
+#else // !WITH_VERSE_BPVM
+
+        FVerseFunction AssertDefinition(ExecContext,
+                                        *GState.CurrentAssert->PackageName,
+                                        FULangConversionUtils::ULangStrToFUtf8StringView(*ModuleVersePath),
+                                        FULangConversionUtils::ULangStrToFUtf8StringView(*DecoratedString));
+
+        TVerseFunction<EVerseTrue(FDecidesContext)> AssertFunction(AssertDefinition);
+
+        {
+            verse::FContentScopeGuard ContentScopeGuard(ContentScope);
+            FDecidesContext::Transact([&](FDecidesContext Context) -> ::TOptional<EVerseTrue> {
+                // Reset before each call to the assert function. We do this in the transaction so
+                // that if we need to retry the transaction, the state will be reset on the retry!
+                verse::CoroUtils::Reset();
+                verse::ProfUtils::Reset();
+                WrappedResult = AssertFunction(ExecContext, Context);
+                return NullOpt; // return value ignored
+            });
+        }
+
+        // Continue processing until `TickQueue` is fully drained,
+        // stopping early if we hit a runtime error.
+        TVerseCall<void> Call;
+        while (GState.TickQueue.Dequeue(Call))
+        {
+            MaybeRunGCBefore(Call, GState);
+
+            ::TOptional<EVerseTrue> Success = FDecidesContext::Transact(
+                [&Call, &WrappedResult, ExecContext](FDecidesContext Context) -> ::TOptional<EVerseTrue> {
+                    Call.Return(ExecContext).IsError();
+                    return EVerseTrue::Value;
+                });
+            if (!Success.IsSet())
+            {
+                // Manually reset the result and stop processing.
+                WrappedResult = TIfNoRuntimeError<::TOptional<EVerseTrue>>{};
+                GState.TickQueue.Empty();
+                break;
+            }
+        }
+
+#endif // WITH_VERSE_BPVM
+
+        // Terminate any lingering tasks associated with this content scope.
+        verse::FContentScopeGuard::ScheduleTerminateContentScope(ContentScope);
+
+#if !WITH_VERSE_BPVM
+        if (Verse::FSamplingProfiler* Sampler = Verse::GetSamplingProfiler())
+        {
+            // Flush any profiler samples after each assert as Samples hold
+            // VCell references which can keep old UClasses alive which may cause
+            // instancing issues on the next assert
+            Sampler->ProcessSamples();
+        }
+#endif
+
+        TraceLog("TRACE: Purging garbage.");
+        IncrementalPurgeGarbage(false);
+
+        ProcessAssertOptions(GState.Asserts[AssertIndex]._AssertOptions, false);
+
+        if (bSuppressVerseErrorLogs)
+        {
+            FVerseErrorLogs::Unsuppress();
+        }
+
+        bool bResultIsUnexpected = false;
+        switch (GState.Asserts[AssertIndex]._AssertType)
+        {
+        case EAssertType::AssertRuntimeError: {
+            ++GState.NumAssertRuntimeErrorCommands;
+
+            ULANG_ASSERTF(::Verse::Stm::IsStmEmpty(),
+                          "Software Transactional Memory is out of sync after runtime error: %s",
+                          SourceFilePath.AsCString());
+
+            if (WrappedResult.IsSet())
+            {
+                ReportError(GState.Asserts[AssertIndex]._Locus, "Expected runtime error but got a result.");
+                bResultIsUnexpected = true;
+            }
+            break;
+        }
+        case EAssertType::Assert: {
+            ++GState.NumAssertCommands;
+
+            if (!WrappedResult.IsSet())
+            {
+                if (GState.LastRuntimeError.IsSet())
+                {
+                    const Verse::SRuntimeDiagnosticInfo& Info =
+                        Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
+                    ReportError(
+                        GState.Asserts[AssertIndex]._Locus,
+                        TCHAR_TO_UTF8(*FString::Printf(TEXT("Expected result but encountered runtime error: %hs (%s)"),
+                                                       Info.Name,
+                                                       *GState.LastRuntimeError->Message)));
+                }
+                else
+                {
+                    ReportError(GState.Asserts[AssertIndex]._Locus, "Expected result but encountered runtime error.");
+                }
+                bResultIsUnexpected = true;
+                break;
+            }
+
+            ULANG_ASSERTF(::Verse::Stm::IsStmEmpty(),
+                          "Software Transactional Memory is out of sync after: %s",
+                          SourceFilePath.AsCString());
+
+            ::TOptional<EVerseTrue> Result = WrappedResult.GetValue();
+            if (!Result)
+            {
+                ReportError(GState.Asserts[AssertIndex]._Locus, "Assertion failed.");
+                bResultIsUnexpected = true;
+            }
+
+            break;
+        }
+        case EAssertType::AssertSuccessOrRuntimeError: {
+            ++GState.NumAssertOrRuntimeError;
+            if (WrappedResult.IsSet())
+            {
+                ::TOptional<EVerseTrue> Result = WrappedResult.GetValue();
+                if (!Result)
+                {
+                    ReportError(GState.Asserts[AssertIndex]._Locus, "Assertion failed.");
+                    bResultIsUnexpected = true;
+                }
+            }
+            ULANG_ASSERTF(::Verse::Stm::IsStmEmpty(),
+                          "Software Transactional Memory is out of sync after: %s",
+                          SourceFilePath.AsCString());
+            break;
+        }
+        }
+
+        if (bResultIsUnexpected)
+        {
+            if (FPlatformMisc::IsDebuggerPresent())
+            {
+#if WITH_VERSE_BPVM
+                GLog->Logf(TEXT("****** %s @ %p ******"), *AssertUnrealFunction->GetName(), AssertUnrealFunction);
+                FKismetBytecodeDisassembler Disasm(*GLog);
+                Disasm.DisassembleStructure(AssertUnrealFunction);
+#else
+                GLog->Logf(TEXT("****** %s ******"), UTF8_TO_TCHAR(*DecoratedString));
+                FString DisassemblyText = Verse::PrintProcedure(
+                    ExecContext.GetContext(), AssertFunction.Function->Procedure.Get().StaticCast<Verse::VProcedure>());
+                GLog->Log(DisassemblyText);
+#endif // WITH_VERSE_BPVM
+            }
+            ++GState.NumErrors;
+        }
+    }
+
+    return true;
+}
+
+AUTORTFM_DISABLE uLang::TSRef<uLang::CSourceProject>
+CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& SourceProject)
+{
+    // Make a shallow copy of the source project; this will be the one that gets the new amalagmated packages
+    // and also the dependencies set up right.
+    uLang::TSRef<uLang::CSourceProject> ProjectWithAmalgamatedPackage =
+        uLang::TSRef<uLang::CSourceProject>::New(*SourceProject);
+    uLang::TSRef<uLang::CFileSystem> Filesystem = uLang::TSRef<uLang::CFileSystem>::New();
+    // Must be topologically sorted in order of dependency for the algorithm below to work
+    struct VRIToAmalgamate
+    {
+        uLang::CUTF8String RootVRI;
+        uLang::CUTF8String DigestBaseName;
+    };
+    // NOTE: (yiliang.siew) These VRIs are hardcoded and based off the available current public APIs.
+    static const VRIToAmalgamate VRIsToAmalgamate[] = {
+        {"/Verse.org", "Verse"},
+#ifdef VK_FRAMEWORK
+        {"/UnrealEngine.com", "UnrealEngine"},
+#endif
+    };
+    static const int32_t VRIsToAmalgamateNum = sizeof(VRIsToAmalgamate) / sizeof(VRIsToAmalgamate[0]);
+    uLang::TArray<uLang::TSRef<uLang::CSourcePackage>> PackagesAmalgamated;
+    PackagesAmalgamated.Reserve(VRIsToAmalgamateNum);
+    uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ObsoletePackageNames;
+    uLang::CUTF8String AmalgamatedDigestText;
+    // Store a map of package names that have been amalgamated to the name of the new package that contains them.
+    uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> MapOfPackagesAmalgamated;
+    for (const VRIToAmalgamate& VRI : VRIsToAmalgamate)
+    {
+        bool bFoundAnyPackagesToAmalgamate = false;
+        for (uint32_t VerseVersion = Verse::Version::Minimum; VerseVersion <= Verse::Version::Maximum; ++VerseVersion)
+        {
+            const uLang::DigestUtils::EDigestWriteFlags WriteFlags =
+                uLang::DigestUtils::EDigestWriteFlags::WriteDigests |
+                uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests;
+
+            const int32_t NumPackagesAmalgamated = uLang::DigestUtils::AmalgamateDigestsUnderRoot(
+                SourceProject,
+                VRI.RootVRI,
+                VerseVersion,
+                WriteFlags,
+                /* bAmalgamatePackagesWithSource */ true, // Because source code _is_ available
+                ObsoletePackageNames,
+                AmalgamatedDigestText,
+                PackagesAmalgamated,
+                *Filesystem.Get());
+            if (!NumPackagesAmalgamated)
+            {
+                continue;
+            }
+
+            bFoundAnyPackagesToAmalgamate = true;
+            GState.NumAmalgamated += NumPackagesAmalgamated;
+
+            const uLang::CUTF8String NewDigestPackageName(
+                "%s_%u_DigestPackage", VRI.DigestBaseName.AsCString(), VerseVersion);
+            const uLang::SPackageRef OutNewDigestPackageRef = uLang::DigestUtils::CreateAmalgamatedDigestPackage(
+                NewDigestPackageName,
+                "", // No directory needed since this package is in-memory only; the amalgamated digest is not written
+                    // to disk
+                VRI.RootVRI,
+                WriteFlags,
+                VRI.DigestBaseName,
+                PackagesAmalgamated);
+
+            // Construct the `CSourcePackage` that will hold our newly-amalgamated digest.
+            const uLang::TSRef<uLang::CSourceDataSnippet> NewDigestSnippet =
+                uLang::TSRef<uLang::CSourceDataSnippet>::New("" /* In-memory only, so no path */,
+                                                             Move(AmalgamatedDigestText));
+            const uLang::TSRef<uLang::CSourceModule> NewDigestModule = uLang::TSRef<uLang::CSourceModule>::New(
+                uLang::CUTF8String("%s_DigestModule", VRI.DigestBaseName.AsCString()));
+            // Amalgamated digests by definition have no dependencies; they're just "header files".
+            uLang::CSourcePackage::SSettings NewDigestPackageSettings{OutNewDigestPackageRef._Desc->_Settings};
+            NewDigestPackageSettings._DependencyPackages.Empty();
+            const uLang::TSRef<uLang::CSourceDataPackage> NewDigestPackage =
+                uLang::TSRef<uLang::CSourceDataPackage>::New(
+                    NewDigestPackageName,
+                    OutNewDigestPackageRef._FilePath.IsSet() ? *OutNewDigestPackageRef._FilePath : "",
+                    NewDigestPackageSettings);
+            NewDigestPackage->_RootModule = NewDigestModule;
+            // Need to semantically analyze this as a public digest since otherwise the dependencies will trip up the
+            // semantic analyzer.
+            NewDigestPackage->_PublicDigest.Emplace(
+                uLang::CSourcePackage::SVersionedDigest{NewDigestSnippet, VerseVersion, {}});
+            ProjectWithAmalgamatedPackage->_Packages.Add({NewDigestPackage, true});
+        }
+
+        if (!bFoundAnyPackagesToAmalgamate)
+        {
+            ++GState.NumErrors;
+            ReportError(uLang::STextRange{},
+                        uLang::CUTF8String("Failed to amalgamate digests for VRI: %s",
+                                           uLang::CUTF8String(VRI.RootVRI).AsCString())
+                            .AsCString());
+        }
+    }
+
+    // Then we need to remove the dependencies from the other packages that _didn't_ get amalgamated, but now
+    // rely on packages which have been amalgamated and thus removed - then also set those packages to depend on
+    // our newly-amalgamated digest package.
+    for (const uLang::CSourceProject::SPackage& SPackage : ProjectWithAmalgamatedPackage->_Packages)
+    {
+        TSPtr<uLang::CSourcePackage> Package = SPackage._Package;
+        const uLang::CSourcePackage::SSettings& CurrentPackageSettings = Package->GetSettings();
+        if (CurrentPackageSettings._DependencyPackages.IsEmpty())
+        {
+            continue;
+        }
+        TArray<uLang::CUTF8String> NewPackageDependencies(CurrentPackageSettings._DependencyPackages);
+        const int32_t NumNewPackageDependencies = NewPackageDependencies.Num();
+        TSet<uLang::CUTF8String> NamesOfAmalgamatedPackagesToAdd;
+        for (int32_t Index = NumNewPackageDependencies - 1; Index >= 0; --Index)
+        {
+            if (const uLang::CUTF8String* AmalgamatedPackageName =
+                    MapOfPackagesAmalgamated.Find(NewPackageDependencies[Index]))
+            {
+                NewPackageDependencies.RemoveAt(Index);
+                NamesOfAmalgamatedPackagesToAdd.Insert(uLang::CUTF8String(*AmalgamatedPackageName));
+            }
+        }
+        for (const uLang::CUTF8String& Name : NamesOfAmalgamatedPackagesToAdd)
+        {
+            NewPackageDependencies.Add(Name);
+        }
+        Package->SetDependencyPackages(Move(NewPackageDependencies));
+    }
+    return ProjectWithAmalgamatedPackage;
+}
+
+const rapidjson::Value* ParseInfo(const char* Kind, const char* Source, rapidjson::Document& Document)
+{
+    // If there is an UTF8BOM then skip it since the parser can't handle it
+    bool SkipBoom = true;
+    UTF8CHAR UTF8BOM[] = {(UTF8CHAR)0xEF, (UTF8CHAR)0xBB, (UTF8CHAR)0xBF};
+    for (int Index = 0; SkipBoom && Index < sizeof(UTF8BOM); ++Index)
+    {
+        SkipBoom = UTF8BOM[Index] == (UTF8CHAR)Source[Index];
+    }
+    if (SkipBoom)
+    {
+        Source += sizeof(UTF8BOM);
+    }
+    Document.Parse(Source);
+
+    if (Document.HasParseError())
+    {
+        ReportError(STextRange{},
+                    CUTF8String("Error(%d) at %d while parsing reference %s info.",
+                                Document.GetParseError(),
+                                Document.GetErrorOffset(),
+                                Kind)
+                        .AsCString());
+        ++GState.NumErrors;
+        return nullptr;
+    }
+    auto Localizations = Document.FindMember("localizations");
+    if (Localizations == Document.MemberEnd() || !Localizations->value.IsArray())
+    {
+        ReportError(STextRange{}, "Missing toplevel \"localization\" array in reference localization.");
+        ++GState.NumErrors;
+        return nullptr;
+    }
+    return &Localizations->value;
+}
+
+const rapidjson::Value* VerifyString(const char* Kind, int Index, const char* Name, const rapidjson::Value& Item)
+{
+    auto String = Item.FindMember(Name);
+    if (String == Item.MemberEnd() || !String->value.IsString())
+    {
+        ReportError(
+            STextRange{},
+            CUTF8String("Item[%d] in reference %s has no value with the name \"%s\" of type string", Index, Kind, Name)
+                .AsCString());
+        ++GState.NumErrors;
+        return nullptr;
+    }
+    return &String->value;
+}
+
+bool VerifyValue(
+    const char* Kind, int Index, const char* Name, const rapidjson::Value& Reference, const CUTF8String& Generated)
+{
+    const rapidjson::Value* StringValue = VerifyString(Kind, Index, Name, Reference);
+    if (!StringValue)
+    {
+        return false;
+    }
+    if (CUTF8StringView(Generated) != CUTF8StringView(StringValue->GetString()))
+    {
+        ReportError(STextRange{},
+                    CUTF8String("Item[%d] \"%s\" differs from the reference %s value\nreference: "
+                                "%s\ngenerated: %s",
+                                Index,
+                                Name,
+                                Kind,
+                                StringValue->GetString(),
+                                Generated.AsCString())
+                        .AsCString());
+        ++GState.NumErrors;
+        return false;
+    }
+    return true;
+}
+
+// Need to skip initial part since it depends one where the test is done
+bool VerifyWhere(const char* Kind, int Index, const rapidjson::Value& Reference, const CUTF8String& Generated)
+{
+    const rapidjson::Value* StringValue = VerifyString(Kind, Index, "where", Reference);
+    if (!StringValue)
+    {
+        return false;
+    }
+    if (!CUTF8StringView(Generated).EndsWith(CUTF8StringView(StringValue->GetString())))
+    {
+        ReportError(STextRange{},
+                    CUTF8String("Item[%d] \"where\" doesn't end with the reference %s value\nreference: "
+                                "%s\ngenerated: %s",
+                                Index,
+                                Kind,
+                                StringValue->GetString(),
+                                Generated.AsCString())
+                        .AsCString());
+        ++GState.NumErrors;
+        return false;
+    }
+    return true;
+}
+bool VerifyItem(const char* Kind, int Index, const rapidjson::Value& Reference, const FSolLocalizationInfo& Generated)
+{
+    return VerifyValue(Kind, Index, "path", Reference, Generated.Path) &&
+           VerifyValue(Kind, Index, "default", Reference, Generated.Default) &&
+           VerifyWhere(Kind, Index, Reference, Generated.Where);
+}
+
+void CheckInfo(const char* Kind,
+               const CUTF8String& ReferencePath,
+               const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
+{
+    // If the reference file exists, then check that generated information matches the ones saved in the file.
+    TSRef<CFileSystem> FileSystem = TSRef<CFileSystem>::New();
+    if (FileSystem->DoesFileExist(ReferencePath.AsCString()))
+    {
+        CUTF8StringBuilder ReferenceBuilder;
+        const bool bReadSuccess =
+            FileSystem->FileRead(ReferencePath.AsCString(), [&ReferenceBuilder](size_t ExistingSize) -> void* {
+                return ReferenceBuilder.AppendBuffer(ExistingSize);
+            });
+        if (!bReadSuccess)
+        {
+            ReportError(
+                STextRange{},
+                CUTF8String("Found reference %s file (%s), but failed to read it.", Kind, ReferencePath.AsCString())
+                    .AsCString());
+            ++GState.NumErrors;
+        }
+        else
+        {
+            rapidjson::Document ReferenceDoc;
+
+            if (const rapidjson::Value* Reference = ParseInfo(Kind, ReferenceBuilder.AsCString(), ReferenceDoc))
+            {
+                rapidjson::SizeType GeneratedSize = Generated.Num();
+                rapidjson::SizeType ReferenceSize = Reference->Size();
+                if (GeneratedSize < ReferenceSize)
+                {
+                    ReportError(STextRange{},
+                                CUTF8String("Reference %s contains %d items, generated %s contains %d.",
+                                            Kind,
+                                            ReferenceSize,
+                                            Kind,
+                                            GeneratedSize)
+                                    .AsCString());
+                    ++GState.NumErrors;
+                }
+                else
+                {
+                    // If not --incremental is used then a lot of strings from, e.g., .native.verse files are
+                    // collected. They all end up at the start, and we skip them here.
+                    // This makes it possible to use the same reference files for all usages of VerseTestScriptCmd.
+                    rapidjson::SizeType Offset = GeneratedSize - ReferenceSize;
+                    rapidjson::SizeType End = ReferenceSize;
+
+                    for (rapidjson::SizeType Index = 0; Index < End; Index++)
+                    {
+                        if (!VerifyItem(Kind, Index, (*Reference)[Index], Generated[Index + Offset]))
+                        {
+                            break; // Only report the first error.
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+CUTF8String EscapeJSONString(const CUTF8String& Input)
+{
+    CUTF8StringView ResidualInput = Input;
+    CUTF8StringBuilder Result;
+    while (ResidualInput.ByteLen())
+    {
+        SUniCodePointLength CodePoint = ResidualInput.PopFirstCodePoint();
+        switch (CodePoint._CodePoint)
+        {
+        case '\b':
+            Result.Append("\\b");
+            break;
+        case '\f':
+            Result.Append("\\f");
+            break;
+        case '\n':
+            Result.Append("\\n");
+            break;
+        case '\r':
+            Result.Append("\\r");
+            break;
+        case '\t':
+            Result.Append("\\t");
+            break;
+        case '\"':
+        case '\\':
+            Result.AppendFormat("\\%c", static_cast<char>(CodePoint._CodePoint));
+            break;
+        default:
+            if (CodePoint._CodePoint >= 32 && CodePoint._CodePoint <= 126)
+            {
+                Result.Append(static_cast<UTF8Char>(CodePoint._CodePoint));
+            }
+            else
+            {
+                Result.AppendFormat("\\u%.4x", CodePoint._CodePoint);
+            }
+            break;
+        };
+    }
+    return Result.MoveToString();
+}
+
+void DumpInfo(const char* Kind,
+              const CUTF8String& ReferencePath,
+              const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
+{
+    // If the reference file exists, then update it with the generated info.
+    TSRef<CFileSystem> FileSystem = TSRef<CFileSystem>::New();
+    if (FileSystem->DoesFileExist(ReferencePath.AsCString()))
+    {
+        CUTF8StringBuilder ReferenceBuilder;
+        ReferenceBuilder.Append("{\n\t\"localizations\": [\n");
+        for (int32_t Index = 0; Index < Generated.Num(); ++Index)
+        {
+            const uLang::FSolLocalizationInfo& Item = Generated[Index];
+            ReferenceBuilder.Append("\t\t{\n");
+            ReferenceBuilder.AppendFormat("\t\t\t\"path\": \"%s\",\n", EscapeJSONString(Item.Path).AsCString());
+            ReferenceBuilder.AppendFormat("\t\t\t\"default\": \"%s\",\n", EscapeJSONString(Item.Default).AsCString());
+            ReferenceBuilder.AppendFormat("\t\t\t\"where\": \"%s\"\n",
+                                          EscapeJSONString(FilePathUtils::GetFileName(Item.Where)).AsCString());
+            ReferenceBuilder.Append("\t\t}");
+            if (Index + 1 < Generated.Num())
+            {
+                ReferenceBuilder.Append(",");
+            }
+            ReferenceBuilder.Append("\n");
+        }
+        ReferenceBuilder.Append("\t]\n}\n");
+
+        if (!FileSystem->FileWrite(ReferencePath.AsCString(), ReferenceBuilder.AsCString(), ReferenceBuilder.ByteLen()))
+        {
+            ReportError(
+                STextRange{},
+                CUTF8String("Failed to write reference %s file '%s'.", Kind, ReferencePath.AsCString()).AsCString());
+            ++GState.NumErrors;
+        }
+    }
+}
+
+void CheckOrDumpInfo(const char* Kind,
+                     const CUTF8String& SourceFilePath,
+                     const uLang::TArray<uLang::FSolLocalizationInfo>& Generated,
+                     const char* Suffix)
+{
+    CUTF8StringView Stem;
+    CUTF8StringView Extension;
+    FilePathUtils::SplitFileName(SourceFilePath, Stem, Extension);
+
+    CUTF8String ReferencePath = Stem;
+    ReferencePath += Suffix;
+
+    if (GState.bUpdateLocalizationReferenceFiles)
+    {
+        DumpInfo(Kind, ReferencePath, Generated);
+    }
+    else if (!GState.bIgnoreLocalizationReferenceFiles)
+    {
+        CheckInfo(Kind, ReferencePath, Generated);
+    }
+}
+
+AUTORTFM_DISABLE
+void TestDependencies(TSharedRef<ISolarisIde> SolarisIde,
+                      TSharedRef<ISolIdeSourceProject> SourceProject,
+                      const uLang::SBuildParams& BuildParams,
+                      const FSolIdeBuildSettings& Settings,
+                      const TOptional<uLang::CUTF8String> SourceFilePath)
+{
+    // NOTE: (yiliang.siew) In order to make sure that incremental compilation actually
+    // works, we check the package map dependencies from what was already generated and
+    // compare before/after the build to make sure that they didn't change after the
+    // incremental build was performed.
+    ::TMap<FString, ::TArray<FName>> PluginDependencies;
+    SolarisIde->GetUsedPluginDependencies(PluginDependencies);
+    ::TMap<FString, ::TArray<FName>> AssetDependencies;
+    SolarisIde->GetUsedAssetDependencies(AssetDependencies);
+
+    ISolarisModule::Get().IncrementalizeProjectSource(SourceProject, BuildParams);
+    if (SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+    {
+        ::TMap<FString, ::TArray<FName>> NewPluginDependencies;
+        SolarisIde->GetUsedPluginDependencies(NewPluginDependencies);
+        ::TMap<FString, ::TArray<FName>> NewAssetDependencies;
+        SolarisIde->GetUsedAssetDependencies(NewAssetDependencies);
+        if (!PluginDependencies.OrderIndependentCompareEqual(NewPluginDependencies))
+        {
+            ++GState.NumErrors;
+            if (SourceFilePath)
+            {
+                ReportError(uLang::STextRange{},
+                            CUTF8String("The plugin dependencies have changed between the original and subsequent "
+                                        "incremental builds for: %s. This would result in incorrect behaviour.",
+                                        SourceFilePath.GetValue().AsCString())
+                                .AsCString());
+            }
+            else
+            {
+                ReportError(uLang::STextRange{},
+                            "The plugin dependencies have changed between the original and subsequent "
+                            "incremental builds. This would result in incorrect behaviour.");
+            }
+        }
+        if (!AssetDependencies.OrderIndependentCompareEqual(NewAssetDependencies))
+        {
+            ++GState.NumErrors;
+            if (SourceFilePath)
+            {
+                ReportError(uLang::STextRange{},
+                            CUTF8String("The asset dependencies have changed between the original and subsequent "
+                                        "incremental builds for: %s. This would result in incorrect behaviour.",
+                                        SourceFilePath.GetValue().AsCString())
+                                .AsCString());
+            }
+            else
+            {
+                ReportError(uLang::STextRange{},
+                            "The asset dependencies have changed between the original and subsequent "
+                            "incremental builds. This would result in incorrect behaviour.");
+            }
+        }
+    }
+    else
+    {
+        ++GState.NumErrors;
+        if (SourceFilePath)
+        {
+            ReportError(
+                STextRange{},
+                CUTF8String("Incremental build for: %s failed!", SourceFilePath.GetValue().AsCString()).AsCString());
+        }
+        else
+        {
+            ReportError(STextRange{}, "Incremental build failed!");
+        }
+    }
+}
+
+AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const bool bTestFingerprints)
+{
+    ISolarisModule& SolarisModule = ISolarisModule::Get();
+    VerboseLog(ELogVerbosity::Display, CUTF8String("Begin testing %s", SourceFilePath.AsCString()).AsCString());
+    TraceLog("TRACE: %s: Executing test script", SourceFilePath.AsCString());
+
+    // Load the test file
+    {
+        FString SourceTextAsFString;
+        if (!FFileHelper::LoadFileToString(SourceTextAsFString, StringCast<TCHAR>(SourceFilePath.AsCString()).Get()))
+        {
+            AlwaysLog(ELogVerbosity::Error,
+                      CUTF8String("Failed to open file '%s'.", SourceFilePath.AsCString()).AsCString());
+            ++GState.NumErrors;
+            return;
+        }
+        GState.PathToSource.Empty();
+        GState.PathToSource[SourceFilePath] = FULangConversionUtils::FStringToULangStr(SourceTextAsFString);
+    }
+
+    GState.CurrentSourceFilePath = SourceFilePath;
+    GState.Asserts.Reset();
+
+    // Reset state after test script completed
+    ON_SCOPE_EXIT
+    {
+        GState.CurrentSourceFilePath.Reset();
+        GState.PathToSource.Empty();
+    };
+
+    if (GState.bAmalgamateDigests)
+    {
+        TGuardValue<bool> StopAfterSemanticAnalysis(GState.bStopAfterSemanticAnalysis, true);
+
+        TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig());
+        SolarisIde->SetSourceProject((*GState.MaybeSourceProject)->MakeShallowCopy());
+
+        uLang::TSRef<uLang::CSourceProject> AmalgamatedSourceProject =
+            CreateAmalgamatedDigestPackages(SolarisIde->GetBuildManager()->GetSourceProject());
+        SolarisIde->GetBuildManager()->SetSourceProject(AmalgamatedSourceProject);
+
+        TSharedRef<ISolIdeDataSource> TestScript = SolarisIde->AddDataSource(SourceFilePath);
+        FSolIdeBuildSettings Settings;
+        Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+        if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+        {
+            ReportError(STextRange{}, "Failed to analyze amalgamated digest.");
+            ++GState.NumErrors;
+        }
+
+        GState.Asserts.Reset();
+    }
+
+    // Create a new SolarisIde environment, add the source file to it, and build it.
+    {
+        // Create a new SolarisIde from the given source project
+        TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig());
+        TSharedRef<ISolIdeSourceProject> NewSourceProject = (*GState.MaybeSourceProject)->MakeShallowCopy();
+        SolarisIde->SetSourceProject(NewSourceProject);
+        // Add source snippet and build all.
+        // The text returned by TestScript should be the same as the one stored in PathToSource.
+        TSharedRef<ISolIdeDataSource> TestScript = SolarisIde->AddDataSource(GState.CurrentSourceFilePath);
+        FSolIdeBuildSettings Settings;
+        Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
+        Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
+        Settings.bVerbose = GState.bVerbose;
+        Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
+        Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+#if WITH_VERSE_VM
+        Settings.bUObjectLeniency = Verse::CVarUObjectLeniency.GetValueOnAnyThread();
+#endif
+        uLang::SBuildParams BuildParams{._bGenerateDigests = Settings.bGenerateDigests,
+                                        ._bGenerateCode = Settings.bGenerateCode,
+                                        ._bUObjectLeniency = Settings.bUObjectLeniency};
+        SolarisIde->GetBuildManager()->SetPathToSource(&GState.PathToSource);
+        if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+        {
+            ReportError(STextRange{}, CUTF8String("Failed to compile: %s", SourceFilePath.AsCString()).AsCString());
+            ++GState.NumErrors;
+        }
+        else
+        {
+            uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = SolarisIde->GetBuildManager();
+
+            if (!GState.bQualifyIdentifiers) // Auto qualification mess up position information.
+            {
+                CheckOrDumpInfo("localization", SourceFilePath, BuildManager->TakeLocalizationInfo(), ".json");
+                CheckOrDumpInfo("string", SourceFilePath, BuildManager->TakeStringInfo(), ".string.json");
+            }
+
+            // Execute the assert methods
+            if (!RunTestScriptMethods(SourceFilePath) && !GState.Asserts.IsEmpty())
+            {
+                // If runtime asserts were present, the corresponding Verse module shouldn't be
+                // empty and the assert container UClass should have been generated.
+                ReportError(STextRange{}, "Failed to find test script class.");
+                ++GState.NumErrors;
+            }
+
+            // NOTE: (yiliang.siew) Also check that incremental compilation of this test script actually works.
+            // We do this by running the code that will set the package state to not require re-compilation, and
+            // then re-compiling the project again to make sure that the packages are still at-least compiling fine,
+            // and that the original dependencies calculated remain the same.
+            if (bTestFingerprints)
+            {
+                GState.Asserts.Reset();
+                TestDependencies(SolarisIde, NewSourceProject, BuildParams, Settings, {SourceFilePath});
+            }
+        }
+    }
+
+    // Make sure the Unreal objects created by building/running the tests are cleaned up between test scripts.
+    ISolarisModule::Get().GetRuntime()->ReleasePackage(FName(TEXT("SolIdeDataSources")));
+    ISolarisModule::Get().ResetPersistence();
+#if !WITH_VERSE_BPVM
+    if (Verse::FSamplingProfiler* Sampler = Verse::GetSamplingProfiler())
+    {
+        // Flush any profiler samples before the cross-script GC. Samples hold
+        // VCell references which may cause instancing issues on the next script compile
+        Sampler->ProcessSamples();
+    }
+#endif
+    TraceLog("TRACE: Calling CollectGarbage with non-incremental purge.");
+    CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+    // ULANG_ASSERTF(!FindObject<UClass>(nullptr, TestScriptClassAssetPath), "__TestScript class wasn't cleaned up");
+
+    GLog->Logf(TEXT("")); // Spacer between tests
+}
+
+TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& FileOrDirectoryPath)
+{
+    TArray<CUTF8String> Result;
+    if (FileOrDirectoryPath.ToStringView().EndsWith(".versetest"))
+    {
+        Result.Add(FileOrDirectoryPath);
+    }
+    else
+    {
+        TSRef<CFileSystem>::New()->IterateDirectory(
+            FileOrDirectoryPath.AsCString(),
+            /*bRecursive =*/true,
+            [&Result](const CUTF8StringView& FileName, const CUTF8StringView& Path, bool bIsDirectory) {
+                if (!bIsDirectory)
+                {
+                    if (FileName.EndsWith(".versetest"))
+                    {
+                        Result.Add(
+                            CUTF8String(Path.ByteLen() + 1 + FileName.ByteLen(), [&Path, &FileName](UTF8Char* Memory) {
+                                memcpy(Memory, Path._Begin, Path.ByteLen());
+                                Memory[Path.ByteLen()] = '/';
+                                memcpy(Memory + 1 + Path.ByteLen(), FileName._Begin, FileName.ByteLen());
+
+                                for (UTF8Char* Ch = Memory; Ch < Memory + Path.ByteLen(); ++Ch)
+                                {
+                                    if (*Ch == '\\')
+                                    {
+                                        *Ch = '/';
+                                    }
+                                }
+                            }));
+                    }
+                }
+
+                return true; // continue iteration
+            });
+    }
+    return Result;
+}
+} // namespace uLang
+
+AUTORTFM_DISABLE int main(int argc, char* argv[])
+{
+    // Causes FApp:IsUnattended()=true, which prevents the crash reporter from popping up a dialog.
+    GIsAutomationTesting = true;
+
+    AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
+
+    GIsEditor = true;
+
+    // Suppress AssetRegistry file system scan on init.
+    const char* UECommandLine = "-NOCONSOLE -AssetGatherAll=0";
+
+    if (GEngineLoop.PreInit(*FCommandLine::BuildFromArgV(nullptr, argc, argv, UECommandLine)) != 0)
+    {
+        fprintf(stderr, "Failed to initialize the engine (PreInit failed).\n"); // uLang not initialized yet here
+        ++GState.NumErrors;
+    }
+    else
+    {
+        Verse::CVarForceCompileFramework->Set(false);
+        Verse::CVarPredictsEnabled->Set(true);
+
+        // Initialize the garbage collector. (Otherwise, if no active test uses garbage collection,
+        // `CollectGarbage` can potentially fail.)
+        FGCObject::StaticInit();
+        verse::CoroUtils::Initialize();
+
+        // Loading the Solaris module initializes the uLang system params for UE integration.
+        ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+#ifdef VK_FRAMEWORK
+        IVersePrintModule::Get().RegisterPrintHandler(&GTestPrintHandler);
+#endif
+
+        // This is a bit of a hack, but necessary to register the attribute handlers in
+        // VerseSimulationMetadata/EpicGamesEngineRestricted/VersePersonaMetadata/VerseStateTree
+#ifdef VK_FRAMEWORK
+        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseSimulationMetadata")));
+        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("EpicGamesEngineRestricted")));
+        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VersePersonaMetadata")));
+        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseStateTree")));
+#endif
+
+        uLang::CUTF8String WorkingDirectory(StringCast<char>(FPlatformMisc::LaunchDir()).Get());
+
+        uLang::CommandLine::Init(argc, argv);
+
+        const uLang::SCommandLine& CmdLine = uLang::CommandLine::Get();
+
+        static constexpr char AutoRTFMRuntimeText[] = "-autortfm-runtime=";
+        const uLang::CUTF8String* AutoRTFMRuntimeOption = CmdLine._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(AutoRTFMRuntimeText); });
+        if (AutoRTFMRuntimeOption)
+        {
+            const uLang::CUTF8String AutoRTFMRuntimeValue = **AutoRTFMRuntimeOption + (sizeof(AutoRTFMRuntimeText) - 1);
+
+            if (AutoRTFMRuntimeValue == "disabled")
+            {
+                AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(
+                    AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled);
+            }
+            else if (AutoRTFMRuntimeValue == "everywhere")
+            {
+                AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(
+                    AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+            }
+            else
+            {
+                ULANG_LOGF(Error, "Unknown value for option '%s'\n", AutoRTFMRuntimeOption->AsCString());
+            }
+        }
+        else
+        {
+            AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(
+                AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+        }
+
+        // We tell AutoRTFM not to raise ensures on abort-by-language (because we are going to test we hit those
+        // code-paths!).
+        AutoRTFM::ForTheRuntime::SetEnsureOnInternalAbort(false);
+        AutoRTFM::ForTheRuntime::SetInternalAbortAction(
+            AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
+
+        static constexpr char AutoRTFMRetryText[] = "-autortfm-retry=";
+        const uLang::CUTF8String* AutoRTFMRetryOption = CmdLine._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(AutoRTFMRetryText); });
+        if (AutoRTFMRetryOption)
+        {
+            const uLang::CUTF8String AutoRTFMRetryValue = **AutoRTFMRetryOption + (sizeof(AutoRTFMRetryText) - 1);
+
+            if (AutoRTFMRetryValue == "disabled")
+            {
+                AutoRTFM::ForTheRuntime::SetRetryTransaction(
+                    AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+            }
+            else if (AutoRTFMRetryValue == "nonnested")
+            {
+                AutoRTFM::ForTheRuntime::SetRetryTransaction(
+                    AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested);
+            }
+            else if (AutoRTFMRetryValue == "nestedtoo")
+            {
+                AutoRTFM::ForTheRuntime::SetRetryTransaction(
+                    AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNestedToo);
+            }
+            else
+            {
+                ULANG_LOGF(Error, "Unknown value for option '%s'\n", AutoRTFMRetryOption->AsCString());
+            }
+        }
+        else
+        {
+            // By default, do not retry transactions.
+            AutoRTFM::ForTheRuntime::SetRetryTransaction(
+                AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+        }
+
+#if AUTORTFM_SANITIZER
+        {
+            bool const bRecordWriteCallstacks =
+                CmdLine._Switches.Contains("-autortfm-sanitizer-record-closed-write-callstacks");
+            AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(bRecordWriteCallstacks);
+        }
+        if (CmdLine._Switches.Contains("-autortfm-sanitizer-warn"))
+        {
+            AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Warn);
+        }
+#endif
+
+#if !WITH_VERSE_BPVM
+        Verse::SocketDebugger::FDebuggerScope DebuggerScope;
+        if (CmdLine._Switches.Contains("-wait-for-debugger"))
+        {
+            DebuggerScope = Verse::SocketDebugger::WaitForAttach();
+        }
+        else if (CmdLine._Switches.Contains("-enable-debugger"))
+        {
+            DebuggerScope = Verse::SocketDebugger::Listen();
+        }
+#endif
+        // Disable computation limits by default. They are enabled per assert that requires them via options.
+        VerseComputationLimitControl::SetComputationLimits(false);
+
+        GState.bQualifyIdentifiers = CmdLine._Switches.Contains("-qualify-identifiers") ||
+                                     Verse::CVarAutoQualifyBeforeCompile.GetValueOnAnyThread();
+        GState.bPrintQualifiedCode = CmdLine._Switches.Contains("-print-qualified-code") ||
+                                     Verse::CVarLogAutoQualifiedCode.GetValueOnAnyThread();
+
+        // NOTE: (yiliang.siew) We want to to be able to debug this functionality, but not spam Crash Reporter every
+        // single time someone runs `VerseTestScriptCmd`.
+        IConsoleVariable* ReportVerseRuntimeErrorsCVar =
+            IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.Diagnostics.ReportVerseRuntimeErrors"));
+        ULANG_ASSERTF(
+            ReportVerseRuntimeErrorsCVar,
+            "`Verse.Diagnostics.ReportVerseRuntimeErrorsCVar` console variable not found. Did its name change?");
+        if (ReportVerseRuntimeErrorsCVar)
+        {
+            ReportVerseRuntimeErrorsCVar->Set(
+                static_cast<int32>(ISolarisModule::EReportVerseRuntimeErrors::GenerateCrashReportOnly));
+        }
+
+        // TODO: (yiliang.siew) This is a HACK because `vpackage` macros are not usable with `assert`s right now.
+        // in `DebugStackTrace.versetest`, the code is `epic_internal`, which normally would mean that no debug data
+        // would be generated for it, but we need to make an exception since the test relies on that debug data being
+        // available. Also, this is currently wrapped with the BPVM check since currently debug data only exists in the
+        // Solaris codegenerator.
+#if WITH_VERSE_BPVM
+        IConsoleVariable* AlwaysGenerateVerseDebugDataCVar =
+            IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.Diagnostics.AlwaysGenerateVerseDebugData"));
+        ULANG_ASSERTF(AlwaysGenerateVerseDebugDataCVar,
+                      "`Verse.Diagnostics.AlwaysGenerateVerseDebugData` console variable not found. Did its "
+                      "name change?");
+        if (AlwaysGenerateVerseDebugDataCVar)
+        {
+            AlwaysGenerateVerseDebugDataCVar->Set(1);
+        }
+
+        // Enabling IDOs to be created for newly created objects (e.g., spawned) will cause warnings to be emitted
+        // for the objects with NULL properties used in the DataMemberValidation tests. This is because IDOs will
+        // be serialized from those Verse objects and the serialization system will emit warnings about NULL serialized
+        // values on non-nullable properties.
+        IConsoleVariable* EnableIDOsForSpawnedObjectsCVar =
+            IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.EnableOnSpawnedObjects"));
+
+        if (EnableIDOsForSpawnedObjectsCVar)
+        {
+            EnableIDOsForSpawnedObjectsCVar->Set(0);
+        }
+#endif // WITH_VERSE_BPVM
+       // Register the Verse compilation pipeline hooks used by VerseTestScriptCmd.
+        const bool bPrintVst = uLang::CommandLine::Get()._Switches.Contains("-print-vst");
+        uLang::TModularFeatureRegHandle<uLang::CTestScriptVstFilter> TestScriptVstFilterRegistration(bPrintVst);
+        uLang::TModularFeatureRegHandle<uLang::CValidateLociVstFilter> ValidateLociVstFilterRegistration;
+        uLang::TModularFeatureRegHandle<uLang::CValidateExpressionTypesFilter>
+            ValidateExpressionTypesFilterRegistration;
+
+        const bool bPrintAst = uLang::CommandLine::Get()._Switches.Contains("-print-ast");
+        uLang::TModularFeatureRegHandle<uLang::CPrintAstFilter> PrintAstFilterRegistration(bPrintAst);
+
+        uLang::TModularFeatureRegHandle<uLang::CStopAfterSemanticAnalysis> StopAfterSemanticAnalysisFilterRegistration;
+
+        // assert_valid tests inspect HasUseOfDeprecatedDefinition()/HasUseOfDiscontinuedDefinition()
+        // in the build context, so this injection must run for every test compile. (@experimental
+        // uses are recorded inline by SemanticAnalyzer and don't need the injection registered.)
+        uLang::TModularFeatureRegHandle<uLang::CDeprecatedUsageTelemetryInjection> DeprecatedUsageTelemetryRegistration;
+
+        const bool bPrintIr = uLang::CommandLine::Get()._Switches.Contains("-print-ir");
+        uLang::TModularFeatureRegHandle<uLang::CPrintIrFilter> PrintIrFilterRegistration(bPrintIr);
+
+        // @export_metadata injection. Only registered here for tests; the production
+        // path registers it inside FSolarisIde gated by ESolIdeFlags::WithVerseExportMetadata.
+        // CVar mutation is scope-paired with the RAII registration handle: restored at
+        // the same scope exit so the injection's CVar invariant matches its lifetime.
+        const bool bPrevExportMetadataCVar = Verse::CVarUseExportMetadata.GetValueOnAnyThread();
+        Verse::CVarUseExportMetadata->Set(true, ECVF_SetByCode);
+        ON_SCOPE_EXIT { Verse::CVarUseExportMetadata->Set(bPrevExportMetadataCVar, ECVF_SetByCode); };
+        uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection> VerseExportMetadataInjectionRegistration;
+
+        // Register VerseTestScriptCmd's BPVM exception handler.
+        FBlueprintCoreDelegates::OnScriptException.AddStatic(&uLang::OnScriptException);
+
+        const bool bPrintDisassembly = uLang::CommandLine::Get()._Switches.Contains("-print-disassembly");
+        const bool bTestDisassembly =
+            uLang::CommandLine::Get()._Switches.Contains("-test-disassembly") || bPrintDisassembly;
+
+        const bool bDebugFunctionReport = uLang::CommandLine::Get()._Switches.Contains("-debug-function-report");
+        IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.LogEpicAPICalls"))->Set(bDebugFunctionReport);
+#if WITH_SOL_DISASSEMBLY && WITH_VERSE_BPVM
+        if (bPrintDisassembly && bTestDisassembly)
+        {
+            ULANG_LOGF(Warning,
+                       "Both `--test-disassembly` and `--print-disassembly` were specified; defaulting to "
+                       "`--print-disassembly`.");
+        }
+        IConsoleVariable* EnablePrintDisasmVar =
+            IConsoleManager::Get().FindConsoleVariable(TEXT("sol.EnablePrintDisassembly"));
+        ensureMsgf(EnablePrintDisasmVar,
+                   TEXT("sol.EnablePrintDisassembly console variable not found. Did its name change?"));
+        if (bPrintDisassembly)
+        {
+            if (EnablePrintDisasmVar && (EnablePrintDisasmVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor)
+            {
+                EnablePrintDisasmVar->Set(static_cast<int32>(EPrintDisassemblyBehaviour::Stdout));
+            }
+        }
+        else if (bTestDisassembly)
+        {
+            // Enable disassembly on compilation
+            // Not restored to previous state when done with tests to keep this simple
+            if (EnablePrintDisasmVar && (EnablePrintDisasmVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor)
+            {
+                // This mimics legacy behaviour where we still output to the VS debug output window.
+                EnablePrintDisasmVar->Set(static_cast<int32>(EPrintDisassemblyBehaviour::DebugPrintOnly));
+            }
+        }
+
+#else
+        if (bTestDisassembly || bPrintDisassembly)
+        {
+            ULANG_LOGF(Error,
+                       "`--test-disassembly` or `--print-disassembly` was specified, but this executable was not "
+                       "compiled with `WITH_SOL_DISASSEMBLY` and `WITH_VERSE_BPVM`. Please check the compilation "
+                       "settings and try again.");
+        }
+#endif
+
+        { // <predicts> franken-test setup
+            auto&& FindOptionValue = [&](uLang::CUTF8String OptionName) -> FString {
+                const uLang::CUTF8String* FoundOption = uLang::CommandLine::Get()._Switches.FindByPredicate(
+                    [&](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(OptionName); });
+                if (!FoundOption)
+                {
+                    return {};
+                }
+
+                const uLang::CUTF8String Value = **FoundOption + OptionName.ByteLen();
+                return FULangConversionUtils::ULangStrToFString(Value);
+            };
+
+            if (FString ServerPath = FindOptionValue("-predicts-frankenserver="); !ServerPath.IsEmpty())
+            {
+                Verse::Predicts::Testing::FrankenSetup(/* bClient = */ false, ServerPath);
+            }
+            else if (FString ClientPath = FindOptionValue("-predicts-frankenclient="); !ClientPath.IsEmpty())
+            {
+                Verse::Predicts::Testing::FrankenSetup(/* bClient = */ true, ClientPath);
+            }
+        }
+
+#if !WITH_VERSE_BPVM
+        if (uLang::CommandLine::Get()._Switches.Contains("-dump-bytecode"))
+        {
+            Verse::CVarDumpBytecode->Set(true);
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-trace"))
+        {
+            Verse::CVarTrace->Set(true);
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-single-step"))
+        {
+            Verse::CVarTraceSingleStep->Set(true);
+        }
+        static constexpr char TraceFuncListText[] = "-func-list=";
+        const uLang::CUTF8String* TraceFuncListOption = uLang::CommandLine::Get()._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(TraceFuncListText); });
+        if (TraceFuncListOption)
+        {
+            uLang::CUTF8String FuncList = **TraceFuncListOption + (sizeof(TraceFuncListText) - 1);
+            Verse::CVarTraceFuncList->Set(*FULangConversionUtils::ULangStrToFString(FuncList));
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-skip-module-top-level-trace"))
+        {
+            Verse::CVarTraceSkipModuleTopLevel->Set(true);
+        }
+        // `-sample` collects samples; `-sample=<path>` additionally writes a kept `.utrace` to that path.
+        static constexpr char SampleText[] = "-sample=";
+        const uLang::CUTF8String* SampleOption = uLang::CommandLine::Get()._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(SampleText); });
+        const bool bSample = SampleOption || uLang::CommandLine::Get()._Switches.Contains("-sample");
+        if (SampleOption)
+        {
+            uLang::CUTF8String SamplePath = **SampleOption + (sizeof(SampleText) - 1);
+            GState.SampleTraceFile =
+                FPaths::ConvertRelativePathToFull(*FULangConversionUtils::ULangStrToFString(SamplePath));
+        }
+
+        // `-test-profiler` layers trace verification on top of `-sample`. When used without an explicit
+        // `-sample=<path>`, it traces to a temp file so it can be verified.
+        const bool bTestSamplingProfiler = uLang::CommandLine::Get()._Switches.Contains("-test-profiler");
+        if (bTestSamplingProfiler && GState.SampleTraceFile.IsEmpty())
+        {
+            GState.SampleTraceFile = FPaths::ConvertRelativePathToFull(
+                FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("SamplingProfilerTest_"), TEXT(".utrace")));
+        }
+
+        GState.bSampleEnabled = bSample || bTestSamplingProfiler;
+        if (GState.bSampleEnabled && !Verse::GetSamplingProfiler())
+        {
+            Verse::SetSamplingProfiler(new Verse::FSamplingProfiler());
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-enable-bytecode-regalloc"))
+        {
+            Verse::CVarBytecodeRegisterAllocation->Set(Verse::BytecodeRegisterAllocation::AllocateRegisters);
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-disable-bytecode-regalloc"))
+        {
+            Verse::CVarBytecodeRegisterAllocation->Set(Verse::BytecodeRegisterAllocation::SetLiveRanges);
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-disable-liveness-analysis"))
+        {
+            Verse::CVarBytecodeRegisterAllocation->Set(Verse::BytecodeRegisterAllocation::Off);
+        }
+        static constexpr char UObjectProbablityText[] = "-uobject-probability=";
+        const uLang::CUTF8String* UObjectProbablityOption = uLang::CommandLine::Get()._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(UObjectProbablityText); });
+        if (UObjectProbablityOption)
+        {
+            float UObjectProbablity =
+                TCString<ANSICHAR>::Atof(**UObjectProbablityOption + (sizeof(UObjectProbablityText) - 1));
+            Verse::CVarUObjectProbability->Set(UObjectProbablity);
+        }
+        if (uLang::CommandLine::Get()._Switches.Contains("-uobject-leniency"))
+        {
+            Verse::CVarUObjectLeniency->Set(true);
+        }
+#endif
+
+        const bool bAllowDebugging = CmdLine._Switches.Contains("-allow-debugging");
+        SolarisModule.AllowDebugging(bAllowDebugging);
+
+        bool bUseIncrementalCompilation = CmdLine._Switches.Contains("-incremental");
+
+        bool bUseFingerprints = CmdLine._Switches.Contains("-fingerprints") ||
+                                Verse::CVarUseIncrementalBuildFingerprints.GetValueOnAnyThread();
+
+        bool bUseFingerprintsDebugging = CmdLine._Switches.Contains("-fingerprints-debugging");
+        const bool bTestFingerprints = CmdLine._Switches.Contains("-test-fingerprints");
+        if (bTestFingerprints)
+        {
+            bUseFingerprints = true;
+        }
+        if ((bUseFingerprints || bUseFingerprintsDebugging))
+        {
+            // Fingerprints relies on digests being generated for incremental compilation
+            bUseIncrementalCompilation = true;
+            Verse::CVarUseIncrementalBuildFingerprints.AsVariable()->Set((int32)bUseFingerprints +
+                                                                         (int32)bUseFingerprintsDebugging);
+        }
+        else
+        {
+            Verse::CVarUseIncrementalBuildFingerprints.AsVariable()->Set(0);
+        }
+
+        GState.bTraceTests = CmdLine._Switches.Contains("-trace-tests");
+
+        GState.bVerbose = CmdLine._Switches.Contains("v") || CmdLine._Switches.Contains("-verbose");
+
+        // This is to test what happens when the compiler or runtime are invoked in a FP environment
+        // with problematic settings.
+        uLang::SetProblematicFloatingPointStateForTesting();
+
+        GState.bAmalgamateDigests = CmdLine._Switches.Contains("-amalgamate-digests");
+        // NOTE: (yiliang.siew) If the end-user requested to amalgamate digests, we enable incremental compilation
+        // automatically since that will generate digests in the first place.
+        if (GState.bAmalgamateDigests)
+        {
+            if (!bUseIncrementalCompilation)
+            {
+                ULANG_LOGF(Warning, "`--amalgamate-digests` was specified, which implies `--incremental`.")
+            }
+            bUseIncrementalCompilation = true;
+        }
+        GState.bStopAfterSemanticAnalysis = false;
+
+        FDelegateHandle VerseProfileEventDelegateHandle;
+        if (GState.bVerbose)
+        {
+            // Output profile events to the console
+            VerseProfileEventDelegateHandle =
+                FVerseProfilingDelegates::OnEndProfilingEvent.AddStatic(uLang::ReportVerseProfileEvents);
+        }
+
+        // Link profile events to the profile support utils
+        verse::ProfUtils::Register();
+
+        GState.bReportRuntimeErrors = CmdLine._Switches.Contains("-report-runtime-errors");
+        FDelegateHandle VerseRuntimeErrorDelegateHandle =
+            FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(uLang::HandleVerseRuntimeError);
+
+        GState.bUpdateLocalizationReferenceFiles = CmdLine._Switches.Contains("-update-localization-reference-files");
+
+        const bool bLoop = CmdLine._Switches.Contains("-loop");
+
+        // Call GetDiagnosticFromReferenceCode to make sure the glitch reference code->EDiagnostic map validation is
+        // being hit by our tests.
+        uLang::GetDiagnosticFromReferenceCode(uLang::GetDiagnosticInfo(uLang::EDiagnostic::Ok).ReferenceCode);
+        if (CmdLine._Switches.Contains("-help"))
+        {
+            AlwaysLog("Usage: VerseTestScriptCmd"
+                      " [--verbose|-v]"
+                      " [--help|-h]"
+                      " [--incremental]"
+                      " [--disable-fingerprints]"
+                      " [--fingerprints]"
+                      " [--fingerprints-debugging]"
+                      " [--test-fingerprints]"
+                      " [--allow-debugging]"
+                      " [--print-vst]"
+                      " [--print-ast]"
+                      " [--print-ir]"
+#if WITH_VERSE_BPVM
+                      " [--print-disassembly]"
+                      " [--test-disassembly]"
+                      " [--debug-function-report]"
+#else
+                      " [--dump-bytecode]"
+                      " [--trace]"
+                      "   [--single-step]"
+                      "   [--func-list=\"Func1,Func2,...]\""
+                      "   [--skip-module-top-level-trace]"
+                      " [--sample[=<path-to-utrace>]]"
+                      " [--[enable|disable]-bytecode-regalloc]"
+                      " [--uobject-probability=<value_from_0_to_1>]"
+                      " [--uobject-leniency]"
+#endif
+                      " [--trace-tests]"
+                      " [--autortfm-runtime=(disabled|failure|everywhere)]"
+                      " [--amalgamate-digests]"
+
+                      " [--qualify-identifiers]"
+                      " [--print-qualified-code]"
+
+                      " [--report-runtime-errors]"
+                      " [--update-localization-reference-files]"
+#if UE_AUTORTFM
+                      " [--run-disabled-tests]"
+#endif
+#if AUTORTFM_SANITIZER
+                      " [--autortfm-sanitizer-record-closed-write-callstacks]"
+                      " [--autortfm-sanitizer-warn]"
+#endif
+                      " [--verbose|-v]"
+                      " [--loop]"
+                      " [--help]"
+                      " <versetest_path>*\n\n"
+                      "Options:\n\n"
+
+                      "--verbose: Enables detailed logging output while the tests are running.\n\n"
+                      "--help: Shows this message.\n\n"
+
+                      "--test-disassembly: Enables disassembly of functions as they are generated. Helps to check if "
+                      "bytecode being generated is possibly malformed.\n\n"
+                      "--print-disassembly: Same as `test-disassembly`, but also outputs the disassembly information "
+                      "to `stdout`. Implies `--test-disassembly`. WARNING: This can result in really long output!\n\n"
+                      "--amalgamate-digests : Enables amalgamation of digests generated and tries to compile it, along "
+                      "with writing the output to `stdout`. Implies `--incremental`.\n\n"
+                      "--qualify-identifiers : Enables automatically qualifying all un-qualified identifiers and "
+                      "running the tests against those sources to verify.\n\n"
+                      "--print-qualified-code : Only used together with `--qualify-identifiers`, in which case it "
+                      "prints the qualified code.\n\n"
+                      "--report-runtime-errors : If specified, each Verse runtime errors will generate a XML file that "
+                      "is compatible with `CrashReportClient`.\n\n"
+#if AUTORTFM_SANITIZER
+                      "--autortfm-sanitizer-record-closed-write-callstacks : Capture the callstacks for writes "
+                      "performed in the closed. Aids in debugging of sanitizer failures.\n"
+                      "--autortfm-sanitizer-warn : Warn instead of erroring and aborting on first sanitizer failure.\n"
+#endif
+            );
+            ++GState.NumErrors;
+        }
+        else
+        {
+            VerboseLog("*** VerseTestScriptCmd incremental=%s, fingerprints=%s, fingerprints-debugging=%s, "
+                       "test-fingerprints=%s"
+                       "allow-debugging=%s, print-disassembly=%s, print-vst=%s, "
+                       "trace=%s, amalgamate-digests=%s, qualify-identifiers=%s ***",
+                       bUseIncrementalCompilation ? "YES" : "NO",
+                       bUseFingerprints ? "YES" : "NO",
+                       bUseFingerprintsDebugging ? "YES" : "NO",
+                       bTestFingerprints ? "YES" : "NO",
+                       bAllowDebugging ? "YES" : "NO",
+                       bPrintDisassembly ? "YES" : "NO",
+                       bPrintVst ? "YES" : "NO",
+                       GState.bTraceTests ? "YES" : "NO",
+                       GState.bAmalgamateDigests ? "YES" : "NO",
+                       GState.bQualifyIdentifiers ? "YES" : "NO");
+
+            // Build a list of source files from the paths on the command-line by expanding directories.
+
+            uLang::TArray<uLang::CUTF8String> SourceFilePaths;
+
+            if (CmdLine._Tokens.Num() > 0)
+            {
+                for (const uLang::CUTF8String& Token : CmdLine._Tokens)
+                {
+                    uLang::CUTF8String NormalizedPath = uLang::FilePathUtils::NormalizePath(Token);
+                    SourceFilePaths.Append(EnumerateTestScripts(NormalizedPath));
+                }
+            }
+            else
+            {
+                // Add the default test folder path relative to the executable.
+                uLang::CUTF8String ExePath;
+                const bool bFoundExePath = uLang::GetCurrentExecutablePath(ExePath);
+                ULANG_ASSERTF(bFoundExePath, "current executable path could not be found to add tests relative to it");
+
+                ExePath = uLang::FilePathUtils::GetDirectory(ExePath);
+                ExePath =
+                    uLang::FilePathUtils::CombinePaths(ExePath, "../../../../Source/Programs/VerseTestScriptCmd/Tests");
+
+                uLang::CUTF8String NormalizedPath = uLang::FilePathUtils::NormalizePath(ExePath);
+                SourceFilePaths.Append(EnumerateTestScripts(NormalizedPath));
+            }
+#if WITH_VERSE_VM
+            if (GState.bSampleEnabled)
+            {
+                // `-test-profiler` must read back a deterministic file, so force a file trace even if an
+                // Insights auto-connection already grabbed the session.
+                if (bTestSamplingProfiler && FTraceAuxiliary::IsConnected())
+                {
+                    FTraceAuxiliary::Stop();
+                }
+
+                // Trace Verse only: disable any auto-connected/default channels first, then enable Verse.
+                FTraceAuxiliary::DisableChannels();
+                if (FTraceAuxiliary::IsConnected())
+                {
+                    FTraceAuxiliary::EnableChannels(TEXT("Verse"));
+                }
+                else if (!GState.SampleTraceFile.IsEmpty())
+                {
+                    GState.bSampleTraceToFile = FTraceAuxiliary::Start(
+                        FTraceAuxiliary::EConnectionType::File, *GState.SampleTraceFile, TEXT("Verse"));
+                }
+            }
+#endif
+
+            FAutoScopedDurationTimer Timer;
+            do
+            {
+                if (SourceFilePaths.IsFilled())
+                {
+                    // Generate the source project
+                    GState.MaybeSourceProject = ISolarisModule::Get().CreateProjectSource(
+                        TEXT("VerseTestScriptCmd"),
+                        bUseIncrementalCompilation ? ISolarisModule::EBuildMode::Incremental
+                                                   : ISolarisModule::EBuildMode::All,
+                        MakeIdeDiagnostics(
+                            [](const FSolDiagnostic& Diagnostic) { uLang::ReportSolDiagnostic(Diagnostic); }));
+
+                    if (GState.MaybeSourceProject)
+                    {
+                        // Compile the source project and generate digests for it
+                        TSharedRef<ISolarisIde> SolarisIde =
+                            ISolarisModule::Get().MakeDevEnvironment(GetDefaultIdeConfig());
+                        SolarisIde->SetSourceProject(*GState.MaybeSourceProject);
+
+                        FSolIdeBuildSettings BuildSettings{.bGenerateDigests = bUseIncrementalCompilation,
+                                                           .bGenerateCode = true,
+                                                           .bQualifyIdentifiers = GState.bQualifyIdentifiers,
+                                                           .bPrintQualifiedCode = GState.bPrintQualifiedCode,
+                                                           .bVerbose = GState.bVerbose};
+                        uLang::SBuildParams BuildParams{._bGenerateDigests = BuildSettings.bGenerateDigests,
+                                                        ._bGenerateCode = BuildSettings.bGenerateCode};
+                        const TSharedRef<ISolarisIdeDiagnostics> Diagnostics = MakeIdeDiagnostics(
+                            [](const FSolDiagnostic& Diagnostic) { uLang::ReportSolDiagnostic(Diagnostic); });
+
+                        if (SolarisIde->BuildAll(BuildSettings, Diagnostics))
+                        {
+                            IVerseModule::Get(); // To run VerseModule::StartupModule(). TODO: this is hacky.
+
+                            if (bTestFingerprints)
+                            {
+                                TestDependencies(
+                                    SolarisIde, *GState.MaybeSourceProject, BuildParams, BuildSettings, {});
+                            }
+                            else if (bUseIncrementalCompilation || bUseFingerprints)
+                            {
+                                ISolarisModule::Get().IncrementalizeProjectSource(*GState.MaybeSourceProject,
+                                                                                  BuildParams);
+                            }
+                            // Run all the test scripts.
+                            for (const uLang::CUTF8String& SourceFilePath : SourceFilePaths)
+                            {
+                                if (uLang::FilePathUtils::IsPathRelative(SourceFilePath))
+                                {
+                                    uLang::CUTF8String AbsoluteSourceFilePath = uLang::FilePathUtils::NormalizePath(
+                                        uLang::FilePathUtils::ConvertRelativePathToFull(SourceFilePath,
+                                                                                        WorkingDirectory));
+                                    uLang::RunTestScript(AbsoluteSourceFilePath, bTestFingerprints);
+                                }
+                                else
+                                {
+                                    uLang::RunTestScript(SourceFilePath, bTestFingerprints);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            ++GState.NumErrors;
+                            ReportError(uLang::STextRange{}, "Failed to build Verse library source project");
+                        }
+                    }
+                    else
+                    {
+                        // We assume that GetProjectSource() above will report error messages if anything goes wrong
+                        ++GState.NumErrors;
+                        ReportError(uLang::STextRange{}, "Missing Verse library source project");
+                    }
+                }
+                else
+                {
+                    AlwaysLog(uLang::ELogVerbosity::Error, "error: No source files found!");
+                    ++GState.NumErrors;
+                }
+            } while (bLoop);
+            Timer.Stop();
+
+            if (!GState.NumErrors)
+            {
+                VerboseLog("*** Testing completed with no errors. ***");
+            }
+            else
+            {
+                AlwaysLog("*** Testing completed with %zu errors. ***", GState.NumErrors);
+            }
+
+            if (GState.NumAstNodesWithoutType > 0)
+            {
+                AlwaysLog("*** %zu nodes with invalid GetResultType(). ***", GState.NumAstNodesWithoutType);
+            }
+
+            FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
+
+            if (VerseProfileEventDelegateHandle.IsValid())
+            {
+                FVerseProfilingDelegates::OnEndProfilingEvent.Remove(VerseProfileEventDelegateHandle);
+                VerseProfileEventDelegateHandle.Reset();
+            }
+
+            verse::ProfUtils::Unregister();
+
+            VerboseLog("Processed commands:\n"
+                       "  %zu assert\n"
+                       "  %zu assert_valid\n"
+                       "  %zu assert_valid_syntax\n"
+                       "  %zu assert_runtime_error\n"
+                       "  %zu assert_syntax_error\n"
+                       "  %zu assert_semantic_error\n"
+                       "  %zu assert_ir_error\n"
+                       "  %zu assert_link_error\n"
+                       "  %zu assert_link_valid\n"
+                       "  %zu assert_roundtrip\n"
+                       "  %zu assert_digest_generated\n"
+                       "  %zu assert_used_assets\n"
+                       "  %zu assert_persistence_snapshot\n"
+                       "  %zu assert_success_or_runtime_error\n"
+                       "  %zu packages had their digests amalgamated\n"
+                       "  from %d files in %.2fs.",
+                       GState.NumAssertCommands,
+                       GState.NumAssertValidCommands,
+                       GState.NumAssertValidSyntaxCommands,
+                       GState.NumAssertRuntimeErrorCommands,
+                       GState.NumAssertSyntaxErrorCommands,
+                       GState.NumAssertSemanticErrorCommands,
+                       GState.NumAssertIrErrorCommands,
+                       GState.NumAssertLinkErrorCommands,
+                       GState.NumAssertLinkValidCommands,
+                       GState.NumAssertRoundtripCommands,
+                       GState.NumAssertDigestGeneratedCommands,
+                       GState.NumAssertUsedAssetsCommands,
+                       GState.NumAssertPersistenceSnapshotCommands,
+                       GState.NumAssertOrRuntimeError,
+                       GState.NumAmalgamated,
+                       SourceFilePaths.Num(),
+                       Timer.GetTime());
+            if (!GState.bVerbose && GState.NumErrors == 0)
+            {
+                const bool DidRunAnyAsserts =
+                    (GState.NumAssertCommands + GState.NumAssertValidCommands + GState.NumAssertValidSyntaxCommands +
+                     GState.NumAssertRuntimeErrorCommands + GState.NumAssertSyntaxErrorCommands +
+                     GState.NumAssertSemanticErrorCommands + GState.NumAssertIrErrorCommands +
+                     GState.NumAssertLinkErrorCommands + GState.NumAssertLinkValidCommands +
+                     GState.NumAssertRoundtripCommands + GState.NumAssertDigestGeneratedCommands +
+                     GState.NumAssertUsedAssetsCommands + GState.NumAssertPersistenceSnapshotCommands +
+                     GState.NumAssertOrRuntimeError) > 0;
+                if (!DidRunAnyAsserts)
+                {
+                    AlwaysLog("*** Warning: test had zero asserts in it ***");
+                }
+            }
+            if (bDebugFunctionReport)
+            {
+                AlwaysLog("%s",
+                          FULangConversionUtils::FStringToULangStr(
+                              IVerseNativeModule::Get().RuntimeFunctionReport.GetReadableFunctionReport())
+                              .AsCString());
+            }
+        }
+#if !WITH_VERSE_BPVM
+        if (Verse::FSamplingProfiler* SamplingProfiler = Verse::GetSamplingProfiler())
+        {
+            SamplingProfiler->Stop();
+        }
+        if (GState.bSampleTraceToFile)
+        {
+            FEventRef TraceClosedEvent(EEventMode::ManualReset);
+            FTraceAuxiliary::OnClosed.AddLambda([&TraceClosedEvent]() { TraceClosedEvent->Trigger(); });
+            FTraceAuxiliary::Stop();
+            TraceClosedEvent->Wait();
+            AlwaysLog("Wrote sampling profiler trace to %s", StringCast<char>(*GState.SampleTraceFile).Get());
+            if (bTestSamplingProfiler)
+            {
+                GState.NumErrors += FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(GState.SampleTraceFile);
+            }
+        }
+#endif
+    }
+
+    // Shut the engine down gracefully.
+    FCoreDelegates::OnEnginePreExit.Broadcast();
+    FCoreDelegates::OnPreExit.Broadcast();
+    FCoreDelegates::OnExit.Broadcast();
+    FModuleManager::Get().UnloadModulesAtShutdown();
+    FEngineLoop::AppPreExit();
+    RequestEngineExit(TEXT("VerseTestScriptCmd completed."));
+    FEngineLoop::AppExit();
+
+    GState.NumErrors += FDebug::GetNumEnsureFailures();
+
+    return GState.NumErrors != 0;
+}
+
+namespace verse {
+namespace VerseTestScriptCmd {
+
+void DebugPrint(const verse::string& String)
+{
+    AutoRTFM::Open([&String] { AlwaysLog("%s", *String); });
+}
+
+bool TestPrintScriptCallstack()
+{
+    bool bTestSucceeds = true;
+
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
+    // Only run the test if PrintScriptCallstack is enabled.
+    AutoRTFM::Open([&] {
+        FCaptureWarningContext WarningContext;
+
+        ::PrintScriptCallstack();
+
+#if WITH_VERSE_VM
+        // clang-format off
+        /*
+        Verse VM Call Stack:
+            [native] (/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack
+            <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/PrintScriptCallstack.versetest (/Verse.org/VerseTests:)RunScriptCallstackTest:9
+            <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/PrintScriptCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:12
+        */
+        bTestSucceeds = WarningContext.HasWarningSubstring(TEXT("Verse VM Call Stack:")) &&
+            WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack")) &&
+            WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)RunScriptCallstackTest"));
+#elif DO_BLUEPRINT_GUARD
+        /*
+        Script Stack (2 frames) :
+        /SolIdeDataSources/_Verse._Root._L_2fVerse_2eorg_2fVerseTests_N_RRunScriptCallstackTest
+        /SolIdeDataSources/_Verse.__TestScript._L_2fVerse_2eorg_2fVerseTests_2f____TestScript_N_Rassert0
+        */
+        bTestSucceeds = WarningContext.HasWarningSubstring(TEXT("Script Stack")) &&
+                        WarningContext.HasWarningSubstring(TEXT("_L_2fVerse_2eorg_2fVerseTests_N_RRunScriptCallstackTest"));
+#else
+        static_assert(!"UE_ENABLE_PRINT_SCRIPT_CALLSTACK should imply at least one of WITH_VERSE_VM or DO_BLUEPRINT_GUARD.");
+#endif // DO_BLUEPRINT_GUARD
+    });
+#endif // !UE_ENABLE_PRINT_SCRIPT_CALLSTACK
+
+    return bTestSucceeds;
+}
+
+EVerseFalse DebugUnreachable()
+{
+    ULANG_ERRORF("DebugUnreachable was called.");
+    ULANG_UNREACHABLE();
+}
+
+bool IsDebuggerEnabled() { return ISolarisModule::Get().IsDebuggingAllowed(); }
+
+FVerseResult NextTick(TVerseCall<void> Call)
+{
+    verse::CoroUtils::LogEvent(">");
+    GState.TickQueue.Enqueue(Call);
+    return Call.Suspend(FExecutionContext::GetActiveContext());
+}
+
+TArray<verse::string> DebugStackTrace()
+{
+    TArray<FSolMethodDiagnosticLocus> Diagnostics;
+    ISolarisModule::Get().GetDebugCallstack(Diagnostics, ::Verse::EDebugCallstackOptions::Default);
+    int32 FrameIndex = 0;
+
+#if WITH_VERSE_VM
+    // Skip over the `DebugStackTrace` native frame at the start of the trace.
+    // (BPVM doesn't show native frames in its stack crawls, so it doesn't need to skip over anything.)
+    ++FrameIndex;
+#endif
+
+    TArray<verse::string> Result;
+    Result.Reserve(Diagnostics.Num() - FrameIndex);
+    for (; FrameIndex < Diagnostics.Num(); ++FrameIndex)
+    {
+        const FSolMethodDiagnosticLocus& Frame = Diagnostics[FrameIndex];
+        const FString& FrameIdentifier = !Frame.FunctionName.IsEmpty() ? Frame.FunctionName : Frame.Location.FilePath;
+        FString Locus = Frame.Location.RowSpan.X
+                            ? FString::Printf(TEXT("%s:%d"), *FrameIdentifier, Frame.Location.RowSpan.X)
+                            : FrameIdentifier;
+        Result.Add(FStringToVerseString(Locus));
+    }
+    return Result;
+}
+
+FVerseValue ToComparable(FVerseValue const& Any) { return Any; }
+
+FVerseValue MakeNull(verse::type t)
+{
+    check(!t.IsNullUnsafeDoNotUse());
+    return FVerseValue(TObjectPtr<UObject>(nullptr));
+}
+
+FVerseValue MakeNullFunction()
+{
+#if WITH_VERSE_VM
+    return FVerseValue(FVerseValue::EConstruct::UninitializedValue);
+#else
+    FVerseFunction Function(verse::FExecutionContext::GetActiveContext(), nullptr, NAME_None);
+    return FVerseValue(Function);
+#endif
+}
+
+void TestForEachSubobject(const FVerseValue& Value, TVerseFunction<void(const FVerseValue&)> Callback)
+{
+#if !WITH_VERSE_VM
+    Value.GetType().ForEachSubobject(Value.GetDataPointer(), [Callback](const UObject* Object) {
+        Callback(verse::FExecutionContext::GetActiveContext(), FVerseValue(TObjectPtr<const UObject>(Object)));
+    });
+#endif
+}
+
+int64 ToUtf8CodeUnit(verse::char8 Char) { return static_cast<int64>(Char); }
+int64 ToUnicodeCodePoint(verse::char32 Char) { return static_cast<int64>(Char); }
+
+verse::char8 ToChar(int64 CodeUnit)
+{
+    check(CodeUnit >= 0 && CodeUnit <= UINT8_MAX);
+    return static_cast<verse::char8>(CodeUnit);
+}
+
+verse::char32 ToChar32(int64 CodePoint)
+{
+    check(CodePoint >= 0 && CodePoint <= 0x10ffff);
+    return static_cast<verse::char32>(CodePoint);
+}
+
+int64 ToInteger(const verse::string& Value) { return FCStringUtf8::Atoi(*Value); }
+
+TOptional<EVerseTrue> IsAutoRTFMEnabled()
+{
+    return AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled() ? TOptional{EVerseTrue::Value} : NullOpt;
+}
+
+TOptional<EVerseTrue> IsAutoRTFMRetryEnabled()
+{
+    return AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry ? TOptional{EVerseTrue::Value} : NullOpt;
+}
+
+FVerseResult RunGCFull(TVerseCall<void> Call)
+{
+    GState.NextTickGC = SState::ENextTickGC::Full;
+    return NextTick(Call);
+}
+
+TOptional<EVerseTrue> IsUObject(const FVerseValue& Value)
+{
+    return Value.IsUObject() ? TOptional{EVerseTrue::Value} : NullOpt;
+}
+
+double GetCVarUObjectProbability()
+{
+#if WITH_VERSE_VM
+    return ::Verse::CVarUObjectProbability.GetValueOnAnyThread();
+#else
+    return 1.0;
+#endif
+}
+
+}
+}
+
+// no-op change
