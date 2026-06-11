@@ -29,7 +29,7 @@ void UMCPClientToolsetSubsystem::Initialize(FSubsystemCollectionBase& Collection
 
 	for (const FMCPServerConfig& ServerConfig : Settings->MCPServers)
 	{
-		if (!ServerConfig.bEnabled || ServerConfig.Name.IsEmpty() || ServerConfig.ServerUrl.IsEmpty())
+		if (!ServerConfig.bEnabled || ServerConfig.Name.IsEmpty() || !ServerConfig.HasEndpoint())
 		{
 			continue;
 		}
@@ -40,13 +40,22 @@ void UMCPClientToolsetSubsystem::Initialize(FSubsystemCollectionBase& Collection
 
 void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& ServerConfig)
 {
-	UE::ToolsetRegistry::FMCPClientToolset::FConfig MCPConfig;
+	using FMCPConfig = UE::ToolsetRegistry::FMCPClientToolset::FConfig;
+	FMCPConfig MCPConfig;
 	MCPConfig.Name            = ServerConfig.Name;
 	MCPConfig.Description     = ServerConfig.Description;
 	MCPConfig.ServerUrl       = ServerConfig.ServerUrl;
 	MCPConfig.ApiKey          = ServerConfig.ApiKey;
-	MCPConfig.bStreamableHTTP = (ServerConfig.Transport == EMCPTransport::StreamableHTTP);
-	MCPConfig.bOAuth          = (ServerConfig.Auth      == EMCPAuth::OAuth2);
+	MCPConfig.ExePath         = ServerConfig.ExePath;
+	MCPConfig.Args            = ServerConfig.Args;
+	switch (ServerConfig.Transport)
+	{
+	case EMCPTransport::Stdio:          MCPConfig.Transport = FMCPConfig::ETransport::Stdio;          break;
+	case EMCPTransport::StreamableHTTP: MCPConfig.Transport = FMCPConfig::ETransport::StreamableHTTP; break;
+	default:                            MCPConfig.Transport = FMCPConfig::ETransport::SSE;            break;
+	}
+	// OAuth is an auth choice orthogonal to transport, but only the HTTP transports run the OAuth flow.
+	MCPConfig.bOAuth          = (ServerConfig.Transport != EMCPTransport::Stdio && ServerConfig.Auth == EMCPAuth::OAuth2);
 	MCPConfig.OAuthClientId   = ServerConfig.OAuthClientId;
 	MCPConfig.OAuthScope      = ServerConfig.OAuthScope;
 
@@ -143,10 +152,10 @@ void UMCPClientToolsetSubsystem::ScheduleRetry(const FMCPServerConfig& ServerCon
 
 void UMCPClientToolsetSubsystem::RegisterMCPServer(const FMCPServerConfig& Config)
 {
-	if (Config.Name.IsEmpty() || Config.ServerUrl.IsEmpty())
+	if (Config.Name.IsEmpty() || !Config.HasEndpoint())
 	{
 		UE_LOGF(LogMCPClientToolset, Warning,
-			"MCPClientToolset: RegisterMCPServer ignored - Name or ServerUrl empty");
+			"MCPClientToolset: RegisterMCPServer ignored - Name empty, or no endpoint (ServerUrl for HTTP / ExePath for stdio)");
 		return;
 	}
 

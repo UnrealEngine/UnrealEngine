@@ -2,10 +2,16 @@
 
 #include "MCPClientToolset/MCPClientToolset.h"
 
+#include "Async/Async.h"
+#include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "HttpModule.h"
 #include "HttpPath.h"
 #include "HttpRequestHandler.h"
@@ -23,11 +29,15 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "PlatformHttp.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "MCPClientToolset/Module.h"
+
+#include <atomic>
 
 namespace
 {
@@ -317,6 +327,273 @@ namespace UE::ToolsetRegistry
 {
 
 // ---------------------------------------------------------------------------
+// FMCPStdioProcess — polling FRunnable over a child's stdio pipes. Delivers raw stdout bytes to the
+// owner (framed + UTF-8-decoded on the game thread on complete lines; FInteractiveProcess's per-chunk
+// FString decode can't be reused — it breaks framing and multi-byte UTF-8). stderr is a separate pipe
+// so server diagnostics never interleave with the protocol stream; it is drained to the log only.
+// ---------------------------------------------------------------------------
+class FMCPStdioProcess : public FRunnable
+{
+public:
+	FMCPStdioProcess(const FString& InExePath, const FString& InParams, const FString& InWorkingDir)
+		: ExePath(InExePath)
+		, Params(InParams)
+		, WorkingDir(InWorkingDir)
+	{
+	}
+
+	virtual ~FMCPStdioProcess() override
+	{
+		if (Thread != nullptr)
+		{
+			Cancel(/*bInKillTree*/ false);
+			// Terminate before joining: a reader thread blocked in WritePipe (child not draining stdin)
+			// only unblocks when the child dies. IsValid() skips this on natural exit (handle already
+			// closed); CS guards against the reader thread's own TerminateProc/CloseProc.
+			{
+				FScopeLock Lock(&ProcHandleCS);
+				if (ProcessHandle.IsValid())
+				{
+					FPlatformProcess::TerminateProc(ProcessHandle, bKillTree.load());
+				}
+			}
+			Thread->WaitForCompletion(); // blocks until Run() returns — no callback can fire after this
+			delete Thread;
+			Thread = nullptr;
+		}
+	}
+
+	// Reader-thread callbacks. Set before Launch(); both are invoked on the reader thread.
+	// OnCompleted does NOT fire if the process is cancelled (matches teardown expectations).
+	TFunction<void(TArray<uint8>&&)> OnBytes;
+	TFunction<void(int32 /*ReturnCode*/)> OnCompleted;
+
+	bool Launch()
+	{
+		// Child stdout: parent reads ReadPipeParent, child writes WritePipeChild (inheritable).
+		if (!FPlatformProcess::CreatePipe(ReadPipeParent, WritePipeChild, /*bWritePipeLocal*/ false))
+		{
+			return false;
+		}
+		// Child stdin: parent writes WritePipeParent (kept local), child reads ReadPipeChild (inheritable).
+		if (!FPlatformProcess::CreatePipe(ReadPipeChild, WritePipeParent, /*bWritePipeLocal*/ true))
+		{
+			ClosePipes();
+			return false;
+		}
+		// Child stderr on its own pipe so server diagnostics can't interleave with the JSON-RPC
+		// protocol on stdout. Drained and logged at Verbose; never parsed.
+		if (!FPlatformProcess::CreatePipe(ReadPipeStdErrParent, WritePipeStdErrChild, /*bWritePipeLocal*/ false))
+		{
+			ClosePipes();
+			return false;
+		}
+
+		ProcessHandle = FPlatformProcess::CreateProc(
+			*ExePath, *Params, /*bLaunchDetached*/ false, /*bLaunchHidden*/ true, /*bLaunchReallyHidden*/ true,
+			/*OutProcessID*/ nullptr, /*PriorityModifier*/ 0,
+			WorkingDir.IsEmpty() ? nullptr : *WorkingDir, WritePipeChild, ReadPipeChild, WritePipeStdErrChild);
+
+		if (!ProcessHandle.IsValid())
+		{
+			ClosePipes();
+			return false;
+		}
+
+		// Unique per-instance name so two configured stdio servers are distinguishable in a thread list.
+		static std::atomic<uint32> InstanceCounter { 0 };
+		const FString ThreadName = FString::Printf(TEXT("FMCPStdioProcess %u"), InstanceCounter.fetch_add(1));
+
+		Thread = FRunnableThread::Create(this, *ThreadName);
+		if (Thread == nullptr)
+		{
+			FPlatformProcess::TerminateProc(ProcessHandle, /*KillTree*/ true);
+			CloseProcessHandle(); // TerminateProc does not close the handle
+			ClosePipes();
+			return false;
+		}
+		return true;
+	}
+
+	bool IsRunning() const { return Thread != nullptr; }
+
+	// Queue a UTF-8 line (newline appended) for the child's stdin. SPSC: only the owning
+	// (game) thread enqueues; the reader thread drains and writes.
+	void Send(const FString& Line)
+	{
+		FTCHARToUTF8 Converter(*Line);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Converter.Get()), Converter.Length());
+		Bytes.Add(static_cast<uint8>('\n'));
+		StdinQueue.Enqueue(MoveTemp(Bytes));
+	}
+
+	void Cancel(bool bInKillTree)
+	{
+		// First cancel wins, so the dtor's safety Cancel(false) can't downgrade an owner Cancel(true).
+		// Set bKillTree before publishing bCanceling. Cancel is game-thread-sequential.
+		if (!bCanceling.load())
+		{
+			bKillTree.store(bInKillTree);
+		}
+		bCanceling.store(true);
+	}
+
+	// FRunnable
+	virtual uint32 Run() override
+	{
+		while (true)
+		{
+			FPlatformProcess::Sleep(0.01f);
+
+			DrainStdout();
+			DrainStderr();
+
+			TArray<uint8> Msg;
+			while (StdinQueue.Dequeue(Msg))
+			{
+				FPlatformProcess::WritePipe(WritePipeParent, Msg.GetData(), Msg.Num());
+			}
+
+			if (bCanceling.load())
+			{
+				ShutdownChild();
+				CloseProcessHandle(); // neither ShutdownChild nor TerminateProc closes the handle
+				ClosePipes();
+				return 0; // intentionally no OnCompleted on cancel
+			}
+
+			if (!FPlatformProcess::IsProcRunning(ProcessHandle))
+			{
+				break;
+			}
+		}
+
+		DrainStdout(); // capture anything written immediately before the child exited
+		DrainStderr();
+
+		ClosePipes();
+
+		int32 ReturnCode = 0;
+		if (!FPlatformProcess::GetProcReturnCode(ProcessHandle, &ReturnCode))
+		{
+			ReturnCode = -1;
+		}
+		CloseProcessHandle(); // release the handle now that the return code has been read
+		if (OnCompleted)
+		{
+			OnCompleted(ReturnCode);
+		}
+		return 0;
+	}
+
+	virtual void Stop() override { Cancel(/*bInKillTree*/ false); }
+
+private:
+	void DrainStdout()
+	{
+		TArray<uint8> Bytes;
+		if (FPlatformProcess::ReadPipeToArray(ReadPipeParent, Bytes) && Bytes.Num() > 0 && OnBytes)
+		{
+			OnBytes(MoveTemp(Bytes));
+		}
+	}
+
+	// stderr is diagnostics-only: drain it (so the child can't block on a full pipe) and log at Verbose.
+	void DrainStderr()
+	{
+		TArray<uint8> Bytes;
+		if (FPlatformProcess::ReadPipeToArray(ReadPipeStdErrParent, Bytes) && Bytes.Num() > 0)
+		{
+			Bytes.Add(0); // null-terminate for UTF8_TO_TCHAR (a chunk may hold a partial line; fine for a log)
+			UE_LOGF(LogMCPClientToolset, Verbose, "stdio MCP server (stderr): %ls",
+				UTF8_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData())));
+		}
+	}
+
+	// Graceful cancel: close stdin (EOF lets a well-behaved stdio server exit), wait a bounded grace,
+	// then force-terminate. Drain+discard stdout meanwhile so the child can't wedge on a full pipe.
+	void ShutdownChild()
+	{
+		CloseStdinPipe();
+
+		const double Deadline = FPlatformTime::Seconds() + GracefulShutdownSeconds;
+		while (FPlatformProcess::IsProcRunning(ProcessHandle))
+		{
+			if (FPlatformTime::Seconds() >= Deadline)
+			{
+				FScopeLock Lock(&ProcHandleCS);
+				FPlatformProcess::TerminateProc(ProcessHandle, bKillTree.load());
+				break;
+			}
+			TArray<uint8> Discard;
+			FPlatformProcess::ReadPipeToArray(ReadPipeParent, Discard);        // drain stdout so the child can't block
+			FPlatformProcess::ReadPipeToArray(ReadPipeStdErrParent, Discard);  // ...and stderr
+			FPlatformProcess::Sleep(0.01f);
+		}
+	}
+
+	void CloseStdinPipe()
+	{
+		if (ReadPipeChild != nullptr || WritePipeParent != nullptr)
+		{
+			FPlatformProcess::ClosePipe(ReadPipeChild, WritePipeParent);
+			ReadPipeChild = WritePipeParent = nullptr;
+		}
+	}
+
+	void ClosePipes()
+	{
+		if (ReadPipeParent != nullptr || WritePipeChild != nullptr)
+		{
+			FPlatformProcess::ClosePipe(ReadPipeParent, WritePipeChild);
+			ReadPipeParent = WritePipeChild = nullptr;
+		}
+		if (ReadPipeStdErrParent != nullptr || WritePipeStdErrChild != nullptr)
+		{
+			FPlatformProcess::ClosePipe(ReadPipeStdErrParent, WritePipeStdErrChild);
+			ReadPipeStdErrParent = WritePipeStdErrChild = nullptr;
+		}
+		CloseStdinPipe();
+	}
+
+	// Close the child's process handle. CreateProc hands back an OS handle that the launcher owns;
+	// TerminateProc / GetProcReturnCode do NOT release it, so it must be closed explicitly or it
+	// leaks one kernel handle per launched server. Idempotent (CloseProc null-checks and resets).
+	void CloseProcessHandle()
+	{
+		FScopeLock Lock(&ProcHandleCS);
+		FPlatformProcess::CloseProc(ProcessHandle);
+	}
+
+	FString ExePath;
+	FString Params;
+	FString WorkingDir;
+
+	FProcHandle ProcessHandle;
+	void* ReadPipeParent  = nullptr; // parent reads child stdout
+	void* WritePipeChild  = nullptr; // child's stdout write end
+	void* ReadPipeChild   = nullptr; // child's stdin read end
+	void* WritePipeParent = nullptr; // parent writes child stdin
+	void* ReadPipeStdErrParent = nullptr; // parent reads child stderr
+	void* WritePipeStdErrChild = nullptr; // child's stderr write end
+
+	// Serializes TerminateProc/CloseProc on ProcessHandle between the reader and owner threads.
+	FCriticalSection ProcHandleCS;
+
+	FRunnableThread* Thread = nullptr;
+	TQueue<TArray<uint8>, EQueueMode::Spsc> StdinQueue; // SPSC: game thread enqueues, reader thread writes
+
+	// Written on the game thread (Cancel), read on the reader thread (Run).
+	std::atomic<bool> bCanceling { false };
+	std::atomic<bool> bKillTree  { false };
+
+	// On cancel, close the child's stdin and wait this long for a clean exit before force-terminating.
+	// Bounds how long the owner's teardown join blocks the game thread, so keep it short.
+	static constexpr float GracefulShutdownSeconds = 2.0f;
+};
+
+// ---------------------------------------------------------------------------
 // Construction / destruction
 // ---------------------------------------------------------------------------
 
@@ -330,6 +607,8 @@ FMCPClientToolset::FMCPClientToolset(FPrivateToken, FConfig InConfig)
 	Config.Description.TrimStartAndEndInline();
 	Config.OAuthClientId.TrimStartAndEndInline();
 	Config.OAuthScope.TrimStartAndEndInline();
+	// Stdio paths are equally paste-prone; a trailing space/newline makes CreateProc fail obscurely.
+	Config.ExePath.TrimStartAndEndInline();
 }
 
 FMCPClientToolset::~FMCPClientToolset()
@@ -362,6 +641,10 @@ FMCPClientToolset::~FMCPClientToolset()
 		SSERequest->CancelRequest();
 		SSERequest.Reset();
 	}
+
+	// Stdio cleanup: stop tickers, kill the child, join the reader thread (no callback fires after).
+	ShutdownStdio();
+
 	RejectAllPendingRequests();
 }
 
@@ -379,11 +662,15 @@ TFuture<TValueOrError<TSharedPtr<FMCPClientToolset>, FString>> FMCPClientToolset
 	Toolset->CreatePromise = Promise;
 	Toolset->Self = Toolset; // keep alive until CreatePromise resolves
 
-	if (Toolset->Config.bOAuth)
+	if (Toolset->Config.Transport == FConfig::ETransport::Stdio)
+	{
+		Toolset->StartStdioHandshake();
+	}
+	else if (Toolset->Config.bOAuth)
 	{
 		Toolset->StartOAuthFlow();
 	}
-	else if (Toolset->Config.bStreamableHTTP)
+	else if (Toolset->Config.Transport == FConfig::ETransport::StreamableHTTP)
 	{
 		Toolset->StartStreamableHTTPHandshake();
 	}
@@ -864,8 +1151,14 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendRequest(
 	const FString& Method, TSharedPtr<FJsonObject> Params)
 {
+	// Stdio transport: newline-delimited JSON-RPC written to the child's stdin.
+	if (Config.Transport == FConfig::ETransport::Stdio)
+	{
+		return SendStdioRequest(Method, Params);
+	}
+
 	// Streamable HTTP transport: delegate to the per-request POST implementation.
-	if (Config.bStreamableHTTP)
+	if (Config.Transport == FConfig::ETransport::StreamableHTTP)
 	{
 		return SendStreamableHTTPRequest(Method, Params);
 	}
@@ -1671,6 +1964,400 @@ void FMCPClientToolset::DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucc
 }
 
 // ---------------------------------------------------------------------------
+// Stdio transport
+// Launches Config.ExePath and speaks MCP JSON-RPC as newline-delimited JSON over its stdin/stdout.
+// Same handshake as the HTTP transports; FMCPStdioProcess delivers raw stdout on its reader thread,
+// framed + parsed on the game thread (OnStdioTick).
+// ---------------------------------------------------------------------------
+
+// If the child neither completes the handshake nor exits within this window, the watchdog
+// fails Create() rather than leaving CreatePromise (and the child) leaked indefinitely.
+static constexpr float StdioHandshakeTimeoutSeconds = 20.0f;
+
+// Reject in-flight requests after this much stdout silence. Matches HTTP, which fails on silence too
+// (HttpActivityTimeout=30s; HttpTotalTimeout is disabled, so there is no wall-clock deadline).
+static constexpr float StdioInactivityTimeoutSeconds = 30.0f;
+
+void FMCPClientToolset::StartStdioHandshake()
+{
+	// Assemble the command line. Args containing a space are wrapped in quotes unless already
+	// quoted. This is deliberately minimal: embedded quotes/tabs are not escaped — callers that
+	// need richer quoting should pre-quote the arg in settings.
+	TArray<FString> QuotedArgs;
+	QuotedArgs.Reserve(Config.Args.Num());
+	for (const FString& Arg : Config.Args)
+	{
+		QuotedArgs.Add((Arg.Contains(TEXT(" ")) && !Arg.StartsWith(TEXT("\"")))
+			? FString::Printf(TEXT("\"%s\""), *Arg)
+			: Arg);
+	}
+	const FString Params = FString::Join(QuotedArgs, TEXT(" "));
+
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': launching stdio MCP server: %ls %ls",
+		*Config.Name, *Config.ExePath, *Params);
+
+	StdioStreamState = MakeShared<FStdioStreamState, ESPMode::ThreadSafe>();
+	TSharedPtr<FStdioStreamState, ESPMode::ThreadSafe> CapturedState = StdioStreamState;
+
+	// Run the child in the exe's own directory so its cwd is deterministic (not the editor's).
+	StdioProcess = MakeShared<FMCPStdioProcess>(Config.ExePath, Params, FPaths::GetPath(Config.ExePath));
+
+	// OnBytes fires on the process reader thread — capture only the thread-safe queue (its atomic
+	// refcount makes the captured TSharedPtr safe to touch off the game thread).
+	StdioProcess->OnBytes = [CapturedState](TArray<uint8>&& Bytes)
+	{
+		if (CapturedState.IsValid())
+		{
+			CapturedState->Queue.Enqueue(MoveTemp(Bytes));
+		}
+	};
+
+	// OnCompleted also fires on the reader thread; hop to the game thread before touching state.
+	StdioProcess->OnCompleted = [WeakThis = AsWeak()](int32 ReturnCode)
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, ReturnCode]()
+		{
+			if (TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin())
+			{
+				StrongThis->OnStdioCompleted(ReturnCode);
+			}
+		});
+	};
+
+	if (!StdioProcess->Launch())
+	{
+		StdioProcess.Reset();
+		StdioStreamState.Reset();
+		FailStdioHandshake(TEXT("process launch"));
+		return;
+	}
+
+	LastStdioActivitySeconds = FPlatformTime::Seconds(); // start the inactivity clock at launch
+
+	// Drain stdout + dispatch JSON-RPC responses on the game thread.
+	StdioTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateSP(AsShared(), &FMCPClientToolset::OnStdioTick));
+
+	// Handshake watchdog (one-shot): see StdioHandshakeTimeoutSeconds.
+	StdioTimeoutHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateSP(AsShared(), &FMCPClientToolset::OnStdioTimeout),
+		StdioHandshakeTimeoutSeconds);
+
+	// ---- Step 1: initialize ----
+	TSharedPtr<FJsonObject> InitParams = MakeShared<FJsonObject>();
+	InitParams->SetStringField(TEXT("protocolVersion"), TEXT("2024-11-05"));
+	InitParams->SetObjectField(TEXT("capabilities"), MakeShared<FJsonObject>());
+
+	TSharedPtr<FJsonObject> ClientInfo = MakeShared<FJsonObject>();
+	ClientInfo->SetStringField(TEXT("name"),    TEXT("UE-ToolsetRegistry"));
+	ClientInfo->SetStringField(TEXT("version"), TEXT("1.0"));
+	InitParams->SetObjectField(TEXT("clientInfo"), ClientInfo);
+
+	SendStdioRequest(TEXT("initialize"), InitParams)
+		.Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> InitResponse)
+		{
+			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+			if (!StrongThis.IsValid())
+			{
+				return;
+			}
+			if (!InitResponse.IsValid())
+			{
+				StrongThis->FailStdioHandshake(TEXT("initialize"));
+				return;
+			}
+
+			// Cache server version from result.serverInfo
+			{
+				const TSharedPtr<FJsonObject>* ResultObj = nullptr;
+				if (InitResponse->TryGetObjectField(TEXT("result"), ResultObj) && ResultObj)
+				{
+					const TSharedPtr<FJsonObject>* ServerInfoObj = nullptr;
+					if ((*ResultObj)->TryGetObjectField(TEXT("serverInfo"), ServerInfoObj) && ServerInfoObj)
+					{
+						(*ServerInfoObj)->TryGetStringField(TEXT("version"), StrongThis->ServerVersion);
+					}
+				}
+			}
+
+			// ---- Step 2: notifications/initialized (fire-and-forget) ----
+			StrongThis->SendStdioNotification(TEXT("notifications/initialized"));
+
+			// ---- Step 3: tools/list ----
+			StrongThis->SendStdioRequest(TEXT("tools/list"), nullptr)
+				.Next([WeakThis](TSharedPtr<FJsonObject> ToolsResponse)
+				{
+					TSharedPtr<FMCPClientToolset> StrongThis2 = WeakThis.Pin();
+					if (!StrongThis2.IsValid())
+					{
+						return;
+					}
+					if (!ToolsResponse.IsValid())
+					{
+						StrongThis2->FailStdioHandshake(TEXT("tools/list"));
+						return;
+					}
+
+					// Extract tools array from result
+					TArray<TSharedPtr<FJsonValue>> Tools;
+					{
+						const TSharedPtr<FJsonObject>* ResultObj = nullptr;
+						if (ToolsResponse->TryGetObjectField(TEXT("result"), ResultObj) && ResultObj)
+						{
+							const TArray<TSharedPtr<FJsonValue>>* ToolsArray = nullptr;
+							if ((*ResultObj)->TryGetArrayField(TEXT("tools"), ToolsArray) && ToolsArray)
+							{
+								Tools = *ToolsArray;
+							}
+						}
+					}
+
+					StrongThis2->CachedSchemaJson = BuildSchemaFromMCPTools(
+							StrongThis2->Config.Name, StrongThis2->Config.Description, Tools);
+
+					UE_LOGF(LogMCPClientToolset, Log,
+						"MCPClientToolset '%ls': registered %d tool(s) over stdio",
+						*StrongThis2->Config.Name, Tools.Num());
+
+					// Handshake done — retire the one-shot watchdog (the drain ticker stays for tool calls).
+					FTSTicker::GetCoreTicker().RemoveTicker(StrongThis2->StdioTimeoutHandle);
+
+					if (StrongThis2->CreatePromise.IsValid())
+					{
+						StrongThis2->CreatePromise->SetValue(MakeValue(StrongThis2));
+						StrongThis2->CreatePromise.Reset();
+					}
+					StrongThis2->Self.Reset();
+				});
+		});
+}
+
+TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStdioRequest(
+	const FString& Method, TSharedPtr<FJsonObject> Params)
+{
+	auto Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+	TFuture<TSharedPtr<FJsonObject>> Future = Promise->GetFuture();
+
+	if (!StdioProcess.IsValid() || !StdioProcess->IsRunning())
+	{
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': SendStdioRequest('%ls') with no running process",
+			*Config.Name, *Method);
+		Promise->SetValue(nullptr);
+		return Future;
+	}
+
+	const int32 RequestId = NextRequestId++;
+
+	TSharedPtr<FJsonObject> JsonRpc = MakeShared<FJsonObject>();
+	JsonRpc->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
+	JsonRpc->SetNumberField(TEXT("id"), RequestId);
+	JsonRpc->SetStringField(TEXT("method"), Method);
+	if (Params.IsValid())
+	{
+		JsonRpc->SetObjectField(TEXT("params"), Params);
+	}
+
+	// Condensed (single-line) JSON is mandatory — the wire framing is one JSON object per line.
+	FString Line;
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+	FJsonSerializer::Serialize(JsonRpc.ToSharedRef(), Writer);
+
+	// Re-arm the inactivity window on idle→waiting so a request after a quiet period gets a fresh window,
+	// not a stale timestamp. Requests added mid-wait keep the existing window, so a wedged child is caught.
+	if (PendingRequests.Num() == 0)
+	{
+		LastStdioActivitySeconds = FPlatformTime::Seconds();
+	}
+
+	PendingRequests.Add(RequestId, Promise);
+	StdioProcess->Send(Line); // Send() appends the framing newline
+	return Future;
+}
+
+void FMCPClientToolset::SendStdioNotification(const FString& Method)
+{
+	if (!StdioProcess.IsValid() || !StdioProcess->IsRunning())
+	{
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Notif = MakeShared<FJsonObject>();
+	Notif->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
+	Notif->SetStringField(TEXT("method"),  Method);
+
+	FString Line;
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+	FJsonSerializer::Serialize(Notif.ToSharedRef(), Writer);
+
+	StdioProcess->Send(Line); // Send() appends the framing newline
+}
+
+bool FMCPClientToolset::OnStdioTick(float /*DeltaTime*/)
+{
+	if (!StdioStreamState.IsValid())
+	{
+		return false; // process gone — stop ticking
+	}
+
+	TArray<uint8> Chunk;
+	bool bReceivedBytes = false;
+	while (StdioStreamState->Queue.Dequeue(Chunk))
+	{
+		StdioBuffer.Append(Chunk);
+		bReceivedBytes = true;
+	}
+	if (bReceivedBytes)
+	{
+		LastStdioActivitySeconds = FPlatformTime::Seconds(); // any stdout = the child is alive
+	}
+
+	// One JSON-RPC message per line. Safe to split on the raw 0x0A byte (it never occurs inside a
+	// multi-byte UTF-8 sequence); only complete lines are decoded. A trailing partial line is left
+	// buffered until its newline arrives (or flushed on exit by OnStdioCompleted).
+	int32 NewlineIdx = INDEX_NONE;
+	while (StdioBuffer.Find(static_cast<uint8>('\n'), NewlineIdx))
+	{
+		DecodeAndHandleStdioLine(StdioBuffer.GetData(), NewlineIdx);
+		StdioBuffer.RemoveAt(0, NewlineIdx + 1); // drop the line and its newline
+	}
+
+	// Inactivity watchdog: total stdout silence with requests in flight means the child is stalled for all
+	// of them (one shared pipe), so reject them all — but leave the child running, so a transient stall
+	// doesn't tear down a server other tools may still use. Any progress byte above keeps the clock fresh.
+	if (PendingRequests.Num() > 0 &&
+		FPlatformTime::Seconds() - LastStdioActivitySeconds > StdioInactivityTimeoutSeconds)
+	{
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': stdio server idle >%.0fs with %d request(s) in flight — rejecting them",
+			*Config.Name, StdioInactivityTimeoutSeconds, PendingRequests.Num());
+		RejectAllPendingRequests(); // rejects pending promises; child stays running
+	}
+
+	return true; // keep ticking until OnStdioCompleted / destruction clears the state
+}
+
+void FMCPClientToolset::HandleStdioLine(const FString& Line)
+{
+	TSharedPtr<FJsonObject> JsonResponse;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Line);
+	if (!FJsonSerializer::Deserialize(Reader, JsonResponse) || !JsonResponse.IsValid())
+	{
+		// Non-JSON line (e.g. the server logged to stdout) — ignore.
+		UE_LOGF(LogMCPClientToolset, Verbose,
+			"MCPClientToolset '%ls': ignoring non-JSON stdio line", *Config.Name);
+		return;
+	}
+
+	// Match responses by numeric id only (we only send numeric ids). String-id/no-id messages are
+	// server-initiated requests or notifications — ignore them rather than let Atoi collide them onto id 0.
+	double IdDouble = 0.0;
+	if (!JsonResponse->TryGetNumberField(TEXT("id"), IdDouble))
+	{
+		return;
+	}
+	const int32 RequestId = static_cast<int32>(IdDouble);
+
+	if (TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>* PromisePtr = PendingRequests.Find(RequestId))
+	{
+		(*PromisePtr)->SetValue(JsonResponse);
+		PendingRequests.Remove(RequestId);
+	}
+}
+
+void FMCPClientToolset::DecodeAndHandleStdioLine(const uint8* Data, int32 Len)
+{
+	if (Len <= 0)
+	{
+		return; // empty line (e.g. a bare newline) — nothing to decode
+	}
+
+	TArray<uint8> LineBytes;
+	LineBytes.Append(Data, Len);
+	LineBytes.Add(0); // null-terminate for UTF8_TO_TCHAR
+
+	FString JsonLine = UTF8_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(LineBytes.GetData()));
+	JsonLine.TrimStartAndEndInline(); // tolerate a trailing \r
+	if (!JsonLine.IsEmpty())
+	{
+		HandleStdioLine(JsonLine);
+	}
+}
+
+void FMCPClientToolset::OnStdioCompleted(int32 ReturnCode)
+{
+	// Always invoked on the game thread (the reader-thread callback hops via AsyncTask).
+	FTSTicker::GetCoreTicker().RemoveTicker(StdioTickerHandle);
+	FTSTicker::GetCoreTicker().RemoveTicker(StdioTimeoutHandle);
+
+	// Drain anything the reader thread enqueued just before the child exited — a response
+	// delivered immediately before exit may complete the handshake here.
+	OnStdioTick(0.f);
+
+	// A server may emit its final line without a trailing newline before exiting. No more bytes can
+	// arrive now, so flush the buffered tail as a complete line (mid-stream we never do this).
+	DecodeAndHandleStdioLine(StdioBuffer.GetData(), StdioBuffer.Num());
+	StdioBuffer.Reset();
+
+	StdioStreamState.Reset();
+	// The child is gone: drop the process so any later SendStdioRequest fails fast via its IsRunning()
+	// guard instead of queueing to a dead reader thread and hanging with no watchdog left to time it out.
+	StdioProcess.Reset();
+	RejectAllPendingRequests();
+
+	// If the drain above didn't already resolve Create(), the child died mid-handshake.
+	if (CreatePromise.IsValid())
+	{
+		CreatePromise->SetValue(MakeError(FString::Printf(
+			TEXT("stdio MCP server '%s' exited (code %d) before handshake completed"),
+			*Config.Name, ReturnCode)));
+		CreatePromise.Reset();
+	}
+	Self.Reset();
+}
+
+bool FMCPClientToolset::OnStdioTimeout(float /*DeltaTime*/)
+{
+	// One-shot watchdog. If Create() already resolved, the handshake succeeded (or failed) — nothing to do.
+	if (CreatePromise.IsValid())
+	{
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': stdio handshake timed out after %.0fs",
+			*Config.Name, StdioHandshakeTimeoutSeconds);
+		FailStdioHandshake(TEXT("handshake timeout")); // Self.Reset() → ~dtor kills the child + tickers
+	}
+	return false; // do not reschedule
+}
+
+void FMCPClientToolset::FailStdioHandshake(const FString& Stage)
+{
+	if (CreatePromise.IsValid())
+	{
+		CreatePromise->SetValue(MakeError(FString::Printf(
+			TEXT("MCP %s failed for stdio server '%s'"), *Stage, *Config.Name)));
+		CreatePromise.Reset();
+	}
+	Self.Reset();
+}
+
+void FMCPClientToolset::ShutdownStdio()
+{
+	// Cancel(true) requests a kill-tree teardown; ~FMCPStdioProcess terminates the child before joining,
+	// so the join is bounded.
+	FTSTicker::GetCoreTicker().RemoveTicker(StdioTickerHandle);
+	FTSTicker::GetCoreTicker().RemoveTicker(StdioTimeoutHandle);
+	if (StdioProcess.IsValid())
+	{
+		StdioProcess->Cancel(/*bInKillTree*/ true);
+		StdioProcess.Reset();
+	}
+	StdioStreamState.Reset();
+}
+
+// ---------------------------------------------------------------------------
 // OAuth 2.0 Authorization Code + PKCE
 // ---------------------------------------------------------------------------
 
@@ -1754,7 +2441,7 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 		UE_LOGF(LogMCPClientToolset, Log,
 			"MCPClientToolset '%ls': using cached OAuth access token", *Config.Name);
 		OAuthState = EOAuthState::Complete;
-		if (Config.bStreamableHTTP)
+		if (Config.Transport == FConfig::ETransport::StreamableHTTP)
 			StartStreamableHTTPHandshake();
 		else
 			StartSSEConnection();
@@ -2057,7 +2744,7 @@ void FMCPClientToolset::OnOAuthTokenExchangeComplete(
 		"MCPClientToolset '%ls': OAuth token obtained", *Config.Name);
 
 	// Proceed with the MCP handshake now that we have a valid token
-	if (Config.bStreamableHTTP)
+	if (Config.Transport == FConfig::ETransport::StreamableHTTP)
 	{
 		StartStreamableHTTPHandshake();
 	}
@@ -2186,7 +2873,7 @@ void FMCPClientToolset::TryRefreshToken()
 		{
 			UE_LOGF(LogMCPClientToolset, Log,
 				"MCPClientToolset '%ls': OAuth token refreshed silently", *Config.Name);
-			if (Config.bStreamableHTTP)
+			if (Config.Transport == FConfig::ETransport::StreamableHTTP)
 			{
 				StartStreamableHTTPHandshake();
 			}
