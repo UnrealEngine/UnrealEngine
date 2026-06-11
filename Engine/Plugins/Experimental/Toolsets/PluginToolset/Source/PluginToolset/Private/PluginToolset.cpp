@@ -358,7 +358,8 @@ FString UPluginToolset::CreatePlugin(
 	const FString& RelativePluginLocation,
 	const bool bPlaceInEngine,
 	const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
-	const FString& Description)
+	const FString& Description,
+	const FString& PythonScriptAdditionalArgs)
 {
 	if (!IsPluginCreationAllowed())
 	{
@@ -388,6 +389,7 @@ FString UPluginToolset::CreatePlugin(
 	CreationParams.Descriptor.Description = Description;
 	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;
 	CreationParams.PostCreatePythonScriptArguments = Template->PostCreatePythonScriptArguments;
+	CreationParams.PostCreatePythonScriptAdditionalArguments = PythonScriptAdditionalArgs;
 
 	Template->CustomizeDescriptorBeforeCreation(CreationParams.Descriptor);
 

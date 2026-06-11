@@ -265,6 +265,7 @@ public:
 	 *     This should be false unless explicitly requested by the user.
 	 * @param TemplateInfo The plugin template to create from.
 	 * @param Description A description for the new plugin.
+	 * @param PythonScriptAdditionalArgs Optional additional arguments for the python post-create script
 	 * @return Created plugin's descriptor filename. Empty on failure.
 	 */
 	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
@@ -273,7 +274,8 @@ public:
 		const FString& RelativePluginLocation,
 		const bool bPlaceInEngine,
 		const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
-		const FString& Description);
+		const FString& Description,
+		const FString& PythonScriptAdditionalArgs);
 
 	// --- Plugin Management ---
 
