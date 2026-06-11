@@ -468,7 +468,7 @@ static UTexture* GetTextureWithNameVariations( const FString& BasePackageName, c
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>( TEXT( "AssetRegistry" ) );
 
 	// Try all the variations of suffixes, if we find a package matching the suffix, return it.
-	const FTopLevelAssetPath Texture2DClassPath(TEXT("/Script/Engine"), TEXT("Texture2D"));
+	const FTopLevelAssetPath Texture2DClassPath(NAME_EnginePackage, TEXT("Texture2D"));
 	for ( int i = 0; i < Suffixes.Num(); i++ )
 	{
 		TArray<FAssetData> OutAssetData;

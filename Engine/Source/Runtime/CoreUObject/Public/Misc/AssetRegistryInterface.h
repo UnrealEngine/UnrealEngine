@@ -25,6 +25,8 @@ struct FAssetData;
 class IAssetRegistry;
 class UAssetRegistryImpl;
 
+COREUOBJECT_API extern const FName NAME_EnginePackage;
+
 namespace UE::AssetRegistry
 {
 
@@ -384,7 +386,8 @@ namespace Utils
 #endif
 
 	COREUOBJECT_API FName GetScriptPackageNameCoreUObject();
-	COREUOBJECT_API FName GetScriptPackageNameEngine();
+	UE_DEPRECATED(6.0, "Use NAME_EnginePackage")
+	inline FName GetScriptPackageNameEngine() { return ::NAME_EnginePackage; }
 	COREUOBJECT_API FName GetScriptPackageNameBlueprintGraph();
 	COREUOBJECT_API FName GetScriptPackageNameUnrealEd();
 	COREUOBJECT_API FName GetClassNameObject();
@@ -398,7 +401,7 @@ namespace Utils
 	COREUOBJECT_API FTopLevelAssetPath GetClassPathBlueprint();
 	COREUOBJECT_API FTopLevelAssetPath GetClassPathBlueprintGeneratedClass();
 
-}
+} // namespace UE::AssetRegistry
 
 // Enums used in public Engine headers
 namespace EAssetSetManagerResult

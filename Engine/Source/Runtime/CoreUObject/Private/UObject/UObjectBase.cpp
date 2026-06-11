@@ -6,6 +6,7 @@
 
 #include "UObject/UObjectBase.h"
 #include "AutoRTFM.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
@@ -792,8 +793,6 @@ static void UObjectLoadAllCompiledInDefaultProperties(FName InModuleName, TArray
 {
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
 
-	static FName LongEnginePackageName("/Script/Engine");
-
 	FClassDeferredRegistry& ClassRegistry = FClassDeferredRegistry::Get();
 
 	if (ClassRegistry.HasPendingRegistrations())
@@ -812,7 +811,7 @@ static void UObjectLoadAllCompiledInDefaultProperties(FName InModuleName, TArray
 					{
 						NewClassesInCoreUObject.Add(&Class);
 					}
-					else if (Class.GetOutermost()->GetFName() == LongEnginePackageName)
+					else if (Class.GetOutermost()->GetFName() == NAME_EnginePackage)
 					{
 						NewClassesInEngine.Add(&Class);
 					}

@@ -2841,7 +2841,7 @@ namespace LevelAssetRegistryHelper
 
 		for (const FAssetData& Asset : LevelPackageAssets)
 		{
-			static const FTopLevelAssetPath WorldClassPathName(TEXT("/Script/Engine"), TEXT("World"));
+			static const FTopLevelAssetPath WorldClassPathName(NAME_EnginePackage, TEXT("World"));
 			if (Asset.AssetClassPath == WorldClassPathName)
 			{
 				return Func(Asset);

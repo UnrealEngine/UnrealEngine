@@ -7609,7 +7609,7 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 	// Don't bother registering dependencies on these packages, every package in the game will depend on them
 	static TArray<FName> ScriptPackagesToSkip = TArray<FName>{
 		GetScriptPackageNameCoreUObject(),
-		GetScriptPackageNameEngine(),
+		NAME_EnginePackage,
 		GetScriptPackageNameBlueprintGraph(),
 		GetScriptPackageNameUnrealEd(),
 	};

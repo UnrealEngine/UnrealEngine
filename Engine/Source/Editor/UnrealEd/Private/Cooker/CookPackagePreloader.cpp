@@ -265,11 +265,10 @@ bool FPackagePreloader::TryPreload(FString* OutFailReason)
 
 		if (!AsyncRequest.IsValid())
 		{
-			// Declare the package as being referenced by the ScriptPackageNameEngine; we look for this in
+			// Declare the package as being referenced by the NAME_EnginePackage; we look for this in
 			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
 			// referencer.
-			static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
-			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ScriptPackageNameEngine, PackageAccessTrackingOps::NAME_Load);
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(NAME_EnginePackage, PackageAccessTrackingOps::NAME_Load);
 
 			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, true);
 			AsyncRequest = MakeShared<FAsyncRequest>();
