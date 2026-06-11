@@ -30,16 +30,6 @@ struct FStatelessParticle
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define PARTICLE_ATTRIBUTE_OUTPUT(TYPE, NAME) int Permutation_##NAME##Component;
-#define PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT(TYPE, NAME) int Permutation_##NAME##Component;
-#define PARTICLE_ATTRIBUTE_TRANSIENT(TYPE, NAME)
-	PARTICLE_ATTRIBUTES
-#undef PARTICLE_ATTRIBUTE
-#undef PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT
-#undef PARTICLE_ATTRIBUTE_TRANSIENT
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 void Null_Simulate(inout FStatelessParticle Particle)
 {
 }

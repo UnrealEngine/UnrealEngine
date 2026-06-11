@@ -19,6 +19,11 @@ DECLARE_SCALAR_ARRAY(float,	SpawnInfo_Probability, NIAGARA_MAX_GPU_SPAWN_INFOS);
 DECLARE_SCALAR_ARRAY(float,	SpawnInfo_LifetimeScale, NIAGARA_MAX_GPU_SPAWN_INFOS);
 DECLARE_SCALAR_ARRAY(float,	SpawnInfo_LifetimeBias, NIAGARA_MAX_GPU_SPAWN_INFOS);
 
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+DECLARE_SCALAR_ARRAY(int, ParticleOutputComponents, NIAGARA_STATELESS_NUM_OUTPUT_COMPONENTS);
+
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -97,16 +102,29 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	}
 	
 	// Output Particles that are still alive
-	uint OutputIndex;
-	
-	//WaveInterlockedAddScalar_(Common_GPUCountBuffer[Common_GPUCountBufferOffset], 1, Particle.OutputIndex);
-	InterlockedAdd(Common_GPUCountBuffer[Common_GPUCountBufferOffset], 1, OutputIndex);
+	uint OutputInstanceIndex;
+	//WaveInterlockedAddScalar_(Common_GPUCountBuffer[Common_GPUCountBufferOffset], 1, Particle.OutputInstanceIndex);
+	InterlockedAdd(Common_GPUCountBuffer[Common_GPUCountBufferOffset], 1, OutputInstanceIndex);
 
-	#define PARTICLE_ATTRIBUTE_OUTPUT(TYPE, NAME) if ( IsValidComponent(Permutation_##NAME##Component) ) { OutputComponentData(OutputIndex, Permutation_##NAME##Component, Particle.##NAME); }
-	#define PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT(TYPE, NAME) if ( IsValidComponent(Permutation_##NAME##Component) ) { OutputComponentData(OutputIndex, Permutation_##NAME##Component, Particle.##NAME); }
+	int ComponentIndex = 0;
+	// ComponentIndex++ must NOT be inlined here — GET_SCALAR_ARRAY_ELEMENT expands its arg twice.
+	#define COMPONENT_OUTPUT_HELPER(TYPE, NAME) \
+	{ \
+		const int OutputComponentIndex = GET_SCALAR_ARRAY_ELEMENT(ParticleOutputComponents, ComponentIndex); \
+		++ComponentIndex; \
+		if (IsValidComponent(OutputComponentIndex)) \
+		{ \
+			OutputComponentData(OutputInstanceIndex, OutputComponentIndex, Particle.##NAME); \
+		} \
+	}
+	
+	#define PARTICLE_ATTRIBUTE_OUTPUT(TYPE, NAME) COMPONENT_OUTPUT_HELPER(TYPE, NAME)
+	#define PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT(TYPE, NAME) COMPONENT_OUTPUT_HELPER(TYPE, NAME)
 	#define PARTICLE_ATTRIBUTE_TRANSIENT(TYPE, NAME)
 		PARTICLE_ATTRIBUTES
 	#undef PARTICLE_ATTRIBUTE
 	#undef PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT
 	#undef PARTICLE_ATTRIBUTE_TRANSIENT
+
+	#undef COMPONENT_OUTPUT_HELPER
 }

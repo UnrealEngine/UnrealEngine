@@ -166,7 +166,26 @@ bool UNiagaraStatelessEmitterTemplate::IsExposedToLibrary(const FAssetData& Asse
 
 void UNiagaraStatelessEmitterTemplate::SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const
 {
-	//-TODO: We don't store component offsets right now
+	const TShaderRef<NiagaraStateless::FSimulationShader> Shader = GetSimulationShader();
+	if (!Shader.IsValid())
+	{
+		return;
+	}
+
+	const int32 ByteOffset = Shader->GetParticleOutputComponentsByteOffset();
+	if (ByteOffset == INDEX_NONE)
+	{
+		return;
+	}
+
+	ensureMsgf(ShaderOutputVariableOffsets.Num() == NumShaderOutputVariables, TEXT("Stateless emitter template '%s' offset count %d != metadata reserved %d."), *GetPathName(), ShaderOutputVariableOffsets.Num(), NumShaderOutputVariables);
+
+	const int32 Count = FMath::Min(ShaderOutputVariableOffsets.Num(), NumShaderOutputVariables);
+	int32* ComponentArray = reinterpret_cast<int32*>(ShaderParametersBase + ByteOffset);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		ComponentArray[i] = ShaderOutputVariableOffsets[i];
+	}
 }
 
 void UNiagaraStatelessEmitterTemplate::BuildVariables()
@@ -204,6 +223,8 @@ void UNiagaraStatelessEmitterTemplate::BuildVariables()
 			TempVariables.Reset();
 		}
 	}
+
+	NumShaderOutputVariables = ShaderOutputVariables.Num();
 #endif
 }
 
@@ -218,7 +239,7 @@ void UNiagaraStatelessEmitterTemplate::BuildShaderParameters()
 		UNiagaraStatelessModule* Module = CastChecked<UNiagaraStatelessModule>(ModuleClass->GetDefaultObject());
 		Module->BuildShaderParameters(ShaderParametersBuilder);
 	}
-	//-TODO: Reserve space for component outputs when compiling GPU ShaderParametersBuilder.AddParameterNestedStruct<NiagaraStateless::FCommonShaderParameters>();
+	ShaderParametersBuilder.AddOutputComponentsArray(NumShaderOutputVariables);
 
 	ShaderParametersMetadata = MakeShareable<FShaderParametersMetadata>(ShaderMetadataBuilder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("NiagaraStatelessEmitterTemplate")));
 }
@@ -273,42 +294,3 @@ TShaderRef<NiagaraStateless::FSimulationShader> UNiagaraStatelessEmitterDefault:
 	using namespace NiagaraStateless;
 	return TShaderMapRef<FSimulationShaderDefaultCS>(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 }
-
-//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
-void UNiagaraStatelessEmitterDefault::SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const
-{
-	using namespace NiagaraStateless;
-	FSimulationShaderDefaultCS::FParameters* ShaderParameters	= reinterpret_cast<FSimulationShaderDefaultCS::FParameters*>(ShaderParametersBase);
-	int iComponent = 0;
-	ShaderParameters->Permutation_UniqueIDComponent					= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_MaterialRandomComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PositionComponent					= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_ColorComponent					= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_SpriteSizeComponent				= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_SpriteRotationComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_ScaleComponent					= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousPositionComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousSpriteSizeComponent		= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousSpriteRotationComponent	= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousScaleComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_RibbonWidthComponent				= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousRibbonWidthComponent		= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_MeshOrientationComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousMeshOrientationComponent	= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_VelocityComponent					= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousVelocityComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_CameraOffsetComponent				= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousCameraOffsetComponent		= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_DynamicMaterialParameterComponent	= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_DynamicMaterialParameter1Component= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_DynamicMaterialParameter2Component= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_DynamicMaterialParameter3Component= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_MeshIndexComponent				= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_SpriteFacingComponent				= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousSpriteFacingComponent		= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_SpriteAlignmentComponent			= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_PreviousSpriteAlignmentComponent	= ShaderOutputVariableOffsets[iComponent++];
-	ShaderParameters->Permutation_SubImageIndexComponent			= ShaderOutputVariableOffsets[iComponent++];
-}
-//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
-

@@ -43,7 +43,7 @@ public:
 
 	virtual const FShaderParametersMetadata* GetShaderParametersMetadata() const { check(ShaderParametersMetadata.IsValid()); return ShaderParametersMetadata.Get(); }
 	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const { return TShaderRef<NiagaraStateless::FSimulationShader>(); }
-	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const;
+	NIAGARA_API virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const;
 
 protected:
 	NIAGARA_API void BuildVariables();
@@ -61,6 +61,11 @@ protected:
 	TArray<FNiagaraVariableBase> ModuleVariables;				// All available variables from modules
 	TArray<FNiagaraVariableBase> ShaderOutputVariables;			// Variables that can be output from the shader, this is tied into the mappings sent into the shader.  A subset or exact match of ImplicitVariables & ModuleVariables.
 #endif
+
+	// Number of shader output variables; populated during editor-time BuildVariables, cooked so dynamic templates can rebuild metadata.
+	UPROPERTY()
+	int32 NumShaderOutputVariables = 0;
+
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
 };
 
@@ -73,8 +78,4 @@ class UNiagaraStatelessEmitterDefault : public UNiagaraStatelessEmitterTemplate
 
 	virtual const FShaderParametersMetadata* GetShaderParametersMetadata() const override;
 	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const override;
-
-	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
-	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const override;
-	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
 };
