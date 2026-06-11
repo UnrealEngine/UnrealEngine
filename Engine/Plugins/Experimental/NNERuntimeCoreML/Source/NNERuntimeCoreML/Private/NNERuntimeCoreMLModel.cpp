@@ -135,7 +135,9 @@ namespace Detail
 			case ENNETensorDataType::Float:		return MLMultiArrayDataTypeFloat32;
 			case ENNETensorDataType::Double:	return MLMultiArrayDataTypeFloat64;
 			default:
-				unimplemented();
+				// This function should only ever be called with the result of GetTypeFromMultiArrayDataType(),
+				// therefore all cases should be covered.
+				checkNoEntry();
 				return MLMultiArrayDataTypeFloat32;
 		}
 	}
@@ -261,6 +263,12 @@ namespace Detail
 			}
 
 			const ENNETensorDataType DataType = GetTypeFromMultiArrayDataType(FeatureDescription.multiArrayConstraint.dataType);
+			if (DataType == ENNETensorDataType::None)
+			{
+				UE_LOGF(LogNNERuntimeCoreML, Error, "DataType of %ls feature %ls is not supported", *Context, *FeatureName);
+				OutTensorDescs.Reset();
+				return false;
+			}
 			const NNE::FSymbolicTensorShape SymbolicShape = NNE::FSymbolicTensorShape::Make(SymbolicShapeData);
 			const NNE::FTensorDesc SymbolicTensor = NNE::FTensorDesc::Make(FeatureName, SymbolicShape, DataType);
 			
@@ -432,16 +440,32 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		NSString* FeatureName = [NSString stringWithFString:OutputTensorDescs[i].GetName()];
 		MLMultiArray* OutputMultiArray = [OutFeatureProvider featureValueForName:FeatureName].multiArrayValue;
 		
-		// Capture the shapes of the output feature
+		// Capture the shapes and data type of the output feature
 		const TArray<uint32, TInlineAllocator<NNE::FTensorShape::MaxRank>> ShapeData = Detail::GetShapeDataFromNSArray<uint32>(OutputMultiArray.shape);
 		const NNE::FTensorShape Shape = NNE::FTensorShape::Make(ShapeData);
+		ENNETensorDataType DataType = Detail::GetTypeFromMultiArrayDataType(OutputMultiArray.dataType);
+		if (DataType == ENNETensorDataType::None)
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature %ls has unsupported data type", *OutputTensorDescs[i].GetName());
+			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		}
 		
 		OutputTensorShapes.Emplace(Shape);
+		if (!bOutputTensorDescsValid)
+		{
+			// We will never know what dimensions are static and what are dynamic, 
+			// but at least we now know the rank and can provide the user with the OutputTensorDescs
+			// where all dimensions are set to dynamic
+			TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> SymbolicShapeData;
+			SymbolicShapeData.Init(-1, Shape.Rank());
+			NNE::FSymbolicTensorShape SymbolicShape = NNE::FSymbolicTensorShape::Make(SymbolicShapeData);
+			OutputTensorDescs[i] = NNE::FTensorDesc::Make(OutputTensorDescs[i].GetName(), SymbolicShape, DataType);
+		}
 		
 		// Copy the memory buffers of the output features to user provided bindings
 		if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data)
 		{
-			const int32 ElementSize = NNE::GetTensorDataTypeSizeInBytes(Detail::GetTypeFromMultiArrayDataType(OutputMultiArray.dataType));
+			const int32 ElementSize = NNE::GetTensorDataTypeSizeInBytes(DataType);
 			
 			// OutputMultiArray.count is the product of shape dimensions (logical element count, excludes stride padding)
 			const uint64 LogicalSizeInBytes = static_cast<uint64>(OutputMultiArray.count) * ElementSize;
@@ -454,6 +478,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 			}
 		}
 	}
+	bOutputTensorDescsValid = true;
 	
 	return FModelInstanceCoreMLCpu::ERunSyncStatus::Ok;
 #else // !defined(__APPLE__)
