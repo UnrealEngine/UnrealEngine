@@ -1812,7 +1812,7 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 
 		// The store root must reside locally (GetOutermostUnreachableRootObject guarantees it). Guard any future path
 		// that resolves a remote root: mark the object remote rather than serialize a non-resident root.
-		if (GetResidence(OutermostUnreachableObject) == EResidence::Remote)
+		if (GetResidence(OutermostUnreachableObject) == EResidence::Remote) // -V547
 		{
 			ensureMsgf(false, TEXT("%hs: store root %s (for %s) is no longer resident; marking it remote instead of serializing a non-resident root"),
 				__func__, *GetNameSafe(OutermostUnreachableObject), *GetNameSafe(Object));
