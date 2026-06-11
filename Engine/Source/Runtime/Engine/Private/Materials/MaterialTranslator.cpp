@@ -128,6 +128,9 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 
 	UMaterialInterface* MaterialInterface = Params.Material->GetMaterialInterface();
 
+	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
+	Params.Material->GatherCustomOutputExpressions(CustomOutputExpressions);
+
 	MIR::FModuleBuildParams BuildParams = {
 		.MaterialInterface = MaterialInterface,
 		.ShaderPlatform = Params.Material->GetShaderPlatform(),
@@ -139,7 +142,8 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.PreviewExpression = Params.PreviewExpression,
 		.Profile = MaterialInterface->GetTranslatorProfile(),
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
-		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters
+		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
+		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions)
 	};
 
 	BuildParams.TargetInsights = Params.TargetInsights;
