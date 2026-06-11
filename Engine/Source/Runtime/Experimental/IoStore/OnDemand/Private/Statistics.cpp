@@ -65,16 +65,6 @@ static FAutoConsoleVariableRef CVar_ImmediateAnalyticsChance(
 	GIaxImmediateAnalyticsChance,
 	TEXT("Chance of sending and immediate analytics event."));
 
-#if UE_ENABLE_ONSCREEN_STATISTICS
-
-bool GIasDisplayOnScreenStatistics = false;
-static FAutoConsoleVariableRef CVar_DisplayOnScreenStatistics(
-	TEXT("ias.DisplayOnScreenStatistics"),
-	GIasDisplayOnScreenStatistics,
-	TEXT("Enables display of Ias on screen statistics"));
-
-#endif // UE_ENABLE_ONSCREEN_STATISTICS
-
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommand CmdLogOnDemandContentInstallerStats(
 	TEXT("iad.LogStats"), 
@@ -842,20 +832,9 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 	});
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
-	OnScreenDelegateHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda(
-		[this] (FCoreDelegates::FSeverityMessageMap& OutMessages)
-		{
-			if (!GIasDisplayOnScreenStatistics)
-			{
-				return;
-			}
-
-			PrintOnScreenStatistics(OutMessages);
-		});
-
 	ResetStatisticsCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("iax.ResetOnScreenStatistics"),
-		TEXT("Resets the values shown by 'DisplayOnScreenStatistics'"),
+		TEXT("Resets the values shown by the IAX debug hud."),
 		FConsoleCommandDelegate::CreateLambda([this]() -> void
 			{
 				ResetOnScreenStatistics();
@@ -871,7 +850,6 @@ FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
 {
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(OnApplicationResumeHandle);
 	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
-	FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenDelegateHandle);
 #if CSV_PROFILER_STATS
 	FCsvProfiler::Get()->OnCSVProfileEndRequested().Remove(CSVProfileEndRequestedHandle);
 #endif
@@ -1308,23 +1286,6 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 #else
 	OutLines.Reset();
 	return false;
-#endif // UE_ENABLE_ONSCREEN_STATISTICS
-}
-
-void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages)
-{
-#if UE_ENABLE_ONSCREEN_STATISTICS
-	TArray<FIaxStatLine> Lines;
-	if (GatherIaxOnScreenStatLines(Lines))
-	{
-		for (const FIaxStatLine& Line : Lines)
-		{
-			const FCoreDelegates::EOnScreenMessageSeverity Severity = Line.Type == EIaxStatLineType::Error
-				? FCoreDelegates::EOnScreenMessageSeverity::Error
-				: FCoreDelegates::EOnScreenMessageSeverity::Info;
-			OutMessages.Add(Severity, FText::FromString(Line.Text));
-		}
-	}
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 

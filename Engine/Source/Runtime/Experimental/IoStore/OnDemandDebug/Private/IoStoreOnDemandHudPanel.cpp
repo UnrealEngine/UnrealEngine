@@ -22,6 +22,18 @@ static FAutoConsoleVariableRef CVar_IaxShowDebugHud(
 	TEXT("Show the IAX debug hud."),
 	ECVF_Default);
 
+/**
+ * DEPRECATED. The legacy cvar that used to drive the old on-screen statistics. It now enables this same debug hud
+ * so existing usage keeps working. Prefer iax.ShowDebugHud. When this cvar is what enabled the hud a red warning
+ * line is shown, so the cvar can be retired in a couple of weeks.
+ */
+static bool GIasDisplayOnScreenStatistics = false;
+static FAutoConsoleVariableRef CVar_IasDisplayOnScreenStatistics(
+	TEXT("ias.DisplayOnScreenStatistics"),
+	GIasDisplayOnScreenStatistics,
+	TEXT("DEPRECATED. Prefer iax.ShowDebugHud. Enables the IAX debug hud through the legacy cvar."),
+	ECVF_Default);
+
 static int32 GIaxHudPos = 2;
 static FAutoConsoleVariableRef CVar_IaxHudPos(
 	TEXT("iax.HudPos"),
@@ -41,6 +53,13 @@ static FAutoConsoleVariableRef CVar_IaxHudOpacityText(
 	TEXT("iax.HudOpacity.Text"),
 	GIaxHudOpacityText,
 	TEXT("Text opacity of the IAX debug hud, 0-100."),
+	ECVF_Default);
+
+static int32 GIaxHudHoverOpacityScale = 25;
+static FAutoConsoleVariableRef CVar_IaxHudHoverOpacityScale(
+	TEXT("iax.HudOpacity.MouseOver"),
+	GIaxHudHoverOpacityScale,
+	TEXT("Opacity of the whole IAX debug hud as a percentage while the mouse is over it, so it stops obscuring the UI behind it. 100 = normal opacity, 0 = fully hidden."),
 	ECVF_Default);
 
 static bool GIaxHudShowDataRate = true;
@@ -78,13 +97,6 @@ static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("Scale of the IAX debug hud as a percentage. 100 = normal size, 50 = half size."),
 	ECVF_Default);
 
-static int32 GIaxHudHoverOpacityScale = 25;
-static FAutoConsoleVariableRef CVar_IaxHudHoverOpacityScale(
-	TEXT("iax.HudHoverOpacityScale"),
-	GIaxHudHoverOpacityScale,
-	TEXT("Opacity of the whole IAX debug hud as a percentage while the mouse is over it, so it stops obscuring the UI behind it. 100 = normal opacity, 0 = fully hidden."),
-	ECVF_Default);
-
 /**
  * The hud customization cvars persisted across sessions, managed by the panel's FPersistentCVarSettings. The
  * names double as the keys written to its config section. The top-level iax.ShowDebugHud visibility toggle is
@@ -95,12 +107,12 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudPos"),
 	TEXT("iax.HudOpacity.Background"),
 	TEXT("iax.HudOpacity.Text"),
+	TEXT("iax.HudOpacity.MouseOver"),
 	TEXT("iax.HudShowDataRate"),
 	TEXT("iax.HudShowDataRateCap"),
 	TEXT("iax.HudShowDataRateValues"),
 	TEXT("iax.HudDataRateSampleCount"),
 	TEXT("iax.HudScale"),
-	TEXT("iax.HudHoverOpacityScale"),
 };
 
 /** Returns Color with its alpha multiplied by OpacityScale. Used to fade the whole HUD uniformly while the mouse is over it. */
@@ -487,7 +499,7 @@ FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 	HudSettings = MakeUnique<FPersistentCVarSettings>(
 		TEXT("IoStoreOnDemand.DebugHud"),
 		GHudPersistentCVarNames,
-		TEXT("iax.HudResetToDefault"),
+		TEXT("iax.HudResetSettings"),
 		TEXT("Clear the saved IAX debug hud settings and restore the built-in defaults."));
 
 	// Render through the debug draw service. The service invokes the callback during the viewport
@@ -579,7 +591,8 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 
 void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 {
-	if (!GIaxShowDebugHud)
+	const bool bShowFromLegacyCVar = GIasDisplayOnScreenStatistics;
+	if (!GIaxShowDebugHud && !bShowFromLegacyCVar)
 	{
 		return;
 	}
@@ -589,6 +602,12 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines))
 	{
 		return;
+	}
+
+	// The legacy ias.DisplayOnScreenStatistics cvar now drives this same hud. Warn so the cvar can be retired.
+	if (bShowFromLegacyCVar)
+	{
+		Lines.Insert(FIaxStatLine{ TEXT("ias.DisplayOnScreenStatistics is deprecated. Use iax.ShowDebugHud instead."), EIaxStatLineType::Error }, 0);
 	}
 
 	const float ScaleFactor = float(FMath::Max(GIaxHudScale, 1)) / 100.0f;
