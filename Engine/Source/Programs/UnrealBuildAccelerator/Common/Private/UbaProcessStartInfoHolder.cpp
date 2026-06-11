@@ -195,33 +195,38 @@ namespace uba
 				requiresShell = true;
 		}
 
-		// First-token checks: env-var prefix (PWD=... cmd), shell keywords
-		// (if/for/while/cd/...), leading subshell '('.
-		if (!requiresShell)
-			requiresShell = IsShellKeywordFirstToken(fullCmd.c_str(), u32(fullCmd.size()));
-
-		// Metachars exposed as tokens by ParseArguments: |, ;, <, >, &&, ||.
-		// Also backslash-escaped glob chars (\*, \?, \[) which indicate the
-		// caller relies on the shell to strip the escape.
-		if (!requiresShell)
+		// Only shell-parse a bare command line (empty application). With an explicit application the
+		// arguments are literal argv, so metachars in them must not pull in /bin/sh.
+		if (appEmpty)
 		{
-			ParseArguments(argumentsStr.c_str(), argumentsStr.size(), [&](const tchar* arg, u32 argLen)
-			{
-				StringView view(arg, argLen);
-				requiresShell |= argLen == 1 && (*arg == '<' || *arg == '>' || *arg == '|' || *arg == ';');
-				requiresShell |= argLen == 2 && (view.Equals(TCV("&&")) || view.Equals(TCV("||")));
-				if (!requiresShell)
-					for (u32 i = 0; i + 1 < argLen; ++i)
-						if (arg[i] == TC('\\') && (arg[i+1] == TC('*') || arg[i+1] == TC('?') || arg[i+1] == TC('[')))
-							{ requiresShell = true; break; }
-			});
-		}
+			// First-token checks: env-var prefix (PWD=... cmd), shell keywords
+			// (if/for/while/cd/...), leading subshell '('.
+			if (!requiresShell)
+				requiresShell = IsShellKeywordFirstToken(fullCmd.c_str(), u32(fullCmd.size()));
 
-		// Metachars ParseArguments doesn't model distinctly: $(...), backticks,
-		// and ';' when fused to adjacent tokens (e.g. "fi;"). Scan the raw
-		// fullCmd respecting quotes.
-		if (!requiresShell)
-			requiresShell = ContainsShellMetaOutsideQuotes(fullCmd.c_str(), u32(fullCmd.size()));
+			// Metachars exposed as tokens by ParseArguments: |, ;, <, >, &&, ||.
+			// Also backslash-escaped glob chars (\*, \?, \[) which indicate the
+			// caller relies on the shell to strip the escape.
+			if (!requiresShell)
+			{
+				ParseArguments(argumentsStr.c_str(), argumentsStr.size(), [&](const tchar* arg, u32 argLen)
+				{
+					StringView view(arg, argLen);
+					requiresShell |= argLen == 1 && (*arg == '<' || *arg == '>' || *arg == '|' || *arg == ';');
+					requiresShell |= argLen == 2 && (view.Equals(TCV("&&")) || view.Equals(TCV("||")));
+					if (!requiresShell)
+						for (u32 i = 0; i + 1 < argLen; ++i)
+							if (arg[i] == TC('\\') && (arg[i+1] == TC('*') || arg[i+1] == TC('?') || arg[i+1] == TC('[')))
+								{ requiresShell = true; break; }
+				});
+			}
+
+			// Metachars ParseArguments doesn't model distinctly: $(...), backticks,
+			// and ';' when fused to adjacent tokens (e.g. "fi;"). Scan the raw
+			// fullCmd respecting quotes.
+			if (!requiresShell)
+				requiresShell = ContainsShellMetaOutsideQuotes(fullCmd.c_str(), u32(fullCmd.size()));
+		}
 
 		if (requiresShell)
 		{
