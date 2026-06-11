@@ -28,6 +28,11 @@ namespace UnrealToolbox
 		public bool Enabled { get; set; } = false;
 	}
 
+	class SelfUpdateDeploySettings
+	{
+		public string ToolId { get; set; } = "unreal-toolbox";
+	}
+
 	class TelemetryDeploySettings
 	{
 		public bool Enabled { get; set; } = false;
@@ -45,6 +50,7 @@ namespace UnrealToolbox
 		public HordeMarketplaceDeploySettings HordeMarketplace { get; set; } = new HordeMarketplaceDeploySettings();
 		public GitHubMarketplaceDeploySettings GitHubMarketplace { get; set; } = new GitHubMarketplaceDeploySettings();
 		public UnrealGameSyncMarketplaceDeploySettings UnrealGameSyncMarketplace { get; set; } = new UnrealGameSyncMarketplaceDeploySettings();
+		public SelfUpdateDeploySettings SelfUpdate { get; set; } = new SelfUpdateDeploySettings();
 		public TelemetryDeploySettings Telemetry { get; set; } = new TelemetryDeploySettings();
 	}
 }

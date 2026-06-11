@@ -251,20 +251,25 @@ namespace UnrealToolbox
 
 	class SelfUpdateService : IAsyncDisposable
 	{
-		static ToolId ToolId { get; } = new ToolId("unreal-toolbox");
-
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly BackgroundTask _backgroundTask;
+		readonly ToolId _toolId;
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
 
 		public event Action? OnUpdateReady;
 
-		public SelfUpdateService(IHordeClientProvider hordeClientProvider, ILogger<SelfUpdateService> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
+		public SelfUpdateService(IHordeClientProvider hordeClientProvider, SelfUpdateDeploySettings settings, ILogger<SelfUpdateService> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
 		{
+			if (String.IsNullOrWhiteSpace(settings.ToolId))
+			{
+				throw new InvalidOperationException("Self-update tool id must be configured.");
+			}
+
 			_hordeClientProvider = hordeClientProvider;
 			_backgroundTask = new BackgroundTask(CheckForUpdatesAsync);
+			_toolId = new ToolId(settings.ToolId);
 			_logger = logger;
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
@@ -322,7 +327,7 @@ namespace UnrealToolbox
 			ITool? tool;
 			try
 			{
-				tool = await clientRef.Client.Tools.GetAsync(ToolId, cancellationToken);
+				tool = await clientRef.Client.Tools.GetAsync(_toolId, cancellationToken);
 			}
 			catch (OperationCanceledException)
 			{

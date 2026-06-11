@@ -142,6 +142,14 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(ToolboxTelemetryBuffer.DefaultMaxQueueLength, settings.Telemetry.MaxQueueLength);
 		}
 
+		[Fact]
+		public void DeploySettingsSelfUpdateDefaultsToStableToolFeed()
+		{
+			DeploySettings settings = new DeploySettings();
+
+			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
+		}
+
 		sealed class ListLoggerProvider : ILoggerProvider
 		{
 			public List<string> Messages { get; } = new List<string>();
