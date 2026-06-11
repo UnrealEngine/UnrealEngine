@@ -4909,9 +4909,12 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);
 
-		if (!!GUE.Defaults.Find(Id))
+		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 		{
-			GUE.Defaults.Drop(Id);
+			if (!!GUE.Defaults.Find(Id))
+			{
+				GUE.Defaults.Drop(Id);
+			}
 		}
 	}
 	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
