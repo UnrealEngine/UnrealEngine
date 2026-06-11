@@ -469,6 +469,8 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                 state.submitting = false;
                 state.error = `Already part of Test Issue ${target.displayName}`;
                 setState({ ...state });
+                // re-evaluate un-acknowledge issues to clean stale issues
+                statusContext.updateUnAcknowledgeIssues();
 
             } else {
 
