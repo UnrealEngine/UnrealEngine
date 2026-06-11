@@ -580,6 +580,7 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	const TArrayView<LPCWSTR>& Exports,
 	uint32 MaxAttributeSizeInBytes,
 	uint32 MaxPayloadSizeInBytes,
+	bool bAllowOpacityMicromaps,
 	const TArrayView<const D3D12_HIT_GROUP_DESC>& HitGroups,
 	const ID3D12RootSignature* GlobalRootSignature,
 	const TArrayView<ID3D12RootSignature*>& LocalRootSignatures,
@@ -593,6 +594,8 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 		TEXT("There must be exactly one local root signature association per export."));
 
 	TRefCountPtr<ID3D12StateObject> Result;
+
+	checkf(!bAllowOpacityMicromaps || GRHIGlobals.RayTracing.SupportsOpacityMicromaps, TEXT("Can't create ray tracing pipeline with OMM support if device doesn't support it."));
 
 	// There are several pipeline sub-objects that are always required:
 	// 1) D3D12_RAYTRACING_SHADER_CONFIG
@@ -653,6 +656,10 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	// Pipeline config
 	D3D12_RAYTRACING_PIPELINE_CONFIG1 PipelineConfig = {};
 	PipelineConfig.MaxTraceRecursionDepth = RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH;
+	if (bAllowOpacityMicromaps)
+	{
+		PipelineConfig.Flags |= D3D12_RAYTRACING_PIPELINE_FLAG_ALLOW_OPACITY_MICROMAPS;
+	}
 	const uint32 PipelineConfigIndex = Index;
 	Subobjects[Index++] = D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG1, &PipelineConfig };
 
@@ -993,6 +1000,7 @@ public:
 		uint64 ShaderHash = 0;
 		uint32 MaxAttributeSizeInBytes = 0;
 		uint32 MaxPayloadSizeInBytes = 0;
+		bool bAllowOpacityMicromaps = false;
 		ID3D12RootSignature* GlobalRootSignature = nullptr;
 		ID3D12RootSignature* LocalRootSignature = nullptr;
 
@@ -1001,6 +1009,7 @@ public:
 			return ShaderHash == Other.ShaderHash
 				&& MaxAttributeSizeInBytes == Other.MaxAttributeSizeInBytes
 				&& MaxPayloadSizeInBytes == Other.MaxPayloadSizeInBytes
+				&& bAllowOpacityMicromaps == Other.bAllowOpacityMicromaps
 				&& GlobalRootSignature == Other.GlobalRootSignature
 				&& LocalRootSignature == Other.LocalRootSignature;
 		}
@@ -1132,6 +1141,7 @@ public:
 			const uint32 DefaultLocalRootSignatureIndex = 0;
 			uint32 MaxAttributeSizeInBytes = CacheKey.MaxAttributeSizeInBytes;
 			uint32 MaxPayloadSizeInBytes = CacheKey.MaxPayloadSizeInBytes;
+			bool bAllowOpacityMicromaps = CacheKey.bAllowOpacityMicromaps;
 
 			D3D12_HIT_GROUP_DESC HitGroupDesc = {};
 
@@ -1192,6 +1202,7 @@ public:
 				RenamedEntryPoints,
 				MaxAttributeSizeInBytes,
 				MaxPayloadSizeInBytes,
+				bAllowOpacityMicromaps,
 				MakeArrayView(&HitGroupDesc, NumHitGroups),
 				GlobalRootSignature,
 				MakeArrayView(&LocalRootSignature, 1),
@@ -1246,6 +1257,7 @@ public:
 		ID3D12RootSignature* GlobalRootSignature,
 		uint32 MaxAttributeSizeInBytes,
 		uint32 MaxPayloadSizeInBytes,
+		bool bAllowOpacityMicromaps,
 		bool bRequired,
 		ECollectionType CollectionType,
 		FGraphEventArray& CompletionList,
@@ -1273,6 +1285,7 @@ public:
 		CacheKey.MaxPayloadSizeInBytes = MaxPayloadSizeInBytes;
 		CacheKey.GlobalRootSignature = GlobalRootSignature;
 		CacheKey.LocalRootSignature = LocalRootSignature;
+		CacheKey.bAllowOpacityMicromaps = bAllowOpacityMicromaps;
 
 		FEntry*& FindResult = Cache.FindOrAdd(CacheKey);
 
@@ -2763,6 +2776,7 @@ static void CreateSpecializedStateObjects(
 	ID3D12RootSignature* GlobalRootSignature,
 	uint32 MaxAttributeSizeInBytes,
 	uint32 MaxPayloadSizeInBytes,
+	bool bAllowOpacityMicromaps,
 	const FD3D12RayTracingShaderLibrary& RayGenShaders,
 	const TArray<FD3D12RayTracingPipelineCache::FEntry*>& UniqueShaderCollections,
 	const TMap<FShaderHash, int32>& RayGenShaderIndexByHash,
@@ -2877,6 +2891,7 @@ static void CreateSpecializedStateObjects(
 			{}, // LibraryExports,
 			MaxAttributeSizeInBytes,
 			MaxPayloadSizeInBytes,
+			bAllowOpacityMicromaps,
 			{}, // HitGroups
 			GlobalRootSignature,
 			{}, // LocalRootSignatures
@@ -2891,9 +2906,10 @@ static void CreateSpecializedStateObjects(
 	}
 }
 
-FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer) :
-	FRHIRayTracingPipelineState(Initializer),
-	Device(Device)
+FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer)
+	: FRHIRayTracingPipelineState(Initializer)
+	, Device(Device)
+	, bAllowOpacityMicromaps(Initializer.bAllowOpacityMicromaps)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RTPSO_CreatePipeline);
 	TRACE_CPUPROFILER_EVENT_SCOPE(RTPSO_CreatePipeline);
@@ -2932,6 +2948,11 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 	if (BasePipeline)
 	{
+		checkf(BasePipeline->bAllowOpacityMicromaps == Initializer.bAllowOpacityMicromaps, 
+			TEXT("Cannot extend an RTPSO with a different bAllowOpacityMicromaps than its base (base=%d, requested=%d)."),
+			BasePipeline->bAllowOpacityMicromaps,
+			Initializer.bAllowOpacityMicromaps);
+
 		PipelineShaderHashes = BasePipeline->PipelineShaderHashes;
 	}
 	PipelineShaderHashes.Reserve(MaxTotalShaders);
@@ -2970,6 +2991,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			Device, Shader, GlobalRootSignature,
 			Initializer.MaxAttributeSizeInBytes,
 			Initializer.MaxPayloadSizeInBytes,
+			Initializer.bAllowOpacityMicromaps,
 			!Initializer.bPartial, //< partial PSOs are not required
 			CollectionType, CompileCompletionList,
 			&bCacheHit);
@@ -3152,6 +3174,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			{}, // LibraryExports,
 			Initializer.MaxAttributeSizeInBytes,
 			Initializer.MaxPayloadSizeInBytes,
+			Initializer.bAllowOpacityMicromaps,
 			{}, // HitGroups
 			GlobalRootSignature,
 			{}, // LocalRootSignatures
@@ -3172,6 +3195,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			GlobalRootSignature,
 			Initializer.MaxAttributeSizeInBytes,
 			Initializer.MaxPayloadSizeInBytes,
+			Initializer.bAllowOpacityMicromaps,
 			RayGenShaders,
 			UniqueShaderCollections,
 			RayGenShaderIndexByHash,

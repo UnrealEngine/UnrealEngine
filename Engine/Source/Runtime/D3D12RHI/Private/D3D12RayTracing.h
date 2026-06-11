@@ -106,6 +106,8 @@ public:
 	uint32 MaxLocalRootSignatureSize = 0;
 	uint32 MaxHitGroupViewDescriptors = 0;
 
+	const bool bAllowOpacityMicromaps = false;
+
 	TSet<uint64> PipelineShaderHashes;
 
 	uint32 PipelineStackSize = 0;

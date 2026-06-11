@@ -479,6 +479,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports linear swept sphere primitives **/
 		bool SupportsLinearSweptSpheres = false;
 
+		/** Whether or not the RHI supports opacity micromaps **/
+		bool SupportsOpacityMicromaps = false;
+
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
 
