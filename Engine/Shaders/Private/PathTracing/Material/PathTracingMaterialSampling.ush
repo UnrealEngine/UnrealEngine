@@ -138,6 +138,7 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 			const float RoughnessWeight = lerp(ROUGHNESS_WEIGHT(Roughness0), ROUGHNESS_WEIGHT(Roughness1), SpecBlend);
 			Albedo += PathThroughput * (RoughnessWeight * GlassAlbedo + Payload.DiffuseColor + Payload.FuzzAmount * Payload.FuzzColor);
 			Normal += NormThroughput * RoughnessWeight * Payload.WorldNormal;
+            break;
 
 		}
 		case PATH_TRACING_SHADINGMODELID_CLEARCOAT:
@@ -166,6 +167,7 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 		}
 	}
 }
+
 #undef ROUGHNESS_WEIGHT
 
 void AccumulateAlbedo(float3 SigmaS, float3 PathThroughput, float PathRoughness, inout float3 Albedo)
