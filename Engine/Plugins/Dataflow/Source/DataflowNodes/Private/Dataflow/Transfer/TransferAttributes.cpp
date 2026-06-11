@@ -8,6 +8,8 @@
 #include "Util/ProgressCancel.h"
 #include "Async/ParallelFor.h"
 #include "TransformTypes.h"
+#include "Operations/InpaintVertexValues.h"
+#include "Misc/ScopeExit.h"
 
 using namespace UE::Geometry;
 
@@ -142,23 +144,22 @@ bool FTransferAttributes::TransferAttributesToMesh(FDynamicMesh3& InOutTargetMes
 		}
 	}
  
-	bool bFailed = false;
+	bool bSucceeded = false;
  
 	if (TransferMethod == ETransferMethod::ClosestPointOnSurface)
 	{
-		bFailed = TransferUsingClosestPoint(InOutTargetMesh, InternalTargetMeshNormals);
+		bSucceeded = TransferUsingClosestPoint(InOutTargetMesh, InternalTargetMeshNormals);
 	} 
 	else if (TransferMethod == ETransferMethod::Inpaint)
 	{
-		ensure(false);
-		// TODO
+		bSucceeded = TransferUsingInpaint(InOutTargetMesh, InternalTargetMeshNormals);
 	}
 	else 
 	{
 		checkNoEntry(); // unsupported method
 	}
  
-	if (Cancelled() || bFailed) 
+	if (Cancelled() || !bSucceeded)
 	{
 		return false;
 	}
@@ -304,10 +305,10 @@ bool FTransferAttributes::TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMe
 {
 	if (!ensure(TransferMethod == ETransferMethod::ClosestPointOnSurface))
 	{
-		return true;
+		return false;
 	}
 	
-	bool bFailed = false;
+	bool bSucceeded = true;
 	
 	if (!VertexProxies.IsEmpty())
 	{
@@ -321,7 +322,7 @@ bool FTransferAttributes::TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMe
 		// must be equal to the target mesh vertex count
 		if (SearchRadius < 0 && NormalThreshold < 0)
 		{
-			bFailed |= NumMatched != NumVerticesToTransfer;
+			bSucceeded &= NumMatched == NumVerticesToTransfer;
 		}
 	}
 		
@@ -337,11 +338,11 @@ bool FTransferAttributes::TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMe
 		// must be equal to the target mesh triangle count
 		if (SearchRadius < 0 && NormalThreshold < 0)
 		{
-			bFailed |= NumMatched != NumTrianglesToTransfer;
+			bSucceeded &= NumMatched == NumTrianglesToTransfer;
 		}
 	}
 	
-	return bFailed;
+	return bSucceeded;
 }
 
 int32 FTransferAttributes::TransferVerticesUsingClosestPoint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals)
@@ -449,4 +450,193 @@ int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InO
 	}, bUseParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
 	return MatchedTriangles.CountSetBits();
+}
+
+namespace UE::Transfer::Private
+{
+	struct FInpaintGather
+	{
+		explicit FInpaintGather(TConstArrayView<int32> InFixedVertices)
+			: FixedVertices(InFixedVertices)
+		{}
+
+		template<typename ProxyType>
+		void Gather(const ProxyType& Proxy)
+		{
+			NumChannels = Proxy.GetNumInpaintChannels();
+			if (NumChannels > 0)
+			{
+				for (const int32 VertexID : FixedVertices)
+				{
+					Proxy.GatherInpaintConstraint(VertexID, Constraints);
+				}
+			}
+		}
+
+		void operator()(const FSkinWeightsProxy& Proxy)
+		{
+			Gather(Proxy);
+		}
+		
+		void operator()(const FMorphTargetProxy& Proxy)
+		{
+			Gather(Proxy);
+		}
+
+		TConstArrayView<int32> FixedVertices;
+		int32 NumChannels = 0;
+		TArray<FInpaintVertexValueEntry> Constraints;
+	};
+
+	struct FInpaintApply
+	{
+		explicit FInpaintApply(TConstArrayView<FInpaintVertexValueEntry> InSolved)
+			: Solved(InSolved)
+		{}
+
+		template<typename ProxyType>
+		void Apply(const ProxyType& Proxy) const
+		{
+			TArray<TPair<int32, double>> Channels;
+			const int32 Num = Solved.Num();
+			int32 Idx = 0;
+			while (Idx < Num)
+			{
+				const int32 VertexID = Solved[Idx].VertexID;
+				Channels.Reset();
+				while (Idx < Num && Solved[Idx].VertexID == VertexID)
+				{
+					Channels.Emplace(Solved[Idx].Channel, Solved[Idx].Value);
+					++Idx;
+				}
+				Proxy.ApplyInpaintValues(VertexID, Channels);
+			}
+		}
+
+		void operator()(const FSkinWeightsProxy& Proxy) const
+		{
+			Apply(Proxy);
+		}
+		
+		void operator()(const FMorphTargetProxy& Proxy) const
+		{
+			Apply(Proxy);
+		}
+
+		TConstArrayView<FInpaintVertexValueEntry> Solved;
+	};
+}
+
+bool FTransferAttributes::TransferUsingInpaint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals)
+{
+	using namespace Transfer::Private;
+
+	if (!ensure(TransferMethod == ETransferMethod::Inpaint))
+	{
+		return false;
+	}
+
+	bool bSucceeded = true;
+
+	// Triangle attributes (polygroups, labels) are discrete and cannot be smoothly interpolated
+	// transfer them with the closest-point method for now
+	// todo: use a closest path instead
+	
+	if (!TriangleProxies.IsEmpty())
+	{
+		const bool bUseSubset = !TargetTrianglesSubset.IsEmpty();
+		const int32 NumTrianglesToTransfer = bUseSubset ? TargetTrianglesSubset.Num() : InOutTargetMesh.MaxTriangleID();
+		const int32 NumMatched = TransferTrianglesUsingClosestPoint(InOutTargetMesh);
+		if (SearchRadius < 0.0 && NormalThreshold < 0.0)
+		{
+			bSucceeded &= NumMatched == NumTrianglesToTransfer;
+		}
+	}
+
+	if (VertexProxies.IsEmpty())
+	{
+		return bSucceeded;
+	}
+
+	// Inpaint reads constraints from across the whole mesh (including regions a vertex subset would exclude),
+	// so the subset is not yet supported here: clear it for the duration and warn if one was set.
+	// todo: support vertex subset by using a temp attribute to store the data like FTransferBoneWeights does
+	
+	ensureMsgf(TargetVerticesSubset.IsEmpty(), TEXT("FTransferAttributes: TargetVerticesSubset is not supported yet when TransferMethod == Inpaint."));
+	TArray<int32> SavedVerticesSubset = MoveTemp(TargetVerticesSubset);
+	TargetVerticesSubset.Reset();
+	ON_SCOPE_EXIT
+	{
+		TargetVerticesSubset = MoveTemp(SavedVerticesSubset);
+	};
+
+	TransferVerticesUsingClosestPoint(InOutTargetMesh, InTargetMeshNormals);
+	
+	if (Cancelled())
+	{
+		return false;
+	}
+
+	const int32 MaxVertexID = InOutTargetMesh.MaxVertexID();
+	if (ForceInpaint.Num() == MaxVertexID)
+	{
+		for (int32 VertexID = 0; VertexID < MaxVertexID; ++VertexID)
+		{
+			if (MatchedVertices[VertexID] && ForceInpaint[VertexID] != 0)
+			{
+				MatchedVertices[VertexID] = false;
+			}
+		}
+	}
+
+	// Collect the fixed vertices to constrain the solve.
+	TArray<int32> FixedVertices;
+	FixedVertices.Reserve(MatchedVertices.CountSetBits());
+	for (int32 VertexID = 0; VertexID < MaxVertexID; ++VertexID)
+	{
+		if (InOutTargetMesh.IsVertex(VertexID) && MatchedVertices[VertexID])
+		{
+			FixedVertices.Add(VertexID);
+		}
+	}
+
+	const int32 NumMatched = FixedVertices.Num();
+	if (NumMatched == 0)
+	{
+		// Nothing matched so there is nothing to inpaint from.
+		return false;
+	}
+	
+	if (NumMatched == InOutTargetMesh.VertexCount())
+	{
+		// Every vertex already received a directly-copied value, no inpaint needed.
+		return bSucceeded;
+	}
+
+	// For each vertex proxy: gather constraints from the matched vertices, solve, and write back the result.
+	FInpaintVertexValuesOptions Options;
+	Options.bUseIntrinsicLaplacian = bUseIntrinsicLaplacian;
+	Options.bUseParallel = bUseParallel;
+	Options.Progress = Progress;
+
+	for (FVertexProxy& Proxy : VertexProxies)
+	{
+		FInpaintGather Gather(FixedVertices);
+		Visit(Gather, Proxy);
+		
+		if (Gather.NumChannels > 0)
+		{
+			TArray<FInpaintVertexValueEntry> Solved;
+			if (!InpaintVertexValues(InOutTargetMesh, Gather.NumChannels, FixedVertices, Gather.Constraints, Options, Solved))
+			{
+				bSucceeded = false;
+				continue;
+			}
+
+			FInpaintApply Apply(Solved);
+			Visit(Apply, Proxy);
+		}
+	}
+
+	return bSucceeded;
 }
