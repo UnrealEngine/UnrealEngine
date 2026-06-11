@@ -11,8 +11,8 @@
 #include "IAudioEndpoint.h"
 #include "GameInputHapticEndpointSettings.h"
 
-#include "Windows/AllowWindowsPlatformTypes.h"
-#include "Windows/AllowWindowsPlatformAtomics.h"
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
+#include "Microsoft/AllowMicrosoftPlatformAtomics.h"
 
 #include "Microsoft/COMPointer.h"
 
@@ -22,8 +22,8 @@ THIRD_PARTY_INCLUDES_START
 #include <ksmedia.h>
 THIRD_PARTY_INCLUDES_END
 
-#include "Windows/HideWindowsPlatformAtomics.h"
-#include "Windows/HideWindowsPlatformTypes.h"
+#include "Microsoft/HideMicrosoftPlatformAtomics.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 class FRunnableThread;
 class FGameInputHapticAudioDevice;
