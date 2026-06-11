@@ -55,6 +55,7 @@ namespace uba
 
 		table.GetValueAsU64(sharedMemoryCapacity, TC("SharedMemoryCapacity"));
 		table.GetValueAsU64(sharedMemoryCommitSize, TC("SharedMemoryCommitSize"));
+		table.GetValueAsU64(sharedMemoryInitialCommit, TC("SharedMemoryInitialCommit"));
 		table.GetValueAsString(sharedMemoryTempFile, TC("SharedMemoryTempFile"));
 		table.GetValueAsBool(sharedMemoryTempFileSparse, TC("SharedMemoryTempFileSparse"));
 
@@ -1094,7 +1095,8 @@ namespace uba
 		m_casCompressor = info.casCompressor;
 		m_casCompressionLevel = info.casCompressionLevel;
 
-		m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile, info.sharedMemoryTempFileSparse);
+		if (!m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile, info.sharedMemoryTempFileSparse, info.sharedMemoryInitialCommit))
+			FatalError(9887, TC("Failed to create shared memory"));
 
 		m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024);
 	}
