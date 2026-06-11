@@ -69,7 +69,7 @@ public:
 			}
 		};
 
-		if constexpr (TIsArray<Raw>::Value)
+		if constexpr (TIsTArray_V<Raw>)
 		{
 			TrySet(FindFProperty<FArrayProperty>(Object->GetClass(), InPropertyName));
 		}

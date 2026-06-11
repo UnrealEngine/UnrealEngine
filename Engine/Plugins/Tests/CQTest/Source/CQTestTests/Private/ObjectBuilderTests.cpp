@@ -815,9 +815,9 @@ TEST_CLASS(ObjectBuilder_SetPropertyErrors, "TestFramework.CQTest.Actor")
 	FActorTestSpawner Spawner;
 
 	template <typename T>
-	void Try(T t, bool bIsMap = false)
+	void Try(T t)
 	{
-		Assert.ExpectError(bIsMap? "Failed to find" : "Type mismatch");
+		Assert.ExpectError(TIsTArray_V<T> || TIsTMap_V<T> ? "Failed to find" : "Type mismatch");
 		TObjectBuilder<ATestActorWithProperties>(Spawner)
 			.SetParam("SetProperty", t)
 			.Spawn();
@@ -873,25 +873,25 @@ TEST_CLASS(ObjectBuilder_SetPropertyErrors, "TestFramework.CQTest.Actor")
 	TEST_METHOD(SetParam_WithMapWrongKey_Errors)
 	{
 		TMap<UObject*, int32> Unrelated;
-		Try(Unrelated, true);
+		Try(Unrelated);
 	}
 
 	TEST_METHOD(SetParam_WithMapWrongValue_Errors)
 	{
 		TMap<int32, UObject*> Unrelated;
-		Try(Unrelated, true);
+		Try(Unrelated);
 	}
 
 	TEST_METHOD(SetParam_WithMapWrongKeyAndValue_Errors)
 	{
 		TMap<UObject*, UObject*> Unrelated;
-		Try(Unrelated, true);
+		Try(Unrelated);
 	}
 
 	TEST_METHOD(SetParam_WithIntArrayMap_Errors)
 	{
 		TMap<uint32, TArray<UObject*>> Unrelated;
-		Try(Unrelated, true);
+		Try(Unrelated);
 	}
 
 	TEST_METHOD(SetParam_WithU8Enum_Errors)
@@ -950,7 +950,7 @@ TEST_CLASS(ObjectBuilder_MapPropertyErrors, "TestFramework.CQTest.Actor")
 	template <typename T>
 	void Try(T t)
 	{
-		Assert.ExpectError("Type mismatch");
+		Assert.ExpectError(TIsTArray_V<T> ? "Failed to find" : "Type mismatch");
 
 		TObjectBuilder<ATestActorWithProperties>(Spawner)
 			.SetParam("MapProperty", t)
