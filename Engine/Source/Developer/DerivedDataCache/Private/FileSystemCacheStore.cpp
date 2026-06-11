@@ -897,7 +897,7 @@ struct FFileSystemCacheStoreParams
 class FFileSystemCacheStore final : public ICacheStore
 {
 public:
-	static ICacheStore* TryCreate(
+	static bool TryCreate(
 		const FFileSystemCacheStoreParams& Params,
 		ICacheStoreOwner& Owner);
 
@@ -1077,7 +1077,7 @@ private:
 	float DeactivateAtMs;
 };
 
-ICacheStore* FFileSystemCacheStore::TryCreate(
+bool FFileSystemCacheStore::TryCreate(
 	const FFileSystemCacheStoreParams& Params,
 	ICacheStoreOwner& Owner)
 {
@@ -1088,12 +1088,12 @@ ICacheStore* FFileSystemCacheStore::TryCreate(
 	if (Params.CachePath.IsEmpty())
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because no path is configured.", *Params.CacheName);
-		return nullptr;
+		return false;
 	}
 	else if (Params.CachePath == TEXTVIEW("None"))
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", *Params.CacheName);
-		return nullptr;
+		return false;
 	}
 
 	const auto HasSameCachePath = [&Params](const FFileSystemCacheStore* ActiveStore)
@@ -1109,7 +1109,7 @@ ICacheStore* FFileSystemCacheStore::TryCreate(
 		if (TUniqueLock Lock(ActiveStoresMutex); Algo::FindByPredicate(ActiveStores, HasSameCachePath))
 		{
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Process has an existing cache store at path %ls, and the duplicate is being ignored.", *Params.CacheName, *Params.CachePath);
-			return nullptr;
+			return false;
 		}
 
 		// Skip creation of the cache store if the remote cache directory does not exist.
@@ -1128,7 +1128,7 @@ ICacheStore* FFileSystemCacheStore::TryCreate(
 					TUniqueLock Lock(ActiveStoresMutex);
 					ActiveStores.Add(CacheStore);
 				}
-				return CacheStore;
+				return true;
 			}
 
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: No read or write access to %ls, or the speed test was abandoned due to slow progress.", *Params.CacheName, *Params.CachePath);
@@ -1145,7 +1145,7 @@ ICacheStore* FFileSystemCacheStore::TryCreate(
 	while (bRetryOnFailure); //-V654
 
 	UE_LOGF(LogDerivedDataCache, Warning, "%ls: Path %ls is not available and this cache store will be disabled.", *Params.CacheName, *Params.CachePath);
-	return nullptr;
+	return false;
 }
 
 FFileSystemCacheStore::FFileSystemCacheStore(
@@ -3225,11 +3225,13 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
 }
 
-ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
 	return FFileSystemCacheStore::TryCreate(Params, Owner);
 }
+
+static const TCacheStoreFactory<TEXT("FileSystem")> FileSystemFactory(CreateFileSystemCacheStore);
 
 } // UE::DerivedData

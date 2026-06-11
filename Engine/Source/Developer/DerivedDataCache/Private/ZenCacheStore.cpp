@@ -2407,7 +2407,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("StopStore="), bStopStore);
 }
 
-ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FZenCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -2415,7 +2415,7 @@ ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICa
 	if (Params.Host == TEXTVIEW("None"))
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", NodeName);
-		return nullptr;
+		return false;
 	}
 
 	if (Params.Namespace.IsEmpty())
@@ -2443,7 +2443,7 @@ ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICa
 			// If we have multiple hosts and fail to resolve any, we don't want to supply an arbitrary one to use.  We should just disable this cache storage layer.
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable."
 				" Attempted hosts were: '%ls'.", NodeName, *HostBuilder.GetHostCandidatesString());
-			return nullptr;
+			return false;
 		}
 	}
 
@@ -2456,7 +2456,7 @@ ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICa
 		if (CachePathOverride == TEXT("None"))
 		{
 			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because path is set to 'None'", NodeName);
-			return nullptr;
+			return false;
 		}
 	}
 
@@ -2470,7 +2470,7 @@ ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICa
 		if (!DefaultServiceSettings.IsAutoLaunch())
 		{
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Attempting to use a sandbox when there is no default autolaunch configured to inherit settings from.  Cache will be disabled.", NodeName);
-			return nullptr;
+			return false;
 		}
 
 		// Make a unique local instance (not the default local instance) of ZenServer
@@ -2529,10 +2529,13 @@ ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICa
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Backend->GetName());
 		}
 		Backend.Reset();
-		return nullptr;
+		return false;
 	}
 
-	return Backend.Release();
+	(void)Backend.Release();
+	return true;
 }
+
+static const TCacheStoreFactory<TEXT("Zen")> ZenFactory(CreateZenCacheStore);
 
 } // namespace UE::DerivedData

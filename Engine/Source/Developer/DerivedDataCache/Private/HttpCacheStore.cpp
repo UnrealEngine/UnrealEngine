@@ -3550,7 +3550,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
 }
 
-ICacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -3626,13 +3626,17 @@ ICacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, IC
 	{
 		if (TUniquePtr<FHttpCacheStore> Store = MakeUnique<FHttpCacheStore>(Params, Owner); Store->IsUsable())
 		{
-			return Store.Release();
+			(void)Store.Release();
+			return true;
 		}
 		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Params.Host);
 	}
 
-	return nullptr;
+	return false;
 }
+
+static const TCacheStoreFactory<TEXT("Cloud")> CloudFactory(CreateHttpCacheStore);
+static const TCacheStoreFactory<TEXT("Http")> HttpFactory(CreateHttpCacheStore);
 
 ICacheStore* GetAnyHttpCacheStore(
 	FString& OutDomain,

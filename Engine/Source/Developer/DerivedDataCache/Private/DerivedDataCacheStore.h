@@ -6,8 +6,10 @@
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheTraits.h"
+#include "Features/IModularFeature.h"
 #include "Math/NumericLimits.h"
 #include "Misc/MonotonicTime.h"
+#include "String/StringLiteral.h"
 #include "Templates/DontCopy.h"
 
 class FDerivedDataCacheStatsNode;
@@ -341,45 +343,32 @@ inline void CompleteWithStatus(RequestRangeType&& Requests, OnCompleteType&& OnC
 	}
 }
 
-namespace Private
+class FCacheStoreFactory : public IModularFeature
 {
+public:
+	using FCreateFunction = bool (const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+	static FCreateFunction* FindFactory(FStringView SearchName);
 
-template <typename RequestType>
-struct TCacheStoreFunctionFor;
+protected:
+	FCacheStoreFactory();
+	~FCacheStoreFactory();
 
-template <>
-struct TCacheStoreFunctionFor<FCachePutRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCachePutRequest>, IRequestOwner&, TCacheOnCompleteFor<FCachePutRequest>&&) = &ICacheStore::Put;
+	FCacheStoreFactory(const FCacheStoreFactory&) = delete;
+	FCacheStoreFactory& operator=(const FCacheStoreFactory&) = delete;
+
+	FStringView Name;
+	FCreateFunction* CreateFunction;
 };
 
-template <>
-struct TCacheStoreFunctionFor<FCacheGetRequest>
+template <TStringLiteral InName>
+class TCacheStoreFactory : public FCacheStoreFactory
 {
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCacheGetRequest>, IRequestOwner&, TCacheOnCompleteFor<FCacheGetRequest>&&) = &ICacheStore::Get;
+public:
+	inline explicit TCacheStoreFactory(FCreateFunction* InCreateFunction)
+	{
+		Name = MakeStringView(InName.Data);
+		CreateFunction = InCreateFunction;
+	}
 };
-
-template <>
-struct TCacheStoreFunctionFor<FCachePutValueRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCachePutValueRequest>, IRequestOwner&, TCacheOnCompleteFor<FCachePutValueRequest>&&) = &ICacheStore::PutValue;
-};
-
-template <>
-struct TCacheStoreFunctionFor<FCacheGetValueRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCacheGetValueRequest>, IRequestOwner&, TCacheOnCompleteFor<FCacheGetValueRequest>&&) = &ICacheStore::GetValue;
-};
-
-template <>
-struct TCacheStoreFunctionFor<FCacheGetChunkRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCacheGetChunkRequest>, IRequestOwner&, TCacheOnCompleteFor<FCacheGetChunkRequest>&&) = &ICacheStore::GetChunks;
-};
-
-} // Private
-
-/** Alias for the cache store function corresponding to the request type. */
-template <typename RequestType> inline constexpr auto CacheStoreFunctionFor = Private::TCacheStoreFunctionFor<RequestType>::Function;
 
 } // UE::DerivedData

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
-#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMaintainer.h"
@@ -14,7 +14,6 @@
 #include "DerivedDataRequestOwner.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
-#include "MemoryCacheStore.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -43,15 +42,6 @@ ICacheEx* TryCreateCacheStoreReplay(ICacheEx* InnerCache, ICacheStoreOwner& Owne
 
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-
-ICacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ICacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ICacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ICacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ICacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ICacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-
-void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 
 } // UE::DerivedData
 
@@ -112,9 +102,6 @@ public:
 	ICacheStoreOwner* GetOwner() const { return Owner; }
 
 private:
-	using FParsedNode = ICacheStore*;
-	using FParsedNodeMap = TMap<FString, FParsedNode>;
-
 	/**
 	 * Parses cache store node from a config.
 	 *
@@ -123,106 +110,72 @@ private:
 	 * @param ParsedNodes   Map of store name to parsed nodes to find nodes that have been parsed previously.
 	 * @return True if the node was parsed successfully, otherwise false.
 	 */
-	bool ParseNode(FString StoreName, FStringView GraphNameOrConfig, FParsedNodeMap& ParsedNodes)
+	bool ParseNode(FString StoreName, FStringView GraphNameOrConfig, TSet<FString>& ParsedNodes)
 	{
-		if (const FParsedNode* ParsedNode = ParsedNodes.Find(StoreName))
+		if (ParsedNodes.Contains(StoreName))
 		{
-			UE_LOGFMT(LogDerivedDataCache, Display, "Node '{Store}' was referenced more than once in cache graph '{Graph}'. Nodes may not be shared.", StoreName, GraphNameOrConfig);
+			UE_LOGFMT(LogDerivedDataCache, Warning,
+				"Node '{Store}' was referenced more than once in cache graph '{Graph}'. Nodes may not be shared.",
+				StoreName, GraphNameOrConfig);
 			return false;
 		}
 
 		TStringBuilder<256> StoreConfig;
 		if (!TryFindCacheStoreConfig(StoreName, GraphNameOrConfig, StoreConfig))
 		{
-			UE_LOGFMT(LogDerivedDataCache, Log, "Failed to find config for cache store '{Store}' in cache graph '{Graph}'.", StoreName, GraphNameOrConfig);
+			UE_LOGFMT(LogDerivedDataCache, Log,
+				"Failed to find config for cache store '{Store}' in cache graph '{Graph}'.",
+				StoreName, GraphNameOrConfig);
 			return false;
 		}
 
 		FString Entry(StoreConfig);
+		Entry.TrimStartInline();
+		Entry.RemoveFromStart(TEXT("("));
+		Entry.RemoveFromEnd(TEXT(")"));
+
+		ICacheStoreOwner* NodeOwner = Owner;
+
+		// Create a throttle owner if throttle options are specified for this cache store.
+		ICacheStoreOwner* ThrottleOwner = CreateCacheStoreThrottle(*StoreName, *Entry, *NodeOwner);
+		if (ThrottleOwner)
 		{
-			Entry.TrimStartInline();
-			Entry.RemoveFromStart(TEXT("("));
-			Entry.RemoveFromEnd(TEXT(")"));
-
-			ICacheStoreOwner* NodeOwner = Owner;
-
-			// Create a throttle owner if throttle options are specified for this cache store.
-			ICacheStoreOwner* ThrottleOwner = CreateCacheStoreThrottle(*StoreName, *Entry, *NodeOwner);
-			if (ThrottleOwner)
-			{
-				NodeOwner = ThrottleOwner;
-			}
-
-			// Create a debug owner if debug options are specified for this cache store.
-			ICacheStoreOwner* DebugOwner = CreateCacheStoreDebug(*StoreName, *Entry, *NodeOwner);
-			if (DebugOwner)
-			{
-				NodeOwner = DebugOwner;
-			}
-
-			ON_SCOPE_EXIT
-			{
-				if (!ParsedNodes.Contains(StoreName))
-				{
-					delete DebugOwner;
-					delete ThrottleOwner;
-				}
-			};
-
-			FString	NodeType;
-			if (FParse::Value(*Entry, TEXT("Type="), NodeType))
-			{
-				if (NodeType == TEXT("FileSystem"))
-				{
-					if (ICacheStore* CacheStore = CreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						ParsedNodes.Add(StoreName, CacheStore);
-						return true;
-					}
-				}
-				else if (NodeType == TEXT("Memory"))
-				{
-					if (ICacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						ParsedNodes.Add(StoreName, CacheStore);
-						return true;
-					}
-				}
-				else if (NodeType == TEXT("ReadPak") || NodeType == TEXT("WritePak"))
-				{
-					if (ICacheStore* PakStore = CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						ParsedNodes.Add(StoreName, PakStore);
-						return true;
-					}
-				}
-				else if (NodeType == TEXT("S3"))
-				{
-					if (ICacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						ParsedNodes.Add(StoreName, CacheStore);
-						return true;
-					}
-				}
-				else if (NodeType == TEXT("Cloud") || NodeType == TEXT("Http"))
-				{
-					if (ICacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						ParsedNodes.Add(StoreName, CacheStore);
-						return true;
-					}
-				}
-				else if (NodeType == TEXT("Zen"))
-				{
-					if (ICacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *NodeOwner))
-					{
-						ParsedNodes.Add(StoreName, CacheStore);
-						return true;
-					}
-				}
-			}
+			NodeOwner = ThrottleOwner;
 		}
 
+		// Create a debug owner if debug options are specified for this cache store.
+		ICacheStoreOwner* DebugOwner = CreateCacheStoreDebug(*StoreName, *Entry, *NodeOwner);
+		if (DebugOwner)
+		{
+			NodeOwner = DebugOwner;
+		}
+
+		if (FString NodeType; FParse::Value(*Entry, TEXT("Type="), NodeType))
+		{
+			if (FCacheStoreFactory::FCreateFunction* CreateFunction = FCacheStoreFactory::FindFactory(NodeType))
+			{
+				if (CreateFunction(*StoreName, *Entry, *NodeOwner))
+				{
+					ParsedNodes.Emplace(MoveTemp(StoreName));
+					return true;
+				}
+			}
+			else
+			{
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Unknown type '{Type}' for cache store '{Store}' in cache graph '{Graph}'.",
+					NodeType, StoreName, GraphNameOrConfig);
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogDerivedDataCache, Warning,
+				"Missing 'Type' in config for cache store '{Store}' in cache graph '{Graph}'.",
+				StoreName, GraphNameOrConfig);
+		}
+
+		delete DebugOwner;
+		delete ThrottleOwner;
 		return false;
 	}
 
@@ -239,7 +192,7 @@ private:
 		}
 
 		bool bParsed = false;
-		FParsedNodeMap ParsedNodes;
+		TSet<FString> ParsedNodes;
 		Config::FConfigIterator It(GraphConfig);
 		for (; It; ++It)
 		{
@@ -364,8 +317,7 @@ static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& Out
 			"Unable to use cache graph '{Graph}' because it has no {MissingTypes} nodes available. "
 			"Creating a memory cache as a fallback to avoid crashing immediately.",
 			GraphNameOrConfig, MissingTypes);
-		IMemoryCacheStore* Memory = nullptr;
-		CreateMemoryCacheStore(Memory, TEXT("ForceMemoryCache"), TEXT(""), *Owner);
+		FCacheStoreFactory::FindFactory(TEXTVIEW("Memory"))(TEXT("ForceMemoryCache"), TEXT(""), *Owner);
 		check(Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store));
 		return Factory.DetachCache();
 	}

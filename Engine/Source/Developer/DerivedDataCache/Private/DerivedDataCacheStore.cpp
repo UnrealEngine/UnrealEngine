@@ -6,6 +6,7 @@
 #include "CoreGlobals.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataValue.h"
+#include "Features/IModularFeatures.h"
 #include "Serialization/CompactBinary.h"
 
 namespace UE::DerivedData
@@ -67,6 +68,31 @@ void FCacheStoreRequestStats::AddLogicalWrite(const FValue& Value)
 	{
 		LogicalWriteSize += Value.GetRawSize();
 	}
+}
+
+constexpr static FLazyName CacheStoryFactoryFeatureName = "CacheStoreFactory";
+
+FCacheStoreFactory::FCacheStoreFactory()
+{
+	IModularFeatures::Get().RegisterModularFeature(CacheStoryFactoryFeatureName, this);
+}
+
+FCacheStoreFactory::~FCacheStoreFactory()
+{
+	IModularFeatures::Get().UnregisterModularFeature(CacheStoryFactoryFeatureName, this);
+}
+
+FCacheStoreFactory::FCreateFunction* FCacheStoreFactory::FindFactory(FStringView SearchName)
+{
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	for (FCacheStoreFactory* Factory : ModularFeatures.GetModularFeatureImplementations<FCacheStoreFactory>(CacheStoryFactoryFeatureName))
+	{
+		if (Factory->Name.Equals(SearchName, ESearchCase::IgnoreCase))
+		{
+			return Factory->CreateFunction;
+		}
+	}
+	return nullptr;
 }
 
 } // UE::DerivedData

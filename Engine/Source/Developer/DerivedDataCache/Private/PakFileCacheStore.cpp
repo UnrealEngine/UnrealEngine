@@ -1797,7 +1797,7 @@ FValue FCompressedPakFileCacheStore::Compress(const FValue& Value)
 	return FValue(FCompressedBuffer::Compress(Data, RequiredCompressor, MinRequiredCompressionLevel, BlockSize));
 }
 
-ICacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FString NodeType;
 	FParse::Value(Config, TEXT("Type="), NodeType);
@@ -1807,7 +1807,7 @@ ICacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICa
 	if (!FParse::Value(Config, TEXT("Filename="), Filename))
 	{
 		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache Filename not found, will not use a pak cache."), Name);
-		return nullptr;
+		return false;
 	}
 
 	bool bCompressed = false;
@@ -1817,19 +1817,25 @@ ICacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICa
 	{
 		if (bCompressed)
 		{
-			return new FCompressedPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
+			new FCompressedPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
+			return true;
 		}
-		return new FPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
+		new FPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
+		return true;
 	}
 	else
 	{
 		if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*Filename))
 		{
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache file %s not found, will not use a pak cache."), Name, *Filename);
-			return nullptr;
+			return false;
 		}
-		return new FPakFileCacheStore(Name, *Filename, /*bWriting*/ false, Owner);
+		new FPakFileCacheStore(Name, *Filename, /*bWriting*/ false, Owner);
+		return true;
 	}
 }
+
+static const TCacheStoreFactory<TEXT("ReadPak")> ReadPakFactory(CreatePakFileCacheStore);
+static const TCacheStoreFactory<TEXT("WritePak")> WritePakFactory(CreatePakFileCacheStore);
 
 } // UE::DerivedData
