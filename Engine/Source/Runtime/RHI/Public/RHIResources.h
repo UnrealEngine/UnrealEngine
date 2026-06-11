@@ -5090,12 +5090,14 @@ public:
 
 	uint32 MaxAttributeSizeInBytes = 8; // sizeof FRayTracingIntersectionAttributes declared in RayTracingCommon.ush
 	uint32 MaxPayloadSizeInBytes = 24; // sizeof FDefaultPayload declared in RayTracingCommon.ush
+	bool bAllowOpacityMicromaps = false;
 
 	// NOTE: GetTypeHash(const FRayTracingPipelineStateSignature& Initializer) should also be updated when changing this function
 	bool operator==(const FRayTracingPipelineStateSignature& rhs) const
 	{
 		return MaxAttributeSizeInBytes == rhs.MaxAttributeSizeInBytes
 			&& MaxPayloadSizeInBytes == rhs.MaxPayloadSizeInBytes
+			&& bAllowOpacityMicromaps == rhs.bAllowOpacityMicromaps
 			&& RayGenHash == rhs.RayGenHash
 			&& MissHash == rhs.MissHash
 			&& HitGroupHash == rhs.HitGroupHash
@@ -5105,8 +5107,11 @@ public:
 	// NOTE: operator==(const FRayTracingPipelineStateSignature& rhs) should also be updated when changing this function
 	friend uint32 GetTypeHash(const FRayTracingPipelineStateSignature& Initializer)
 	{
-		uint32 Hash = GetTypeHash(Initializer.MaxAttributeSizeInBytes);
-		Hash = HashCombine(Hash, GetTypeHash(Initializer.MaxPayloadSizeInBytes));
+		check(Initializer.MaxAttributeSizeInBytes < UINT8_MAX);
+		check(Initializer.MaxPayloadSizeInBytes < UINT16_MAX);
+		const uint32 PackedFields = Initializer.MaxAttributeSizeInBytes | (Initializer.MaxPayloadSizeInBytes << 8) | (Initializer.bAllowOpacityMicromaps ? (1u << 31) : 0u);
+		
+		uint32 Hash = GetTypeHash(PackedFields);
 		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetRayGenHash()));
 		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetRayMissHash()));
 		Hash = HashCombine(Hash, GetTypeHash(Initializer.GetHitGroupHash()));

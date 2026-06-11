@@ -1328,6 +1328,17 @@ void FD3D12Adapter::InitializeDevices()
 														
 							GRHISupportsRayTracingPSOAdditions = true;
 							GRHISupportsRayTracingShaders = GRHISupportsRayTracing && RHISupportsRayTracingShaders(GMaxRHIShaderPlatform) && UE::RHICore::AreRayTracingShadersEnabled();
+
+							if (D3D12Caps5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_2)
+							{
+								GRHIGlobals.RayTracing.SupportsOpacityMicromaps = true;
+							}
+							else
+							{
+								UE_LOG(LogD3D12RHI, Log, TEXT("Opacity Micromaps are disabled: device reports DXR Tier %u.%u, but Tier 1.2 is required."),
+									uint32(D3D12Caps5.RaytracingTier) / 10,
+									uint32(D3D12Caps5.RaytracingTier) % 10);
+							}
 						}
 						else
 						{
