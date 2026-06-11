@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 #include "TickableEditorObject.h"
@@ -96,6 +97,7 @@ private:
 	void OnScriptCompileCompleted(const TSharedRef<FSolBuildResults>& /*BuildResults*/);
 	void OnVersePluginDismounted(const IPlugin& Plugin);
 	void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BlueprintGeneratedClass);
+	void OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects);
 
 	// Force a refresh of the verse class list right now (also calls the VerseClassListChanged delegate to notify watchers)
 	void ForceRefreshVerseClassList();
@@ -107,6 +109,7 @@ private:
 	FDelegateHandle OnBuildCompleteHandle;
 	FDelegateHandle OnVersePluginDismountedHandle;
 	FDelegateHandle OnBlueprintGeneratedClassUnloadedHandle;
+	FDelegateHandle CleanupUnloadingObjectsHandle;
 
 	/** End implementation of FTickableEditorObject */
 	TArray<FVerseClassComboEntryPtr> VerseClassList;

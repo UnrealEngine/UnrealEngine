@@ -2,6 +2,7 @@
 #include "SolarisPersistence.h"
 
 #include "AutoRTFM.h"
+#include "Misc/CoreDelegates.h"
 #include "SolarisLogging.h"
 #include "VersePersistentJson.h"
 #include "VerseVM/VVMCell.h"
@@ -48,6 +49,10 @@ FSolarisPersistence::FSolarisPersistence()
 	PersistentMapReferences.Set(Context, &VSolarisPersistentMapReferences::New(Context));
 #endif
 	OnPersistentMapsReleasedHandle = OnPersistentMapsReleased().AddRaw(this, &FSolarisPersistence::OnMapsReleased);
+#if WITH_VERSE_BPVM
+	// Only BPVM holds UObject containers; VM builds reference Verse cells, which this UObject-based delegate cannot match
+	CleanupUnloadingObjectsHandle = FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FSolarisPersistence::OnCleanupUnloadingObjects);
+#endif
 }
 
 FSolarisPersistence::~FSolarisPersistence()
@@ -56,6 +61,9 @@ FSolarisPersistence::~FSolarisPersistence()
 	PersistentMapReferences.Set(Verse::MakePersistentContext(), nullptr);
 #endif
 	OnPersistentMapsReleased().Remove(OnPersistentMapsReleasedHandle);
+#if WITH_VERSE_BPVM
+	FCoreDelegates::CleanupUnloadingObjects.Remove(CleanupUnloadingObjectsHandle);
+#endif
 }
 
 const Verse::IVersePersistence::TPersistablePredicateVM FSolarisPersistence::GetPersistablePredicate() const
@@ -326,5 +334,24 @@ void FSolarisPersistence::OnMapsReleased()
 #else
 	Verse::FCellUniqueLock Lock(PersistentMapReferences->Mutex);
 	PersistentMapReferences->Inner.Empty();
+#endif
+}
+
+void FSolarisPersistence::OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects)
+{
+#if WITH_VERSE_BPVM
+	if (UnloadingObjects.IsEmpty())
+	{
+		return;
+	}
+
+	const TSet<UObject*> UnloadingObjectSet(UnloadingObjects);
+	for (auto It = PersistentMapReferences.Inner.CreateIterator(); It; ++It)
+	{
+		if (UnloadingObjectSet.Contains(It.Value().Container.Get()))
+		{
+			It.RemoveCurrent();
+		}
+	}
 #endif
 }

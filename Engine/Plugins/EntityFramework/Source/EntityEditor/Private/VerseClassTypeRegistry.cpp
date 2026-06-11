@@ -19,6 +19,7 @@
 #include "ClassViewerModule.h"
 #include "GameFeaturesSubsystem.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/CoreDelegates.h"
 #include "VerseClassTypeRegistryGameFeatureObserver.h"
 
 #define LOCTEXT_NAMESPACE "VerseClassTypeRegistry"
@@ -72,6 +73,10 @@ FVerseClassTypeRegistry::FVerseClassTypeRegistry()
 	// BP CDO might be referencing things in the unloaded packages/projects/plugins which
 	// prevents the garbage collect from cleaning all the references to these unloaded packages
 	OnBlueprintGeneratedClassUnloadedHandle = FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.AddRaw(this, &FVerseClassTypeRegistry::OnBlueprintGeneratedClassUnloaded);
+
+	// OnVersePluginDismounted / OnBlueprintGeneratedClassUnloaded fire too late to release our strong references before
+	// UPackageTools::UnloadPackages runs GC, so drop entries for objects that are about to be unloaded
+	CleanupUnloadingObjectsHandle = FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FVerseClassTypeRegistry::OnCleanupUnloadingObjects);
 
 	GFPObserver = NewObject<UVerseClassTypeRegistryGameFeatureObserver>();
 	GFPObserver->Registry = this;
@@ -398,6 +403,7 @@ FVerseClassTypeRegistry::~FVerseClassTypeRegistry()
 		SolarisModule.OnVersePluginDismounted().Remove(OnVersePluginDismountedHandle);
 	}
 	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.Remove(OnBlueprintGeneratedClassUnloadedHandle);
+	FCoreDelegates::CleanupUnloadingObjects.Remove(CleanupUnloadingObjectsHandle);
 
 	if (UObjectInitialized() && !IsEngineExitRequested())
 	{
@@ -490,6 +496,29 @@ void FVerseClassTypeRegistry::OnBlueprintGeneratedClassUnloaded(UBlueprintGenera
 		VerseClassListChanged.Broadcast();
 	}
 
+}
+
+void FVerseClassTypeRegistry::OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects)
+{
+	if (UnloadingObjects.IsEmpty())
+	{
+		return;
+	}
+
+	const TSet<UObject*> UnloadingObjectSet(UnloadingObjects);
+	int32 NumRemoved = VerseClassList.RemoveAllSwap([&UnloadingObjectSet](const FVerseClassComboEntryPtr& Entry)
+	{
+		return UnloadingObjectSet.Contains(Entry->GetVerseClass());
+	});
+	NumRemoved += VerseClassTypeList.RemoveAllSwap([&UnloadingObjectSet](const FVerseClassTypeEntry& Entry)
+	{
+		return UnloadingObjectSet.Contains(Entry.VerseClass);
+	});
+
+	if (NumRemoved > 0)
+	{
+		VerseClassListChanged.Broadcast();
+	}
 }
 
 void FVerseClassTypeRegistry::InvalidateClass(TNotNull<const UClass*> ClassToUpdate)

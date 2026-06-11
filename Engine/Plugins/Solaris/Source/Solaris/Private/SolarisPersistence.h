@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
@@ -125,7 +126,12 @@ private:
 
 	void OnMapsReleased();
 
+	// Drops our strong references to persistence containers that are about to be unloaded
+	// so they can be GC'd with their package rather than surviving until the owning plugin unmounts
+	void OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects);
+
 	FDelegateHandle OnPersistentMapsReleasedHandle;
+	FDelegateHandle CleanupUnloadingObjectsHandle;
 
 	TPersistablePredicateSave PersistablePredicate;
 
