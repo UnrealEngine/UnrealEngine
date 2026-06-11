@@ -15,7 +15,8 @@
 #include "Misc/TVariant.h"
 #include "OnDemandIoStore.h"
 #include "Serialization/PackageStore.h"
-#include "Tasks/Pipe.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 
 #include <atomic>
 
@@ -69,6 +70,9 @@ void ResolveChunksToInstall(
 	TSet<FIoChunkId>& OutMissing);
 
 } // namespace Private
+
+////////////////////////////////////////////////////////////////////////////////
+class FInstallerThread;
 
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandContentInstaller
@@ -290,7 +294,7 @@ private:
 	void							Shutdown();
 
 	FOnDemandIoStore&				IoStore;
-	UE::Tasks::FPipe				InstallerPipe;
+	TUniquePtr<FInstallerThread>	InstallerThread;
 
 	FMutex							Mutex;
 	FRequestAllocator				RequestAllocator;
