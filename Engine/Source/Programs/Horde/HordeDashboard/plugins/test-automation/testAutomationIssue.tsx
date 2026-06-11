@@ -15,7 +15,7 @@ import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { TestPhaseOutcome } from "./api";
 import { PhaseEventsPane } from "./testAutomationEvents";
-import { getJobParams, JobContext } from "./phaseCompare";
+import { JobContext } from "./phaseCompare";
 import { ChangeButton } from "horde/components/ChangeButton";
 
 const maxNumberOfErrorEvents = 5;
@@ -137,12 +137,25 @@ class TestIssueContext {
         if (!phaseIds.size || !this.phases) return [];
 
         const fingerprints = new Set(issue.errorFingerprints);
+        const streamId = this._dataHandler.stream;
 
-        const sessions = await Promise.all(this._latestSessions.filter(session => {
-            return !!session.errorFingerprints
-                    && !!session.testDataId
-                    && session.errorFingerprints.keys().some(f => fingerprints.has(f));
-        }).map(session => this._dataHandler.queryTestData(session.testDataId!)));
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(Array.from(phaseIds), streamId);
+
+        const testDataIds = new Set<string>();
+        outcomes.forEach(chains => {
+            chains.forEach(chain => {
+                const entry = chain.chain.find(e => e.isCurrent) ?? chain.chain.find(e => e.streamId === streamId);
+                if (!entry?.errorFingerprint || !fingerprints.has(entry.errorFingerprint)) return;
+                const session = this.testStatus.sessions.get(chain.meta)?.history.find(s => s.commitId === entry.commitId);
+                if (session?.testDataId) {
+                    testDataIds.add(session.testDataId);
+                }
+            });
+        });
+
+        const sessions = await Promise.all(
+            Array.from(testDataIds).map(testDataId => this._dataHandler.queryTestData(testDataId))
+        );
 
         return sessions.flatMap(session => session?.phases
                         .filter(p => !!p.errorFingerprint
@@ -906,27 +919,34 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
     const [confirmForkingShown, setConfirmForkingShown] = useState<TestPhaseStatus | undefined>(undefined);
 
     useEffect(() => {
-        statusContext.findAllPhaseStatus(container.item)
-            .then((results) => {
-                const byPhaseKey = results.reduce((map, phase) => {
-                    const key = phase.errorFingerprint! + phase.key;
-                    const list = map.get(key) ?? [];
-                    list.push(phase);
-                    map.set(key, list);
-                    return map;
-                }, new Map<string, TestPhaseStatus[]>());
-                setPhaseGroups(
-                    byPhaseKey.entries()
-                        .map(([key, list]) => ({key: key, list: list})).toArray()
-                        .sort((a, b) => a.key.localeCompare(b.key))
-                        .map(i => i.list.sort((a, b) => {
-                            const aKey = a.testMetadata?.getValue('Platform') ?? a.testMetadata?.getValues().findLast(() => true) ?? "";
-                            const bKey = b.testMetadata?.getValue('Platform') ?? b.testMetadata?.getValues().findLast(() => true) ?? "";
-                            return aKey.localeCompare(bKey);
-                        }))
-                );
-            });
-    }, [container, statusContext]);
+        let cancelled = false;
+        if (!testIssueHandler.queryPhaseOutcomesLoading && container.flag()) {
+            statusContext.findAllPhaseStatus(container.item)
+                .then((results) => {
+                    if (cancelled) return;
+                    const byPhaseKey = results.reduce((map, phase) => {
+                        const key = phase.errorFingerprint! + phase.key;
+                        const list = map.get(key) ?? [];
+                        list.push(phase);
+                        map.set(key, list);
+                        return map;
+                    }, new Map<string, TestPhaseStatus[]>());
+                    setPhaseGroups(
+                        byPhaseKey.entries()
+                            .map(([key, list]) => ({key: key, list: list})).toArray()
+                            .sort((a, b) => a.key.localeCompare(b.key))
+                            .map(i => i.list.sort((a, b) => {
+                                const aKey = a.testMetadata?.getValue('Platform') ?? a.testMetadata?.getValues().findLast(() => true) ?? "";
+                                const bKey = b.testMetadata?.getValue('Platform') ?? b.testMetadata?.getValues().findLast(() => true) ?? "";
+                                return aKey.localeCompare(bKey);
+                            }))
+                    );
+                });
+        }
+        return () => { cancelled = true; }
+    }, [container, container.flag(), statusContext, testIssueHandler.queryPhaseOutcomesLoading]);
+
+    testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
 
     const onForkingIssue = useCallback(async (phase: TestPhaseStatus) => {
 
@@ -972,7 +992,7 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                 { container.flag() && !!phaseGroups && 
                     <Stack
                         style={{ margin: '0px 4px 0px 0px', padding: '8px 4px 4px 4px', border: "1px solid #035da18c", borderLeft: 0 }}
-                        tokens={{childrenGap: 5}}>
+                        tokens={{childrenGap: 5}} className="expanded">
                         {
                             phaseGroups.map((phases, index) => {
                                 const firstPhase = phases.at(0);
@@ -990,6 +1010,7 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                                         />
                             })
                         }
+                        {!phaseGroups.length && <Stack horizontalAlign="center" style={{padding: 5}}><Text>no phase result found</Text></Stack>}
                     </Stack>
                 }
             </Stack>
@@ -1036,7 +1057,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 }
             </Stack>
             {eventExpanded && 
-                <Stack style={{maxHeight: 600, paddingTop: 4, paddingBottom: 15, paddingLeft: 10, paddingRight: 10}} className="expanded">
+                <Stack style={{maxHeight: 600, paddingTop: 4, paddingBottom: 15, paddingLeft: 10, paddingRight: 10}}>
                     <Stack horizontal tokens={{childrenGap: 6}}>
                         <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
                             <ChangeButton job={jobContext?.job} />
@@ -1112,7 +1133,7 @@ const TestIssueFingerprint: React.FC<{ issue: TestIssueType, statusContext: Test
                         calloutProps: { isBeakVisible: false }
                     }: {onRenderPlainCard:() => null}}
                     type={HoverCardType.plain} cardOpenDelay={800} sticky={false} styles={{host: {width: '100%'}}}>
-                    <Text style={{cursor: 'default'}}>
+                    <Text style={{cursor: 'default', whiteSpace: 'nowrap'}}>
                         !{fingerprint}
                         { !!countOccurrences &&
                             <Link style={{position: 'relative', cursor: 'pointer'}} title="Filter phases"
@@ -1270,8 +1291,8 @@ const TestIssueDisplayNameCard: React.FC<{ issue: TestIssueType, statusContext: 
                     onClose={() => setConfirmUnlinkFingerprint(undefined)}
                 />
             }
-            <Stack style={{padding: 6, maxWidth: 400}} tokens={{childrenGap: 5}}>
-                <Stack grow style={{padding: 4, borderRadius: 4, backgroundColor: sectionTitleBackground()}} horizontal verticalAlign="start" tokens={{childrenGap: 2}}>
+            <Stack style={{padding: 6, maxWidth: 500}} tokens={{childrenGap: 5}}>
+                <Stack grow wrap style={{padding: 4, borderRadius: 4, backgroundColor: sectionTitleBackground()}} horizontal verticalAlign="start" tokens={{childrenGap: 2}}>
                     {
                         issue.errorFingerprints.map(fingerprint =>
                             <TestIssueFingerprint key={`f-${fingerprint}`} issue={issue} statusContext={statusContext}
