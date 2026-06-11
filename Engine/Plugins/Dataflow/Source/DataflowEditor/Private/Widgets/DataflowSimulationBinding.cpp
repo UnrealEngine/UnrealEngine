@@ -32,6 +32,36 @@ void FDataflowSimulationBinding::OnSceneTimeRangeUpdated(const FDataflowSimulati
 	WorkingRange = NewRange;
 }
 
+const UChaosCacheCollection* FDataflowSimulationBinding::GetCacheCollection() const
+{
+	if (const TSharedPtr<const FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		if (const UDataflowSimulationSceneDescription* const SceneDescription = PreviewScene->GetPreviewSceneDescription())
+		{
+			return SceneDescription->CacheAsset;
+		}
+	}
+	return nullptr;
+}
+
+int32 FDataflowSimulationBinding::GetNumCachedFrames() const
+{
+	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
+	return CacheAsset ? static_cast<int32>(CacheAsset->GetMaxNumFrames()) : 0;
+}
+
+float FDataflowSimulationBinding::GetCachedDuration() const
+{
+	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
+	return CacheAsset ? CacheAsset->GetMaxDuration() : 0.f;
+}
+
+float FDataflowSimulationBinding::GetCachedStartTime() const
+{
+	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
+	return CacheAsset ? CacheAsset->GetMaxDurationStartTime() : 0.f;
+}
+
 FFrameRate FDataflowSimulationBinding::GetFrameRate() const
 {
 	if (const TSharedPtr<const FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
@@ -130,6 +160,8 @@ void FDataflowSimulationBinding::SetScrubPosition(FFrameTime ScrubPosition) cons
 		const float TickResolution = static_cast<float>(GetTickResolution());
 		const float ScrubTime = ScrubPosition.AsDecimal() / TickResolution;
 		PreviewScene->SimulationTime = ScrubTime + PreviewScene->GetTimeRange()[0];
+		// Dragging the timeline slider replays the recorded cache; an empty cache just shows the animated pose.
+		PreviewScene->SetPreviewMode(GetNumCachedFrames() > 0 ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::Animation);
 	}
 }
 
@@ -138,6 +170,8 @@ void FDataflowSimulationBinding::SetScrubTime(const float ScrubTime)
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
 		PreviewScene->SimulationTime = ScrubTime + PreviewScene->GetTimeRange()[0];
+		// Cache transport (step / start / end) replays the recorded cache; an empty cache just shows the animated pose.
+		PreviewScene->SetPreviewMode(GetNumCachedFrames() > 0 ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::Animation);
 	}
 }
 

@@ -108,18 +108,6 @@ void SDataflowSimulationTimeline::Construct(const FArguments& InArgs, const TSha
 	static constexpr int32 Row0 = 0, Row1 = 1, Row2 = 2;
 	
 	const FMargin ResizeBarPadding(4.f, 0, 0, 0);
-	
-	auto GetCacheStatusBarColor = [WeakSimulationBinding]() -> FLinearColor
-		{
-			bool bCacheActive = false;
-			if (TSharedPtr<FDataflowSimulationBinding> SimulationBinding = WeakSimulationBinding.Pin())
-			{
-				bCacheActive = SimulationBinding->IsSimulationLocked();
-			}
-			return bCacheActive
-				? FLinearColor(0.0f, 4.0f, 0.0f, 1.0f)
-				: FLinearColor(.50f, .50f, .50f, 1.0f);
-		};
 
 	ChildSlot
 		[
@@ -133,29 +121,13 @@ void SDataflowSimulationTimeline::Construct(const FArguments& InArgs, const TSha
 						+ SGridPanel::Slot(Column1, Row0, SGridPanel::Layer(10))
 						.Padding(ResizeBarPadding)
 						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot()
-							.MinHeight(4)
-							.MaxHeight(4)
+							SNew(SBorder)
+							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+							.BorderBackgroundColor(FLinearColor(.50f, .50f, .50f, 1.0f))
+							.Padding(0.f)
+							.Clipping(EWidgetClipping::ClipToBounds)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-								//.BorderBackgroundColor(FLinearColor(.50f, .50f, .50f, 1.0f))
-									//FLinearColor(0.0f, 4.0f, 0.0f, 1.0f)
-								.BorderBackgroundColor_Lambda(GetCacheStatusBarColor)
-								.Padding(0.f)
-							]
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-								.BorderBackgroundColor(FLinearColor(.50f, .50f, .50f, 1.0f))
-								.Padding(0.f)
-								.Clipping(EWidgetClipping::ClipToBounds)
-								[
-									TimeSlider.ToSharedRef()
-								]
+								TimeSlider.ToSharedRef()
 							]
 						]
 						+ SGridPanel::Slot(Column1, Row1, SGridPanel::Layer(10))

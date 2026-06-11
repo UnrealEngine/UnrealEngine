@@ -28,6 +28,9 @@ public:
 	/** Compute a major grid interval and number of minor divisions to display */
 	bool GetGridMetrics(float PhysicalWidth, double& OutMajorInterval, int32& OutMinorDivisions) const;
 
+	/** Get the simulation binding driving this timeline (used by the time slider to query the cache extent). */
+	TWeakPtr<FDataflowSimulationBinding> GetSimulationBinding() const { return SimulationBinding; }
+
 private:
 	/** Handle any changes to the scrub position */
 	void HandleScrubPositionChanged(FFrameTime NewScrubPosition, bool bIsScrubbing, bool bEvaluate) const;

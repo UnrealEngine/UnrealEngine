@@ -3,6 +3,7 @@
 #include "DataflowTimeSliderController.h"
 
 #include "CommonFrameRates.h"
+#include "DataflowSimulationBinding.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "MovieSceneTimeHelpers.h"
@@ -131,6 +132,9 @@ int32 FDataflowTimeSliderController::OnPaintTimeSlider(bool bMirrorLabels, const
 
 		PlaybackRangeArgs.SolidFillOpacity = 0.05f;
 		LayerId = DrawSelectionRange(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, RangeToScreen, PlaybackRangeArgs);
+
+		// Show how much of the timeline has been recorded into the cache (display-only).
+		LayerId = DrawCachedRange(AllottedGeometry, OutDrawElements, LayerId, RangeToScreen);
 
 		// Draw the scrub handle
 		const float      HandleStart = RangeToScreen.InputToLocalX(TimeSliderArgs.ScrubPosition.Get().AsDecimal() / GetTickResolution().AsDecimal()) - 7.0f;
@@ -879,6 +883,60 @@ int32 FDataflowTimeSliderController::DrawPlaybackRange(const FGeometry& Allotted
 	);
 
 	return LayerId + 1;
+}
+
+int32 FDataflowTimeSliderController::DrawCachedRange(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen) const
+{
+	const TSharedPtr<SDataflowSimulationTimeline> Timeline = SimulationTimeline.Pin();
+	const TSharedPtr<FDataflowSimulationBinding> Binding = Timeline.IsValid() ? Timeline->GetSimulationBinding().Pin() : nullptr;
+	if (!Binding.IsValid())
+	{
+		return LayerId;
+	}
+
+	const int32 NumCachedFrames = Binding->GetNumCachedFrames();
+	const float CachedDuration = Binding->GetCachedDuration();
+	if (NumCachedFrames <= 0 || CachedDuration <= 0.f)
+	{
+		// No recorded cache: nothing to show.
+		return LayerId;
+	}
+
+	// The cached extent spans [StartTime, StartTime + CachedDuration]; after a partial restart StartTime is the restart start, not 0.
+	const float CachedStartTime = Binding->GetCachedStartTime();
+	const float CachedRangeL = RangeToScreen.InputToLocalX(CachedStartTime);
+	const float CachedRangeR = RangeToScreen.InputToLocalX(CachedStartTime + CachedDuration);
+	const float Height = static_cast<float>(AllottedGeometry.Size.Y);
+	constexpr float BarHeight = 4.f;
+
+	// Translucent bar over the recorded (baked) portion of the timeline.
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		LayerId + 1,
+		AllottedGeometry.ToPaintGeometry(FVector2f(FMath::Max(0.f, CachedRangeR - CachedRangeL), BarHeight), FSlateLayoutTransform(FVector2D(CachedRangeL, Height - BarHeight))),
+		FAppStyle::GetBrush("WhiteBrush"),
+		ESlateDrawEffect::None,
+		FLinearColor(0.15f, 0.6f, 0.2f, 0.5f)
+	);
+
+	// Label the recorded frame count at the end of the cached bar.
+	const FString Label = FString::Printf(TEXT("%d cached"), NumCachedFrames);
+	const FSlateFontInfo LabelFont = FCoreStyle::GetDefaultFontStyle("Regular", 8);
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FVector2D LabelSize = FontMeasure->Measure(Label, LabelFont);
+	const float LabelX = FMath::Max(0.f, CachedRangeR - static_cast<float>(LabelSize.X) - 2.f);
+
+	FSlateDrawElement::MakeText(
+		OutDrawElements,
+		LayerId + 2,
+		AllottedGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(FVector2D(LabelX, Height - BarHeight - static_cast<float>(LabelSize.Y)))),
+		Label,
+		LabelFont,
+		ESlateDrawEffect::None,
+		FLinearColor(0.6f, 1.f, 0.7f, 0.85f)
+	);
+
+	return LayerId + 2;
 }
 
 bool FDataflowTimeSliderController::HitTestRangeStart(const FScrubRangeToScreen& RangeToScreen, const TRange<double>& Range, float HitPixel) const
