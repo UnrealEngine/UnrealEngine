@@ -217,6 +217,11 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API FRemoteServerId GetOwnerServerId(FRemoteObjectId ObjectId);
 
 	/**
+	* Get the last-known resident server id for the specified object id (the server it most recently resided on). No migrations occur.
+	*/
+	COREUOBJECT_API FRemoteServerId GetResidentServerId(FRemoteObjectId ObjectId);
+
+	/**
 	* Sets the owner server id for a locally resident object
 	*/
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);

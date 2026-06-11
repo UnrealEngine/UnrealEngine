@@ -214,7 +214,12 @@ public:
 	{
 		// pack the local server id into the top bits
 		uint32 UniqueIdMask = (1u << (32 - REMOTE_OBJECT_SERVER_ID_BIT_SIZE)) - 1;
-		
+
+		// Work priority ordering assumes this id is unique per server. If the counter passes the mask it wraps
+		// and two live work items can share a priority, which breaks the strict ordering the transfer queue
+		// relies on to guarantee one request always wins arbitration and the system drains.
+		ensureMsgf(NextUniqueId <= UniqueIdMask, TEXT("RemoteExecutor work id wrapped (%u > %u); work priority is no longer unique"), NextUniqueId, UniqueIdMask);
+
 		uint32 UniqueId = (NextUniqueId++) & UniqueIdMask;
 		UniqueId |= LocalServerId.GetIdNumber() << (32 - REMOTE_OBJECT_SERVER_ID_BIT_SIZE);
 		return UniqueId;

@@ -1375,11 +1375,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		EAddComponentForReplicationBehavior AddComponentForRepType = EAddComponentForReplicationBehavior::NeverAdd;
 		ResetOwnedComponents(AddComponentForRepType);
 
-		// We can get rid of this check further down the road...
-		// Set the actor's world transform if it has a native rootcomponent.
-		const USceneComponent* SceneRootComponent = FixupNativeActorComponents(this);
-		ensureMsgf(SceneRootComponent == RootComponent, TEXT("%hs: We were expecting RootComponent (%s) to be equal to FixupNativeActorComponents (%s). Transform fix-up code would be required to handle this case."), __func__, *GetNameSafe(RootComponent), *GetNameSafe(SceneRootComponent));
-
 		// Add the actor that was migrated from another server to this server's world
 		if (!bActorIsBeingDestroyed)
 		{

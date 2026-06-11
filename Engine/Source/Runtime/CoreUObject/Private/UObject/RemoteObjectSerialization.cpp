@@ -23,6 +23,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "AutoRTFM.h"
 #include <atomic>
 
 int32 GRemoteObjectsMigrateFullHierarchy = 1;
@@ -42,6 +43,12 @@ static FAutoConsoleVariableRef CVarUseImmutableArchetypes(
 	TEXT("ro.UseImmutableArchetypes"),
 	GUseImmutableArchetypes,
 	TEXT("Whether to use immutable archetypes when serializing remote object data"));
+
+int32 GRemoteObjectsExcludeGarbageFromMigration = 1;
+static FAutoConsoleVariableRef CVarRemoteObjectsExcludeGarbageFromMigration(
+	TEXT("ro.ExcludeGarbageFromMigration"),
+	GRemoteObjectsExcludeGarbageFromMigration,
+	TEXT("When enabled, garbage subobjects are dropped from an object's migration payload; they stay on the owning server and migrate standalone on demand"));
 
 #ifndef UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 #define UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION DO_CHECK && !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
@@ -654,9 +661,16 @@ protected:
 			}
 
 #if DO_CHECK
-			if (!ObjPtr.GetRemoteId().IsAsset() && Object->IsIn(RootObject))
+			// Make sure that if we're sending a reference contained within the RootObject, we've serialized it.
+			FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
+			if (!RemoteId.IsAsset() && Object->IsIn(RootObject))
 			{
-				checkf(ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
+				// A reference to a deliberately excluded garbage subobject is allowed to dangle; it resolves on
+				// the destination as a remote reference and migrates only on explicit demand (dereference).
+				const bool bExcludeGarbageFromMigration = GRemoteObjectsExcludeGarbageFromMigration &&
+					UE::RemoteObject::Handle::IsOwned(RemoteId) && !IsValid(Object);
+
+				checkf(bExcludeGarbageFromMigration || ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
 			}
 #endif
 		}
@@ -979,7 +993,11 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	UClass* Class = CastChecked<UClass>(Header.Class.Get());
 	UObject* Outer = nullptr;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (Header.Outer.GetResidence() == EResidence::Local)
+	// On the transactional deserialize path the Outer may not be resident yet. Resolving through the handle
+	// pulls a remote Outer (the .Get() aborts so the executor requests it before retrying) and deserializes a
+	// parked Outer in place. The eager path runs outside a transaction and cannot pull, so it only dereferences
+	// an already-Local Outer and otherwise requires the Outer to exist in memory.
+	if (AutoRTFM::IsClosed() || Header.Outer.GetResidence() == EResidence::Local)
 	{
 		Outer = Header.Outer.Get();
 	}
@@ -1234,7 +1252,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	UObject* Object = InObject;
 	if (GRemoteObjectsMigrateFullHierarchy && !EnumHasAnyFlags(InFlags, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch))
 	{
-		Object = FindCanonicalRootObjectForSerialization(Object);
+		Object = FindMigrationRootForSerialization(Object);
 	}
 
 	FRemoteObjectData ObjectData;
@@ -1246,13 +1264,55 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		Ar.SetMigratingRemoteObjects(true);
 
 		EGetObjectsFlags GetObjectsFlags = EGetObjectsFlags::IncludeNestedObjects;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (MigrationContext && MigrationContext->RemoteServerId.IsDatabase())
+		EObjectFlags ExclusionFlags = EObjectFlags::RF_NoFlags;
+
+		const bool bSavingToDatabase = MigrationContext && MigrationContext->RemoteServerId.IsDatabase();
+
+		// Prune garbage only under a live root. A garbage root migrates whole so its state rides intact; pruning it
+		// would ship a partial subtree the receiver could mistake for deliberate subobject removal.
+		const bool bExcludeGarbage = MigrationContext && !bSavingToDatabase && GRemoteObjectsExcludeGarbageFromMigration
+			&& !Ar.GetRootObject()->HasAnyFlags(EObjectFlags::RF_MirroredGarbage);
+
+		if (bSavingToDatabase)
 		{
 			GetObjectsFlags |= EGetObjectsFlags::EvenIfUnreachable;
 		}
-#endif
-		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags);
+		else if (bExcludeGarbage)
+		{
+			// Finished garbage (e.g. completed AbilityTasks) otherwise re-serializes on every hop of its owner. Prune
+			// the whole garbage subtree from the gather; the carve-outs that must still travel are added back below.
+			ExclusionFlags |= EObjectFlags::RF_MirroredGarbage;
+		}
+
+		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags, ExclusionFlags);
+
+		// Re-add the garbage that must still travel. Only a Loan's garbage may stay behind (this server keeps and serves
+		// it upon demand only); garbage whose ownership leaves with the migration would be stranded under a Remote root
+		// (Outermost), so it rides along with the requested object itself. Include those Outer chains up to the root.
+		if (bExcludeGarbage)
+		{
+			TArray<UObject*>& ObjectsToSerialize = Ar.GetObjectsToSerialize();
+			auto AddWithOuterChain = [&ObjectsToSerialize, RootObject = Ar.GetRootObject()](UObject* Obj)
+			{
+				for (UObject* Cursor = Obj; Cursor && Cursor != RootObject; Cursor = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Cursor))
+				{
+					ObjectsToSerialize.AddUnique(Cursor);
+				}
+			};
+
+			AddWithOuterChain(InObject);
+
+			TArray<UObject*> AllSubobjects;
+			GetObjectsWithOuter(Ar.GetRootObject(), AllSubobjects, GetObjectsFlags);
+			for (UObject* Sub : AllSubobjects)
+			{
+				if (Sub->HasAnyFlags(ExclusionFlags)
+					&& MigrationContext->GetObjectMigrationSendType(Sub) != EObjectMigrationSendType::Loan)
+				{
+					AddWithOuterChain(Sub);
+				}
+			}
+		}
 
 		Ar.Reserve(Ar.GetObjectsToSerialize().Num());
 
@@ -1414,6 +1474,16 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			for (UObject* Object : CreatedObjects)
 			{
 				FRemoteObjectId ObjectId(Object);
+
+				// Garbage subobjects can be excluded from a migration payload yet remain hashed under the root
+				// from a prior residence, so the outer walk above re-gathers them even though they did not arrive
+				// in this bundle. They are not part of this migration and we have no authoritative knowledge of
+				// where they now reside, so leave their residence/ownership untouched rather than claiming them local.
+				if (!OutObjectRemoteIds.Contains(ObjectId) && Object->HasAnyInternalFlags(EInternalObjectFlags::Garbage))
+				{
+					continue;
+				}
+
 				// Call FindOrAddRemoteObjectStub instead of RegisterRemoteObjectId to always update the resident server id
 				if (FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(ObjectId, LocalServerId))
 				{
@@ -1477,12 +1547,12 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 	return DeserializeObjectDataInternal(Ar, ObjectData, MigrationContext, OutObjectRemoteIds, OutObjects, DeserializeFlags);
 }
 
-UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
+UObject* FindMigrationRootForSerialization(UObject* Object)
 {
 	// find the outermost migration root
 	UObject* Cursor = Object;
 
-	// if we walk the outer chain and don't happen to find 
+	// if we walk the outer chain and don't happen to find
 	// any migration roots, default to using the object itself
 	UObject* Result = Object;
 
@@ -1493,6 +1563,14 @@ UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
 	// nested in another, we pick the outermost one)
 	while (Cursor)
 	{
+		// We cannot serialize from a root this server does not hold, so halt before ascending into an Outer
+		// that resides on another server (LocalNotReady ancestors are still walked). Residence is read before
+		// the IsMigrationRoot() virtual call so a remote Outer's memory is never touched.
+		if (UE::RemoteObject::Handle::GetResidence(Cursor) == EResidence::Remote)
+		{
+			break;
+		}
+
 		if (Cursor->IsMigrationRoot())
 		{
 			Result = Cursor;
