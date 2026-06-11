@@ -24,6 +24,7 @@ class ITargetPlatform;
 class UMaterial;
 class UMaterialAggregate;
 class UMaterialExpression;
+class UMaterialExpressionCustomOutput;
 class UMaterialExpressionMaterialFunctionCall;
 class UMaterialInterface;
 class URuntimeVirtualTexture;

@@ -305,9 +305,9 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Note: unfortunately the vertex interpolator expression derives from custom output (even if it isn't a custom output)
 		// 	     as an artifact of the old translator. We're only interested in actual custom outputs, as vertex interpolators are
 		//       handled differently. When the old translator is removed, make UMaterialExpressionVertexInterpolator a simple UMaterialExpression.
-		for (UMaterialExpression* Expression : Params.MaterialInterface->GetMaterial()->GetExpressions())
+		for (UMaterialExpressionCustomOutput* Expression : Params.CustomOutputExpressions)
 		{
-			if (Cast<UMaterialExpressionCustomOutput>(Expression) && !Cast<UMaterialExpressionVertexInterpolator>(Expression))
+			if (!Cast<UMaterialExpressionVertexInterpolator>(Expression))
 			{
 				PushDependencyOnStack(Expression, CurrentContext);
 			}

@@ -7483,6 +7483,9 @@ public:
 		{
 			MIR::FModule Module;
 
+			TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
+			GatherCustomOutputExpressions(CustomOutputExpressions);
+
 			MIR::FModuleBuildParams BuildParams = {
 				.MaterialInterface = GetMaterialInterface(),
 				.ShaderPlatform = GetShaderPlatform(),
@@ -7492,7 +7495,8 @@ public:
 				.BlendMode = GetBlendMode(),
 				.StaticParameters = &UsedStaticParams,
 				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
-				.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters
+				.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
+				.CustomOutputExpressions = MoveTemp(CustomOutputExpressions)
 			};
 
 			MIR::FModuleBuilder Builder { BuildParams };
