@@ -913,8 +913,8 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	const bool bRenderFrameIsRange = Context.RenderFrameNumber != Context.RenderFrameNumberEnd;
 	const bool bHasTrackLine = !Context.ThreadName.IsEmpty();
 
-	// Sized tight for the normal case; the dialog grows by ErrorBannerExtraHeight when the error banner appears.
-	// FrameInfoLine is now newline-separated (game frame line, render frame line, optional track line) so
+	// Fixed-window height; the description box and the inline-error line are always reserved (no dynamic resize).
+	// FrameInfoLine is newline-separated (game frame line, render frame line, optional track line) so
 	// reserve ~16px per line beyond the first.
 	int32 DialogHeight = 225;
 	if (bHasEventAnchor)
@@ -931,7 +931,10 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	{
 		DialogHeight += FrameInfoLineHeight;
 	}
+	DialogHeight += 44; // reserve the fixed 80px description box (vs the ~36px base assumed) so OK/Cancel sit just below it
 	const int32 ErrorBannerExtraHeight = 28;
+	DialogHeight += ErrorBannerExtraHeight; // always reserve the inline-error line so the live message never shifts the layout
+	const int32 MaxDescriptionLength = 5000;
 	TSharedRef<SWindow> DialogWindow = SNew(SWindow)
 		.Title(DialogTitle)
 		.ClientSize(FVector2D(600, DialogHeight))
@@ -967,6 +970,11 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	// stack local, matching the policy used for SelectedColor/EditedTime above. Populated below
 	// after SetContent has assigned TextInput/DescriptionInput/ErrorLabel.
 	TSharedRef<TFunction<FReply()>> AcceptCallback = MakeShared<TFunction<FReply()>>();
+
+	// Live validator: drives the OK enabled state and the inline error; empty == valid.
+	TSharedRef<TFunction<FText()>> ValidateInput = MakeShared<TFunction<FText()>>();
+	// Post-save failure message (e.g. read-only sidecar), surfaced via the same inline label.
+	TSharedRef<FText> SaveErrorText = MakeShared<FText>();
 
 	// Frame-numbers + thread line stays read-only; only the time/range values are editable
 	// (and only for non-event annotations — event-anchored timestamps are tied to the source
@@ -1164,8 +1172,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 			[
 				SNew(SBox)
-				.MinDesiredHeight(36.0f)
-				.MaxDesiredHeight(80.0f)
+				.HeightOverride(80.0f) // fixed height (scrolls internally) so the layout never shifts and no dead space sits below the buttons
 				[
 					SAssignNew(DescriptionInput, SMultiLineEditableTextBox)
 					.Text(FText::FromString(bIsEditing && ExistingAnnotation ? ExistingAnnotation->Description : FString()))
@@ -1216,15 +1223,22 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			]
 		]
 
-		// Error label (hidden by default)
+		// Error label — always-reserved fixed-height line; shows the live validation/save error or stays blank
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(8.0f, 8.0f, 8.0f, 0.0f)
 		[
-			SAssignNew(ErrorLabel, STextBlock)
-			.Text(LOCTEXT("AnnotationSaveError", "Failed to save annotation. The file may be read-only."))
-			.ColorAndOpacity(FLinearColor::Red)
-			.Visibility(EVisibility::Collapsed)
+			SNew(SBox)
+			.HeightOverride(20.0f) // fixed reserved line for the live validation/save error; keeps layout stable
+			[
+				SAssignNew(ErrorLabel, STextBlock)
+				.ColorAndOpacity(FLinearColor::Red)
+				.Text_Lambda([ValidateInput, SaveErrorText]()
+				{
+					const FText InputError = (*ValidateInput) ? (*ValidateInput)() : FText::GetEmpty();
+					return InputError.IsEmpty() ? *SaveErrorText : InputError;
+				})
+			]
 		]
 
 		// OK / Cancel buttons
@@ -1241,6 +1255,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			[
 				SAssignNew(OkButton, SButton)
 				.Text(LOCTEXT("OK", "OK"))
+				.IsEnabled_Lambda([ValidateInput]() { return (*ValidateInput) ? (*ValidateInput)().IsEmpty() : true; })
 				.OnClicked_Lambda([AcceptCallback]() -> FReply { return (*AcceptCallback) ? (*AcceptCallback)() : FReply::Handled(); })
 			]
 
@@ -1263,8 +1278,35 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	);
 
 	// SAssignNew has now populated TextInput/DescriptionInput/ErrorLabel — capture by-value.
-	*AcceptCallback = [WeakWindow, TextInput, DescriptionInput, ErrorLabel, WeakStore, Context, bIsEditing, EditAnnotationId, SelectedColor, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor, DialogHeight, ErrorBannerExtraHeight]() -> FReply
+	*ValidateInput = [TextInput, DescriptionInput, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor, MaxDescriptionLength]() -> FText
 	{
+		const FString Text = TextInput.IsValid() ? TextInput->GetText().ToString() : FString();
+		if (Text.IsEmpty())
+		{
+			return LOCTEXT("AnnotationTextEmpty", "Annotation text cannot be empty.");
+		}
+		if (bIsRange && !bHasEventAnchor && *EditedEndTime <= *EditedTime)
+		{
+			return LOCTEXT("RangeInvalidEndBeforeStart", "Range end time must be greater than start time.");
+		}
+		const int32 DescLen = DescriptionInput.IsValid() ? DescriptionInput->GetText().ToString().Len() : 0;
+		if (DescLen > MaxDescriptionLength)
+		{
+			return FText::Format(LOCTEXT("DescriptionTooLongFmt",
+				"Description is too long ({0} of {1} characters). Please shorten it."),
+				FText::AsNumber(DescLen), FText::AsNumber(MaxDescriptionLength));
+		}
+		return FText::GetEmpty();
+	};
+
+	*AcceptCallback = [WeakWindow, TextInput, DescriptionInput, WeakStore, Context, bIsEditing, EditAnnotationId, SelectedColor, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor, ValidateInput, SaveErrorText]() -> FReply
+	{
+		// OK is disabled while invalid, but Enter-to-commit can still reach here — re-check.
+		if ((*ValidateInput) && !(*ValidateInput)().IsEmpty())
+		{
+			return FReply::Handled();
+		}
+
 		TSharedPtr<FUserAnnotationStore> Store = WeakStore.Pin();
 		if (Store.IsValid() && TextInput.IsValid())
 		{
@@ -1275,24 +1317,6 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 				// Event annotations stay locked to their source-event span; others use edited values.
 				double EffectiveTime = bHasEventAnchor ? Context.Time : *EditedTime;
 				double EffectiveEndTime = bHasEventAnchor ? Context.EndTime : *EditedEndTime;
-				if (bIsRange && !bHasEventAnchor && EffectiveEndTime <= EffectiveTime)
-				{
-					if (ErrorLabel.IsValid())
-					{
-						ErrorLabel->SetText(LOCTEXT("RangeInvalidEndBeforeStart",
-							"Range end time must be greater than start time."));
-						if (ErrorLabel->GetVisibility() == EVisibility::Collapsed)
-						{
-							ErrorLabel->SetVisibility(EVisibility::Visible);
-							TSharedPtr<SWindow> ErrorWindow = WeakWindow.Pin();
-							if (ErrorWindow.IsValid())
-							{
-								ErrorWindow->Resize(FVector2D(600, DialogHeight + ErrorBannerExtraHeight));
-							}
-						}
-					}
-					return FReply::Handled();
-				}
 
 				// Recompute frame numbers from edited time values (skip for event
 				// annotations — their frame numbers still match the source event).
@@ -1359,23 +1383,12 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 
 				if (!bSuccess)
 				{
-					if (ErrorLabel.IsValid())
-					{
-						// Reset text in case the previous failure was a validation error.
-						ErrorLabel->SetText(LOCTEXT("AnnotationSaveErrorReset",
-							"Failed to save annotation. The file may be read-only."));
-						if (ErrorLabel->GetVisibility() == EVisibility::Collapsed)
-						{
-							ErrorLabel->SetVisibility(EVisibility::Visible);
-							TSharedPtr<SWindow> ErrorWindow = WeakWindow.Pin();
-							if (ErrorWindow.IsValid())
-							{
-								ErrorWindow->Resize(FVector2D(600, DialogHeight + ErrorBannerExtraHeight));
-							}
-						}
-					}
+					// Surface the post-save failure (e.g. read-only sidecar) via the inline label.
+					*SaveErrorText = LOCTEXT("AnnotationSaveErrorReset",
+						"Failed to save annotation. The file may be read-only.");
 					return FReply::Handled();
 				}
+				*SaveErrorText = FText::GetEmpty();
 			}
 		}
 

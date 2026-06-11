@@ -15,6 +15,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 
@@ -235,14 +236,44 @@ public:
 
 		if (ColumnName == UserAnnotationColumns::DescriptionColumnID)
 		{
-			return SNew(SBox).VAlign(VAlign_Center).Padding(FMargin(4.0f, 0.0f))
+			// Single-line preview, length-bounded for perf; trailing ellipsis marks truncation at any column width.
+			static constexpr int32 MaxCellPreviewChars = 512;
+			const bool bDescTruncated = Annotation.Description.Len() > MaxCellPreviewChars;
+			FString PreviewStr = bDescTruncated
+				? Annotation.Description.Left(MaxCellPreviewChars)
+				: Annotation.Description;
+			PreviewStr.ReplaceInline(TEXT("\r"), TEXT(" "));
+			PreviewStr.ReplaceInline(TEXT("\n"), TEXT(" "));
+			if (bDescTruncated)
+			{
+				PreviewStr.Append(TEXT("\u2026"));
+			}
+
+			TSharedRef<SWidget> DescriptionCell = SNew(SBox)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(4.0f, 0.0f))
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(Annotation.Description))
-					.ToolTipText(Annotation.Description.IsEmpty()
-						? FText::GetEmpty()
-						: FText::FromString(Annotation.Description))
+					.Text(FText::FromString(PreviewStr))
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				];
+
+			if (!Annotation.Description.IsEmpty())
+			{
+				// Width-bounded, wrapping tooltip instead of a single mile-long line.
+				DescriptionCell->SetToolTip(
+					SNew(SToolTip)
+					[
+						SNew(SBox)
+						.MaxDesiredWidth(400.0f)
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(Annotation.Description))
+							.AutoWrapText(true)
+						]
+					]);
+			}
+			return DescriptionCell;
 		}
 
 		if (ColumnName == UserAnnotationColumns::TimeColumnID)
