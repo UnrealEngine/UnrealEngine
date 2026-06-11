@@ -656,10 +656,12 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	// Pipeline config
 	D3D12_RAYTRACING_PIPELINE_CONFIG1 PipelineConfig = {};
 	PipelineConfig.MaxTraceRecursionDepth = RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH;
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 	if (bAllowOpacityMicromaps)
 	{
 		PipelineConfig.Flags |= D3D12_RAYTRACING_PIPELINE_FLAG_ALLOW_OPACITY_MICROMAPS;
 	}
+#endif
 	const uint32 PipelineConfigIndex = Index;
 	Subobjects[Index++] = D3D12_STATE_SUBOBJECT{ D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG1, &PipelineConfig };
 
