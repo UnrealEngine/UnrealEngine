@@ -26,6 +26,10 @@ public:
 		SLATE_ATTRIBUTE(FLinearColor, Color)
 		SLATE_ATTRIBUTE(bool, ExpandComponents)
 		SLATE_ATTRIBUTE(FText, LabelText)
+		SLATE_ATTRIBUTE(FText, RedLabel)
+		SLATE_ATTRIBUTE(FText, GreenLabel)
+		SLATE_ATTRIBUTE(FText, BlueLabel)
+		SLATE_ATTRIBUTE(FText, AlphaLabel)
 		SLATE_ATTRIBUTE(FOptionalSize, MinDesiredColorBlockWidth)
 		SLATE_EVENT(FOnValueChanged, OnColorChanged)
 		SLATE_EVENT(FSimpleDelegate, OnBeginEditing)
@@ -46,7 +50,9 @@ private:
 
 	void ExpanderExpandedChanged(bool bIsExpanded);
 
-	void ConstructComponentWidgets(TSharedRef<SGridPanel> ComponentGrid, FText ComponentLabelText, int32 ComponentIndex);
+	void ConstructComponentWidgets(TSharedRef<SGridPanel> ComponentGrid, int32 ComponentIndex);
+
+	FText GetComponentLabel(int32 ComponentIndex) const;
 
 	TOptional<float> GetComponentValue(int32 ComponentIndex) const;
 	void ComponentValueChanged(float Value, int32 ComponentIndex);
@@ -68,6 +74,7 @@ private:
 	TAttribute<bool> ExpandComponents;
 	TAttribute<FLinearColor> Color;
 	TAttribute<FText> LabelText;
+	TAttribute<FText> ComponentLabelOverrides[4];
 	TAttribute<FOptionalSize> MinDesiredColorBlockWidth;
 
 	FOnValueChanged OnColorChangedDelegate;

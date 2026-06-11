@@ -294,6 +294,10 @@ struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMat
 		return SNew(SNiagaraColorEditor)
 			.ShowAlpha(true)
 			.ShowExpander(true)
+			.RedLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 0)
+			.GreenLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 1)
+			.BlueLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 2)
+			.AlphaLabel(this, &FNiagaraMaterialParameterValueHelper::GetVectorChannelLabel, 3)
 			.Color(this, &FNiagaraMaterialParameterValueHelper::GetColorValue)
 			.OnColorChanged(this, &FNiagaraMaterialParameterValueHelper::SetColorValue)
 			.OnBeginEditing(this, &FNiagaraMaterialParameterValueHelper::BeginContinuousTransaction)
@@ -307,6 +311,42 @@ struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMat
 		FLinearColor Color = FLinearColor::White;
 		GetPropertyValue(Color);
 		return Color;
+	}
+
+	bool TryResolveVectorChannelNames(FParameterChannelNames& OutChannelNames) const
+	{
+		if (UNiagaraRendererProperties* RenderProperties = WeakRenderProperties.Get())
+		{
+			const FMaterialParameterInfo ParameterInfo(GetParameterName());
+
+			TArray<UMaterialInterface*> UsedMaterials;
+			RenderProperties->GetUsedMaterials(nullptr, UsedMaterials);
+			for (UMaterialInterface* Material : UsedMaterials)
+			{
+				if (Material && Material->GetVectorParameterChannelNames(ParameterInfo, OutChannelNames))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	FText GetVectorChannelLabel(int32 ChannelIndex) const
+	{
+		FParameterChannelNames ChannelNames;
+		if (TryResolveVectorChannelNames(ChannelNames))
+		{
+			switch (ChannelIndex)
+			{
+				case 0: return ChannelNames.R;
+				case 1: return ChannelNames.G;
+				case 2: return ChannelNames.B;
+				case 3: return ChannelNames.A;
+				default: break;
+			}
+		}
+		return FText::GetEmpty();
 	}
 
 	void SetColorValue(FLinearColor InColorValue)
