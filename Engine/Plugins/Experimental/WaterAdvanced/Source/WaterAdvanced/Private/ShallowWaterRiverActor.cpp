@@ -1249,8 +1249,15 @@ void UShallowWaterRiverComponent::BuildCollision()
 			}
 			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
 			{
-				WaterBodyComponent->SetExternalCollisionActive(true);
-				WaterBodyComponent->PostEditChange();
+				// Only notify when the flag actually changes. bExternalCollisionActive is
+				// serialized, so on a clean level load it is already correct and an
+				// unconditional PostEditChange would dirty the water body's package for no
+				// reason (prompting users to save actors they never touched).
+				if (!WaterBodyComponent->IsExternalCollisionActive())
+				{
+					WaterBodyComponent->SetExternalCollisionActive(true);
+					WaterBodyComponent->PostEditChange();
+				}
 			}
 		}
 	
@@ -1271,8 +1278,13 @@ void UShallowWaterRiverComponent::BuildCollision()
 			}
 			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
 			{
-				WaterBodyComponent->SetExternalCollisionActive(false);
-				WaterBodyComponent->PostEditChange();
+				// See note above: skip the redundant PostEditChange (and the dirtying it
+				// causes) when the serialized flag is already in the desired state.
+				if (WaterBodyComponent->IsExternalCollisionActive())
+				{
+					WaterBodyComponent->SetExternalCollisionActive(false);
+					WaterBodyComponent->PostEditChange();
+				}
 			}
 		}
 
