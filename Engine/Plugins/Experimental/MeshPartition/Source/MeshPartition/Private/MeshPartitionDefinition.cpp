@@ -132,6 +132,7 @@ void UMeshPartitionDefinition::GatherDependencies(MeshPartition::IDependencyInte
 void FCommonBuildVariant::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
 {
 	InDependencies += MaxSectionComplexity;
+	InDependencies += bBuildChannelResources;
 
 	if (TransformerPipeline != nullptr)
 	{
