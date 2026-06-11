@@ -739,7 +739,7 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 	OutbIsIncrementalSkip = false;
 	FString Filename = InFile->GetFilename();
 	FPaths::NormalizeFilename(Filename);
-	uint32 FileHash = GetTypeHash(InFile->GetFilename());
+	uint32 FileHash = GetTypeHash(Filename);
 
 	if (FileHashes.Contains(FileHash))
 	{
@@ -754,7 +754,7 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 			{
 				const FString RegexPat = FConfiguration::Substitute(Definition->AppliesToCLRegex);
 				FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-				FRegexMatcher regex = FRegexMatcher(Pattern, Filename);
+				FRegexMatcher regex = FRegexMatcher(Pattern, InFile->GetDepotPath());
 
 				bIncluded = regex.FindNext();
 			}
