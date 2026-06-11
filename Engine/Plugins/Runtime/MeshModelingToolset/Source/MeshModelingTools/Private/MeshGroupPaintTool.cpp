@@ -150,7 +150,15 @@ void UMeshGroupPaintTool::Setup()
 
 	// initialize brush radius range interval, brush properties
 	// Base class default is 0.01 which is too coarse for triangle painting at typical mesh scales.
-    MinimumBrushAdaptiveSizeRatio = 0.001;
+	// The minimum adaptive brush size must be small enough to paint the tiniest triangle
+	MinimumBrushAdaptiveSizeRatio = 0.001;                                                      
+	
+	const double MaxDimension = Bounds.MaxDim();                                                             
+	const double MinEdgeLength = TMeshQueries<FDynamicMesh3>::MinEdgeLength(*Mesh);                          
+	if (MaxDimension > 0.0 && MinEdgeLength > 0.0)                                                           
+	{                                                                                                        
+	    MinimumBrushAdaptiveSizeRatio = FMath::Clamp(MinEdgeLength / MaxDimension, UE_DOUBLE_KINDA_SMALL_NUMBER, MinimumBrushAdaptiveSizeRatio);             
+	}                                                                                                        
 	UMeshSculptToolBase::InitializeBrushSizeRange(Bounds);
 
 	FilterProperties = NewObject<UGroupPaintBrushFilterProperties>(this);
