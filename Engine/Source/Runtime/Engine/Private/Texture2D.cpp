@@ -160,6 +160,7 @@ void FTexture2DMipMap::Serialize(FArchive& Ar, UObject* Owner, int32 MipIdx, boo
 
 			TaggedMetaData.SetCallback([this, MipIdx, LodGroup](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
 				{
+					MetaData.Reserve(MetaData.Num() + 5);
 					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(LodGroup));
 					MetaData.Emplace(TEXT("MipIdx"), LexToString(MipIdx));
 					MetaData.Emplace(TEXT("Width"), LexToString(SizeX));
