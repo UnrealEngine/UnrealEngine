@@ -470,8 +470,8 @@ class FZenDashboardApp
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("Workspace", "Workspace"));
 		{
 			MenuBuilder.AddMenuEntry(
-				LOCTEXT("LaunchUtilityCommandPrompt", "Manage workspaces"),
-				LOCTEXT("LaunchUtilityCommandPrompt_ToolTip", "Manage Zen workspaces: list, create, delete"),
+				LOCTEXT("ManageWorkspaces", "Manage workspaces"),
+				LOCTEXT("ManageWorkspaces_ToolTip", "Manage Zen workspaces: list, create, delete"),
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateRaw(this, &FZenDashboardApp::LaunchUtilityCommandPrompt),
