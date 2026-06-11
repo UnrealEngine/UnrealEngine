@@ -56,7 +56,8 @@ static FName GetDeviceIconBrushName(EHardwareDevicePrimaryType PrimaryType)
 		case EHardwareDevicePrimaryType::MotionTracking:   return "GraphEditor.PadEvent_16x";
 		case EHardwareDevicePrimaryType::RacingWheel:      return "GraphEditor.PadEvent_16x";
 		case EHardwareDevicePrimaryType::FlightStick:      return "GraphEditor.PadEvent_16x";
-		default:                                           return NAME_None;
+		case EHardwareDevicePrimaryType::Instrument:       return "ClassIcon.AudioComponent";
+		default:                                           return "GraphEditor.PadEvent_16x";
 	}
 }
 
@@ -189,7 +190,6 @@ public:
 			const FName TypeIconBrush = GetDeviceIconBrushName(Device.HardwareId.PrimaryDeviceType);
 			// When simulated: show the debug icon tinted orange in place of the device type icon.
 			const FName ActiveIconBrush = bIsSimulated ? FName("Debug") : TypeIconBrush;
-			const bool bShowIcon = bIsSimulated || TypeIconBrush != NAME_None;
 
 			return SNew(SHorizontalBox)
 
@@ -202,7 +202,6 @@ public:
 					.Image(FAppStyle::GetBrush(ActiveIconBrush))
 					.DesiredSizeOverride(FVector2D(16.f, 16.f))
 					.ColorAndOpacity(bIsSimulated ? SimColor : FLinearColor::White)
-					.Visibility(bShowIcon ? EVisibility::Visible : EVisibility::Collapsed)
 				]
 
 				+ SHorizontalBox::Slot()
