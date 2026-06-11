@@ -268,7 +268,7 @@ namespace AutomationScripts
 
 			if (Params.RunChunkAssigner)
 			{
-				CommandletParams += " -ini:Engine:[Core.System.Experimental]:WriteBulkDataPayloadToOpLog=true";
+				CommandletParams += " -ini:Engine:[Core.System.Experimental]:WriteBulkDataMetadataToOpLog=true";
 			}
 		}
 
