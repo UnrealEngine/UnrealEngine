@@ -59,7 +59,7 @@ namespace
 		return View;
 	}
 
-	FProperty* FindPropertyFromPath(UStruct* InStruct, const FString& Path)
+	FProperty* FindPropertyFromPath(UStruct* InStruct, const FString& Path, FString& OutError)
 	{
 		TArray<FString> Segments;
 		Path.ParseIntoArray(Segments, TEXT("."));
@@ -77,6 +77,23 @@ namespace
 			Found = CurrentStruct->FindPropertyByName(FName(*Segment));
 			if (!Found)
 			{
+				if (Segment.Contains(":"))
+				{
+					FString LeftStr;
+					FString RightStr;
+					Segment.Split(":", &LeftStr, &RightStr);
+					OutError = FString::Printf(TEXT("Cannot find property '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Segment, *RightStr);
+				}
+				else
+				{
+					TArray<FString> Fields;
+					for (TFieldIterator<FProperty> It(CurrentStruct, EFieldIterationFlags::IncludeSuper); It; ++It)
+					{
+						FProperty* Property = *It;
+						Fields.Add(Property->GetName());
+					}
+					OutError = FString::Printf(TEXT("Cannot find property '%s'. Valid alternatives: %s"), *Segment, *FString::Join(Fields, TEXT(", ")));
+				}
 				return nullptr;
 			}
 
@@ -107,10 +124,13 @@ namespace
 
 		if (Context == nullptr)
 		{
-			FProperty* Property = FindPropertyFromPath(WidgetBlueprint->GeneratedClass, PropertyPath);
+			FProperty* Property = FindPropertyFromPath(WidgetBlueprint->GeneratedClass, PropertyPath, OutError);
 			if (Property == nullptr)
 			{
-				OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *WidgetBlueprint->GetName());
+				if (OutError.IsEmpty())
+				{
+					OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in widget '%s'"), *PropertyPath, *WidgetBlueprint->GetName());
+				}
 				return FMVVMBlueprintPropertyPath();
 			}
 
@@ -123,10 +143,13 @@ namespace
 
 		if (UWidget* Widget = Cast<UWidget>(Context))
 		{
-			FProperty* Property = FindPropertyFromPath(Widget->GetClass(), PropertyPath);
+			FProperty* Property = FindPropertyFromPath(Widget->GetClass(), PropertyPath, OutError);
 			if (Property == nullptr)
 			{
-				OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *Widget->GetName());
+				if (OutError.IsEmpty())
+				{
+					OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *Widget->GetName());
+				}
 				return FMVVMBlueprintPropertyPath();
 			}
 
@@ -139,10 +162,13 @@ namespace
 
 		if (UClass* ViewModelClass = Cast<UClass>(Context))
 		{
-			FProperty* Property = FindPropertyFromPath(ViewModelClass, PropertyPath);
+			FProperty* Property = FindPropertyFromPath(ViewModelClass, PropertyPath, OutError);
 			if (Property == nullptr)
 			{
-				OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *ViewModelClass->GetName());
+				if (OutError.IsEmpty())
+				{
+					OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *ViewModelClass->GetName());
+				}
 				return FMVVMBlueprintPropertyPath();
 			}
 
