@@ -2574,8 +2574,9 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			}
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s is missing expected vertex factory type %s. Parameters Differences:\n%s"), 
+			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s is missing expected vertex factory type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), MeshLayout.VertexFactoryType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
+
 			checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s is missing expected shader type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 
@@ -2612,10 +2613,10 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			auto& StageTypes = Pipeline->GetStages();
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s. Parameters Differences:\n%s"), 
+			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), Pipeline->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 
-			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s missing expected Vertex Factory type %s. Parameters Differences:\n%s"), 
+			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s missing expected Vertex Factory type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), MeshLayout.VertexFactoryType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 
 			if (Pipeline->ShouldOptimizeUnusedOutputs(ShaderPlatform))
@@ -2625,7 +2626,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 				for (auto* ShaderType : StageTypes)
 				{
 					// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-					checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s missing expected shader type %s. Parameters Differences:\n%s"), 
+					checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s missing expected shader type %s. Parameters Differences:\n%s"),
 						GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 				}
 
@@ -2684,7 +2685,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		}
 
 		// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-		checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from Material %s missing expected shader type %s. Parameters Differences:\n%s"), 
+		checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from Material %s missing expected shader type %s. Parameters Differences:\n%s"),
 			GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 
 		// Compile this material shader for this material.
