@@ -11,7 +11,7 @@
 
 class IGaussianSplatRenderer;
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, PrioritizeCategories = "GaussianSplat")
 class UGaussianSplatComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
