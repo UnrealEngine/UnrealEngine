@@ -19,6 +19,8 @@
 #include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 
@@ -58,6 +60,41 @@ namespace PCGWorldPartitionBuilder
 			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Could not %s some packages, but errors are ignored so continue...", Operation);
 			return true;
 		}
+	}
+
+	// Removes from the submit list any file that is not actually opened in source control
+	// (checked out / added / marked for delete). Files that failed checkout because they are
+	// locked by someone else would otherwise make the final submit fail.
+	void FilterFilesNotOpenedForSubmit(TArray<FString>& InOutFilesToSubmit)
+	{
+		if (InOutFilesToSubmit.IsEmpty() || !ISourceControlModule::Get().IsEnabled())
+		{
+			return;
+		}
+
+		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+		TArray<FSourceControlStateRef> States;
+		if (Provider.GetState(InOutFilesToSubmit, States, EStateCacheUsage::ForceUpdate) != ECommandResult::Succeeded)
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "Could not query source control states, submit list left unfiltered.");
+			return;
+		}
+
+		TArray<FString> OpenedFiles;
+		OpenedFiles.Reserve(States.Num());
+		for (const FSourceControlStateRef& State : States)
+		{
+			if (State->CanCheckIn())
+			{
+				OpenedFiles.Add(State->GetFilename());
+			}
+			else
+			{
+				UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "File '%ls' is not opened in source control (checkout likely failed), removed from submit list.", *State->GetFilename());
+			}
+		}
+
+		InOutFilesToSubmit = MoveTemp(OpenedFiles);
 	}
 }
 
@@ -829,6 +866,11 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(PackagesToDelete));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(DeletedActorPackages.Array()));
 
+	if (Args.bIgnoreSourceControlErrors)
+	{
+		PCGWorldPartitionBuilder::FilterFilesNotOpenedForSubmit(FilesToSubmit);
+	}
+
 	const FString ChangeDescription = FString::Printf(TEXT("Generated PCG components for world '%s'"), *World->GetName());
 	return OnFilesModified(FilesToSubmit, ChangeDescription);
 }
@@ -1097,6 +1139,11 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(DeletedPackageNames.Array()));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(PackagesToCheckout));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(PackagesToAdd));
+
+	if (Args.bIgnoreSourceControlErrors)
+	{
+		PCGWorldPartitionBuilder::FilterFilesNotOpenedForSubmit(FilesToSubmit);
+	}
 
 	const FString ChangeDescription = FString::Printf(TEXT("Generated PCG components for world '%s'"), *World->GetName());
 	return OnFilesModified(FilesToSubmit, ChangeDescription);
