@@ -162,10 +162,12 @@ public:
 
 		const FText RightContentText = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentAndConfig", "{ProjectNameWatermarkPrefix}{GameName}{Config}{Branch}{EngineVersion}"), LabelArgs);
 	
-		// Create the tooltip showing more detailed information
+		// Create the tooltip showing more detailed information. The text is evaluated on demand since badge info entries can be registered after construction.
 		{
-			const FText RightContentTooltip = FText::FormatOrdered(NSLOCTEXT("UnrealEditor", "TitleBarRightContentInfoTooltip", "{0}\n\nRight Click to open context menu with various clipboard options\nDouble Click to quickly copy changelist to clipboard"), GetAllInfoText());
-			SetToolTipText(RightContentTooltip);
+			SetToolTipText(TAttribute<FText>::CreateLambda([]()
+			{
+				return FText::FormatOrdered(NSLOCTEXT("UnrealEditor", "TitleBarRightContentInfoTooltip", "{0}\n\nRight Click to open context menu with various clipboard options\nDouble Click to quickly copy changelist to clipboard"), GetAllInfoText());
+			}));
 		}
 
 		TSharedRef<SWidget> DefaultNamePlate = SNew(STextBlock)
@@ -267,7 +269,18 @@ private:
 		TooltipArgs.Add(TEXT("BuildConfiguration"), GetBuildConfigurationText());
 		TooltipArgs.Add(TEXT("BuildDate"), GetBuildDateText());
 		TooltipArgs.Add(TEXT("GraphicsRHI"), GetGraphicsRHIText());
-		return FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentTooltip", "Version: {Version}\nBranch: {Branch}\nBuild Configuration: {BuildConfiguration}\nBuild Date: {BuildDate}\nGraphics RHI: {GraphicsRHI}"), TooltipArgs);
+		FText AllInfoText = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentTooltip", "Version: {Version}\nBranch: {Branch}\nBuild Configuration: {BuildConfiguration}\nBuild Date: {BuildDate}\nGraphics RHI: {GraphicsRHI}"), TooltipArgs);
+
+		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		for (const TPair<FName, FLevelEditorModule::FProjectBadgeInfoEntry>& EntryPair : LevelEditorModule.GetProjectBadgeInfoEntries())
+		{
+			const FText EntryValue = EntryPair.Value.Value.Get(FText::GetEmpty());
+			if (!EntryValue.IsEmpty())
+			{
+				AllInfoText = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentExtraInfo", "{0}\n{1}: {2}"), AllInfoText, EntryPair.Value.Label, EntryValue);
+			}
+		}
+		return AllInfoText;
 	}
 
 	static TSharedRef<SWidget> CreateContextMenu()
@@ -368,6 +381,24 @@ private:
 			);
 		}
 		
+		// Entries registered by other modules
+		{
+			const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+			for (const TPair<FName, FLevelEditorModule::FProjectBadgeInfoEntry>& EntryPair : LevelEditorModule.GetProjectBadgeInfoEntries())
+			{
+				const FText EntryValue = EntryPair.Value.Value.Get(FText::GetEmpty());
+				if (!EntryValue.IsEmpty())
+				{
+					MenuBuilder.AddMenuEntry(
+						FText::Format(LabelFormat, EntryPair.Value.Label, EntryValue),
+						FText::Format(TooltipFormat, EntryPair.Value.Label, EntryValue),
+						FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+						FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, EntryPair.Value.Label, EntryValue))
+					);
+				}
+			}
+		}
+
 		// All info
 		{
 			const FText AllInfoLabel = LOCTEXT("AllLabel", "Copy All Info");
@@ -913,6 +944,16 @@ void FLevelEditorModule::RemoveTitleBarItem(FName InTitleBarIdentifier)
 {
 	TitleBarItems.Remove(InTitleBarIdentifier);
 	BroadcastTitleBarMessagesChanged();
+}
+
+void FLevelEditorModule::AddProjectBadgeInfoEntry(FName InIdentifier, const FProjectBadgeInfoEntry& InEntry)
+{
+	ProjectBadgeInfoEntries.FindOrAdd(InIdentifier) = InEntry;
+}
+
+void FLevelEditorModule::RemoveProjectBadgeInfoEntry(FName InIdentifier)
+{
+	ProjectBadgeInfoEntries.Remove(InIdentifier);
 }
 
 TSharedRef<ILevelViewportLayoutEntity> FLevelEditorModule::FactoryViewport(FName InTypeName, const FAssetEditorViewportConstructionArgs& ConstructionArgs) const

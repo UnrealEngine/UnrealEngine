@@ -332,6 +332,18 @@ public:
 
 	virtual void BroadcastTitleBarMessagesChanged() { TitleBarMessagesChangedEvent.Broadcast(); }
 
+	/** Add / Remove additional info entry shown in the project badge tooltip and its clipboard context menu */
+	struct FProjectBadgeInfoEntry
+	{
+		/* Display label of the entry. */
+		FText Label;
+		/* Value of the entry; the entry is not displayed while its value is empty. */
+		TAttribute<FText> Value;
+	};
+	const TMap<FName, FProjectBadgeInfoEntry>& GetProjectBadgeInfoEntries() const { return ProjectBadgeInfoEntries; }
+	virtual void AddProjectBadgeInfoEntry(FName InIdentifier, const FProjectBadgeInfoEntry& InEntry);
+	virtual void RemoveProjectBadgeInfoEntry(FName InIdentifier);
+
 	/** Called when a high res screenshot is requested. */
 	DECLARE_EVENT( FLevelEditorModule, FTakeHighResScreenShotsEvent );
 	virtual FTakeHighResScreenShotsEvent& OnTakeHighResScreenShots() { return TakeHighResScreenShotsEvent; }
@@ -464,6 +476,8 @@ private:
 
 	TMap<FName, FTitleBarItem> TitleBarItems;
 	FTitleBarMessagesChanged TitleBarMessagesChangedEvent;
+
+	TMap<FName, FProjectBadgeInfoEntry> ProjectBadgeInfoEntries;
 
 	/** 
 	 * A command list that can be passed around and isn't bound to an instance of a level editor. 
