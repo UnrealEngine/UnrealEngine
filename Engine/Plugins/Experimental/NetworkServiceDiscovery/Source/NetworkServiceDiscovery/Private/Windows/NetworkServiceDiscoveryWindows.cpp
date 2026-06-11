@@ -259,7 +259,9 @@ static TArray<FPublishableAdapter> FindPublishableAdapters()
 		}
 
 		FPublishableAdapter Entry;
-		Entry.InterfaceIndex = Adapter->IfIndex;
+		// IfIndex (IPv4) is 0 on an IPv6-only adapter; Ipv6IfIndex holds the index then. Same
+		// interface on modern Windows, so prefer whichever is non-zero.
+		Entry.InterfaceIndex = (Adapter->IfIndex != 0) ? Adapter->IfIndex : Adapter->Ipv6IfIndex;
 		Entry.Description = Adapter->Description ? FString(Adapter->Description) : FString();
 		bool bPickedV4 = false;
 		bool bPickedV6 = false;
@@ -694,6 +696,10 @@ static void WINAPI NSD_ResolveCallback(DWORD Status, PVOID Context, PDNS_SERVICE
 		}
 	}
 
+	// Prefer the host's advertised per-interface address (if any) over the resolved A/AAAA
+	// record, which on multi-NIC/VPN hosts can carry an unreachable address.
+	NetworkServiceDiscovery::ApplyResolvedAddressHint(Info);
+
 	UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Resolved '%ls' -> %ls:%d", *Info.ServiceName, *Info.Address, Info.Port);
 
 	AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, Info]()
@@ -752,21 +758,14 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 	FString InstanceName = BuildInstanceName(ServiceName, ServiceType);
 	FString HostName = FString::Printf(TEXT("%s.local"), FPlatformProcess::ComputerName());
 
-	// Build TXT record arrays - FStrings own the data, pointer arrays are views for the API
-	TArray<FString> TxtKeyStrings;
-	TArray<FString> TxtValueStrings;
+	// Caller's TXT record as parallel string arrays - each per-interface registration starts
+	// from these and appends its own address hint below.
+	TArray<FString> BaseTxtKeys;
+	TArray<FString> BaseTxtValues;
 	for (const auto& Pair : TxtRecord)
 	{
-		TxtKeyStrings.Add(Pair.Key);
-		TxtValueStrings.Add(Pair.Value);
-	}
-
-	TArray<PCWSTR> TxtKeyPtrs;
-	TArray<PCWSTR> TxtValuePtrs;
-	for (int32 i = 0; i < TxtKeyStrings.Num(); i++)
-	{
-		TxtKeyPtrs.Add(*TxtKeyStrings[i]);
-		TxtValuePtrs.Add(*TxtValueStrings[i]);
+		BaseTxtKeys.Add(Pair.Key);
+		BaseTxtValues.Add(Pair.Value);
 	}
 
 	// Enumerate every LAN-publishable adapter and register the service on each, bound to
@@ -786,6 +785,50 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 		// Generation increments per FRegistration entry (not per RegisterService call), giving
 		// each entry a unique identifier the callback can use to match itself back to a slot.
 		const uint64 ThisGeneration = ++RegistrationGeneration;
+
+		// Addresses bound to this registration. IPv6 link-local is excluded - unusable by a
+		// remote client without a scope ID.
+		FString V4Str;
+		if (pIp4)
+		{
+			IN_ADDR Addr;
+			Addr.S_un.S_addr = *pIp4;
+			WCHAR AddrStr[INET_ADDRSTRLEN];
+			InetNtopW(AF_INET, &Addr, AddrStr, INET_ADDRSTRLEN);
+			V4Str = FString(AddrStr);
+		}
+		FString V6Str;
+		if (pIp6 && !IsLinkLocalIPv6(pIp6->IP6Byte))
+		{
+			IN6_ADDR Addr;
+			FMemory::Memcpy(Addr.u.Byte, pIp6->IP6Byte, 16);
+			WCHAR AddrStr[INET6_ADDRSTRLEN];
+			InetNtopW(AF_INET6, &Addr, AddrStr, INET6_ADDRSTRLEN);
+			V6Str = FString(AddrStr);
+		}
+
+		// Per-interface TXT = caller's record + this interface's address hint. Locals outlive
+		// DnsServiceConstructInstance (which copies the strings).
+		TArray<FString> TxtKeys = BaseTxtKeys;
+		TArray<FString> TxtValues = BaseTxtValues;
+		if (!V4Str.IsEmpty())
+		{
+			TxtKeys.Add(NetworkServiceDiscovery::TxtKey_IPv4);
+			TxtValues.Add(V4Str);
+		}
+		if (!V6Str.IsEmpty())
+		{
+			TxtKeys.Add(NetworkServiceDiscovery::TxtKey_IPv6);
+			TxtValues.Add(V6Str);
+		}
+
+		TArray<PCWSTR> TxtKeyPtrs;
+		TArray<PCWSTR> TxtValuePtrs;
+		for (int32 i = 0; i < TxtKeys.Num(); i++)
+		{
+			TxtKeyPtrs.Add(*TxtKeys[i]);
+			TxtValuePtrs.Add(*TxtValues[i]);
+		}
 
 		PDNS_SERVICE_INSTANCE pInstance = pDnsServiceConstructInstance(
 			*InstanceName,
@@ -842,29 +885,15 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 		Reg.InterfaceIndex = InterfaceIndex;
 		RegArray.Add(MoveTemp(Reg));
 
-		// Build a single "addresses" string for the log so dual-stack adapters get one line
-		// like "192.168.0.53 + [2001:db8::1]". Either side may be absent (v4-only, v6-only,
-		// or system-default fallback).
-		FString AddressesStr;
-		if (pIp4)
+		// One log line per registration, e.g. "192.168.0.53 + [2001:db8::1]".
+		FString AddressesStr = V4Str;
+		if (!V6Str.IsEmpty())
 		{
-			IN_ADDR Addr;
-			Addr.S_un.S_addr = *pIp4;
-			WCHAR AddrStr[INET_ADDRSTRLEN];
-			InetNtopW(AF_INET, &Addr, AddrStr, INET_ADDRSTRLEN);
-			AddressesStr = FString(AddrStr);
-		}
-		if (pIp6)
-		{
-			IN6_ADDR Addr;
-			FMemory::Memcpy(Addr.u.Byte, pIp6->IP6Byte, 16);
-			WCHAR AddrStr[INET6_ADDRSTRLEN];
-			InetNtopW(AF_INET6, &Addr, AddrStr, INET6_ADDRSTRLEN);
 			if (!AddressesStr.IsEmpty())
 			{
 				AddressesStr += TEXT(" + ");
 			}
-			AddressesStr += FString::Printf(TEXT("[%ls]"), AddrStr);
+			AddressesStr += FString::Printf(TEXT("[%ls]"), *V6Str);
 		}
 		if (AddressesStr.IsEmpty())
 		{
