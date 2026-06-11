@@ -410,11 +410,11 @@ void FShaderLibraryInstance::ResolvePackageShaderMap(int32 ShaderMapIndex, FCore
 	Library->ResolveShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
 }
 
-void FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
+TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 {
 	if (!IsShaderMapResourceResolved(ShaderMapIndex))
 	{
-		return;
+		return nullptr;
 	}
 
 	FRWScopeLock Locker(ResourceLock, SLT_Write);
@@ -428,21 +428,7 @@ void FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCore
 		}
 		BeginInitResource(Resource);
 	}
-	Resource->AddRef();
-}
-
-void FShaderLibraryInstance::ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex)
-{
-	FShaderMapResource_SharedCode* Resource = nullptr;
-	{
-		FRWScopeLock Locker(ResourceLock, SLT_Write);
-		Resource = Resources[ShaderMapIndex];
-	}
-
-	if (Resource)
-	{
-		Resource->Release();
-	}
+	return Resource;
 }
 
 bool FShaderLibraryInstance::HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName) const

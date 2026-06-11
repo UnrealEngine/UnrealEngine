@@ -865,6 +865,9 @@ class FShaderLibrariesCollection
 	bool bSupportsPipelines;
 	bool bNativeFormat;
 
+	TMap<FShaderHash, TArray<TRefCountPtr<FShaderMapResource_SharedCode>, TInlineAllocator<1>>> ActivePreloads;
+	FCriticalSection ActivePreloadsCS;
+
 	/** This function only exists because I'm not able yet to untangle editor and non-editor usage (or rather cooking and not cooking). */
 	inline bool IsLibraryInitializedForRuntime() const
 	{
@@ -2107,7 +2110,12 @@ public:
 			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
 			if (LibraryInstance)
 			{
-				LibraryInstance->PreloadPackageShaderMap(ShaderMapIndex, AttachShaderReadRequestFunc);
+				TRefCountPtr<FShaderMapResource_SharedCode> Resource = LibraryInstance->PreloadPackageShaderMap(ShaderMapIndex, AttachShaderReadRequestFunc);
+				if (Resource)
+				{
+					FScopeLock ScopeLock(&ActivePreloadsCS);
+					ActivePreloads.FindOrAdd(ShaderMapHash).Add(MoveTemp(Resource));
+				}
 			}
 		}
 	}
@@ -2116,11 +2124,20 @@ public:
 	{
 		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 		{
-			int32 ShaderMapIndex;
-			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
-			if (LibraryInstance)
+			TRefCountPtr<FShaderMapResource_SharedCode> ResourceToRelease;
 			{
-				LibraryInstance->ReleasePreloadedPackageShaderMap(ShaderMapIndex);
+				FScopeLock ScopeLock(&ActivePreloadsCS);
+				if (auto* Entry = ActivePreloads.Find(ShaderMapHash))
+				{
+					if (!Entry->IsEmpty())
+					{
+						ResourceToRelease = Entry->Pop(EAllowShrinking::No);
+					}
+					if (Entry->IsEmpty())
+					{
+						ActivePreloads.Remove(ShaderMapHash);
+					}
+				}
 			}
 		}
 	}
