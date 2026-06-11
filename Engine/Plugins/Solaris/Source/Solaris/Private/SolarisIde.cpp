@@ -17,6 +17,7 @@
 #include "SolIdeSourceProject.h"
 #include "SolIdeDataSource.h"
 #include "SolarisRuntime.h"
+#include "HAL/FileManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
@@ -33,6 +34,11 @@
 
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/CompilerPasses/ApiLayerInjections.h" // for IPostSemAnalysisInjection
+#include "Misc/PackageName.h" // for FPackageName::TryConvertLongPackageNameToFilename
+#include "uLang/Semantics/Expression.h" // for CastPackage
+#include "ulang/Semantics/SemanticScope.h" // for CLogcialScope
+#include "ulang/SourceProject/PackageRole.h" // for EPackageRole
+#include "ulang/Syntax/VstNode.h" // for GetSnippetPath, Whence
 #include "uLang/Diagnostics/Glitch.h"
 #include "uLang/Semantics/DeprecatedUsageTelemetryInjection.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -719,6 +725,296 @@ uLang::TSRef<uLang::CDiagnostics> CreateDiagnostics(const TSharedRef<ISolarisIde
 	return Diagnostics;
 }
 
+/* FVerseSymbolIndexSourceInjection
+ *****************************************************************************/
+ // Build a definition's qualified name relative to its enclosing package.
+ // Precondition: Def is owned by a CModulePart, and therefore by a CAstPackage.
+ // Guaranteed structurally by CollectFromPart's part-walk — CModuleParts always
+ // have an enclosing package, while the shared CModule does not.
+static FString GetPackageRelativeQualifiedName(const uLang::CDefinition& Def)
+{
+	checkf(Def._EnclosingScope.GetPackage() != nullptr,
+		TEXT("GetPackageRelativeQualifiedName called on a definition with no enclosing package"));
+	const uLang::CUTF8String ScopePath = Def._EnclosingScope.GetScopePath('.', uLang::CScope::EPathMode::PackageRelative);
+	const FString ScopeStr = UTF8_TO_TCHAR(ScopePath.AsCString());
+	const FString DefName = UTF8_TO_TCHAR(Def.AsNameCString());
+	// Empty ScopeStr means the def lives directly at the package root.
+	return ScopeStr.IsEmpty() ? DefName : (ScopeStr + TEXT(".") + DefName);
+}
+// Captures source file paths for definitions during SOURCE compilation passes.
+// When a package is compiled as "source" (not external/digest), the definitions'
+// VstNode->GetSnippetPath() returns the real .verse/.native.verse file path.
+// This data is lost when the package is later recompiled as "external" (using digests).
+// The symbol index commandlet reads this map to produce correct file paths in blobs.
+//
+// For asset-reflected definitions, uses @import_as attribute (UE package path) and
+// FPackageName to resolve to the real .uasset file on disk.
+class AUTORTFM_DISABLE FVerseSymbolIndexSourceInjection : public uLang::IPostSemAnalysisInjection
+{
+public:
+	virtual bool Ingest(
+		const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult,
+		const uLang::SProgramContext& ProgramContext,
+		const uLang::SBuildContext& BuildContext) override;
+	// Map from "PackageName:QualifiedDefName" → "SourceFilePath:Line"
+	// Accumulated across compile passes. Only populated for source-compiled packages.
+	TMap<FString, FString> DefSourcePaths;
+	// Path to write the DefSourcePaths map (TSV file). Set from command line.
+	FString OutputPath;
+	// Stats
+	int32 IngestCount = 0;
+	int32 SourcePackagesCaptured = 0;
+private:
+	// Walk a package's definitions starting from its root CModulePart.
+	void CollectFromPackage(
+		const uLang::CSemanticProgram& Program,
+		const uLang::CAstPackage& Package);
+	// Walk definitions authored in a single CModulePart. CModulePart belongs to
+	// exactly one CAstPackage, so iteration is structurally scoped to that package.
+	// For nested modules, descends via the corresponding child part owned by the
+	// same package rather than the shared merged CModule.
+	void CollectFromPart(
+		const uLang::CSemanticProgram& Program,
+		const uLang::CModulePart& Part,
+		const FString& PackageName,
+		const FString& AssetFilePath);
+	// Walk definitions inside a non-module CLogicalScope (class, interface, etc).
+	// These scopes are not merged across packages, so they are entirely owned by
+	// a single CModulePart and need no per-definition filtering.
+	void CollectFromNestedScope(
+		const uLang::CSemanticProgram& Program,
+		const uLang::CLogicalScope& Scope,
+		const FString& PackageName,
+		const FString& AssetFilePath);
+	// Record source-path metadata for a single non-module definition.
+	void ProcessDefinition(
+		const uLang::CSemanticProgram& Program,
+		const uLang::CDefinition& Def,
+		const FString& PackageName,
+		const FString& AssetFilePath);
+};
+void FVerseSymbolIndexSourceInjection::CollectFromPackage(
+	const uLang::CSemanticProgram& Program,
+	const uLang::CAstPackage& Package)
+{
+	if (!Package._RootModule)
+	{
+		return;
+	}
+	FString PkgName = UTF8_TO_TCHAR(Package._Name.AsCString());
+	// _RootModule is the CModulePart owned by this package. Walking via the part
+	// keeps iteration inside this package — CModuleParts always have an enclosing
+	// CAstPackage, whereas the shared CModule does not.
+	CollectFromPart(Program, *Package._RootModule, PkgName, TEXT(""));
+}
+void FVerseSymbolIndexSourceInjection::CollectFromPart(
+	const uLang::CSemanticProgram& Program,
+	const uLang::CModulePart& Part,
+	const FString& PackageName,
+	const FString& AssetFilePath)
+{
+	// CModulePart isn't a CLogicalScope and doesn't own its own definition list.
+	// The merged CModule it belongs to does, and each definition's _EnclosingScope
+	// identifies the originating part. Iterate the merged module and restrict to
+	// definitions authored in THIS part — that gives us per-package scoping
+	// structurally rather than via a runtime package check.
+	const uLang::CModule* Module = Part.GetModule();
+	if (!Module)
+	{
+		return;
+	}
+	const uLang::CAstPackage* PartPackage = Part.GetPackage();
+	for (const uLang::TSRef<uLang::CDefinition>& Def : Module->GetDefinitions())
+	{
+		if (Def->_EnclosingScope.GetModulePart() != &Part)
+		{
+			continue;
+		}
+		if (Def->GetKind() == uLang::CDefinition::EKind::Enumerator)
+		{
+			continue;
+		}
+		// Nested modules: descend into the child module's CModulePart owned by
+		// our package rather than the shared merged CModule (which contains
+		// foreign defs from other packages' parts).
+		if (Def->GetKind() == uLang::CDefinition::EKind::Module)
+		{
+			const uLang::CModule& ChildModule = Def->AsChecked<uLang::CModule>();
+			for (const uLang::CModulePart* ChildPart : ChildModule.GetParts())
+			{
+				if (ChildPart && ChildPart->GetPackage() == PartPackage)
+				{
+					CollectFromPart(Program, *ChildPart, PackageName, AssetFilePath);
+				}
+			}
+			continue;
+		}
+		ProcessDefinition(Program, *Def, PackageName, AssetFilePath);
+	}
+}
+void FVerseSymbolIndexSourceInjection::CollectFromNestedScope(
+	const uLang::CSemanticProgram& Program,
+	const uLang::CLogicalScope& Scope,
+	const FString& PackageName,
+	const FString& AssetFilePath)
+{
+	for (const uLang::TSRef<uLang::CDefinition>& Def : Scope.GetDefinitions())
+	{
+		if (Def->GetKind() == uLang::CDefinition::EKind::Enumerator)
+		{
+			continue;
+		}
+		// Modules nested inside non-module scopes (classes/interfaces) aren't
+		// currently emitted by Verse. If they ever are, they need to funnel back
+		// through CollectFromPart so part-level scoping applies — skip for now.
+		if (Def->GetKind() == uLang::CDefinition::EKind::Module)
+		{
+			continue;
+		}
+		ProcessDefinition(Program, *Def, PackageName, AssetFilePath);
+	}
+}
+void FVerseSymbolIndexSourceInjection::ProcessDefinition(
+	const uLang::CSemanticProgram& Program,
+	const uLang::CDefinition& Def,
+	const FString& PackageName,
+	const FString& AssetFilePath)
+{
+	const uLang::CClass* ImportAsAttr = Program._import_as_attribute.Get();
+	// Source file path from VstNode.
+	const uLang::CExpressionBase* AstNode = Def.GetAstNode();
+	if (!AstNode) return;
+	const Verse::Vst::Node* VstNode = AstNode->GetMappedVstNode();
+	if (!VstNode || !VstNode->Whence().IsValid()) return;
+	const uLang::CUTF8String& RawFilePath = VstNode->GetSnippetPath();
+	if (RawFilePath.IsEmpty()) return;
+	FString DefName = UTF8_TO_TCHAR(Def.AsNameCString());
+	FString QualifiedName = GetPackageRelativeQualifiedName(Def);
+	FString FilePathStr = UTF8_TO_TCHAR(RawFilePath.AsCString());
+	int32 Line = VstNode->Whence().BeginRow() + 1;
+	// For asset-reflected definitions (generated .assets.verse), resolve to the
+	// real .uasset path. Child definitions inherit the parent's resolved path.
+	FString ResolvedAssetPath = AssetFilePath;
+	// TODO(verse-symbol-index): this name-matching is fragile — depends on the
+	// snippet path ending with ".assets.verse" AND on the generated type name
+	// matching the .uasset filename 1:1. Proper fix is to widen @asset_locus
+	// usage (today only UMG widgets use it) and read the disk path from there.
+	if (ResolvedAssetPath.IsEmpty() && FilePathStr.Contains(TEXT(".assets.verse")))
+	{
+		// Try @import_as first — gives the explicit UE package path.
+		if (ImportAsAttr)
+		{
+			uLang::TOptional<uLang::CUTF8String> ImportPath = Def.GetAttributes().GetAttributeTextValue(ImportAsAttr, Program);
+			if (ImportPath.IsSet())
+			{
+				FString PkgPath = UTF8_TO_TCHAR(ImportPath->AsCString());
+				int32 LastDot = INDEX_NONE;
+				PkgPath.FindLastChar(TEXT('.'), LastDot);
+				if (LastDot != INDEX_NONE)
+				{
+					PkgPath = PkgPath.Left(LastDot);
+				}
+				FString DiskPath;
+				if (FPackageName::TryConvertLongPackageNameToFilename(PkgPath, DiskPath, TEXT(".uasset")))
+				{
+					ResolvedAssetPath = FPaths::ConvertRelativePathToFull(DiskPath);
+				}
+			}
+		}
+		// No @import_as — build the UE package path from the package GUID + scope.
+		// GetScopePath(PackageRelative) returns the scope path stripped of the
+		// VersePath prefix, so prepending the package GUID forms the UE path:
+		// /{PackageName}/{scope}/{DefName}.
+		if (ResolvedAssetPath.IsEmpty())
+		{
+			uLang::CUTF8String RelativeScope = Def._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
+			FString RelativePath = UTF8_TO_TCHAR(RelativeScope.AsCString());
+			FString UEPackagePath = FString::Printf(TEXT("/%s%s%s/%s"),
+				*PackageName,
+				RelativePath.IsEmpty() ? TEXT("") : TEXT("/"),
+				*RelativePath,
+				*DefName);
+			UEPackagePath.ReplaceInline(TEXT("//"), TEXT("/"));
+			FString DiskPath;
+			if (FPackageName::TryConvertLongPackageNameToFilename(UEPackagePath, DiskPath, TEXT(".uasset")))
+			{
+				ResolvedAssetPath = FPaths::ConvertRelativePathToFull(DiskPath);
+			}
+		}
+	}
+	FString FinalPath;
+	if (!ResolvedAssetPath.IsEmpty())
+	{
+		FinalPath = ResolvedAssetPath;
+		Line = 0; // line numbers are meaningless for assets
+	}
+	else
+	{
+		FinalPath = FilePathStr;
+	}
+	// Store: "PackageName:QualifiedName" → "FilePath:Line"
+	FString Key = PackageName + TEXT(":") + QualifiedName;
+	FString Value = FinalPath + TEXT(":") + FString::FromInt(Line);
+	DefSourcePaths.Add(Key, Value);
+	// Recurse into class/interface bodies. These scopes are not merged across
+	// packages, so part-level filtering isn't required.
+	if (const uLang::CLogicalScope* NestedScope = Def.DefinitionAsLogicalScopeNullable())
+	{
+		CollectFromNestedScope(Program, *NestedScope, PackageName, ResolvedAssetPath);
+	}
+}
+bool FVerseSymbolIndexSourceInjection::Ingest(
+	const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult,
+	const uLang::SProgramContext& ProgramContext,
+	const uLang::SBuildContext& BuildContext)
+{
+	IngestCount++;
+	if (!SemanticResult->_AstProject)
+	{
+		return false;
+	}
+	int32 SourceCount = 0;
+	int32 ExternalCount = 0;
+	for (const uLang::TSRef<uLang::CAstCompilationUnit>& Unit : SemanticResult->_AstProject->OrderedCompilationUnits())
+	{
+		for (const uLang::TSRef<uLang::CAstPackage>& Package : Unit->Packages())
+		{
+			if (Package->_Role != uLang::EPackageRole::Source)
+			{
+				ExternalCount++;
+				continue;
+			}
+			SourceCount++;
+			CollectFromPackage(*SemanticResult, *Package);
+		}
+	}
+	SourcePackagesCaptured += SourceCount;
+	UE_LOG(LogSolarisIde, Log, TEXT("VerseSymbolIndex injection [pass %d]: %d source, %d external packages, %d total paths captured"),
+		IngestCount, SourceCount, ExternalCount, DefSourcePaths.Num());
+	// Write the accumulated path map to disk so the commandlet can read it.
+	if (!OutputPath.IsEmpty() && DefSourcePaths.Num() > 0)
+	{
+		FString Content;
+		for (const auto& Entry : DefSourcePaths)
+		{
+			Content += Entry.Key + TEXT("\t") + Entry.Value + TEXT("\n");
+		}
+		const FString ParentDir = FPaths::GetPath(OutputPath);
+		if (!ParentDir.IsEmpty() && !IFileManager::Get().DirectoryExists(*ParentDir))
+		{
+			IFileManager::Get().MakeDirectory(*ParentDir, /*Tree=*/true);
+		}
+		if (FFileHelper::SaveStringToFile(Content, *OutputPath))
+		{
+			UE_LOG(LogSolarisIde, Log, TEXT("VerseSymbolIndex: wrote %d path entries to %s"), DefSourcePaths.Num(), *OutputPath);
+		}
+		else
+		{
+			UE_LOG(LogSolarisIde, Error, TEXT("VerseSymbolIndex: failed to write %d path entries to %s"), DefSourcePaths.Num(), *OutputPath);
+		}
+	}
+	return false;
+}
 /* FAssetUsageInjection
  *****************************************************************************/
 class AUTORTFM_DISABLE FAssetUsageInjection : public uLang::IPostSemAnalysisInjection
@@ -897,6 +1193,33 @@ FSolarisIde::FSolarisIde(const FSolIdeConfig& InConfig, TSharedRef<FSolarisRunti
 	if (EnumHasAnyFlags(InConfig.Flags, ESolIdeFlags::WithVerseExportMetadata))
 	{
 		VerseExportMetadataInjection = uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection>();
+	}
+
+	// Verse Symbol Index: captures source file paths during source compilation passes.
+	// Active when running the VerseSymbolIndex commandlet or when -VerseSymbolIndex flag is set.
+	{
+		FString RunValue;
+		FParse::Value(FCommandLine::Get(), TEXT("Run="), RunValue);
+		if (RunValue == TEXT("VerseSymbolIndex") || FParse::Param(FCommandLine::Get(), TEXT("VerseSymbolIndex")))
+		{
+			SymbolIndexInjection = uLang::TModularFeatureRegHandle<FVerseSymbolIndexSourceInjection>();
+			FString SymbolIndexOutput;
+			if (FParse::Value(FCommandLine::Get(), TEXT("SymbolIndexOutput="), SymbolIndexOutput))
+			{
+				// Normalize to absolute first — if the user passes a bare filename
+				// (e.g. "symbol_index.json"), FPaths::GetPath returns "" and the
+				// resulting "/source_paths.tsv" lands at filesystem root instead
+				// of next to the user's output. The commandlet must apply the
+				// same normalization so its TSV lookup matches.
+				SymbolIndexOutput = FPaths::ConvertRelativePathToFull(SymbolIndexOutput);
+				SymbolIndexInjection.GetValue()->OutputPath = FPaths::GetPath(SymbolIndexOutput) / TEXT("source_paths.tsv");
+			}
+			else
+			{
+				SymbolIndexInjection.GetValue()->OutputPath = FPaths::ProjectIntermediateDir() / TEXT("VerseSymbolIndex") / TEXT("source_paths.tsv");
+			}
+			UE_LOG(LogSolarisIde, Log, TEXT("VerseSymbolIndex injection enabled — output: %s"), *SymbolIndexInjection.GetValue()->OutputPath);
+		}
 	}
 
 	BuildManager.SetNew(PgmParams);
