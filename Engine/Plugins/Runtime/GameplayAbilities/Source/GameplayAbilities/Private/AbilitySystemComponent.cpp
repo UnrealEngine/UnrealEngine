@@ -2317,6 +2317,7 @@ bool UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Validate(const
 
 void UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Implementation(const TArray<FString>& Strings)
 {
+#if WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 	ABILITY_LOG(Display, TEXT(" "));
 	ABILITY_LOG(Display, TEXT("Received Client AbilitySystem Debug information: "));
 	for (const FString& Str : Strings)
@@ -2326,6 +2327,7 @@ void UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Implementation
 
 	SetClientDebugStrings(TArray<FString>(Strings));
 	ServerPrintDebug_Request_Implementation();
+#endif // WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 }
 
 bool UAbilitySystemComponent::ServerPrintDebug_Request_Validate()
@@ -2335,6 +2337,7 @@ bool UAbilitySystemComponent::ServerPrintDebug_Request_Validate()
 
 void UAbilitySystemComponent::ServerPrintDebug_Request_Implementation()
 {
+#if WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 	OnServerPrintDebug_Request();
 
 	FAbilitySystemComponentDebugInfo DebugInfo;
@@ -2349,6 +2352,7 @@ void UAbilitySystemComponent::ServerPrintDebug_Request_Implementation()
 	SetServerDebugStrings(MoveTemp(DebugInfo.Strings));
 
 	ClientPrintDebug_Response(DebugInfo.Strings, DebugInfo.GameFlags);
+#endif // WITH_SERVER_CODE && !UE_BUILD_SHIPPING
 }
 
 void UAbilitySystemComponent::OnServerPrintDebug_Request()
