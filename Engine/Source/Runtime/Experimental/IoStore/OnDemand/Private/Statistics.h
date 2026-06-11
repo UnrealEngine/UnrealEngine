@@ -120,11 +120,9 @@ private:
 	void PrintPeriodicLogging();
 
 	void ResetOnScreenStatistics();
-	void PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
 	FDelegateHandle OnApplicationResumeHandle;
 	FDelegateHandle EndFrameDelegateHandle;
-	FDelegateHandle OnScreenDelegateHandle;
 	FDelegateHandle CSVProfileEndRequestedHandle;
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
