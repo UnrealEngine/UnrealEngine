@@ -8,6 +8,13 @@ PathTracing.usf: Reference path tracing
 
 #define PATH_TRACING_SHADER_VERSION 0x51478b68 // Bump to force-compile this shader
 
+#ifndef PATH_TRACER_DENOISER_TYPE
+#define PATH_TRACER_DENOISER_TYPE PATH_TRACER_DENOISER_ALBEDO_NORMAL
+#endif
+
+#include "../HeterogeneousVolumes/HeterogeneousVolumesVoxelGridTypes.ush" // Must be included before Common.ush
+#include "../Common.ush"
+
 // Ensure specular profile and glints are supported
 #if SUBSTRATE_ENABLED && PATH_TRACER_USE_SUBSTRATE_SPECIAL_COMPLEX_MATERIAL
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
@@ -33,13 +40,17 @@ int2 ComputeTextureIndex(uint2 DispatchIdx)
 	return DispatchIdx + TileTextureOffset;
 }
 
+uint2 UnpackTextureIndex(uint PackedTextureIndex)
+{
+    return ComputeTextureIndex(UnpackUInt2FromUInt(PackedTextureIndex));
+}
+
 #include "PathTracingCore.ush"
 
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
 int FirstBounce;
 #endif
 
-RWStructuredBuffer<FPathTracingPackedPathState> PathStateData;
 RWBuffer<uint> ActivePaths;
 RWBuffer<uint> NumPathStates;
 
@@ -54,41 +65,6 @@ uint ComputePathStateIndex(uint PathIndex)
 	const uint2 DispatchIdx = UnpackUInt2FromUInt(PathIndex);
 	return DispatchIdx.x + ScanlineWidth * DispatchIdx.y;
 }
-
-#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
-FPathState LoadPathStateData(uint PathIndex)
-{
-    
-	FPathTracingPackedPathState Data = PathStateData[ComputePathStateIndex(PathIndex)];
-	FPathState Output = (FPathState)0;
-	Output.RandSequence.SampleIndex = Data.RandSeqSampleIndex;
-	Output.RandSequence.SampleSeed  = Data.RandSeqSampleSeed;
-	Output.Ray.Origin = Data.RayOrigin;
-	Output.Ray.Direction = Data.RayDirection;
-	Output.Ray.TMin = 0;
-	Output.Ray.TMax = RAY_DEFAULT_T_MAX;
-	Output.PathThroughput = Data.PathThroughput;
-	Output.PackedRoughnessSigma = Data.PackedRoughnessSigma;
-	Output.PackedScatterPhase = Data.PackedScatterPhase;
-    Output.PackedTextureIndex = PathIndex;
-	return Output;
-}
-#endif
-
-#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
-void StorePathStateData(FPathState PathState)
-{
-	FPathTracingPackedPathState Data;
-	Data.RandSeqSampleIndex = PathState.RandSequence.SampleIndex;
-	Data.RandSeqSampleSeed  = PathState.RandSequence.SampleSeed;
-	Data.RayOrigin = PathState.Ray.Origin;
-	Data.RayDirection = PathState.Ray.Direction;
-	Data.PathThroughput = PathState.PathThroughput;
-	Data.PackedRoughnessSigma = PathState.PackedRoughnessSigma;
-	Data.PackedScatterPhase = PathState.PackedScatterPhase;
-	PathStateData[ComputePathStateIndex(PathState.PackedTextureIndex)] = Data;
-}
-#endif
 
 RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 {
@@ -130,9 +106,10 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
         if (Iteration == 0)
         {
             // reset pixels to 0 (to avoid problems if a pixel was previously Inf or NaN)
-            RadianceTexture[TextureIndex] = 0;
-            AlbedoTexture[TextureIndex]   = 0;
-            NormalTexture[TextureIndex]   = 0;
+            RWRadianceTexture[TextureIndex]   = 0;
+            RWAlbedoTexture[TextureIndex]     = 0;
+            RWNormalTexture[TextureIndex]     = 0;
+            RWSceneDepthTexture[TextureIndex] = 0;
     #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
             VarianceTexture[TextureIndex] = 0;
     #endif
@@ -140,27 +117,28 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
         else
         {
     #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
-            float BlendFactor = 1.0 / (VarianceTexture[TextureIndex].z + 1);
+            float SampleBlendFactor = 1.0 / (VarianceTexture[TextureIndex].z + 1);
     #endif
             // >1spp: scale down by sample blend factor to prepare for new samples
             // Buffer *= (1 - SampleBlendFactor) (1 sub, 1 mul)
             // Buffer -= Buffer * SampleBlendFactor (1 FMA)
-            RadianceTexture[TextureIndex] = mad(-BlendFactor, RadianceTexture[TextureIndex], RadianceTexture[TextureIndex]);
-            AlbedoTexture[TextureIndex]   = mad(-BlendFactor, AlbedoTexture[TextureIndex]  , AlbedoTexture[TextureIndex]  );
-            NormalTexture[TextureIndex]   = mad(-BlendFactor, NormalTexture[TextureIndex]  , NormalTexture[TextureIndex]  );
+            RWRadianceTexture[TextureIndex] = mad(-SampleBlendFactor, RWRadianceTexture[TextureIndex], RWRadianceTexture[TextureIndex]);
+            RWAlbedoTexture[TextureIndex]   = mad(-SampleBlendFactor, RWAlbedoTexture[TextureIndex]  , RWAlbedoTexture[TextureIndex]  );
+            RWNormalTexture[TextureIndex]   = mad(-SampleBlendFactor, RWNormalTexture[TextureIndex]  , RWNormalTexture[TextureIndex]  );
         }
 
     }
 	FPathState PathState = CreatePathState(ComputePixelIndex(DispatchIdx), ComputeTextureIndex(DispatchIdx));
-    PathState.PackedTextureIndex = PathIndex;
 #else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_INNER
 	// compare to number of active paths from the previous bounce
 	if (LinearPixelIndex >= NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * FirstBounce + 0])
 	{
 		return; // nothing left to do on this thread
 	}
-	FPathState PathState = LoadPathStateData(ActivePaths[LinearPixelIndex]);
+    uint PathIndex = ActivePaths[LinearPixelIndex];
+    FPathState PathState = LoadPathStateData(ComputePathStateIndex(PathIndex));
 #endif
+    PathState.PackedTextureIndex = PathIndex;
 
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 	const bool KeepGoing = PathTracingKernel(PathState, FirstBounce);
@@ -171,7 +149,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 		uint PathStateIndex;
 		InterlockedAdd(NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1)], 1, PathStateIndex);
 		NextActivePaths[PathStateIndex] = PathState.PackedTextureIndex;
-        StorePathStateData(PathState);
+        StorePathStateData(PathState, ComputePathStateIndex(PathState.PackedTextureIndex));
 	}
 	else
 	{

@@ -749,7 +749,7 @@ bool PathTracing::IsOutputInvalidateAllowed(EInvalidateReason InvalidateReason)
 RENDERER_API FPathTracingRealtimeDenoiserResources GPathTracingRealtimeDenoiserResources;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
-	SHADER_PARAMETER(float, BlendFactor)
+	SHADER_PARAMETER(float, SampleBlendFactor)
 	SHADER_PARAMETER(float, BaseExposure)
 	SHADER_PARAMETER(uint32, Iteration)
 	SHADER_PARAMETER(uint32, TemporalSeed)
@@ -770,7 +770,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(int32, MaxRaymarchSteps)
 	SHADER_PARAMETER(float, MaxPathIntensity)
 	SHADER_PARAMETER(float, MaxNormalBias)
-	SHADER_PARAMETER(float, FilterWidth)
+	SHADER_PARAMETER(float, FilterSigma)
 	SHADER_PARAMETER(float, CloudRoughnessCutoff)
 	SHADER_PARAMETER(float, DecalRoughnessCutoff)
 	SHADER_PARAMETER(float, MeshDecalRoughnessCutoff)
@@ -820,7 +820,7 @@ struct FPathTracingConfig
 			PathTracingData.ApproximateCaustics != Other.PathTracingData.ApproximateCaustics ||
 			PathTracingData.EnableDBuffer != Other.PathTracingData.EnableDBuffer ||
 			PathTracingData.MaxPathIntensity != Other.PathTracingData.MaxPathIntensity ||
-			PathTracingData.FilterWidth != Other.PathTracingData.FilterWidth ||
+			PathTracingData.FilterSigma != Other.PathTracingData.FilterSigma ||
 			PathTracingData.VolumeFlags != Other.PathTracingData.VolumeFlags ||
 			PathTracingData.ApplyDiffuseSpecularOverrides != Other.PathTracingData.ApplyDiffuseSpecularOverrides ||
 			PathTracingData.EnabledDirectLightingContributions != Other.PathTracingData.EnabledDirectLightingContributions ||
@@ -1035,7 +1035,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.MaxPathIntensity = FFloat16(PathTracingData.MaxPathIntensity).GetClampedNonNegativeAndFinite().GetFloat(); // Clip to half precision
 	PathTracingData.ApproximateCaustics = CVarPathTracingApproximateCaustics.GetValueOnRenderThread() ? 1.0f : 0.0f;
 	PathTracingData.SamplerType = CVarPathTracingSamplerType.GetValueOnRenderThread();
-	PathTracingData.FilterWidth = CVarPathTracingFilterWidth.GetValueOnRenderThread();
+	PathTracingData.FilterSigma = CVarPathTracingFilterWidth.GetValueOnRenderThread() / 6.0; // user-provided width covers +/-3*Sigma
 	PathTracingData.CameraFocusDistance = 0;
 	PathTracingData.CameraLensRadius = FVector2f::ZeroVector;
 	PathTracingData.Petzval = 0;
@@ -1458,11 +1458,12 @@ class FPathTracingRG : public FGlobalShader
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RadianceTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWRadianceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float2>, VarianceTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, AlbedoTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, NormalTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, DepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWAlbedoTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWNormalTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float> , RWSceneDepthTexture)
+
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, DecalTLAS)
 		
@@ -1595,13 +1596,12 @@ class FPathTracingDebugRG : public FGlobalShader
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneDiffuseColor)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneSpecularColor)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneNormal)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWSceneRoughness)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWSceneLinearDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWSceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWRadianceTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWDiffuseColorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSpecularColorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWNormalTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWRoughnessTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWLinearDepthTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RandomSequenceSpaceFillingCurve)
@@ -1616,7 +1616,10 @@ class FPathTracingDebugRG : public FGlobalShader
         SHADER_PARAMETER(float, MaxPathIntensity)
         SHADER_PARAMETER(float, AmbientOcclusionMaxDistance)
         SHADER_PARAMETER(uint32, VisualizeMaxCount)
-
+        SHADER_PARAMETER(uint32, EnabledDirectLightingContributions)   // PATHTRACER_CONTRIBUTION_*
+    	SHADER_PARAMETER(uint32, EnabledIndirectLightingContributions) // PATHTRACER_CONTRIBUTION_*
+        SHADER_PARAMETER(float, BaseExposure)
+    
 		// scene lights
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
 		SHADER_PARAMETER(uint32, SceneLightCount)
@@ -1642,7 +1645,7 @@ class FPathTracingDebugRG : public FGlobalShader
 
 		// extra parameters required for path compacting kernel
 		SHADER_PARAMETER(int32, FirstBounce)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPathTracingDebugPackedPathState>, PathStateData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPathTracingPackedPathState>, PathStateData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, ActivePaths)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NextActivePaths)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NumPathStates)
@@ -1668,7 +1671,7 @@ class FPathTracingCopyDepthPS : public FGlobalShader
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, DepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, LinearDepthTexture)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -4064,7 +4067,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			PF_R32_FLOAT,
 			FClearValueBinding::None,
 			TexCreate_ShaderResource | TexCreate_UAV);
-		FRDGTextureRef DepthTexture    = GraphBuilder.CreateTexture(DepthDesc, TEXT("PathTracer.Depth"));
 		
 		FRDGTextureDesc AlbedoNormalDesc = FRDGTextureDesc::Create2D(
 			View.ViewRect.Size(),
@@ -4074,7 +4076,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		
 		FRDGTextureDesc RoughnessDesc(FRDGTextureDesc::Create2D(
 			View.ViewRect.Size(),
-			PF_R32_FLOAT, // TODO PF_B8G8R8A8 enough?
+			PF_R16F,
 			FClearValueBinding::None,
 			TexCreate_ShaderResource | TexCreate_UAV
 		));
@@ -4083,7 +4085,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		FRDGTextureRef SpecularColorTexture = GraphBuilder.CreateTexture(AlbedoNormalDesc, TEXT("PathTracer.SpecularColor"));
 		FRDGTextureRef NormalTexture = GraphBuilder.CreateTexture(AlbedoNormalDesc, TEXT("PathTracer.WorldNormal"));
 		FRDGTextureRef RoughnessTexture = GraphBuilder.CreateTexture(RoughnessDesc, TEXT("PathTracer.Roughness"));
-		FRDGTextureRef LinearDepthTexture = GraphBuilder.CreateTexture(RoughnessDesc, TEXT("PathTracer.LinearDepth"));
+		FRDGTextureRef LinearDepthTexture = GraphBuilder.CreateTexture(DepthDesc, TEXT("PathTracer.LinearDepth"));
 
 		GPathTracingRealtimeDenoiserResources.DiffuseColor = DiffuseColorTexture;
 		GPathTracingRealtimeDenoiserResources.SpecularColor = SpecularColorTexture;
@@ -4115,7 +4117,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			ActivePaths[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths0"));
 			ActivePaths[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths1"));
 			NumPathStates = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(CompactionDepth + 1), TEXT("PathTracer.NumPathStates"));
-			PathStateData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FPathTracingDebugPackedPathState), NumPaths), TEXT("PathTracer.PathStateData"));
+			PathStateData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FPathTracingPackedPathState), NumPaths), TEXT("PathTracer.PathStateData"));
 		}
 
 		FPathTracingDebugRG::FParameters* FirstPassParameters = nullptr;
@@ -4128,8 +4130,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				FPathTracingDebugRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingDebugRG::FParameters>();
 				if (FirstPassParameters == nullptr)
 				{
-					PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneColorOutputTexture);
-					PassParameters->RWSceneDepth = GraphBuilder.CreateUAV(DepthTexture);
+					PassParameters->RWRadianceTexture = GraphBuilder.CreateUAV(SceneColorOutputTexture);
 					PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 					PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 					PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
@@ -4152,6 +4153,9 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
                     }
                     PassParameters->AmbientOcclusionMaxDistance = CVarPathTracingVisualizeAmbientOcclusionMaxDistance.GetValueOnRenderThread();
                     PassParameters->VisualizeMaxCount = uint32(FMath::Max(1, CVarPathTracingVisualizeMaxCount.GetValueOnRenderThread()));
+                    PassParameters->EnabledDirectLightingContributions = PATHTRACER_CONTRIBUTION_ALL;
+                    PassParameters->EnabledIndirectLightingContributions = PATHTRACER_CONTRIBUTION_ALL;
+                    PassParameters->BaseExposure = View.PreExposure;
 					{
 						SetLightParameters(
 							GraphBuilder,
@@ -4167,11 +4171,11 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 						);
 					}
 
-					PassParameters->RWSceneDiffuseColor = GraphBuilder.CreateUAV(DiffuseColorTexture);
-					PassParameters->RWSceneSpecularColor = GraphBuilder.CreateUAV(SpecularColorTexture);
-					PassParameters->RWSceneNormal = GraphBuilder.CreateUAV(NormalTexture);
-					PassParameters->RWSceneRoughness = GraphBuilder.CreateUAV(RoughnessTexture);
-					PassParameters->RWSceneLinearDepth = GraphBuilder.CreateUAV(LinearDepthTexture);
+					PassParameters->RWDiffuseColorTexture = GraphBuilder.CreateUAV(DiffuseColorTexture);
+					PassParameters->RWSpecularColorTexture = GraphBuilder.CreateUAV(SpecularColorTexture);
+					PassParameters->RWNormalTexture = GraphBuilder.CreateUAV(NormalTexture);
+					PassParameters->RWRoughnessTexture = GraphBuilder.CreateUAV(RoughnessTexture);
+					PassParameters->RWLinearDepthTexture = GraphBuilder.CreateUAV(LinearDepthTexture);
 
                     // decal parameters
                     PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
@@ -4228,7 +4232,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		{
 			FPathTracingCopyDepthPS::FParameters* DisplayParameters = GraphBuilder.AllocParameters<FPathTracingCopyDepthPS::FParameters>();
 			DisplayParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-			DisplayParameters->DepthTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(DepthTexture));
+			DisplayParameters->LinearDepthTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(LinearDepthTexture));
 			//DisplayParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorOutputTexture, ERenderTargetLoadAction::ELoad);
 			DisplayParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthOutputTexture,  ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 			FScreenPassTextureViewport Viewport(SceneColorOutputTexture, View.ViewRect);
@@ -4678,7 +4682,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		Config.PathTracingData.TemporalSeed += SeedOffset;
 
 		Config.PathTracingData.Iteration = PathTracingState->SampleIndex;
-		Config.PathTracingData.BlendFactor = 1.0f / (Config.PathTracingData.Iteration + 1);
+		Config.PathTracingData.SampleBlendFactor = 1.0f / (Config.PathTracingData.Iteration + 1);
 
 		bNeedsMoreRays = Config.PathTracingData.Iteration < MaxSPP;
 
@@ -4945,10 +4949,10 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							}
 							PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
 
-							PassParameters->RadianceTexture = GraphBuilder.CreateUAV(RadianceTexture);
-							PassParameters->AlbedoTexture = GraphBuilder.CreateUAV(AlbedoTexture);
-							PassParameters->NormalTexture = GraphBuilder.CreateUAV(NormalTexture);
-							PassParameters->DepthTexture = GraphBuilder.CreateUAV(DepthTexture);
+							PassParameters->RWRadianceTexture = GraphBuilder.CreateUAV(RadianceTexture);
+							PassParameters->RWNormalTexture = GraphBuilder.CreateUAV(NormalTexture);
+							PassParameters->RWSceneDepthTexture = GraphBuilder.CreateUAV(DepthTexture);
+                            PassParameters->RWAlbedoTexture = GraphBuilder.CreateUAV(AlbedoTexture);
 
 							if (Config.UseAdaptiveSampling)
 							{

@@ -32,6 +32,8 @@
 #endif
 
 
+#define PATH_TRACER_DENOISER_TYPE PATH_TRACER_DENOISER_GUIDE_BUFFERS
+
 #include "../Common.ush"
 #include "../RayTracing/RayTracingCommon.ush"
 #include "../RayTracing/RayTracingDecalGrid.ush"
@@ -47,25 +49,22 @@
 #include "/Engine/Public/NvidiaExtensionsCommon.ush"
 #endif
 
-RWTexture2D<float4> RWSceneColor;
-RWTexture2D<float4> RWSceneDiffuseColor;
-RWTexture2D<float4> RWSceneSpecularColor;
-RWTexture2D<float4> RWSceneNormal;
-RWTexture2D<float>  RWSceneRoughness;
-RWTexture2D<float>  RWSceneLinearDepth;
-RWTexture2D<float>  RWSceneDepth;
+uint2 UnpackTextureIndex(uint PackedTextureIndex)
+{
+    return UnpackUInt2FromUInt(PackedTextureIndex);
+}
+
+#include "PathTracingPathState.ush"
+
+
 RaytracingAccelerationStructure TLAS;
 uint SceneVisibleLightCount;
 
 int DebugMode;
 int SamplesPerPixel;
 int SampleIndex;
-float SampleBlendFactor;
 int MaxBounces;
 int EnableEmissive;
-#if CLAMP_PATH_INTENSITY
-float MaxPathIntensity;
-#endif
 #if PATH_TRACER_PRIMARY_RAYS == 0
 float AmbientOcclusionMaxDistance;
 uint VisualizeMaxCount;
@@ -138,267 +137,6 @@ FPathTracingResult MakeResult(float3 Radiance, float Alpha, float Z)
 	Result.Z = Z;
 	return Result;
 }
-
-// TODO: Expose these like for the normal path tracer
-static const uint EnabledDirectLightingContributions   = 15u;
-static const uint EnabledIndirectLightingContributions = 15u;
-
-struct FPathState
-{                                   	// packed size
-	FRandomSequence RandSequence;   	//  8 bytes
-	FRayDesc Ray;                   	// 12+12 = 24 bytes (TMin/TMax do not need to be stored)
-	float3 PathThroughput;          	// 12 bytes
-	uint2 PackedRoughnessSigma;     	// 2 bytes // half precision (PathRoughness)
-	// 6 bytes // half precision  (SigmaT)
-	// 3 bits - packed in sign bits of SigmaT (FirstScatterType)
-
-	// Temporary parameters not stored
-	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	float DepthZ;                   // Camera ray depth (don't need it otherwise)
-	float Alpha;
-    float3 DenoiserDiffuse;
-    float3 DenoiserSpecular;
-    float3 DenoiserNormal;
-    float DenoiserRoughness;
-	#endif
-	float3 Radiance;
-    uint PackedTextureIndex;
-
-	uint GetFirstScatterType()
-	{
-		// Extract SigmaT sign bits
-		uint a = (PackedRoughnessSigma.x >> 29) & 4u;
-		uint b = (PackedRoughnessSigma.y >> 30) & 2u;
-		uint c = (PackedRoughnessSigma.y >> 15) & 1u;
-		return a | b | c;
-	}
-
-	void SetFirstScatterType(uint ScatterType)
-	{
-		uint a = ScatterType & 4u;
-		uint b = ScatterType & 2u;
-		uint c = ScatterType & 1u;
-		// erase old value
-		PackedRoughnessSigma.x &= 0x7fffffffu;
-		PackedRoughnessSigma.y &= 0x7fff7fffu;
-		// set new value
-		PackedRoughnessSigma.x |= a << 29;
-		PackedRoughnessSigma.y |= b << 30;
-		PackedRoughnessSigma.y |= c << 15;
-	}
-
-	float GetPathRoughness()
-	{
-		return f16tof32(PackedRoughnessSigma.x);
-	}
-
-	void SetPathRoughness(float PathRoughness)
-	{
-		PackedRoughnessSigma.x &= 0xffff0000u;
-		PackedRoughnessSigma.x |= f32tof16(PathRoughness);
-	}
-	
-	float3 GetSigmaT()
-	{
-		return abs(float3(f16tof32(PackedRoughnessSigma.x >> 16),
-		                  f16tof32(PackedRoughnessSigma.y),
-		                  f16tof32(PackedRoughnessSigma.y >> 16)));
-	}
-
-	void SetSigmaT(float3 SigmaT)
-	{
-		// erase old value (keeping sign bits)
-		PackedRoughnessSigma.x &= 0x8000ffffu;
-		PackedRoughnessSigma.y &= 0x80008000u;
-		SigmaT = abs(SigmaT); // make sure there are no sign bits
-		// write new value
-		PackedRoughnessSigma.x |= f32tof16(SigmaT.x) << 16;
-		PackedRoughnessSigma.y |= f32tof16(SigmaT.y);
-		PackedRoughnessSigma.y |= f32tof16(SigmaT.z) << 16;
-	}
-
-	bool HasMadeContributionScatter()
-	{
-		// The first scattering type that matters for the PATHTRACER_CONTRIBUTION_* flags is the first non-refractive one
-		// We choose to track camera and pure refracted paths together so that objects behind glass can be treated the same as directly visible objects.
-		uint FirstScatterType = GetFirstScatterType();
-		return !(FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
-			     FirstScatterType == PATHTRACER_SCATTER_REFRACT);
-	}
-
-	bool HasMadeDiffuseOrSpecularScatter()
-	{
-		uint FirstScatterType = GetFirstScatterType();
-		return FirstScatterType == PATHTRACER_SCATTER_DIFFUSE || FirstScatterType == PATHTRACER_SCATTER_SPECULAR;
-	}
-
-    uint GetInstanceInclusionMaskOpaque()
-    {
-        uint FirstScatterType = GetFirstScatterType();
-        if (FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
-            FirstScatterType == PATHTRACER_SCATTER_REFRACT)
-        {
-            return PATHTRACER_MASK_CAMERA_OPAQUE;
-        }
-        if (FirstScatterType == PATHTRACER_SCATTER_SPECULAR)
-        {
-            return PATHTRACER_MASK_REFLECTION_OPAQUE;
-        }
-        return PATHTRACER_MASK_INDIRECT_OPAQUE;
-    }
-
-    uint GetInstanceInclusionMaskTranslucent()
-    {
-        uint FirstScatterType = GetFirstScatterType();
-        if (FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
-            FirstScatterType == PATHTRACER_SCATTER_REFRACT)
-        {
-            return PATHTRACER_MASK_CAMERA_TRANSLUCENT;
-        }
-        if (FirstScatterType == PATHTRACER_SCATTER_SPECULAR)
-        {
-            return PATHTRACER_MASK_REFLECTION_TRANSLUCENT;
-        }
-        return PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
-    }
-
-	bool UpdateScatterType(uint ScatterType)
-	{
-		// Keep track of the first non-refractive scatter type, and leave it "locked" beyond this
-		// This ensures a particular pixel can only contribute to one lighting component.
-		// The reason to not split refractive events is that you typically want to treat refracted paths the same as camera paths.
-		// For example, when extracting just the diffuse component of a character wearing glasses, you would want the directly visible diffuse
-		// and refracted diffuse to be treated the same.
-		if (!HasMadeContributionScatter())
-		{
-			SetFirstScatterType(ScatterType);
-		}
-		switch (GetFirstScatterType())
-		{
-			// In these cases, only keep tracing if the corresponding lighting component is enabled
-			case PATHTRACER_SCATTER_DIFFUSE:  return (EnabledIndirectLightingContributions & PATHTRACER_CONTRIBUTION_DIFFUSE ) != 0;
-			case PATHTRACER_SCATTER_SPECULAR: return (EnabledIndirectLightingContributions & PATHTRACER_CONTRIBUTION_SPECULAR) != 0;
-			case PATHTRACER_SCATTER_VOLUME:   return (EnabledIndirectLightingContributions & PATHTRACER_CONTRIBUTION_VOLUME  ) != 0;
-		}
-		// In all other cases, keep tracing, we haven't made a final decision on what this path is yet
-		return true;
-	}
-
-	bool ShouldAccumulateEmissive()
-	{
-		uint EnabledLightingContributions = HasMadeContributionScatter() ? EnabledIndirectLightingContributions : EnabledDirectLightingContributions;
-		return (EnabledLightingContributions & PATHTRACER_CONTRIBUTION_EMISSIVE) != 0;
-	}
-
-	// The following functions allow us to scale down the contributions for lighting components before we have scattered
-	bool ShouldAccumulateDiffuse()
-	{
-		return (HasMadeContributionScatter() || (EnabledDirectLightingContributions & PATHTRACER_CONTRIBUTION_DIFFUSE) != 0);
-	}
-
-	bool ShouldAccumulateSpecular()
-	{
-		return (HasMadeContributionScatter() || (EnabledDirectLightingContributions & PATHTRACER_CONTRIBUTION_SPECULAR) != 0);
-	}
-
-	bool ShouldAccumulateVolume()
-	{
-		return (HasMadeContributionScatter() || (EnabledDirectLightingContributions & PATHTRACER_CONTRIBUTION_VOLUME) != 0);
-	}
-
-	float2 GetDiffuseSpecularScale(bool bIsVolumeSample)
-	{
-		float2 Result = 0.0;
-		if (bIsVolumeSample)
-		{
-			if (ShouldAccumulateVolume())
-			{
-				Result.x = 1.0;
-			}
-		}
-		else
-		{
-			if (ShouldAccumulateDiffuse())
-			{
-				Result.x = 1.0;
-			}
-			if (ShouldAccumulateSpecular())
-			{
-				Result.y = 1.0;
-			}
-		}
-		return Result;
-	}
-
-	void AccumulatePixel()
-	{
-        const uint2 TextureIndex = UnpackUInt2FromUInt(PackedTextureIndex);
-#if CLAMP_PATH_INTENSITY == 0
-        // when clamping is off, apply the PreExposure only once just before accumulation
-		Radiance *= View.PreExposure;
-#endif
-        // Only camera rays contribute to the alpha channel
-#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-		const float4 PixelValue = float4(Radiance, Alpha);
-#else
-        const float4 PixelValue = float4(Radiance, 0);
-#endif
-        RWSceneColor[TextureIndex]             += SampleBlendFactor * PixelValue;
-#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-        RWSceneDiffuseColor[TextureIndex]      += SampleBlendFactor * float4(DenoiserDiffuse, 0);
-        RWSceneSpecularColor[TextureIndex]     += SampleBlendFactor * float4(DenoiserSpecular, 0);
-        RWSceneNormal[TextureIndex]            += SampleBlendFactor * float4(DenoiserNormal, DenoiserRoughness);
-        RWSceneRoughness[TextureIndex]         += SampleBlendFactor * DenoiserRoughness;
-#endif
-	}
-
-    void AccumulatePixelRadiance()
-    {
-        const uint2 TextureIndex = UnpackUInt2FromUInt(PackedTextureIndex);
-#if CLAMP_PATH_INTENSITY == 0
-        // when clamping is off, apply the PreExposure only once just before accumulation
-		Radiance *= View.PreExposure;
-#endif
-        RWSceneColor[TextureIndex].xyz += SampleBlendFactor * Radiance.xyz;
-    }
-
-	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	void WriteDepth()
-	{
-        const uint2 TextureIndex = UnpackUInt2FromUInt(PackedTextureIndex);
-		float OldLinearDepth = SampleIndex > 0 ? RWSceneLinearDepth[TextureIndex] : FLOAT_MAX;
-		float OldDepth = SampleIndex > 0 ? RWSceneDepth[TextureIndex] : 0;
-		RWSceneLinearDepth[TextureIndex] = min(OldLinearDepth, DepthZ);
-		RWSceneDepth[TextureIndex] = max(OldDepth, ConvertToDeviceZ(DepthZ));
-	}
-	#endif
-
-    void AccumulateRadiance(float3 PathRadiance)
-    {
-#if CLAMP_PATH_INTENSITY
-        // when clamping is on - fold in the PreExposure factor so that clamping can be performed relative to the current exposure level
-        PathRadiance *= View.PreExposure;
-    #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-        // camera rays, clamp at a fairly high level for half-float final storage into SceneColor buffer
-        float MaxIntensity = MaxHalfFloat;
-    #else
-        // User asked for path contributions to be clamped to reduce fireflies from indirect paths
-        // This puts an upper bound on variance within the pixel at the expense of bias
-        float MaxIntensity = MaxPathIntensity;
-    #endif
-        // compute factor that will clamp the intensity but preserve the color
-        float Adjust = MaxIntensity / max(max(MaxIntensity, PathRadiance.x), max(PathRadiance.y, PathRadiance.z));
-        // accumulate into the total
-        Radiance += PathRadiance * Adjust;
-#else
-        Radiance += PathRadiance;
-#endif
-    }
-
-};
-
-
-
 
 float3 GetLightingChannelMaskDebugColor(int LightingChannelMask)
 {
@@ -719,9 +457,6 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 {
 	FPackedPathTracingPayload PackedPayload = TraceTransparentRay(PathState, Bounce);
     PathState.AccumulatePixel();
-#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-    PathState.WriteDepth();
-#endif
     PathState.Radiance = 0;
 	if (PackedPayload.IsMiss())
 	{
@@ -1584,43 +1319,11 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 
 #endif // !PATH_TRACER_PRIMARY_RAYS
 
-RWStructuredBuffer<FPathTracingDebugPackedPathState> PathStateData;
 RWBuffer<uint> ActivePaths;
 RWBuffer<uint> NumPathStates;
 
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 RWBuffer<uint> NextActivePaths;
-#endif
-
-#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
-FPathState LoadPathStateData(uint Index)
-{
-	FPathTracingDebugPackedPathState Data = PathStateData[Index];
-	FPathState Output = (FPathState)0;
-	Output.RandSequence.SampleIndex = Data.RandSeqSampleIndex;
-	Output.RandSequence.SampleSeed  = Data.RandSeqSampleSeed;
-	Output.Ray.Origin = Data.RayOrigin;
-	Output.Ray.Direction = Data.RayDirection;
-	Output.Ray.TMin = 0;
-	Output.Ray.TMax = RAY_DEFAULT_T_MAX;
-	Output.PathThroughput = Data.PathThroughput;
-	Output.PackedRoughnessSigma = Data.PackedRoughnessSigma;
-	return Output;
-}
-#endif
-
-#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
-void StorePathStateData(FPathState PathState, uint Index)
-{
-    FPathTracingDebugPackedPathState Data;
-	Data.RandSeqSampleIndex = PathState.RandSequence.SampleIndex;
-	Data.RandSeqSampleSeed  = PathState.RandSequence.SampleSeed;
-	Data.RayOrigin = PathState.Ray.Origin;
-	Data.RayDirection = PathState.Ray.Direction;
-	Data.PathThroughput = PathState.PathThroughput;
-	Data.PackedRoughnessSigma = PathState.PackedRoughnessSigma;
-	PathStateData[Index] = Data;
-}
 #endif
 
 
@@ -1646,22 +1349,23 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
     if (SampleIndex == 0)
     {
         // first sample: clear pixels to 0
-        RWSceneColor[DispatchIdx] = 0;
-        RWSceneNormal[DispatchIdx] = 0;
-        RWSceneDiffuseColor[DispatchIdx] = 0;
-        RWSceneSpecularColor[DispatchIdx] = 0;
-        RWSceneRoughness[DispatchIdx] = 0;
+        RWRadianceTexture[DispatchIdx] = 0;
+        RWNormalTexture[DispatchIdx] = 0;
+        RWDiffuseColorTexture[DispatchIdx] = 0;
+        RWSpecularColorTexture[DispatchIdx] = 0;
+        RWRoughnessTexture[DispatchIdx] = 0;
+        RWLinearDepthTexture[DispatchIdx] = FLOAT_MAX;
     }
     else
     {
         // >1spp: scale down by sample blend factor to prepare for new samples
         // Buffer *= (1 - SampleBlendFactor) (1 sub, 1 mul)
         // Buffer -= Buffer * SampleBlendFactor (1 FMA)
-        RWSceneColor[DispatchIdx]         = mad(-SampleBlendFactor, RWSceneColor[DispatchIdx]        , RWSceneColor[DispatchIdx]        );
-        RWSceneNormal[DispatchIdx]        = mad(-SampleBlendFactor, RWSceneNormal[DispatchIdx]       , RWSceneNormal[DispatchIdx]       );
-        RWSceneDiffuseColor[DispatchIdx]  = mad(-SampleBlendFactor, RWSceneDiffuseColor[DispatchIdx] , RWSceneDiffuseColor[DispatchIdx] );
-        RWSceneSpecularColor[DispatchIdx] = mad(-SampleBlendFactor, RWSceneSpecularColor[DispatchIdx], RWSceneSpecularColor[DispatchIdx]);
-        RWSceneRoughness[DispatchIdx]     = mad(-SampleBlendFactor, RWSceneRoughness[DispatchIdx]    , RWSceneRoughness[DispatchIdx]    );
+        RWRadianceTexture[DispatchIdx]      = mad(-SampleBlendFactor, RWRadianceTexture[DispatchIdx]     , RWRadianceTexture[DispatchIdx]     );
+        RWNormalTexture[DispatchIdx]        = mad(-SampleBlendFactor, RWNormalTexture[DispatchIdx]       , RWNormalTexture[DispatchIdx]       );
+        RWDiffuseColorTexture[DispatchIdx]  = mad(-SampleBlendFactor, RWDiffuseColorTexture[DispatchIdx] , RWDiffuseColorTexture[DispatchIdx] );
+        RWSpecularColorTexture[DispatchIdx] = mad(-SampleBlendFactor, RWSpecularColorTexture[DispatchIdx], RWSpecularColorTexture[DispatchIdx]);
+        RWRoughnessTexture[DispatchIdx]     = mad(-SampleBlendFactor, RWRoughnessTexture[DispatchIdx]    , RWRoughnessTexture[DispatchIdx]    );
     }
     
 	const int FirstBounce = 0;
@@ -1717,12 +1421,11 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 #else
 	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 	// Write to output textures
-	RWSceneColor[DispatchIdx] = Result.Radiance;	
-	RWSceneDepth[DispatchIdx] = Result.Z;
-	RWSceneDiffuseColor[DispatchIdx] = float4(Result.DiffuseColor.xyz, 1.0f);
-	RWSceneSpecularColor[DispatchIdx] = float4(Result.SpecularColor.xyz, 1.0f);
-	RWSceneNormal[DispatchIdx] = float4(Result.WorldNormal, Result.Roughness); // TODO: which copy of roughness is actually used?
-	RWSceneRoughness[DispatchIdx] = Result.Roughness;
-	RWSceneLinearDepth[DispatchIdx] = Result.LinearDepth;
+	RWRadianceTexture[DispatchIdx] = Result.Radiance;	
+	RWDiffuseColorTexture[DispatchIdx] = float4(Result.DiffuseColor.xyz, 1.0f);
+	RWSpecularColorTexture[DispatchIdx] = float4(Result.SpecularColor.xyz, 1.0f);
+	RWNormalTexture[DispatchIdx] = float4(Result.WorldNormal, Result.Roughness); // TODO: which copy of roughness is actually used?
+	RWRoughnessTexture[DispatchIdx] = Result.Roughness;
+	RWLinearDepthTexture[DispatchIdx] = Result.LinearDepth;
 #endif
 }

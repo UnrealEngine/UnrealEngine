@@ -2,7 +2,7 @@
 
 #include "../Common.ush"
 
-Texture2D<float> DepthTexture;
+Texture2D<float> LinearDepthTexture;
 float PreExposure; // Taken from the view, but adjusted by the base exposure already applied to the Radiance texture
 int AdaptiveSamplingVisualize;
 
@@ -15,6 +15,6 @@ void CopyDepth(
 	float2 UV = UVAndScreenPos.xy;
 	float2 BufferSize = View.BufferSizeAndInvSize.xy;
 	int3 TexCoord = int3(UV * BufferSize - View.ViewRectMin.xy, 0);
-	OutDepth = DepthTexture.Load(TexCoord);
+	OutDepth = ConvertToDeviceZ(LinearDepthTexture.Load(TexCoord));
 	OutColor = 0;
 }

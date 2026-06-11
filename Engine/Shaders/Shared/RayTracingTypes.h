@@ -78,18 +78,6 @@ struct FPathTracingPackedPathState
 };
 HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 60, "Packed Path State size should be minimized");
 
-struct FPathTracingDebugPackedPathState
-{
-	uint      RandSeqSampleIndex;
-	uint      RandSeqSampleSeed;
-	float3    RayOrigin;
-	float3    RayDirection;
-	float3    PathThroughput;
-	uint2     PackedRoughnessSigma;
-};
-HLSL_STATIC_ASSERT(sizeof(FPathTracingDebugPackedPathState) == 52, "Packed Path State size should be minimized");
-
-
 struct FRayTracingDecal
 {
 	float3 		TranslatedBoundMin;
@@ -106,7 +94,6 @@ HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure 
 using FRTLightingData = UE::HLSL::FRTLightingData;
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;
-using FPathTracingDebugPackedPathState = UE::HLSL::FPathTracingDebugPackedPathState;
 using FRayTracingDecal = UE::HLSL::FRayTracingDecal;
 
 #endif
