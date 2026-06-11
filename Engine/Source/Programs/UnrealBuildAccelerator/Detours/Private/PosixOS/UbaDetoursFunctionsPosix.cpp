@@ -2839,8 +2839,9 @@ int SpawnEcho(char* str, pid_t* pid, const posix_spawn_file_actions_t* file_acti
 void UnsupportedHostRun(char* const argv[], const char* msg)
 {
 	StringBuffer<4096> command;
+	command.Append(msg).Append(": ");
 	FlattenArgs(command, argv);
-	UbaAssert(msg, __FILE__, __LINE__, command.data, true, 1999, nullptr, 0);
+	UbaAssert(command.data, __FILE__, __LINE__, nullptr, true, 1999, nullptr, 0);
 }
 
 
@@ -2875,7 +2876,7 @@ int Shared_posix_spawn(const char* func, pid_t* pid, const char* path, const pos
 			return SpawnEcho(result.data, pid,  file_actions, attrp, envp);
 		}
 		
-		if (strcmp(argv[3], "metal") != 0 && strcmp(argv[3], "metallib") != 0)
+		if (strcmp(argv[3], "metal") != 0 && strcmp(argv[3], "metallib") != 0 && strcmp(argv[3], "metal-strip") != 0)
 			UnsupportedHostRun(argv, "xcrun unsupported third param");
 
 		const char* argv2[] = { argv[0], argv[1], argv[2], "--find", argv[3], 0 };
