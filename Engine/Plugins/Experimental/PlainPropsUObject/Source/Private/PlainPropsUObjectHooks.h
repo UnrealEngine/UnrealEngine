@@ -35,12 +35,15 @@ public:
 	static inline std::atomic<uint32> PackageCount = 0;
 	static inline std::atomic<uint32> ObjectCount = 0;
 
-							FLoadingHooks();
+	struct FState;
+
+							~FLoadingHooks() = default;
+							FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos=-1);
+							FLoadingHooks(FArchive& Loader, FState&& State);
+							FLoadingHooks(FUObjectPacket InPacket, FState&& State);
 	bool					IsDone() const { return Num == ExpectNum; }
-	void					OnBegin(FArchive& LinkerLoad, TPair<FSensitiveName, FSensitiveName> NameRemap, TArray<FText>&& Texts);
 	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
-	void					OnEnd();
 
 	const FUObjectPacket&	GetPacket() const { return Packet; }
 
@@ -52,6 +55,20 @@ private:
 	FBatchLoader			BatchLoader;
 	uint32					ExpectNum = 0;
 	uint32					Num = 0;
+
+private:
+							FLoadingHooks() = delete;
+							FLoadingHooks(const FLoadingHooks&) = delete;
+							FLoadingHooks(FLoadingHooks&&) = delete;
+	FLoadingHooks&			operator = (const FLoadingHooks&) = delete;
+	FLoadingHooks&			operator = (FLoadingHooks&&) = delete;
+};
+
+struct FLoadingHooks::FState
+{
+	FLinkerLoad&							LinkerLoad;
+	TPair<FSensitiveName, FSensitiveName>	NameRemap;
+	TArray<FText>							Texts;
 };
 
 } // namespace PlainProps::UE

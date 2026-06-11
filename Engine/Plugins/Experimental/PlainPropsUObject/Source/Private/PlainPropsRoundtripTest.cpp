@@ -1094,18 +1094,15 @@ FLinkerSandbox::FMountedBatch* FLinkerSandbox::EnsureBegin(UObject* Object)
 	if (!Batch.Hooks)
 	{
 		FLinkerLoad& LinkerLoad = *static_cast<FLinkerLoad*>(Object->GetLinker());
-		FArchive* Loader = LinkerLoad.GetLoader_Unsafe();
-		FPackageOffsetTable::FSpan AuxSpan = LinkerLoad.OffsetTable.Find("ness");
-		check(AuxSpan);
-
-		int64 RestorePos = Loader->Tell();
-		Loader->Seek(AuxSpan.Offset);
 
 		TPair<FSensitiveName, FSensitiveName> RemapPackageName(FSensitiveName(Batch.OriginalName), FSensitiveName(Batch.CloneName));
-		Batch.Hooks = MakeUnique<FLoadingHooks>();
-		Batch.Hooks->OnBegin(LinkerLoad, RemapPackageName, CopyTemp(SavedTexts.FindChecked(Batch.OriginalName)));
-
-		Loader->Seek(RestorePos);
+		FLoadingHooks::FState State = {
+			.LinkerLoad = LinkerLoad,
+			.NameRemap = RemapPackageName,
+			.Texts = CopyTemp(SavedTexts.FindChecked(Batch.OriginalName)),
+		};
+		Batch.Hooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State));
+		check(Batch.Hooks->GetPacket().IsValid());
 	}
 	return &Batch;
 }
