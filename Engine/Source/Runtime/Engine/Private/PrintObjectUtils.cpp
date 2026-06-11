@@ -734,7 +734,16 @@ FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintStructHierarchy(
 			}
 			else
 			{
-				OutputDevice.Logf(TEXT("PrintStructHierarchy: failed to find any types for path: '%s'"), *StructPath);
+				// Maybe they passed an object instead. Print its type's struct hierarchy.
+				if (const UObject* Object = FindFirstObjectSafe<UObject>(StructPath))
+				{
+					OutputDevice.Logf(TEXT("Printing struct hierarchy for first object with name '%s'"), *StructPath);
+					PrintStructHierarchy(Object->GetClass(), Flags, &OutputDevice);
+				}
+				else
+				{
+					OutputDevice.Logf(TEXT("PrintStructHierarchy: failed to find any types for path: '%s'"), *StructPath);
+				}
 			}
 		}
 		else
