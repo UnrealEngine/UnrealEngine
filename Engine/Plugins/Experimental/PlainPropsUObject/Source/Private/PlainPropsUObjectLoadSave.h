@@ -101,7 +101,6 @@ public:
 	static inline int32 NumLoaded = 0;
 	static inline int32 NumPlansUpdated = 0;
 
-	FBatchLoader(const FCustomBindings& InCustoms);
 	FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames);
 	~FBatchLoader();
 	void Load(UObject* Dst, int32 ObjectIndex);
