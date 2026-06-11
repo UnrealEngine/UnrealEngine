@@ -618,7 +618,7 @@ void UpdateBonesRemovedByLOD(
 
 	const TArray<FMatrix44f>* RefBasesInvMatrix = &SkinnedAsset->GetRefBasesInvMatrix();
 	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	const int32 NumBones = RefSkeleton.GetNum();
+	const int32 NumBones = RefSkeleton.GetRawBoneNum();
 
 	if (PoseBuffer.Num() < NumBones || RefBasesInvMatrix->Num() < NumBones)
 	{
