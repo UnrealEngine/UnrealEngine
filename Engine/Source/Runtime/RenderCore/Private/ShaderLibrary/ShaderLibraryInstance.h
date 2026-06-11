@@ -56,9 +56,7 @@ public:
 
 	void ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const;
 
-	void PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
-
-	void ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex);
+	TRefCountPtr<FShaderMapResource_SharedCode> PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
 
 	bool HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName) const;
 
