@@ -163,10 +163,12 @@ public:
 
 	/// Default template used by ResolvePackageSubPathTemplate when no
 	/// explicit template is provided. Equivalent to
-	/// "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/$PERMUTATION_ID}",
-	/// which produces e.g. "assets/tree_02/versions/v01/permutations/2559017893"
+	/// "assets/${$DEFINITION_NAME}/${versions/$DEFINITION_VERSION}/${permutations/id_$PERMUTATION_ID}",
+	/// which produces e.g. "assets/tree_02/versions/v01/permutations/id_85e22dfb35c5"
 	/// when all three placeholders have values, and collapses to just
 	/// "assets/tree_02" when version and permutation are both empty.
+	/// The "id_" prefix on the permutation segment keeps the leaf folder
+	/// name from starting with a digit (the permutation uid is a hex hash)
 	PREGEN_API static const std::string& DefaultPackageSubPathTemplate();
 
 	/// Resolve placeholders in `templateStr` and return the

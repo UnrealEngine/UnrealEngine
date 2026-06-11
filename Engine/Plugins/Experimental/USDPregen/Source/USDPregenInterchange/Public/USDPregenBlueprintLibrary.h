@@ -40,7 +40,7 @@ public:
 	//   import_options.discovery_options.definition_prefix = 'Shot_42_'
 	//   import_options.discovery_options.initial_path = '/Root/Hero'
 	//   import_options.storage_options.storage_plugin_name = 'json_storage'
-	//   import_options.storage_options.package_sub_path_template = 'assets/${$DEFINITION_NAME}/${$PERMUTATION_ID}'
+	//   import_options.storage_options.package_sub_path_template = 'assets/${$DEFINITION_NAME}/${permutations/id_$PERMUTATION_ID}'
 	//
 	//   # Without callback (fire-and-forget):
 	//   unreal.USDPregenBlueprintLibrary.import_file(import_options, unreal.USDPregenOnImportDoneDynamic())
