@@ -60,7 +60,20 @@ namespace Jupiter.Implementation
 			}
 			catch (RefNotFoundException)
 			{
-				// ignore missing refs
+				// ref did not exist in data store but did in scylla - we need to migrate it if configured to do so
+				if (_settings.CurrentValue.Repair)
+				{
+					byte[] payload = refRecord.InlinePayload ?? Array.Empty<byte>();
+					try
+					{
+						await _datastoreReferenceStore.PutAsync(ns, bucket, key, refRecord.BlobIdentifier, payload, refRecord.IsFinalized, allowOverwrite: true, cancellationToken: cancellationToken);
+						_logger.LogInformation("Repaired {Ref} in {Namespace} and {Bucket}", key, ns, bucket);
+					}
+					catch (Exception e)
+					{
+						_logger.LogError(e, "Unhandled exception from datastore reference store while repairing ref, this ref will be ignored.");
+					}
+				}
 			}
 			catch (Exception e)
 			{
