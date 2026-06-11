@@ -84,6 +84,12 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = Splines, Meta = (ClampMin = 1))
 	uint32 SplineKeyCacheLimit = 256;
 
+	/** Some oceans have degenerate splines and we need to consider all interactions.Note
+		setting this false will cause incorrect buoyancy interactions with some oceans, especially
+		when using waves */
+	UPROPERTY(EditAnywhere, Config, Category = Splines)
+	bool bCullInteractionsByOceanSpline = true;
+
 	UE_API virtual void PostInitProperties() override;
 
 #if WITH_EDITOR

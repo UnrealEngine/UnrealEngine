@@ -75,6 +75,8 @@ struct FBuoyancySettings
 	float SplineKeyCacheGridSize = 300.f;
 
 	uint32 SplineKeyCacheLimit = 256;
+
+	bool bCullInteractionsByOceanSpline = true;
 };
 
 class FBuoyancyCollisionData
