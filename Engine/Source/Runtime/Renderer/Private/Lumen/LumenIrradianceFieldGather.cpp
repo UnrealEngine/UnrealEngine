@@ -248,42 +248,6 @@ namespace LumenIrradianceFieldGather
 	}
 }
 
-class FDownsampleDepthAndNormalCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDownsampleDepthAndNormalCS)
-	SHADER_USE_PARAMETER_STRUCT(FDownsampleDepthAndNormalCS, FGlobalShader)
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledNormal)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
-	END_SHADER_PARAMETER_STRUCT()
-
-	using FPermutationDomain = TShaderPermutationDomain<>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static int32 GetGroupSize()
-	{
-		return 8;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FDownsampleDepthAndNormalCS, "/Engine/Private/Lumen/LumenIrradianceFieldGather.usf", "DownsampleDepthAndNormalCS", SF_Compute);
-
-
 class FMarkProbesUsedByGBufferCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMarkProbesUsedByGBufferCS)
@@ -295,19 +259,40 @@ class FMarkProbesUsedByGBufferCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
 		SHADER_PARAMETER(uint32, MarkProbesDownsampleFactor)
+		SHADER_PARAMETER(float, ProbeOcclusionBias)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledNormal)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FInterpolateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTERPOLATE_DOWNSAMPLE_FACTOR", 1, 2);
-	using FPermutationDomain = TShaderPermutationDomain<FInterpolateDownsampleFactor>;
+	class FDownsampleDepthNormal : SHADER_PERMUTATION_BOOL("DOWNSAMPLE_DEPTH_NORMAL");
+	using FPermutationDomain = TShaderPermutationDomain<FInterpolateDownsampleFactor, FDownsampleDepthNormal>;
 
 public:
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FInterpolateDownsampleFactor>() == 1)
+		{
+			PermutationVector.Set<FDownsampleDepthNormal>(false);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
-	static uint32 GetGroupSize()
+	static int32 GetGroupSize()
 	{
 		return 8;
 	}
@@ -389,26 +374,49 @@ static void IrradianceFieldMarkUsedProbes(
 	const FSceneTextures& SceneTextures,
 	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
 	const FLumenUpsampleParameters& UpsampleParameters,
+	bool bDownsampleDepthNormal,
 	ERDGPassFlags ComputePassFlags)
 {
+	const uint32 MarkDownsampleFactor = FMath::Clamp<uint32>(GLumenIrradianceFieldMarkProbesDownsampleFactor, 1, 8);
+
 	FMarkProbesUsedByGBufferCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMarkProbesUsedByGBufferCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 	PassParameters->RadianceCacheMarkParameters = RadianceCacheMarkParameters;
 	PassParameters->UpsampleParameters = UpsampleParameters;
-	PassParameters->MarkProbesDownsampleFactor = FMath::Clamp<uint32>(GLumenIrradianceFieldMarkProbesDownsampleFactor, 1, 8);
+	PassParameters->MarkProbesDownsampleFactor = MarkDownsampleFactor;
+	PassParameters->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
+
+	if (bDownsampleDepthNormal)
+	{
+		PassParameters->UpsampleParameters.DownsampledSceneDepth = nullptr;
+		PassParameters->UpsampleParameters.DownsampledSceneWorldNormal = nullptr;
+		PassParameters->RWDownsampledSceneDepth = GraphBuilder.CreateUAV(UpsampleParameters.DownsampledSceneDepth);
+		PassParameters->RWDownsampledNormal = GraphBuilder.CreateUAV(UpsampleParameters.DownsampledSceneWorldNormal);
+	}
 
 	FMarkProbesUsedByGBufferCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FMarkProbesUsedByGBufferCS::FInterpolateDownsampleFactor>(UpsampleParameters.DownsampleFactor);
+	PermutationVector.Set<FMarkProbesUsedByGBufferCS::FDownsampleDepthNormal>(bDownsampleDepthNormal);
 	auto ComputeShader = View.ShaderMap->GetShader<FMarkProbesUsedByGBufferCS>(PermutationVector);
+
+	FIntVector GroupCount;
+	if (bDownsampleDepthNormal)
+	{
+		GroupCount = FComputeShaderUtils::GetGroupCount(UpsampleParameters.IntegrateViewSize, FMarkProbesUsedByGBufferCS::GetGroupSize());
+	}
+	else
+	{
+		GroupCount = FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, MarkDownsampleFactor), FMarkProbesUsedByGBufferCS::GetGroupSize());
+	}
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("MarkProbesUsedByGBuffer InterpolateDownsample=%u, MarkDownsample=%u", UpsampleParameters.DownsampleFactor, PassParameters->MarkProbesDownsampleFactor),
+		RDG_EVENT_NAME("MarkProbesUsedByGBuffer InterpFactor=%u, MarkFactor=%u, DepthNormal=%u", UpsampleParameters.DownsampleFactor, MarkDownsampleFactor, bDownsampleDepthNormal ? 1 : 0),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
-		FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, PassParameters->MarkProbesDownsampleFactor), FInterpolateIrradianceProbesToPixelsCS::GetGroupSize()));
+		GroupCount);
 
 	// When view has some hair strands, mark probes
 	if (HairStrands::HasViewHairStrandsData(View))
@@ -459,6 +467,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		UpsampleParameters.ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 	}
 
+	bool bMarkByGBufferDownsampleDepthNormal = false;
+
 	if (InterpolateDownsampleFactor != 1)
 	{
 		FRDGTextureRef DownsampledSceneDepth = nullptr;
@@ -482,24 +492,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 			FRDGTextureDesc DownsampledWorldNormalDesc = FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
 			DownsampledWorldNormal = GraphBuilder.CreateTexture(DownsampledWorldNormalDesc, TEXT("r.Lumen.IrradianceFieldGather.DownsampledWorldNormal"));
 
-			FDownsampleDepthAndNormalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDownsampleDepthAndNormalCS::FParameters>();
-			PassParameters->RWDownsampledSceneDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DownsampledSceneDepth));
-			PassParameters->RWDownsampledNormal = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DownsampledWorldNormal));
-			PassParameters->View = View.ViewUniformBuffer;
-			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-			PassParameters->UpsampleParameters = UpsampleParameters;
-
-			FDownsampleDepthAndNormalCS::FPermutationDomain PermutationVector;
-			auto ComputeShader = View.ShaderMap->GetShader<FDownsampleDepthAndNormalCS>(PermutationVector);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("DownsampleDepthAndNormal DownsampleFactor=%u", InterpolateDownsampleFactor),
-				ComputePassFlags,
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(UpsampleParameters.IntegrateViewSize, FDownsampleDepthAndNormalCS::GetGroupSize()));
+			bMarkByGBufferDownsampleDepthNormal = true;
 		}
 
 		UpsampleParameters.DownsampledSceneDepth = DownsampledSceneDepth;
@@ -511,7 +504,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	FMarkUsedRadianceCacheProbes GraphicsMarkUsedRadianceCacheProbesCallbacks;
 	FMarkUsedRadianceCacheProbes ComputeMarkUsedRadianceCacheProbesCallbacks;
 
-	ComputeMarkUsedRadianceCacheProbesCallbacks.AddLambda([&SceneTextures, UpsampleParameters, ComputePassFlags](
+	ComputeMarkUsedRadianceCacheProbesCallbacks.AddLambda([&SceneTextures, UpsampleParameters, bMarkByGBufferDownsampleDepthNormal, ComputePassFlags](
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
 		const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters)
@@ -522,6 +515,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 				SceneTextures,
 				RadianceCacheMarkParameters,
 				UpsampleParameters,
+				bMarkByGBufferDownsampleDepthNormal,
 				ComputePassFlags);
 		});
 

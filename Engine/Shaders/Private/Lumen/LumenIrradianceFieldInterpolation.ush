@@ -297,6 +297,16 @@ void HandleInterpolationMisses(FIrradianceCacheInterpolation Interpolation, uint
 float MaxRoughnessToEvaluateRoughSpecular;
 float ProbeOcclusionBias;
 
+float3 GetIrradianceFieldSamplingOffset(float3 MaterialWorldNormal, float3 V, float CellSize)
+{
+	float CameraDistance = GetDistanceToCameraFromViewVector(-V);
+	// Reduce the view dependent bias as the camera gets closer than the distance between probes
+	float ViewBias = lerp(0.0, 0.8, saturate(CameraDistance / CellSize));
+	// Single tweakable interpolation bias that combines normal offset with offset toward camera and is proportional to the distance between probes
+	float3 BiasOffset = (MaterialWorldNormal * 0.2 + V * ViewBias) * (0.75 * CellSize * ProbeOcclusionBias);
+	return BiasOffset;
+}
+
 void GetIrradianceFieldInterpolatedLighting(
 	float2 PixelPos,
 	float3 TranslatedWorldPosition,
@@ -321,11 +331,7 @@ void GetIrradianceFieldInterpolatedLighting(
 	if (ClipmapIndex < NumRadianceProbeClipmaps)
 	{
 		float CellSize = GetRadianceProbeClipmapCellSize(ClipmapIndex);
-		float CameraDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
-		// Reduce the view dependent bias as the camera gets closer than the distance between probes
-		float ViewBias = lerp(0.0f, .8f, saturate(CameraDistance / CellSize));
-		// Single tweakable interpolation bias that combines normal offset with offset toward camera and is proportional to the distance between probes
-		float3 BiasOffset = (MaterialWorldNormal * .2f + V * ViewBias) * (.75f * CellSize * ProbeOcclusionBias);
+		float3 BiasOffset = GetIrradianceFieldSamplingOffset(MaterialWorldNormal, V, CellSize);
 		float3 TranslatedSamplePosition = TranslatedWorldPosition + BiasOffset;
 
 		bool bSampleReflection = DiffuseLerp < 1.0f;
