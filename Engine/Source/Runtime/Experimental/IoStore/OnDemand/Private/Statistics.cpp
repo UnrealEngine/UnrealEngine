@@ -1045,6 +1045,12 @@ void FOnDemandIoBackendStats::ResetOnScreenStatistics()
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 
+static std::atomic<bool>   GGovernorHasRates{false};
+static std::atomic<double> GGovernorIasRateMiBps{0.0};
+static std::atomic<double> GGovernorIadRateMiBps{0.0};
+static std::atomic<uint32> GGovernorIasDemandPercent{0};
+static std::atomic<uint32> GGovernorIadDemandPercent{0};
+
 bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 {
 #if UE_ENABLE_ONSCREEN_STATISTICS
@@ -1260,6 +1266,16 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 			GHttpErrorCount[(uint8)EHttpRequestType::Streaming].Get()
 		);
 		AddError(FString(Builder.ToView()));
+	}
+
+	// Platform write governor (only shown when FPlatformWriteMonitorGovernor is active)
+	if (FOnDemandInstallCacheStats::HasGovernorRates())
+	{
+		TStringBuilder<256> Sb;
+		Sb << TEXT("Write Governor:");
+		Sb.Appendf(TEXT(" IAS: %.3f MiB/s (%u%%)"), GGovernorIasRateMiBps.load(std::memory_order_relaxed), GGovernorIasDemandPercent.load(std::memory_order_relaxed));
+		Sb.Appendf(TEXT(" | IAD: %.3f MiB/s (%u%%)"), GGovernorIadRateMiBps.load(std::memory_order_relaxed), GGovernorIadDemandPercent.load(std::memory_order_relaxed));
+		AddInfo(FString(Sb.ToView()));
 	}
 
 	// Install cache
@@ -2332,6 +2348,21 @@ void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType
 		}
 		++InstallCacheAnalytics.ReadCount;
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FOnDemandInstallCacheStats::OnGovernorRatesUpdated(double IasRateMiBps, double IadRateMiBps, uint32 IasDemandPercent, uint32 IadDemandPercent)
+{
+	GGovernorIasRateMiBps.store(IasRateMiBps, std::memory_order_relaxed);
+	GGovernorIadRateMiBps.store(IadRateMiBps, std::memory_order_relaxed);
+	GGovernorIasDemandPercent.store(IasDemandPercent, std::memory_order_relaxed);
+	GGovernorIadDemandPercent.store(IadDemandPercent, std::memory_order_relaxed);
+	GGovernorHasRates.store(true, std::memory_order_relaxed);
+}
+
+bool FOnDemandInstallCacheStats::HasGovernorRates()
+{
+	return GGovernorHasRates.load(std::memory_order_relaxed);
 }
 
 } // namespace UE::IoStore
