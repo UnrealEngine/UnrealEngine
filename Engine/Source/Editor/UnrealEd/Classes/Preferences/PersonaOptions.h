@@ -266,6 +266,12 @@ class UPersonaOptions : public UObject
 	/** Delimiters to split animation curve names for grouping*/
 	UPROPERTY(EditAnywhere, config, Category = "Timeline")
 	FString AnimationCurveGroupingDelimiters = TEXT("._/|\\");
+
+	UPROPERTY(EditAnywhere, config, Category = "Set Binding Editor")
+	FLinearColor BoundBoneColor = FLinearColor(0.2f, 0.7f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, config, Category = "Set Binding Editor")
+	FLinearColor UnboundBoneColor = FLinearColor(0.0f ,0.0f, 0.025f, 1.0f);
 public:
 	UNREALED_API void SetShowGrid( bool bInShowGrid );
 	UNREALED_API void SetHighlightOrigin( bool bInHighlightOrigin );

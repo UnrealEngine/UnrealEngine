@@ -349,7 +349,16 @@ public:
 	FOnBoneSizeSet OnSetBoneSize;
 	FOnGetBoneSize OnGetBoneSize;
 
+	/** Set per-bone color overrides. Bone selection colors will still be applied on top of these colors. */
+	UE_API void SetBoneColorOverrides(TArray<FLinearColor> InColors);
+
+	/** Clear per-bone color overrides and revert to standard bone coloring. */
+	UE_API void ClearBoneColorOverrides();
+
 private:
+	/** Per-bone color overrides set externally. Empty when not active. */
+	TArray<FLinearColor> BoneColorOverrides;
+
 	/** Shared pointer back to the preview scene we are viewing 
 	* Workaround fix for FORT-495476, UE-159733, UE-160424, UE-145060
 	* We hold a shared because if the PreviewScene gets destroyed before we reach
