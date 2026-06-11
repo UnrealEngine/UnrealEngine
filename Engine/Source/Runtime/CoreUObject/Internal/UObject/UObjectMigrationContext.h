@@ -110,6 +110,19 @@ struct FUObjectMigrationContext final
 	}
 
 	/**
+	* The new owner a received object should reconcile to. A bundle carries a single OwnerServerId (the root's new
+	* owner), but its contents may have mixed current ownership (e.g. a borrowed object returning home rides a loan
+	* bundle whose owner is the sender). An object the receiver already owns stays the receiver's; everything else
+	* takes the bundle owner. NOTE: only correct when a not-owned object's destination is its owner - relaying a
+	* not-owned object through a non-owner (ReassignBorrowed) mis-reconciles it and is unsupported (no per-object
+	* owner travels on the wire).
+	*/
+	inline FRemoteServerId GetReconciledOwner(FRemoteObjectId InObjectId) const
+	{
+		return IsOwned(InObjectId) ? FRemoteServerId::GetLocalServerId() : OwnerServerId;
+	}
+
+	/**
 	* During migration, figure out the role of the object being received
 	*/
 	UE_API EObjectMigrationRecvType GetObjectMigrationRecvType(const UObjectBase* Object) const;

@@ -153,10 +153,11 @@ namespace UE::RemoteObject::Serialization
 	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext* MigrationContext, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects, ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
-	* Finds the canonical 'root' object that is used for remote object serialization
-	* - we trace up the chain of Outer pointers until we reach the first non default subobject
+	* Finds the migration 'root' object used for remote object serialization by tracing up the Outer chain to
+	* the outermost migration root. The walk halts before any Outer that resides on another server, so the
+	* returned root can always be serialized from this server even when the true root resides elsewhere.
 	*/
-	UObject* FindCanonicalRootObjectForSerialization(UObject* Object);
+	UObject* FindMigrationRootForSerialization(UObject* Object);
 
 } // namespace UE::RemoveObject::Serialization
 

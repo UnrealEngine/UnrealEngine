@@ -754,6 +754,23 @@ FRemoteServerId GetOwnerServerId(const UObject* Object)
 	return GetOwnerServerId(FRemoteObjectId(Object));
 }
 
+FRemoteServerId GetResidentServerId(FRemoteObjectId ObjectId)
+{
+	using namespace UE::RemoteObject::Private;
+
+	FRemoteServerId Result;
+	if (FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId))
+	{
+		Result = RemoteStub->ResidentServerId;
+	}
+	else
+	{
+		// No stub: the object was never received or migrated here, so its last-known resident is its home server.
+		Result = ObjectId.GetServerId();
+	}
+	return Result;
+}
+
 void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId)
 {
 	using namespace UE::CoreUObject::Private;
