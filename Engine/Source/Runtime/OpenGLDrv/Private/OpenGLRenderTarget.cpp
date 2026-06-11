@@ -21,6 +21,61 @@
 // GL_MAX_DRAW_BUFFERS value
 GLint GMaxOpenGLDrawBuffers = 0;
 
+// r.OpenGL.ForceFBOFlushOnCreate:
+// per-framebuffer-object internal state used by some drivers may not be flushed until an action 
+// with side effects is invoked. Until that action is occurs the FBO's state may not be fully defined.
+//
+// However, there are some commands that may reference the FBO state without an explicit flush.
+// If this happens the driver will most likely crash.
+//
+// This code forces the driver to populate any per-FBO state immediately after the FBO is
+// created and sidesteps the problem. 
+// This is done by issuing a clear with a zero-sized scissor.
+// The scissor rejects every fragment, so no pixels are
+// written. Attachment contents, draw/read buffer state, and color masks are all left
+// untouched once the scissor box is restored.
+//
+// Disabled by default.
+static TAutoConsoleVariable<int32> CVarForceFBOFlushOnCreate(
+	TEXT("r.OpenGL.ForceFBOFlushOnCreate"),
+	0,
+	TEXT("Force the GL driver to flush any FBO internal state immediately after FBO creation.\n")
+	TEXT("Works around driver-side crashes seen with certain non-draw GL commands.\n")
+	TEXT("A zero-scissor clear is performed to cause the driver to internally complete the current FBO,\n")
+	TEXT("no pixels are written to and gl state is preserved.\n")
+	TEXT("0: disabled (default).\n")
+	TEXT("1: enabled - a zero-scissor clear is performed at FBO creation time.\n"),
+	ECVF_RenderThreadSafe);
+
+static void ForceFBOFlushIfEnabled(GLuint Framebuffer)
+{
+	if (Framebuffer == 0 || CVarForceFBOFlushOnCreate.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+
+	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+	{
+		return;
+	}
+
+	GLint SavedScissor[4] = { 0, 0, 0, 0 };
+	glGetIntegerv(GL_SCISSOR_BOX, SavedScissor);
+	const GLboolean SavedScissorTest = glIsEnabled(GL_SCISSOR_TEST);
+
+	glScissor(0, 0, 0, 0);
+	glEnable(GL_SCISSOR_TEST);
+
+	const GLfloat ZeroColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	FOpenGL::ClearBufferfv(GL_COLOR, 0, ZeroColor);
+
+	glScissor(SavedScissor[0], SavedScissor[1], SavedScissor[2], SavedScissor[3]);
+	if (!SavedScissorTest)
+	{
+		glDisable(GL_SCISSOR_TEST);
+	}
+}
+
 /**
 * Key used to map a set of unique render/depth stencil target combinations to
 * a framebuffer resource
@@ -207,6 +262,9 @@ GLuint FOpenGLDynamicRHI::GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTarge
 
 		FOpenGL::CheckFrameBuffer();
 
+		// See r.OpenGL.ForceFBOFlushOnCreate for why this is needed.
+		ForceFBOFlushIfEnabled(Framebuffer);
+
 		FOpenGL::ReadBuffer(GL_NONE);
 		FOpenGL::DrawBuffer(GL_COLOR_ATTACHMENT0);
 
@@ -366,6 +424,9 @@ GLuint FOpenGLDynamicRHI::GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTarge
 	}
 	
 	FOpenGL::CheckFrameBuffer();
+
+	// See r.OpenGL.ForceFBOFlushOnCreate for why this is needed.
+	ForceFBOFlushIfEnabled(Framebuffer);
 
 	GetOpenGLFramebufferCache().Add(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, DepthStencilAccess, NumRenderingSamples), Framebuffer+1);
 
