@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AttributeArrayContainer.h"
+#include "Concepts/Array.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -582,7 +583,7 @@ protected:
 template <typename AttributeType>
 class TMeshAttributeArraySet final : public FMeshAttributeArraySetBase
 {
-	static_assert(!TIsArray<AttributeType>::Value, "TMeshAttributeArraySet must take a simple type.");
+	static_assert(!std::is_array_v<AttributeType>, "TMeshAttributeArraySet must take a simple type.");
 
 	using Super = FMeshAttributeArraySetBase;
 
@@ -1798,8 +1799,8 @@ public:
 	 * 
 	 * Obtain a reference to this with GetAttributesRef<float>(...)
 	 */
-	template <typename T,
-			  typename TEnableIf<!TIsArray<T>::Value, int>::Type = 0>
+	template <typename T>
+		requires (!UE::CArray<T>)
 	TMeshAttributesArray<typename TMeshAttributesRegisterType<T>::RefType> RegisterAttribute(
 		const FName AttributeName,
 		const int32 NumberOfChannels = 1,
@@ -1815,8 +1816,7 @@ public:
 	 * 
 	 * Obtain a reference to this with GetAttributesRef<TArrayView<float>>(...)
 	 */
-	template <typename T,
-			  typename TEnableIf<TIsArray<T>::Value, int>::Type = 0>
+	template <UE::CArray T>
 	TMeshAttributesArray<typename TMeshAttributesRegisterType<T>::RefType> RegisterAttribute(
 		const FName AttributeName,
 		const int32 NumberOfChannels = 1,
