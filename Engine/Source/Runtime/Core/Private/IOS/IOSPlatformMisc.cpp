@@ -1068,15 +1068,25 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& O
 
 void FIOSPlatformMisc::RequestStoreReview()
 {
-#if UE_WITH_STORE_KIT && !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	if (FMarketplaceKitModule::GetCurrentTypeStatic() == EMarketplaceType::AppStore)
+#if UE_WITH_STORE_KIT && !PLATFORM_TVOS
+	if (FMarketplaceKitModule::GetCurrentTypeStatic() != EMarketplaceType::AppStore)
 	{
-		// Deprecated for iOS18.0 & visionOS 2.0.  To be replaced with Swift only StoreKit::RequestReviewAction call (UE-228925)
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		[SKStoreReviewController requestReviewInScene:[[[[UIApplication sharedApplication] delegate] window] windowScene]];
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return;
 	}
+
+	// iOS 17+ / visionOS 2+: route through the Swift framework (StoreKit.RequestReviewAction).
+	// SKStoreReviewController:requestReviewInScene: was deprecated in iOS 18.0 / visionOS 2.0 (UE-228925).
+	if (@available(iOS 17.0, visionOS 2.0, *))
+	{
+		FMarketplaceKitModule::RequestStoreReviewAsync();
+		return;
+	}
+
+#if !PLATFORM_VISIONOS
+	// iOS 15 / 16 fallback. Confined to !PLATFORM_VISIONOS so the deprecated symbol isn't referenced on visionOS targets.
+	[SKStoreReviewController requestReviewInScene:[[[[UIApplication sharedApplication] delegate] window] windowScene]];
 #endif
+#endif // UE_WITH_STORE_KIT && !PLATFORM_TVOS
 }
 
 bool FIOSPlatformMisc::IsUpdateAvailable()
