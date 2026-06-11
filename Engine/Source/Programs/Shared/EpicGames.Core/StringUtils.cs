@@ -324,10 +324,19 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Parses a hexadecimal string into an array of bytes
+		/// Parses a hexadecimal string into a span of bytes
 		/// </summary>
-		/// <returns>Array of bytes</returns>
-		public static byte[] ParseHexString(string text) => ParseHexString(text.AsSpan());
+		/// <returns>The number of bytes written</returns>
+		public static int ParseHexString(ReadOnlySpan<char> text, Span<byte> bytes)
+		{
+			int writtenBytes = TryParseHexString(text, bytes);
+			return writtenBytes switch
+			{
+				-1 => throw new ArgumentException($"Receiving span of length {bytes.Length} could not fit hex string of length {text.Length}", nameof(bytes)),
+				0 => throw new FormatException($"Invalid hex string: '{text}'"),
+				_ => writtenBytes,
+			};
+		}
 
 		/// <summary>
 		/// Parses a hexadecimal string into an array of bytes
@@ -341,6 +350,21 @@ namespace EpicGames.Core
 				throw new FormatException(String.Format("Invalid hex string: '{0}'", text.ToString()));
 			}
 			return bytes;
+		}
+
+		/// <summary>
+		/// Parses a hexadecimal string into a span of bytes
+		/// </summary>
+		/// <returns>The number of bytes written</returns>
+		public static int ParseHexString(ReadOnlySpan<byte> text, Span<byte> bytes)
+		{
+			int writtenBytes = TryParseHexString(text, bytes);
+			return writtenBytes switch
+			{
+				-1 => throw new ArgumentException($"Receiving span of length {bytes.Length} could not fit hex string of length {text.Length}", nameof(bytes)),
+				0 => throw new FormatException($"Invalid hex string: '{Encoding.UTF8.GetString(text)}'"),
+				_ => writtenBytes,
+			};
 		}
 
 		/// <summary>
@@ -366,7 +390,8 @@ namespace EpicGames.Core
 		public static bool TryParseHexString(ReadOnlySpan<char> text, [NotNullWhen(true)] out byte[]? outBytes)
 		{
 			byte[] bytes = new byte[text.Length / 2];
-			if (TryParseHexString(text, bytes))
+			// Don't have to check for span length as we know the buffer we created is big enough.
+			if (TryParseHexString(text, bytes) != 0)
 			{
 				outBytes = bytes;
 				return true;
@@ -379,16 +404,21 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Parses a hexadecimal string into an array of bytes
+		/// Parses a hexadecimal string into a span of bytes
 		/// </summary>
 		/// <param name="text">Text to parse</param>
 		/// <param name="bytes">Receives the parsed string</param>
-		/// <returns></returns>
-		public static bool TryParseHexString(ReadOnlySpan<char> text, Span<byte> bytes)
+		/// <returns>The number of bytes written on success, 0 on parse failure, -1 on inadequate span length</returns>
+		public static int TryParseHexString(ReadOnlySpan<char> text, Span<byte> bytes)
 		{
 			if ((text.Length & 1) != 0)
 			{
-				return false;
+				return 0;
+			}
+
+			if (text.Length > (bytes.Length * 2))
+			{
+				return -1;
 			}
 
 			for (int idx = 0; idx < text.Length; idx += 2)
@@ -396,12 +426,12 @@ namespace EpicGames.Core
 				int value = (GetHexDigit(text[idx]) << 4) | GetHexDigit(text[idx + 1]);
 				if (value < 0)
 				{
-					return false;
+					return 0;
 				}
 				bytes[idx / 2] = (byte)value;
 			}
 
-			return true;
+			return text.Length / 2;
 		}
 
 		/// <summary>
@@ -413,7 +443,8 @@ namespace EpicGames.Core
 		public static bool TryParseHexString(ReadOnlySpan<byte> text, [NotNullWhen(true)] out byte[]? outBytes)
 		{
 			byte[] bytes = new byte[text.Length / 2];
-			if (TryParseHexString(text, bytes))
+			// Don't have to check for span length as we know the buffer we created is big enough.
+			if (TryParseHexString(text, bytes) != 0)
 			{
 				outBytes = bytes;
 				return true;
@@ -426,16 +457,21 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Parses a hexadecimal string into an array of bytes
+		/// Parses a hexadecimal string into a span of bytes
 		/// </summary>
 		/// <param name="text">Text to parse</param>
 		/// <param name="bytes">Receives the parsed string</param>
-		/// <returns></returns>
-		public static bool TryParseHexString(ReadOnlySpan<byte> text, Span<byte> bytes)
+		/// <returns>The number of bytes written on success, 0 on parse failure, -1 on inadequate span length</returns>
+		public static int TryParseHexString(ReadOnlySpan<byte> text, Span<byte> bytes)
 		{
 			if ((text.Length & 1) != 0)
 			{
-				return false;
+				return 0;
+			}
+
+			if (text.Length > (bytes.Length * 2))
+			{
+				return -1;
 			}
 
 			for (int idx = 0; idx < text.Length; idx += 2)
@@ -443,12 +479,12 @@ namespace EpicGames.Core
 				int value = ParseHexByte(text, idx);
 				if (value < 0)
 				{
-					return false;
+					return 0;
 				}
 				bytes[idx / 2] = (byte)value;
 			}
 
-			return true;
+			return text.Length / 2;
 		}
 
 		/// <summary>

@@ -81,7 +81,7 @@ namespace EpicGames.Horde
 		public static bool TryParse(string text, out BinaryId result)
 		{
 			Span<byte> bytes = stackalloc byte[NumBytes];
-			if (StringUtils.TryParseHexString(text, bytes))
+			if (StringUtils.TryParseHexString(text, bytes) > 0)
 			{
 				result = new BinaryId(bytes);
 				return true;
@@ -104,7 +104,7 @@ namespace EpicGames.Horde
 		public static bool TryParse(ReadOnlySpan<byte> text, out BinaryId result)
 		{
 			Span<byte> bytes = stackalloc byte[NumBytes];
-			if (StringUtils.TryParseHexString(text, bytes))
+			if (StringUtils.TryParseHexString(text, bytes) > 0)
 			{
 				result = new BinaryId(bytes);
 				return true;
@@ -122,7 +122,7 @@ namespace EpicGames.Horde
 		public static bool TryParse(ReadOnlySpan<char> text, out BinaryId result)
 		{
 			Span<byte> bytes = stackalloc byte[NumBytes];
-			if (StringUtils.TryParseHexString(text, bytes))
+			if (StringUtils.TryParseHexString(text, bytes) > 0)
 			{
 				result = new BinaryId(bytes);
 				return true;
