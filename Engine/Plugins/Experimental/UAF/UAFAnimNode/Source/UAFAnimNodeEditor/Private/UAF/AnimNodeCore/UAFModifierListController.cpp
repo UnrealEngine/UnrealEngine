@@ -8,6 +8,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IPropertyUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
@@ -166,6 +167,30 @@ namespace UE::UAF::AnimNodeEditor
 		// The row supplies the reorder handle (left) and insertion line itself via this handler
 		NodeRow.DragDropHandler(MakeShared<FModifierRowDragDropHandler>(Owner, Index));
 
+		// Right-click context menu Copy/Paste for this modifier
+		NodeRow
+			.CopyAction(FUIAction(
+				FExecuteAction::CreateLambda([OwnerWeak, RowIndex]()
+					{
+						if (TSharedPtr<FModifierListController> Builder = OwnerWeak.Pin())
+						{
+							Builder->CopyModifier(RowIndex);
+						}
+					})))
+			.PasteAction(FUIAction(
+				FExecuteAction::CreateLambda([OwnerWeak, RowIndex]()
+					{
+						if (TSharedPtr<FModifierListController> Builder = OwnerWeak.Pin())
+						{
+							Builder->PasteModifier(RowIndex);
+						}
+					}),
+				FCanExecuteAction::CreateLambda([OwnerWeak]()
+					{
+						TSharedPtr<FModifierListController> Builder = OwnerWeak.Pin();
+						return Builder.IsValid() && Builder->CanPasteModifier();
+					})));
+
 		NodeRow
 			.NameContent()
 			.HAlign(HAlign_Fill)
@@ -297,6 +322,94 @@ namespace UE::UAF::AnimNodeEditor
 		OnModifiersChanged.ExecuteIfBound();
 
 		// Rows are built in CustomizeChildren, so rebuild the panel to reflect the removed entry
+		if (PropUtils.IsValid())
+		{
+			PropUtils->RequestForceRefresh();
+		}
+	}
+
+	void FModifierListController::CopyModifier(int32 Index) const
+	{
+		if (TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(Index))
+		{
+			FString Value;
+			if (ElementHandle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*Value);
+			}
+		}
+	}
+
+	const UScriptStruct* FModifierListController::GetClipboardModifierStruct() const
+	{
+		FString ClipboardText;
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+		if (ClipboardText.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		FInstancedStruct TempValue;
+		const TCHAR* Buffer = *ClipboardText;
+		if (!TempValue.ImportTextItem(Buffer, PPF_Copy, nullptr, nullptr))
+		{
+			return nullptr;
+		}
+
+		const UScriptStruct* StructType = TempValue.GetScriptStruct();
+		return (StructType != nullptr && StructType->IsChildOf(FUAFModifierAnimNodeDesc::StaticStruct())) ? StructType : nullptr;
+	}
+
+	const UScriptStruct* FModifierListController::GetModifierStructAt(int32 Index) const
+	{
+		const UScriptStruct* ModifierStruct = nullptr;
+		if (TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(Index))
+		{
+			ElementHandle->EnumerateConstRawData([&ModifierStruct](const void* RawData, const int32, const int32)
+				{
+					const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(RawData);
+					ModifierStruct = InstancedStruct ? InstancedStruct->GetScriptStruct() : nullptr;
+					return false;
+				});
+		}
+		return ModifierStruct;
+	}
+
+	bool FModifierListController::CanPasteModifier() const
+	{
+		return GetClipboardModifierStruct() != nullptr;
+	}
+
+	void FModifierListController::PasteModifier(int32 Index)
+	{
+		const UScriptStruct* PastedStruct = GetClipboardModifierStruct();
+		if (PastedStruct == nullptr)
+		{
+			return;
+		}
+
+		FString ClipboardText;
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+		// Replace in-place only when the clicked modifier is the same type as the clipboard's; otherwise insert
+		// a new modifier at the clicked position (shifting the clicked one - and the rest - down).
+		const bool bReplaceInPlace = (GetModifierStructAt(Index) == PastedStruct);
+
+		FScopedTransaction Transaction(LOCTEXT("PasteModifierTransaction", "Paste Modifier"));
+
+		if (!bReplaceInPlace)
+		{
+			ArrayInterface->Insert(Index);
+		}
+
+		if (TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(Index))
+		{
+			ElementHandle->SetValueFromFormattedString(ClipboardText, EPropertyValueSetFlags::DefaultFlags);
+		}
+
+		OnModifiersChanged.ExecuteIfBound();
+
+		// The modifier list/types changed, so rebuild the panel to show the pasted modifier's properties
 		if (PropUtils.IsValid())
 		{
 			PropUtils->RequestForceRefresh();
