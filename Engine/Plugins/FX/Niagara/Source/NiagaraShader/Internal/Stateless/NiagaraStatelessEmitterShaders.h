@@ -19,8 +19,16 @@ namespace NiagaraStateless
 	class FSimulationShaderDefaultCS : public FSimulationShader
 	{
 	public:
+		static int32 constexpr NumOutputComponents = 29;
+
 		DECLARE_EXPORTED_GLOBAL_SHADER(FSimulationShaderDefaultCS, NIAGARASHADER_API);
 		SHADER_USE_PARAMETER_STRUCT(FSimulationShaderDefaultCS, FSimulationShader);
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FSimulationShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			OutEnvironment.SetDefine(TEXT("NIAGARA_STATELESS_NUM_OUTPUT_COMPONENTS"), NumOutputComponents);
+		}
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, NIAGARASHADER_API)
 			SHADER_PARAMETER_STRUCT_INCLUDE(FCommonShaderParameters, CommonParameters)
@@ -44,36 +52,7 @@ namespace NiagaraStateless
 			ADD_STATELESS_MODULE(FSpriteFacingAndAlignmentModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FSpriteRotationRateModule_ShaderParameters)
 			ADD_STATELESS_MODULE(FSubUVAnimationModule_ShaderParameters)
-
-			SHADER_PARAMETER(int, Permutation_UniqueIDComponent)
-			SHADER_PARAMETER(int, Permutation_MaterialRandomComponent)
-			SHADER_PARAMETER(int, Permutation_PositionComponent)
-			SHADER_PARAMETER(int, Permutation_CameraOffsetComponent)
-			SHADER_PARAMETER(int, Permutation_ColorComponent)
-			SHADER_PARAMETER(int, Permutation_DynamicMaterialParameterComponent)
-			SHADER_PARAMETER(int, Permutation_DynamicMaterialParameter1Component)
-			SHADER_PARAMETER(int, Permutation_DynamicMaterialParameter2Component)
-			SHADER_PARAMETER(int, Permutation_DynamicMaterialParameter3Component)
-			SHADER_PARAMETER(int, Permutation_MeshIndexComponent)
-			SHADER_PARAMETER(int, Permutation_MeshOrientationComponent)
-			SHADER_PARAMETER(int, Permutation_RibbonWidthComponent)
-			SHADER_PARAMETER(int, Permutation_ScaleComponent)
-			SHADER_PARAMETER(int, Permutation_SpriteSizeComponent)
-			SHADER_PARAMETER(int, Permutation_SpriteFacingComponent)
-			SHADER_PARAMETER(int, Permutation_SpriteAlignmentComponent)
-			SHADER_PARAMETER(int, Permutation_SpriteRotationComponent)
-			SHADER_PARAMETER(int, Permutation_SubImageIndexComponent)
-			SHADER_PARAMETER(int, Permutation_VelocityComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousPositionComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousCameraOffsetComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousMeshOrientationComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousRibbonWidthComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousScaleComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousSpriteSizeComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousSpriteFacingComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousSpriteAlignmentComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousSpriteRotationComponent)
-			SHADER_PARAMETER(int, Permutation_PreviousVelocityComponent)
+			SHADER_PARAMETER_SCALAR_ARRAY(int32, ParticleOutputComponents, [NumOutputComponents])
 		END_SHADER_PARAMETER_STRUCT()
 	};
 

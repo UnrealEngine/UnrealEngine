@@ -33,6 +33,18 @@ public:
 		ParameterOffset = StructOffset + TParamTypeInfo::GetStructMetadata()->GetSize();
 	}
 
+	// Used to add the output components array, note : only call once
+	void AddOutputComponentsArray(int32 NumComponents)
+	{
+		const int32 PackedSize = FMath::DivideAndRoundUp(NumComponents, 4);
+		const int32 ArrayOffset = Align(ParameterOffset, SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT);
+		if (MetadataBuilder)
+		{
+			MetadataBuilder->AddParamArray<FIntVector4>(TEXT("ParticleOutputComponents"), PackedSize);
+		}
+		ParameterOffset = ArrayOffset + sizeof(FIntVector4) * PackedSize;
+	}
+
 private:
 	FShaderParametersMetadataBuilder*	MetadataBuilder = nullptr;
 	int32								ParameterOffset = 0;
