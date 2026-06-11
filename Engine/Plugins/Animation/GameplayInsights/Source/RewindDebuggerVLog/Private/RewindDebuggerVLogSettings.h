@@ -53,7 +53,7 @@ public:
 	 * Gates both the trace-replay path (FVisualLogEntryRenderer::RenderLogEntry) and the live PIE echo drain (FRewindDebuggerVLog::OnShowDebugInfo).
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = VisualLogger, meta = (DisplayName = "Show HUD Log Lines"))
-	bool bDrawLogEntriesOnHUD = true;
+	bool bDrawLogEntriesOnHUD = false;
 
 	static TNotNull<URewindDebuggerVLogSettings*> Get();
 };
