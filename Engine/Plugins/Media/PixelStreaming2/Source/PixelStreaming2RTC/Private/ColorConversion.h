@@ -83,7 +83,7 @@ namespace UE::PixelStreaming2
 		int								   Width,
 		int								   Height);
 
-	constexpr size_t CalcBufferSizeArgb(int Width, int Height)
+	constexpr SIZE_T CalcBufferSizeArgb(int Width, int Height)
 	{
 		return Width * Height * 4;
 	};
