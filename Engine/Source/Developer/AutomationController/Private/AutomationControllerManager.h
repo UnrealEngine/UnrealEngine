@@ -145,6 +145,8 @@ public:
 		ReportManager.SetEnabledTests(EnabledTests);
 	}
 
+	virtual void ResetDevicePingTimes() override;
+
 	virtual EAutomationControllerModuleState::Type GetTestState( ) const override
 	{
 		return AutomationTestState;

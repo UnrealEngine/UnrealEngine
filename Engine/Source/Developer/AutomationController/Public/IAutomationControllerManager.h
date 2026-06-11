@@ -203,6 +203,13 @@ public:
 	virtual void Tick() = 0;
 
 	/**
+	 * Resets the lost-ping clock for every device with a running test, as if each had just answered a ping.
+	 * Ping replies are game-thread tasks, so a caller that blocks the game thread while hand-ticking the
+	 * controller must attest device liveness itself or its in-process device is reaped as lost.
+	 */
+	virtual void ResetDevicePingTimes() = 0;
+
+	/**
 	 * Sets the number of test passes.
 	 *
 	 * @param InNumPasses The number of test passes to perform.
