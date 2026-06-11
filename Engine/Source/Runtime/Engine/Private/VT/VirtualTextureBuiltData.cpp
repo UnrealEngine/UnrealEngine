@@ -376,6 +376,24 @@ void FVirtualTextureBuiltData::Serialize(FArchive& Ar, UObject* Owner, int32 Fir
 			Ar << Chunk.CodecPayloadOffset[LayerIndex];
 		}
 
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+		FBulkDataMetaDataScope TaggedMetaData(Ar);
+		if (TaggedMetaData.IsActive())
+		{
+			const UTexture* Texture = Cast<UTexture>(Owner);
+			const TextureGroup LodGroup = Texture ? Texture->LODGroup.GetValue() : TEXTUREGROUP_World;
+
+			TaggedMetaData.SetCallback([this, LodGroup](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+				{
+					MetaData.Reserve(MetaData.Num() + 4);
+					MetaData.Emplace(TEXT("VirtualTexture"), TEXT("true"));
+					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(LodGroup));
+					MetaData.Emplace(TEXT("Width"), LexToString(Width));
+					MetaData.Emplace(TEXT("Height"), LexToString(Height));
+				});
+		}
+#endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
 		Chunk.BulkData.Serialize(Ar, Owner, SerialzeChunkId, false);
 
 #if WITH_EDITORONLY_DATA
