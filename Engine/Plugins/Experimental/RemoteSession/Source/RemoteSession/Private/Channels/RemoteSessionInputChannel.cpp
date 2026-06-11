@@ -6,6 +6,7 @@
 #include "BackChannel/IBackChannelPacket.h"
 #include "MessageHandler/RecordingMessageHandler.h"
 #include "Channels/RemoteSessionChannel.h"
+#include "RemoteSession.h"
 #include "RemoteSessionUtils.h"
 #include "MessageHandler/ProxyMessageHandler.h"
 
@@ -125,6 +126,23 @@ void FRemoteSessionInputChannel::SetInputRect(const FVector2D& TopLeft, const FV
 	{
 		RecordingHandler->SetInputRect(TopLeft, Extents);
 	}
+}
+
+void FRemoteSessionInputChannel::OnRemoteCapabilitiesUpdated(const TMap<FString, FString>& Pairs)
+{
+	// Only the client-side (Write) handler captures and forwards events.
+	if (Role != ERemoteSessionChannelMode::Write || !RecordingHandler.IsValid())
+	{
+		return;
+	}
+
+	const FString* Value = Pairs.Find(TEXT("NativeGestures"));
+	const bool bRemoteEnabled = Value && *Value == TEXT("1");
+	RecordingHandler->SetForwardNativeGestures(bRemoteEnabled);
+
+	UE_LOGF(LogRemoteSession, Log, "FRemoteSessionInputChannel: native gesture forwarding %ls (host advertised NativeGestures=%ls)",
+		bRemoteEnabled ? TEXT("enabled") : TEXT("disabled"),
+		Value ? **Value : TEXT("<missing>"));
 }
 
 void FRemoteSessionInputChannel::Tick(const float InDeltaTime)

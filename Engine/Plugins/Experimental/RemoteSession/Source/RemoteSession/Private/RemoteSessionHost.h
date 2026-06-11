@@ -41,6 +41,7 @@ protected:
 
 	void			OnReceiveHello(IBackChannelPacket& Message);
 	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) override;
+	virtual void	AppendExtraHelloV2Pairs(IBackChannelPacket& Packet) override;
 
 	TSharedPtr<IBackChannelSocketConnection> Listener;
 

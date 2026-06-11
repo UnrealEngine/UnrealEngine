@@ -26,6 +26,8 @@ public:
 
 	UE_API virtual void RecordMessage(const TCHAR* MsgName, const TArray<uint8>& Data) override;
 
+	UE_API virtual void OnRemoteCapabilitiesUpdated(const TMap<FString, FString>& Pairs) override;
+
 	UE_API void OnRemoteMessage(IBackChannelPacket& Message);
 
 	UE_API void SetPlaybackWindow(TWeakPtr<SWindow> InWindow, TWeakPtr<FSceneViewport> InViewport);

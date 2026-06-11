@@ -6,6 +6,7 @@
 #include "MessageHandler/ProxyMessageHandler.h"
 #include "Messages.h"
 #include "Engine/GameViewportClient.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Input/HittestGrid.h"
@@ -21,6 +22,58 @@ S& SerializeOut(S& Ar, const T& Value)
 	T Tmp = Value;
 	Ar << Tmp;
 	return Ar;
+}
+
+namespace
+{
+	// The wire format drops the source user/device, so resolve the host's default input device for
+	// playback. A valid (non-NONE) id is required: Slate's gesture routing maps the device to a user
+	// index, and INPUTDEVICEID_NONE produces an invalid index that crashes in RegisterNewUser.
+	void ResolveDefaultGestureUserAndDevice(FPlatformUserId& OutUser, FInputDeviceId& OutDevice)
+	{
+		IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
+		OutDevice = Mapper.GetDefaultInputDevice();
+		OutUser = Mapper.GetUserForInputDevice(OutDevice);
+	}
+
+	// Tap and long-press report an absolute screen position in their delta; every other gesture carries
+	// a resolution-independent ratio/angle or a magnitude. Only position gestures need input-rect
+	// normalization (and only on Begin/Update - the terminal Ended event reports a zero sentinel).
+	bool GestureUsesScreenPosition(EGestureEvent GestureType)
+	{
+		return GestureType == EGestureEvent::Tap || GestureType == EGestureEvent::LongPress;
+	}
+}
+
+bool FRecordingMessageHandler::RecordNativeGesture(const TCHAR* MsgName, EGestureEvent GestureType, EGesturePhase Phase, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice)
+{
+	FVector2f WireDelta;
+	if (GestureUsesScreenPosition(GestureType) && Phase != EGesturePhase::Ended)
+	{
+		// Normalize through the input rect like touch so the position maps to the host resolution/aspect.
+		// Drop if it falls outside the rect, matching touch behaviour.
+		if (!ConvertToNormalizedScreenLocation(Delta, WireDelta))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		WireDelta = FVector2f(Delta.X, Delta.Y);
+	}
+
+	FourParamMsg<uint32, FVector2f, float, bool> Msg((uint32)GestureType, WireDelta, Value, bIsDirectionInvertedFromDevice);
+	OutputWriter->RecordMessage(MsgName, Msg.AsData());
+	return true;
+}
+
+FVector2D FRecordingMessageHandler::ResolveNativeGestureDelta(EGestureEvent GestureType, EGesturePhase Phase, const FVector2f& WireDelta)
+{
+	if (GestureUsesScreenPosition(GestureType) && Phase != EGesturePhase::Ended)
+	{
+		return ConvertFromNormalizedScreenLocation(WireDelta);
+	}
+	return FVector2D(WireDelta.X, WireDelta.Y);
 }
 
 #define BIND_PLAYBACK_HANDLER(Address, Func) \
@@ -56,6 +109,9 @@ FRecordingMessageHandler::FRecordingMessageHandler(const TSharedPtr<FGenericAppl
 	BIND_PLAYBACK_HANDLER(TEXT("OnBeginGesture"), PlayOnBeginGesture);
 	BIND_PLAYBACK_HANDLER(TEXT("OnTouchGesture"), PlayOnTouchGesture);
 	BIND_PLAYBACK_HANDLER(TEXT("OnEndGesture"), PlayOnEndGesture);
+	BIND_PLAYBACK_HANDLER(TEXT("OnNativeGestureBegin"), PlayOnNativeGestureBegin);
+	BIND_PLAYBACK_HANDLER(TEXT("OnNativeGestureUpdate"), PlayOnNativeGestureUpdate);
+	BIND_PLAYBACK_HANDLER(TEXT("OnNativeGestureEnd"), PlayOnNativeGestureEnd);
 	BIND_PLAYBACK_HANDLER(TEXT("OnTouchForceChanged"), PlayOnTouchForceChanged);
 
 	/** Deprecated controller handlers that take in the old int32 ControllerId */
@@ -614,6 +670,85 @@ void FRecordingMessageHandler::OnEndGesture()
 void FRecordingMessageHandler::PlayOnEndGesture(FArchive& Ar)
 {
 	OnEndGesture();
+}
+
+bool FRecordingMessageHandler::OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (IsRecording() && bForwardNativeGestures)
+	{
+		// Phase is encoded by the message path. PlatformUserId/DeviceId are intentionally dropped on the wire.
+		RecordNativeGesture(TEXT("OnNativeGestureBegin"), GestureType, EGesturePhase::Started, Delta, Value, bIsDirectionInvertedFromDevice);
+	}
+
+	if (bConsumeInput)
+	{
+		return true;
+	}
+
+	return FProxyMessageHandler::OnNativeGestureBegin(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+}
+
+void FRecordingMessageHandler::PlayOnNativeGestureBegin(FArchive& Ar)
+{
+	FourParamMsg<uint32, FVector2f, float, bool> Msg(Ar);
+	FPlatformUserId UserId;
+	FInputDeviceId DeviceId;
+	ResolveDefaultGestureUserAndDevice(UserId, DeviceId);
+	const EGestureEvent GestureType = (EGestureEvent)Msg.Param1;
+	const FVector2D Delta = ResolveNativeGestureDelta(GestureType, EGesturePhase::Started, Msg.Param2);
+	OnNativeGestureBegin(GestureType, Delta, Msg.Param3, Msg.Param4, UserId, DeviceId);
+}
+
+bool FRecordingMessageHandler::OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (IsRecording() && bForwardNativeGestures)
+	{
+		RecordNativeGesture(TEXT("OnNativeGestureUpdate"), GestureType, EGesturePhase::Update, Delta, Value, bIsDirectionInvertedFromDevice);
+	}
+
+	if (bConsumeInput)
+	{
+		return true;
+	}
+
+	return FProxyMessageHandler::OnNativeGestureUpdate(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+}
+
+void FRecordingMessageHandler::PlayOnNativeGestureUpdate(FArchive& Ar)
+{
+	FourParamMsg<uint32, FVector2f, float, bool> Msg(Ar);
+	FPlatformUserId UserId;
+	FInputDeviceId DeviceId;
+	ResolveDefaultGestureUserAndDevice(UserId, DeviceId);
+	const EGestureEvent GestureType = (EGestureEvent)Msg.Param1;
+	const FVector2D Delta = ResolveNativeGestureDelta(GestureType, EGesturePhase::Update, Msg.Param2);
+	OnNativeGestureUpdate(GestureType, Delta, Msg.Param3, Msg.Param4, UserId, DeviceId);
+}
+
+bool FRecordingMessageHandler::OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (IsRecording() && bForwardNativeGestures)
+	{
+		RecordNativeGesture(TEXT("OnNativeGestureEnd"), GestureType, EGesturePhase::Ended, Delta, Value, bIsDirectionInvertedFromDevice);
+	}
+
+	if (bConsumeInput)
+	{
+		return true;
+	}
+
+	return FProxyMessageHandler::OnNativeGestureEnd(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+}
+
+void FRecordingMessageHandler::PlayOnNativeGestureEnd(FArchive& Ar)
+{
+	FourParamMsg<uint32, FVector2f, float, bool> Msg(Ar);
+	FPlatformUserId UserId;
+	FInputDeviceId DeviceId;
+	ResolveDefaultGestureUserAndDevice(UserId, DeviceId);
+	const EGestureEvent GestureType = (EGestureEvent)Msg.Param1;
+	const FVector2D Delta = ResolveNativeGestureDelta(GestureType, EGesturePhase::Ended, Msg.Param2);
+	OnNativeGestureEnd(GestureType, Delta, Msg.Param3, Msg.Param4, UserId, DeviceId);
 }
 
 bool FRecordingMessageHandler::OnMotionDetected(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, int32 ControllerId)

@@ -225,6 +225,33 @@ void FProxyMessageHandler::OnEndGesture()
 	}
 }
 
+bool FProxyMessageHandler::OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (TargetHandler.IsValid())
+	{
+		return TargetHandler->OnNativeGestureBegin(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+	}
+	return false;
+}
+
+bool FProxyMessageHandler::OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (TargetHandler.IsValid())
+	{
+		return TargetHandler->OnNativeGestureUpdate(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+	}
+	return false;
+}
+
+bool FProxyMessageHandler::OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	if (TargetHandler.IsValid())
+	{
+		return TargetHandler->OnNativeGestureEnd(GestureType, Delta, Value, bIsDirectionInvertedFromDevice, PlatformUserId, DeviceId);
+	}
+	return false;
+}
+
 bool FProxyMessageHandler::OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
 {
 	if (TargetHandler.IsValid())
