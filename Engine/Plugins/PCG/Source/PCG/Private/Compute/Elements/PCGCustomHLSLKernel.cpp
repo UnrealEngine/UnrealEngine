@@ -36,6 +36,8 @@ namespace PCGCustomHLSLKernel
 	constexpr TCHAR AttributeFunctionSetKeyword[] = { TEXT("Set") };
 	constexpr TCHAR AttributeFunctionAtomicAddKeyword[] = { TEXT("AtomicAdd") };
 	constexpr TCHAR AttributeFunctionAtomicAddType[] = { TEXT("Int") };
+	constexpr TCHAR AttributeFunctionAtomicMaxKeyword[] = { TEXT("AtomicMax") };
+	constexpr TCHAR AttributeFunctionAtomicMaxType[] = { TEXT("Uint") };
 	constexpr TCHAR CopyElementFunctionKeyword[] = { TEXT("CopyElementFrom") };
 	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("InitializePoint") };
 	constexpr TCHAR StoreFunctionKeyword[] = { TEXT("Store") };
@@ -708,7 +710,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 	}
 
 	// Add attributes created for this output pin. PinCreatedAttributeKeys is pre-computed during editor init
-	// (in PopulateAttributeKeys) from both manually-authored CreatedKernelAttributeKeys and HLSL Set/AtomicAdd calls.
+	// (in PopulateAttributeKeys) from both manually-authored CreatedKernelAttributeKeys and HLSL Set/AtomicAdd/AtomicMax calls.
 	if (const FPCGKernelAttributeKeyList* CreatedKeyList = PinCreatedAttributeKeys.Find(InOutputPinLabel))
 	{
 		for (const FPCGKernelAttributeKey& CreatedKey : CreatedKeyList->Keys)
@@ -1279,7 +1281,7 @@ void UPCGCustomHLSLKernel::PopulateAttributeKeys()
 		}
 	}
 
-	// Pass 2: augment with attributes inferred from HLSL Set/AtomicAdd calls in ParsedSources.
+	// Pass 2: augment with attributes inferred from HLSL Set/AtomicAdd/AtomicMax calls in ParsedSources.
 	// ParseShaderSource() already added these to KernelAttributeKeys, but we also need them in PinCreatedAttributeKeys.
 	for (const FPCGCustomHLSLParsedSource& ParsedSource : ParsedSources)
 	{
@@ -1287,7 +1289,8 @@ void UPCGCustomHLSLKernel::PopulateAttributeKeys()
 		{
 			const bool bIsSet = (AttrFunc.FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword);
 			const bool bIsAtomicAdd = (AttrFunc.FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword);
-			if (!bIsSet && !bIsAtomicAdd)
+			const bool bIsAtomicMax = (AttrFunc.FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicMaxKeyword);
+			if (!bIsSet && !bIsAtomicAdd && !bIsAtomicMax)
 			{
 				continue;
 			}
@@ -1367,6 +1370,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 			}
 
 			AttributeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword + PCGCustomHLSLKernel::AttributeFunctionAtomicAddType);
+			AttributeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionAtomicMaxKeyword + PCGCustomHLSLKernel::AttributeFunctionAtomicMaxType);
 
 			for (const FPCGPinProperties& InputPinProps : CustomHLSLSettings->InputPins)
 			{
@@ -1488,7 +1492,15 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
 			check(AttributeTypeEnum);
 
-			const int64 AttributeType = AttributeTypeEnum->GetValueByName(FName(*TypeStr));
+			// Atomic functions always back a 32-bit Int attribute slot. Their type suffix (AtomicAddInt, AtomicMaxUint) describes how the HLSL op
+			// reinterprets those bits, not a distinct storage type (there is no Uint kernel attribute type). Map any atomic to Int rather than looking up the suffix.
+			const bool bIsAtomic =
+				FuncStr == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword ||
+				FuncStr == PCGCustomHLSLKernel::AttributeFunctionAtomicMaxKeyword;
+
+			const int64 AttributeType = bIsAtomic
+				? static_cast<int64>(EPCGKernelAttributeType::Int)
+				: AttributeTypeEnum->GetValueByName(FName(*TypeStr));
 
 			if (AttributeType == INDEX_NONE)
 			{
@@ -1623,7 +1635,8 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 					int32 TypeIndex = 0;
 					for (; TypeIndex < AttributeTypeStrings.Num(); ++TypeIndex)
 					{
-						if (TokenString.EndsWith(AttributeTypeStrings[TypeIndex]))
+						// Case sensitive, otherwise "Uint" suffixes (e.g. AtomicMaxUint) would match "Int" first.
+						if (TokenString.EndsWith(AttributeTypeStrings[TypeIndex], ESearchCase::CaseSensitive))
 						{
 							break;
 						}
@@ -1640,7 +1653,9 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 					AttributeFunctionMatch.MatchBeginning = Token.Range.BeginIndex;
 					bLookingForAttributeFunctionMatch = true;
 
-					if (AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionSetKeyword || AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword)
+					if (AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionSetKeyword
+						|| AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword
+						|| AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionAtomicMaxKeyword)
 					{
 						InOutParsedSource.InitializedOutputPins.Add(AttributeFunctionMatch.PinStr);
 					}
@@ -2499,7 +2514,9 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(const UPCGDataBinding* InDataBindi
 					return FText::FromString(ParsedFunction.PinLabel + TEXT("_") + ParsedFunction.FunctionName + TypeStr);
 				};
 
-				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword || FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword)
+				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword
+					|| FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword
+					|| FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicMaxKeyword)
 				{
 					if (const TSharedPtr<const FPCGDataCollectionDesc>* PinDescPtr = OutputPinDescs.Find(PinLabel))
 					{
