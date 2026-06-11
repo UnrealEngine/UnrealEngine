@@ -14,6 +14,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/Paths.h"
 
+#include "ChaosCachingUSD/CacheAdapterHelpers.h"
 #include "ChaosCachingUSD/Operations.h"
 #include "USDConversionUtils.h" // for GetPrimPathForObject()
 #include "USDMemory.h"
@@ -469,6 +470,14 @@ namespace Chaos
 				if (PlatformFile.FileExists(*PrimitiveStage.FilePath))
 				{
 					UE::ChaosCachingUSD::OpenStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage);
+
+					// Publish the cached extent from the USD file so the timeline's recorded-range indicator shows on load (USD frames are not counted in the binary cache).
+					uint32 NumFrames = 0;
+					float Duration = 0.0f;
+					if (InObserved.GetChaosCache() && UE::ChaosCachingUSD::ReadRecordedExtent(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, NumFrames, Duration))
+					{
+						InObserved.GetChaosCache()->SetExternalRecordedRange(NumFrames, Duration);
+					}
 				}
 				else
 				{
@@ -579,72 +588,19 @@ namespace Chaos
 #if USE_USD_SDK && DO_USD_CACHING
 	FString FFleshCacheAdapter::GetUSDCacheDirectory(const FObservedComponent& InObserved)
 	{
-		// USDCacheDirectory is relative to the content dir, but with "/Game" rather than just "/" or some relative path.
-		FString CacheDir = InObserved.USDCacheDirectory.Path;
-		if (CacheDir.IsEmpty())
-		{
-			CacheDir = FPaths::Combine(FPaths::ProjectSavedDir(), FString(TEXT("SimCache")));
-		}
-		FPaths::NormalizeDirectoryName(CacheDir);
-		if (CacheDir.StartsWith(FString(TEXT("/Game"))))
-		{
-			CacheDir = FPaths::Combine(FPaths::ProjectContentDir(), CacheDir.RightChop(5));
-		}
-		return CacheDir;
+		return UE::ChaosCachingUSD::GetUSDCacheDirectory(InObserved.USDCacheDirectory.Path);
 	}
 
 	FString FFleshCacheAdapter::GetUSDCacheFileName(const UDeformablePhysicsComponent* FleshComp)
 	{
-		const UObject* CurrObject = FleshComp;
-		const AActor* Actor = nullptr;
-		do {
-			CurrObject = CurrObject->GetOuter();
-			Actor = Cast<AActor>(CurrObject);
-		} while (!Actor);
-		const UObject* ActorParent = Actor ? Actor->GetOuter() : nullptr;
-
-		FString CompName;
-		if (ActorParent)
-		{
-			CompName = FleshComp->GetPathName(ActorParent);
-		}
-		else
-		{
-			FleshComp->GetName(CompName);
-		}
-		if (!CompName.Len())
-		{
-			CompName = FString(TEXT("FleshCache"));
-		}
-		return CompName;
+		return UE::ChaosCachingUSD::GetUSDCacheFileName(FleshComp, TEXT("FleshCache"));
 	}
 
 	FString FFleshCacheAdapter::GetUSDCacheFilePathRO(
-		const FObservedComponent& InObserved, 
+		const FObservedComponent& InObserved,
 		const UDeformablePhysicsComponent* FleshComp)
 	{
-		FString CacheDir = GetUSDCacheDirectory(InObserved);
-		FString CompName = GetUSDCacheFileName(FleshComp);
-		FString PrimPath = UsdUtils::GetPrimPathForObject(FleshComp);
-
-		// Look for an existing file of a supported format.
-		TArray<FString> SupportedFormats = UnrealUSDWrapper::GetNativeFileFormats();
-		for (const FString& Ext : SupportedFormats)
-		{
-			FString FileName = FString::Printf(TEXT("%s.%s"), *CompName, *Ext);
-			FString FilePath = FPaths::Combine(CacheDir, FileName);
-			if (FPaths::FileExists(FilePath))
-			{
-				return FilePath;
-			}
-		}
-
-		// Fall back on the format we're currently set to write.
-		FString Ext = CVarParams.bWriteBinary ? FString(TEXT("usd")) : FString(TEXT("usda"));
-		FString FileName = FString::Printf(TEXT("%s.%s"), *CompName, *Ext);
-		FString FilePath = FPaths::Combine(CacheDir, FileName);
-
-		return FilePath;
+		return UE::ChaosCachingUSD::GetUSDCacheFilePathRO(GetUSDCacheDirectory(InObserved), FleshComp, TEXT("FleshCache"), CVarParams.bWriteBinary);
 	}
 
 	FString FFleshCacheAdapter::GetUSDCacheFilePathRW(
