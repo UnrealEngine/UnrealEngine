@@ -5386,6 +5386,11 @@ void FPlainPropsUObjectModule::StartupModule()
 	EBindMode BindMode = GetBindModeFromCommandLine();
 	EBatchType BatchType = GetBatchTypeFromCommandLine();
 
+	if (BindMode == EBindMode::None)
+	{
+		return;
+	}
+
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
 	BindingScopePtr = MakeUnique<FPlainPropsBindingScope>();
 

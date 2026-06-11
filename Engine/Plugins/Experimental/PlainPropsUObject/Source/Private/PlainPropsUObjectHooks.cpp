@@ -24,8 +24,10 @@ void	BindStruct(FBindId, const UStruct*);
 void	DropStruct(FBindId Id, const UStruct* Struct);
 FType	IndexStruct(const UStruct*);
 FType	IndexStructMeta(const UStruct*);
+bool	IsHookingEditor();
 void	SchemaBindAllTypes();
 bool	UseObjectOverride(UObject* Object, FArchive& Ar);
+
 
 ////////////////////////////////////////////////////////////////////////////////
 FLoadingHooks::FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos)
@@ -264,16 +266,12 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 	return bRet;
 }
 
+
+
 void SetSerializationHooks()
 {
 #if WITH_EDITOR
-	const TCHAR* Params = FCommandLine::Get();
-	if (!FParse::Param(Params, TEXT("pphooks")))
-	{
-		return;
-	}
-
-	if (FString Value; !FParse::Value(Params, TEXT("-sandbox="), Value))
+	if (!IsHookingEditor())
 	{
 		return;
 	}
