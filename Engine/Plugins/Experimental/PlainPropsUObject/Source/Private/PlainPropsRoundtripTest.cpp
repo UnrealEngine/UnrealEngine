@@ -53,6 +53,24 @@ namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////
 
+bool IsHookingEditor()
+{
+#if WITH_EDITOR
+	const TCHAR* Params = FCommandLine::Get();
+	if (!FParse::Param(Params, TEXT("pphooks")))
+	{
+		return false;
+	}
+
+	if (FString Value; !FParse::Value(Params, TEXT("-sandbox="), Value))
+	{
+		return false;
+	}
+#endif // WITH_EDITOR
+
+	return (WITH_EDITOR != 0);
+}
+
 static bool IsRunningResaveCommandlet()
 {
 	return (GetCommandletNameFromCmdline() == TEXT("ResavePlainProps"));
@@ -62,7 +80,7 @@ PLAINPROPSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 {
 	if (!IsRunningCommandlet())
 	{
-		return EBindMode::Source;
+		return IsHookingEditor() ? EBindMode::Source : EBindMode::None;
 	}
 
 	FStringView Params = FCommandLine::Get();
@@ -77,7 +95,7 @@ PLAINPROPSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 		return EBindMode::Runtime;
 	}
 
-	return IsRunningCommandlet() ? EBindMode::Source : EBindMode::All;
+	return IsRunningResaveCommandlet() ? EBindMode::Source : EBindMode::All;
 }
 
 PLAINPROPSUOBJECT_API EBatchType GetBatchTypeFromCommandLine()

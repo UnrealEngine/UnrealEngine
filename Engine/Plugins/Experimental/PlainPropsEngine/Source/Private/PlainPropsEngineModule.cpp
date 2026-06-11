@@ -27,6 +27,11 @@ static void PreBindAllEngineTypes()
 static void BindAllEngineTypes()
 {
 	EBindMode Mode = GetBindModeFromCommandLine();
+	if (Mode == EBindMode::None)
+	{
+		return;
+	}
+
 	CustomBindEngineTypes(Mode);
 	CustomBindAnimationTypes(Mode);
 	CustomBindNiagaraTypes(Mode);

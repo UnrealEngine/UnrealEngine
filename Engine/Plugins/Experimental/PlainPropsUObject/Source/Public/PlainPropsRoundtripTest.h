@@ -15,7 +15,7 @@ struct FSavePackageArgs;
 namespace PlainProps::UE
 {
 
-enum class EBindMode : uint8 { All, Source, Runtime };
+enum class EBindMode : uint8 { None, All, Source, Runtime };
 
 enum class EBatchType : uint8 { Plain, Linker} ; // todo: Iostore, Zen
 
