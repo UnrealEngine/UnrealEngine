@@ -390,6 +390,13 @@ namespace EpicGames.Core
 		public static bool TryParseHexString(ReadOnlySpan<char> text, [NotNullWhen(true)] out byte[]? outBytes)
 		{
 			byte[] bytes = new byte[text.Length / 2];
+			// An empty input is a valid, empty hash; the span overload returns 0 bytes written for it, which is
+			// indistinguishable from a parse failure, so handle it explicitly here.
+			if (text.IsEmpty)
+			{
+				outBytes = bytes;
+				return true;
+			}
 			// Don't have to check for span length as we know the buffer we created is big enough.
 			if (TryParseHexString(text, bytes) != 0)
 			{
@@ -443,6 +450,13 @@ namespace EpicGames.Core
 		public static bool TryParseHexString(ReadOnlySpan<byte> text, [NotNullWhen(true)] out byte[]? outBytes)
 		{
 			byte[] bytes = new byte[text.Length / 2];
+			// An empty input is a valid, empty hash; the span overload returns 0 bytes written for it, which is
+			// indistinguishable from a parse failure, so handle it explicitly here.
+			if (text.IsEmpty)
+			{
+				outBytes = bytes;
+				return true;
+			}
 			// Don't have to check for span length as we know the buffer we created is big enough.
 			if (TryParseHexString(text, bytes) != 0)
 			{
