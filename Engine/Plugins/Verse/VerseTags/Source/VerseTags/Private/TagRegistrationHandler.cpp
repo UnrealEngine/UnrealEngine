@@ -28,7 +28,7 @@ namespace TagRegistrationCVars
 	FAutoConsoleVariableRef CVarScriptTagRegistrationEnabled(
 		TEXT("Verse.Tags.ScriptRegistrationEnabled"),
 		ScriptRegistrationEnabled,
-		TEXT("Master Killswitch for enabling/disabling script tag registration"),
+		TEXT("Killswitch for enabling/disabling script tag registration"),
 		ECVF_Default
 	);
 
