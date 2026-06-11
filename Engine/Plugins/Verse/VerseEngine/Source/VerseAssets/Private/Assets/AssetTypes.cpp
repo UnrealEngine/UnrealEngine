@@ -1,0 +1,1551 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Assets/AssetTypes.h"
+#include "Assets/VerseMaterialReflection.h"
+#include "Animation/AnimationAsset.h"
+#include "Animation/AnimBlueprint.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "Assets/VerseMaterialInstanceDynamic.h"
+#include "Colors/VerseColor.h"
+#include "Components/DecalComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "ControlRigRuntimeAsset.h"
+#include "Core/CameraRigAsset.h"
+#include "Core/CameraVariableAssets.h"
+#include "Engine/AssetManager.h"
+#include "Engine/Font.h"
+#include "Engine/Level.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+
+#include "Iris/ReplicationSystem/ReplicationFragment.h"
+#include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "ISolarisModule.h"
+#include "ISolarisRuntime.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
+#include "Misc/App.h"
+#include "Net/Core/PushModel/PushModel.h"
+#include "Net/UnrealNetwork.h"
+#include "NiagaraSystem.h"
+#include "NiagaraDataChannelAsset.h"
+#include "ObjectCacheContext.h"
+#include "Physics/NetworkPhysicsSettingsComponent.h"
+#include "Sound/SoundBase.h"
+#include "UObject/UObjectIterator.h"
+#include "VerseAssetsModule.h"
+#include "VerseAssetReplicationSubsystem.h"
+#include "VerseStickyEvent.h"
+#include "VerseString.h"
+#include "VerseVM/VVMNames.h"
+
+#include "Assets.animation_asset.gen.ipp"
+#include "Assets.animation_sequence.gen.ipp"
+#include "Assets.asset.gen.ipp"
+#include "Assets.asset_base.gen.ipp"
+#include "Assets.camera_rig_asset.gen.ipp"
+#include "Assets.client_asset.gen.ipp"
+#include "Assets.font.gen.ipp"
+#include "Assets.image_dimensions.gen.ipp"
+#include "Assets.control_rig.gen.ipp"
+#include "Assets.control_rig_blueprint.gen.ipp"
+#include "Assets.input_action.gen.ipp"
+#include "Assets.input_mapping.gen.ipp"
+#include "Assets.landscape_mesh.gen.ipp"
+#include "Assets.level.gen.ipp"
+#include "Assets.material.gen.ipp"
+#include "Assets.material_like.gen.ipp"
+#include "Assets.mesh.gen.ipp"
+#include "Assets.metasound.gen.ipp"
+#include "Assets.network_physics_settings_data.gen.ipp"
+#include "Assets.particle_system.gen.ipp"
+#include "Assets.particle_data_channel.gen.ipp"
+#include "Assets.skeletal_mesh.gen.ipp"
+#include "Assets.sound.gen.ipp"
+#include "Assets.sound_wave.gen.ipp"
+#include "Assets.texture.gen.ipp"
+#include "Assets.texture_base.gen.ipp"
+#include "Assets.has_icon.gen.ipp"
+#include "VerseAssets.Assets.gen.ipp"
+
+#if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
+#include "ControlRigBlueprintLegacy.h"
+#endif
+
+#include "MetasoundSource.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTypes)
+
+bool CVar_VerseMaterial_AllowStableNameForNetworking = false;
+static FAutoConsoleVariableRef CVarVerseMaterial_AllowStableNameForNetworking(TEXT("Verse.Material.AllowStableNameForNetworking"), CVar_VerseMaterial_AllowStableNameForNetworking, TEXT(""), ECVF_Default);
+
+bool CVar_VerseMaterial_ReCheckForWorldOnLevelAdded = true;
+static FAutoConsoleVariableRef CVarVerseMaterial_ReCheckForWorldOnLevelAdded(TEXT("Verse.Material.ReCheckForWorldOnLevelAdded"), CVar_VerseMaterial_ReCheckForWorldOnLevelAdded, TEXT(""), ECVF_Default);
+
+bool CVar_VerseMaterial_InitMIDOnServer = false;
+static FAutoConsoleVariableRef CVarVerseMaterial_InitMIDOnServer(TEXT("Verse.Material.InitMIDOnServer"), CVar_VerseMaterial_InitMIDOnServer, TEXT(""), ECVF_Default);
+
+bool CVar_VerseMaterial_SetInternalMaterialParamsOnServer = false;
+static FAutoConsoleVariableRef CVarVerseMaterial_SetInternalMaterialParamsOnServer(TEXT("Verse.Material.SetInternalMaterialParamsOnServer"), CVar_VerseMaterial_SetInternalMaterialParamsOnServer, TEXT(""), ECVF_Default);
+
+bool CVar_VerseMaterial_AlwaysUseMIDs = false;
+static FAutoConsoleVariableRef CVarVerseMaterial_AlwaysUseMIDs(TEXT("Verse.Material.AlwaysUseMIDs"), CVar_VerseMaterial_AlwaysUseMIDs, TEXT(""), ECVF_Default);
+
+bool CVar_VerseMaterial_ForceSynchronousMIDInit = true;
+static FAutoConsoleVariableRef CVarVerseMaterial_ForceSynchronousMIDInit(TEXT("Verse.Material.ForceSynchronousMIDInit"), CVar_VerseMaterial_ForceSynchronousMIDInit, TEXT(""), ECVF_Default);
+
+bool CVar_VerseMaterial_SkipAsyncLoadCallbackIfLoaded = true;
+static FAutoConsoleVariableRef CVarVerseMaterial_SkipAsyncLoadCallbackIfLoaded(TEXT("Verse.Material.SkipAsyncLoadCallbackIfLoaded"), CVar_VerseMaterial_SkipAsyncLoadCallbackIfLoaded, TEXT(""), ECVF_Default);
+
+// Delete once this has shipped and been proven stable in live
+bool CVar_VerseMaterial_EnableNestedReplicationLinks = true;
+static FAutoConsoleVariableRef CVarVerseMaterial_EnableNestedReplicationLinks(TEXT("Verse.Material.EnableNestedReplicationLinks"), CVar_VerseMaterial_EnableNestedReplicationLinks, TEXT(""), ECVF_Default);
+
+bool CVar_VerseAssets_UpdateAssetNameFromEditorAsset = true;
+static FAutoConsoleVariableRef CVarVerseAssets_UpdateAssetNameFromEditorAsset(TEXT("Verse.Assets.UpdateAssetNameFromEditorAsset"), CVar_VerseAssets_UpdateAssetNameFromEditorAsset, TEXT(""), ECVF_Default);
+
+bool CVar_VerseAssets_ClearAssetOnObjectForceDelete = true;
+static FAutoConsoleVariableRef CVarVerseAssets_ClearAssetOnObjectForceDelete(TEXT("Verse.Assets.ClearAssetOnObjectForceDelete"), CVar_VerseAssets_ClearAssetOnObjectForceDelete, TEXT(""), ECVF_Default);
+
+bool CVar_VerseAssets_RootObjectReplication = true;
+static FAutoConsoleVariableRef CVarVerseAssets_RootObjectReplication(
+	TEXT("Verse.Assets.RootObjectReplication"),
+	CVar_VerseAssets_RootObjectReplication,
+	TEXT("Enables the verse assets to be root objects instead of replicating as always relevant subobjects of the VerseAssetReplicator"),
+	ECVF_Default
+);
+bool CVar_VerseAssets_ResetSoftObjectPointerOnLoad = true;
+static FAutoConsoleVariableRef CVarVerseAssets_ResetSoftObjectPointerOnLoad(TEXT("Verse.Assets.ResetSoftObjectPointerOnLoad"), CVar_VerseAssets_ResetSoftObjectPointerOnLoad, TEXT(""), ECVF_Default);
+
+namespace verse {
+	ASSET_IMPL()
+	CLIENT_ASSET_IMPL()
+	CAMERA_RIG_ASSET_IMPL()
+	CONTROL_RIG_IMPL()
+	CONTROL_RIG_BLUEPRINT_IMPL()
+	INPUT_ACTION_IMPL()
+	INPUT_MAPPING_IMPL()
+	MATERIAL_IMPL()
+	PARTICLE_SYSTEM_IMPL()
+	PARTICLE_DATA_CHANNEL_IMPL()
+	SKELETAL_MESH_IMPL()
+	LANDSCAPE_MESH_IMPL()
+	MESH_IMPL()
+	SOUND_IMPL()
+	METASOUND_IMPL()
+	SOUND_WAVE_IMPL()
+	FONT_IMPL()
+	LEVEL_IMPL();
+	TEXTURE_BASE_IMPL()
+	TEXTURE_IMPL()
+}
+
+UObject* UVerseAssetPtr::Get(bool bLoadIfNotFound)
+{
+	if (!Object && bLoadIfNotFound)
+	{
+		Load();
+	}
+
+	return Object;
+}
+
+void UVerseAssetPtr::UpdateSoftObjectPtr()
+{
+	if (SoftObjectPtr.IsNull() && !AssetForEditor.IsNull())
+	{
+		if (AssetPathName.IsNone())
+		{
+			SetAssetPath(AssetForEditor.ToSoftObjectPath().ToString());
+		}
+		else if (CVar_VerseAssets_UpdateAssetNameFromEditorAsset && !AssetPathName.ToString().Equals(AssetForEditor.ToString()))
+		{
+			SetAssetPath(AssetForEditor.ToSoftObjectPath().ToString());
+		}
+	}
+
+	if (!AssetPathName.ToString().Equals(SoftObjectPtr.ToString()))
+	{
+		SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(AssetPathName.ToString()));
+	}
+}
+
+UObject* UVerseAssetPtr::Load()
+{
+	UpdateSoftObjectPtr();
+
+	// First, lookup if the object is already loaded before triggering a load request.
+	Object = SoftObjectPtr.Get();
+	if (Object && GUObjectArray.IsDisregardForGC(this))
+	{
+		Object->AddToRoot();
+	}
+
+	if (Object)
+	{
+		return Object;
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (const UWorld* World = GetWorld())
+	{
+		const ENetMode NetMode = World->GetNetMode();
+		if (NetMode != NM_DedicatedServer && NetMode != NM_ListenServer)
+		{
+			if (World->IsGameWorld() && World->HasBegunPlay())
+			{
+				UE_LOGF(LogVerseAssets, Warning, "Sync loading Verse asset '%ls' during gameplay", *SoftObjectPtr.ToString());
+			}
+		}
+	}
+#endif // !UE_BUILD_SHIPPING
+
+	Object = SoftObjectPtr.LoadSynchronous();
+	if (Object && GUObjectArray.IsDisregardForGC(this))
+	{
+		Object->AddToRoot();
+	}
+
+	return Object;
+}
+
+TSharedPtr<FStreamableHandle> UVerseAssetPtr::AsyncLoad(FStreamableDelegate DelegateToCall)
+{
+	UpdateSoftObjectPtr();
+	TWeakObjectPtr<UVerseAssetPtr> WeakThis(this);
+	return UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		SoftObjectPtr.ToSoftObjectPath(),
+		[WeakThis, DelegateToCall]()
+		{
+			if (UVerseAssetPtr* StrongThis = WeakThis.Get())
+			{
+				StrongThis->Object = StrongThis->SoftObjectPtr.Get();
+				if (StrongThis->Object && GUObjectArray.IsDisregardForGC(StrongThis))
+				{
+					StrongThis->Object->AddToRoot();
+				}
+			}
+
+			DelegateToCall.ExecuteIfBound();
+		});
+}
+
+void UVerseAssetPtr::SetAssetPath(const FString& InAssetPath)
+{
+	if (!InAssetPath.Equals(AssetPathName.ToString()))
+	{
+		SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
+
+		AssetPathName = FName(*InAssetPath);
+		MARK_PROPERTY_DIRTY_FROM_NAME(UVerseAssetPtr, AssetPathName, this);
+
+		// Clear the old object
+		Object = nullptr;
+	}
+
+	UpdateAssetForEditor();
+	PostSetAssetPath();
+}
+
+void UVerseAssetPtr::UpdateAssetForEditor()
+{
+	AssetForEditor = GetSoftObjectPtr();
+}
+
+const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
+{
+	UpdateSoftObjectPtr();
+	return SoftObjectPtr;
+}
+
+void UVerseAssetPtr::OnRep_AssetPathName()
+{
+	if (!AssetPathName.ToString().Equals(SoftObjectPtr.ToString()))
+	{
+		Object = nullptr;
+	}
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(AssetPathName.ToString()));
+
+	PostSetAssetPath();
+	OnAssetPathNameReplicated.Broadcast();
+}
+
+void UVerseAssetPtr::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	FDoRepLifetimeParams Params;
+	Params.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseAssetPtr, AssetPathName, Params);
+}
+
+void UVerseAssetPtr::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const
+{
+	NetAdapter.FillRootObjectReplicationParams(Context, OutParams);
+}
+
+#if WITH_EDITOR
+void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (CVar_VerseAssets_ClearAssetOnObjectForceDelete && PropertyChangedEvent.ChangeType == EPropertyChangeType::Redirected)
+	{
+		// When the underlying UE asset a verse asset is wrapping gets force deleted the 'Object' property will be nulled out, although the soft object paths remain.
+		// To avoid immediately attempting to load this asset again null out the soft objects paths when this happens.
+		// May be able to make some improvements here once 'AssetPathName' gets removed and object paths are consolidated FORT-858849
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, Object))
+		{
+			if (!Object)
+			{
+				AssetForEditor = nullptr;
+				SetAssetPath(FString());
+			}
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UVerseAssetPtr::SetFromAsset(const FAssetData& AssetData)
+{
+	SetAssetPath(AssetData.GetSoftObjectPath().ToString());
+}
+#endif // WITH_EDITOR
+
+UClass* UVerseAssetPtr::GetAssetStaticClass() const
+{
+	// Most asset types should override this method and return a dedicated StaticClass.
+	return nullptr;
+}
+
+void UVerseAssetPtr::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	AssetClass = GetAssetStaticClass();
+
+	// Keep the AssetForEditor synchronized in the case where it is unset and the asset path is set (by verse at compile time)
+	if (AssetForEditor.IsNull())
+	{
+		UpdateAssetForEditor();
+	}
+}
+
+void UVerseAssetPtr::PostLoad()
+{
+	Super::PostLoad();
+
+	if (CVar_VerseAssets_ResetSoftObjectPointerOnLoad)
+	{
+		SoftObjectPtr = nullptr;
+		UpdateSoftObjectPtr();
+	}
+}
+
+void verse::asset::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	verse::asset* instance = (verse::asset*)InThis;
+	Collector.AddReferencedObject(instance->AsyncLoadEvent);
+}
+
+UWorld* verse::asset::GetWorld() const
+{
+	UWorld* World = Super::GetWorld();
+	if (!World)
+	{
+		// If outered to a component the entity will override a null world if it hasn't reached a certain point in its logic
+		if (ULevel* Level = GetTypedOuter<ULevel>())
+		{
+			World = Level->GetWorld();
+		}
+	}
+
+	return World;
+}
+
+bool verse::asset::IsReplicatedAsRootObject() const
+{
+	// Specific types need to opt-in to be replicated as root objects instead of subobjects of the VerseAssetReplicator
+	return false;
+}
+
+void verse::asset::CreateReplicationLink(const UObject* RootObject)
+{
+	if (IsReplicatedAsRootObject())
+	{
+		const bool bWasReplicating = NetAdapter.IsReplicating();
+
+		// Passively initialize the adapter on first replication.
+		if (!NetAdapter.IsInitialized())
+		{
+			InitNetAdapter();
+		}
+
+		if (!NetAdapter.HasAttachedLevel())
+		{
+			//TODO: We will need to find the level/package linked to this asset when SG streaming is added
+			UWorld* World = GetWorld();
+			if (!World && RootObject)
+			{
+				World = RootObject->GetWorld();
+			}
+			if (!World)
+			{
+				ensureMsgf(World, TEXT("Cannot find world when linking %s to %s"), *GetNameSafe(this), *GetNameSafe(RootObject));
+				return;
+			}
+
+			NetAdapter.SetAttachedLevel(World->PersistentLevel);
+		}
+
+		NetAdapter.RelevantWith(RootObject);
+
+		if (!bWasReplicating && NetAdapter.IsReplicating())
+		{
+			OnFirstReplicationLinkCreated();
+		}
+	}
+}
+
+void verse::asset::RemoveReplicationLink(const UObject* RootObject)
+{
+	if (IsReplicatedAsRootObject())
+	{
+		const bool bWasReplicating = NetAdapter.IsReplicating();
+
+		NetAdapter.RemoveRelevantWith(RootObject);
+
+		if (bWasReplicating && !NetAdapter.IsReplicating())
+		{
+			OnLastReplicationLinkRemoved();
+		}
+	}
+}
+
+void verse::asset::OnPostWorldInitialized(UWorld* InWorld, const FWorldInitializationValues)
+{
+	if (IsReplicatedAsRootObject())
+	{
+		return;
+	}
+
+	if (InWorld == GetWorld())
+	{
+		FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
+		AddToGlobalReplicationList();
+	}
+}
+
+void verse::asset::OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld)
+{
+	if (IsReplicatedAsRootObject())
+	{
+		return;
+	}
+
+	if (InLevel == GetTypedOuter<ULevel>() && InWorld == GetWorld())
+	{
+		FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+		AddToGlobalReplicationList();
+	}
+}
+
+void verse::asset::InitializeNetworkReplication()
+{
+	if (!IsReplicatedAsRootObject())
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			if (World->bIsWorldInitialized)
+			{
+				AddToGlobalReplicationList();
+			}
+			else
+			{
+				FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &verse::asset::OnPostWorldInitialized);
+			}
+		}
+		else if (CVar_VerseMaterial_ReCheckForWorldOnLevelAdded)
+		{
+			FWorldDelegates::LevelAddedToWorld.AddUObject(this, &verse::asset::OnLevelAddedToWorld);
+		}
+	}
+}
+
+void verse::asset::AddToGlobalReplicationList(UWorld* InWorld /*= nullptr*/)
+{
+	if (IsReplicatedAsRootObject())
+	{
+		return;
+	}
+
+	if (IsValid(InWorld) == false)
+	{
+		InWorld = GetWorld();
+		if (IsValid(InWorld) == false)
+		{
+			ensureMsgf(false, TEXT("Trying to add asset [%s] to global replication while the world is being destroyed or isn't ready."), *GetNameSafe(this));
+			return;
+		}
+	}
+
+	// The UVerseAssetReplicationSubsystem is only created on the server, so clients need to go away.
+	const ENetMode NetMode = InWorld->GetNetMode();
+	if (NetMode != NM_DedicatedServer && NetMode != NM_ListenServer)
+	{
+		return;
+	}
+
+	if (HasAnyFlags(RF_BeginDestroyed))
+	{
+		ensureMsgf(false, TEXT("Trying to add asset [%s] to global replication while being destroyed."), *GetNameSafe(this));
+		return;
+	}
+
+	AssetReplicationSubsystem = InWorld->GetSubsystem<UVerseAssetReplicationSubsystem>();
+	if (AssetReplicationSubsystem.IsValid() == false)
+	{
+		ensureMsgf(false, TEXT("Trying to add asset [%s] to global replication while AssetReplicationSubsystem isn't valid in world [%s]."), *GetNameSafe(this), *GetNameSafe(InWorld));
+		return;
+	}
+
+	AssetReplicationSubsystem->AddReplicatedAsset(this);
+}
+
+void verse::asset::RemoveFromGlobalReplicationList()
+{
+	if (IsReplicatedAsRootObject())
+	{
+		return;
+	}
+
+	if (AssetReplicationSubsystem.IsValid())
+	{
+		AssetReplicationSubsystem->RemoveReplicatedAsset(this);
+		AssetReplicationSubsystem = nullptr;
+	}
+}
+
+void verse::asset::BeginDestroy()
+{
+	RemoveFromGlobalReplicationList();
+
+	if (IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+	{
+		ensureMsgf(!NetAdapter.IsReplicating(), TEXT("Asset %s is still replicating before destroying itself. Some objects forgot to remove the replication link."), *GetNameSafe(this));
+		NetAdapter.StopReplication();
+	}
+
+	Super::BeginDestroy();
+}
+
+void verse::asset::InitNetAdapter()
+{
+	// Configure the replication adapter
+	if (IsReplicatedAsRootObject())
+	{
+		const UE::Net::FRootObjectSettings ReplicationSettings
+		{
+			.bIsNotRouted = true,  // Can only be replicated via other root objects
+			.bOnlyReplicateWhenLinked = true,  // StopReplication when not linked to other root objects
+		};
+		NetAdapter.Configure(ReplicationSettings);
+		NetAdapter.InitAdapter(this);
+	}
+}
+
+UObject* verse::asset::Load()
+{
+	return Super::Load();
+}
+
+bool verse::asset::SyncLoad()
+{
+	return (Load() != nullptr);
+}
+
+void verse::asset::SetPath(const verse::string& InAssetPath)
+{
+	SetAssetPath(VerseStringToFString(InAssetPath));
+}
+
+TNonNullPtr<verse::sticky_event> verse::asset::Async_Load()
+{
+	if (!AsyncLoadEvent)
+	{
+		AsyncLoadEvent = NewObject<sticky_event>();
+	}
+	else
+	{
+		AsyncLoadEvent->ClearSignal();
+	}
+
+	TWeakObjectPtr<asset> WeakThis(this);
+	AsyncLoad(FStreamableDelegate::CreateLambda([WeakThis]
+	{
+		if (asset* StrongThis = WeakThis.Get())
+		{
+			if (sticky_event* Event = StrongThis->AsyncLoadEvent)
+			{
+				Event->Signal(FVerseValue(false));
+			}
+		}
+	}));
+
+	return AsyncLoadEvent.Get();
+}
+
+TOptional<TNonNullPtr<verse::sticky_event>> verse::asset::GetAsyncLoadEvent()
+{
+	if (sticky_event* Event = AsyncLoadEvent.Get())
+	{
+		return TOptional<TNonNullPtr<sticky_event>>(Event);
+	}
+	return NullOpt;
+}
+
+TOptional<verse::subtype<verse::asset>> verse::asset::GetAssetType()
+{
+	TOptional<verse::subtype<verse::asset>> ReturnType;
+
+	if (UObject* LoadedObject = Get())
+	{
+		if (UBlueprint* BP = Cast<UBlueprint>(LoadedObject))
+		{
+			ReturnType = verse::subtype<verse::asset>(BP->GeneratedClass);
+		}
+		else
+		{
+			ReturnType = verse::subtype<verse::asset>(LoadedObject->GetClass());
+		}
+	}
+
+	return ReturnType;
+}
+
+UObject* verse::client_asset::Load()
+{
+	if (!IsRunningDedicatedServer())
+	{
+		return Super::Load();
+	}
+
+	return Object;
+}
+
+TSharedPtr<FStreamableHandle> verse::client_asset::AsyncLoad(FStreamableDelegate DelegateToCall)
+{
+	if (!IsRunningDedicatedServer())
+	{
+		return Super::AsyncLoad(DelegateToCall);
+	}
+
+	return {};
+}
+
+//------------------------------------------------------------------------
+// verse::material
+//------------------------------------------------------------------------
+
+verse::material::material()
+	: material_like(this)
+{
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		bool bInstantiateMID = CVar_VerseMaterial_AlwaysUseMIDs;
+		if (!bInstantiateMID)
+		{
+			UVerseClass* CurrentClass = Cast<UVerseClass>(GetClass());
+			while (CurrentClass && CurrentClass != material::StaticClass())
+			{
+				if(TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It)
+				{
+					//If a single reflected property exists on the subclass, then we know this is a parameterized material and require an MID.
+					bInstantiateMID = true;
+					break;
+				}
+
+				// Check all classes in the hierarchy in case this inherits from another strong type class with material properties
+				CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
+			}
+		}
+
+		if (bInstantiateMID)
+		{
+			MID = CreateDefaultSubobject<UVerseMaterialInstanceDynamic>(FName(TEXT("VM_MID")));
+			MID->SetFlags(RF_Transient | RF_DuplicateTransient);
+
+			MID->OnAssigned.AddUObject(this, &material::OnMIDAssigned);
+			MID->OnRemoved.AddUObject(this, &material::OnMIDRemoved);
+		}
+	}
+#if WITH_EDITOR
+	else if (!ObjectsReInstantiatedHandle.IsValid())
+	{
+		ObjectsReInstantiatedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddStatic(&material::HandleObjectsReInstantiated);
+	}
+
+	// The Verse constructor may not run in some editor situations (prefabs) make sure we catch that here.
+	// Note: We use the ticker to avoid initializing the MID before the values are ready
+	if (!HasAnyFlags(RF_NeedLoad))
+	{
+		FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda(
+				[WeakThis=MakeWeakObjectPtr(this)](float /*DeltaTime*/) -> bool
+				{
+					if (material* StrongThis = WeakThis.Get())
+					{
+						StrongThis->ResolveAssetPathFromMaterialPath();
+					}
+					return false;
+				}
+			)
+		);
+	}
+#endif // WITH_EDITOR
+}
+
+UClass* verse::material::GetAssetStaticClass() const
+{
+	return UMaterialInterface::StaticClass();
+}
+
+void verse::material::PostSetAssetPath()
+{
+	Super::PostSetAssetPath();
+	
+	// Use this for now since AsyncLoad is not thread-safe
+	UpdateSoftObjectPtr();
+
+	if ((CVar_VerseMaterial_InitMIDOnServer || FApp::CanEverRender()) && !SoftObjectPtr.IsNull())
+	{
+		if (CVar_VerseMaterial_SkipAsyncLoadCallbackIfLoaded && SoftObjectPtr.Get() != nullptr)
+		{
+			// If already loaded just call InitializeMID directly. SoftObjectPtr.LoadAsync always delays by a frame.
+			InitializeMID();
+		}
+		else
+		{
+			SoftObjectPtr.LoadAsync(
+				FLoadSoftObjectPathAsyncDelegate::CreateWeakLambda(this,
+					[this, SoftObjectPathSnapshot = SoftObjectPtr.ToSoftObjectPath()](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
+					{
+						// Only overwrite Object if nothing changed since we issued the load
+						if (SoftObjectPathSnapshot == InSoftObjectPath)
+						{
+							Object = InObject;
+							InitializeMID();
+						}
+					}
+				));
+		}
+	}
+}
+
+void verse::material::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	if (!AllowStableNameForNetworking())
+	{
+		// If we are forcing all materials to be net dynamic we need to use the CDO as net default state because archetypes are not used for net initializing subobjects
+		RegistrationFlags |= UE::Net::EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults;
+	}
+
+	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
+}
+
+void verse::material::AddToGlobalReplicationList(UWorld* InWorld)
+{
+	if (MID)
+	{
+		Super::AddToGlobalReplicationList(InWorld);
+	}
+}
+
+void verse::material::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// This is called by the Verse constructor, but also needs to run for instances created by the loader.
+	InitializeNetworkReplication();
+#endif
+
+	ResolveAssetPathFromMaterialPath();
+}
+
+void verse::material::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	ResolveAssetPathFromMaterialPath();
+}
+
+void verse::material::SetFloatProperty(verse::string const& PropertyName, double NewFloat)
+{
+	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
+	{
+		if (!MID->IsInitialized())
+		{
+			InitializeMID();
+		}
+		FName UEPropertyName(PropertyName);
+		MID->SetScalarParameterValue(UEPropertyName, NewFloat);		
+	}
+}
+
+void verse::material::SetColorProperty(verse::string const& PropertyName, verse::color const& NewColor)
+{
+	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
+	{
+		if (!MID->IsInitialized())
+		{
+			InitializeMID();
+		}
+
+		FName UEPropertyName(PropertyName);
+		FLinearColor LinearColor = verse::Colors::ToFLinearColor(NewColor);
+		MID->SetVectorParameterValue(UEPropertyName, LinearColor);		
+	}
+}
+
+void verse::material::SetTextureProperty(verse::string const& PropertyName, TNonNullPtr<verse::texture> NewTexture)
+{
+	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
+	{
+		if (!MID->IsInitialized())
+		{
+			InitializeMID();
+		}
+
+		FName UEPropertyName(PropertyName);
+		UTexture* Texture = NewTexture.IsInitialized() ? NewTexture->Get<UTexture>() : nullptr;
+		if (!Texture)
+		{
+			return;
+		}
+		MID->SetTextureParameterValue(UEPropertyName, Texture);		
+	}
+}
+
+void verse::material::BeginDestroy()
+{
+	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
+
+	if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject())
+	{
+		if (!NestedMaterialLinks.IsEmpty())
+		{
+			UE_LOG(LogVerseAssets, Warning, TEXT("Material %s still has nested replication links before destroying itself. Some objects failed to remove their replication link to this material."), *GetNameSafe(this));
+		}
+
+		RemoveNestedMaterialLinks();
+	}
+
+	Super::BeginDestroy();
+}
+
+bool verse::material::AllowStableNameForNetworking()
+{
+	return CVar_VerseMaterial_AllowStableNameForNetworking;
+}
+
+bool verse::material::IsNameStableForNetworking() const
+{
+	if (IsTemplate())
+	{
+		return true;
+	}
+
+	if (AllowStableNameForNetworking())
+	{
+		if (bForceDynamicNameForNetworking)
+		{
+			return false;
+		}
+	}
+	//TODO: Comment why this is required...
+	else if (MID)
+	{
+		return false;
+	}
+
+	const bool bIsStable = Super::IsNameStableForNetworking();
+	
+	// Root objects can only be stable if their entire outer chain is stable
+	if (bIsStable && IsRootObjectReplicationEnabled() && GetOuter() && !GetOuter()->IsFullNameStableForNetworking())
+	{
+		// Force the stable object to be dynamic if any of it's outer is dynamic.
+		// This will cause the replicated object to have a different Outer on the client side.
+		return false;
+	}
+
+	return bIsStable;
+}
+
+void verse::material::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	UVerseClass* CurrentClass = Cast<UVerseClass>(GetClass());
+
+	while (CurrentClass && CurrentClass != material::StaticClass())
+	{
+		for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+		{
+			FProperty* Prop = *It;
+			if (Prop != NULL && Prop->GetPropertyFlags() & CPF_Net)
+			{
+				OutLifetimeProps.AddUnique(FLifetimeProperty(Prop->RepIndex, COND_None, REPNOTIFY_OnChanged, true));
+			}
+		}
+
+		CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
+	}
+}
+
+bool verse::material::IsRootObjectReplicationEnabled()
+{
+	return CVar_VerseAssets_RootObjectReplication;
+}
+
+bool verse::material::IsReplicatedAsRootObject() const
+{
+	return IsRootObjectReplicationEnabled();
+}
+
+void verse::material::OnFirstReplicationLinkCreated()
+{
+	if (CVar_VerseMaterial_EnableNestedReplicationLinks)
+	{
+		if (NestedMaterialLinks.IsEmpty())
+		{
+			CreateNestedMaterialLinks();
+		}
+	}
+}
+
+void verse::material::OnLastReplicationLinkRemoved()
+{
+	if (CVar_VerseMaterial_EnableNestedReplicationLinks)
+	{
+		RemoveNestedMaterialLinks();
+	}
+}
+
+void verse::material::PostNetReceive()
+{
+	Super::PostNetReceive();
+	if (CVar_VerseMaterial_ForceSynchronousMIDInit)
+	{
+		InitializeMID();
+	}
+}
+
+void verse::material::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	verse::material* TypedThis = (verse::material*)InThis;
+	Collector.AddReferencedObject(TypedThis->MID);
+}
+
+void verse::material::OnPropertyChangedFromVerse(verse::string const& PropertyName)
+{
+	if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
+	{
+		MARK_PROPERTY_DIRTY(this, Property);
+
+		if (!bUsesGetSetters && MID)
+		{
+			if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
+			{
+				verse::MaterialReflection::SetMaterialParameterFromProperty(MID, this, Property);
+			}
+		}
+
+		if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+		{
+			RefreshNestedMaterialLink(Property);
+		}
+	}
+}
+
+#if WITH_EDITOR
+void verse::material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Push editor-driven UPROPERTY edits through to the MID via the same path Verse-driven
+	// changes use, so detail-panel edits update the rendered material live.
+	const FProperty* FieldProperty = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty : PropertyChangedEvent.Property;
+	if (FieldProperty)
+	{
+		MARK_PROPERTY_DIRTY(this, FieldProperty);
+
+		if (!bUsesGetSetters && MID)
+		{
+			if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
+			{
+				verse::MaterialReflection::SetMaterialParameterFromProperty(MID, this, FieldProperty);
+			}
+		}
+
+		if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+		{
+			RefreshNestedMaterialLink(FieldProperty);
+		}
+	}
+}
+#endif
+
+UMaterialInterface* verse::material::GetMaterialInterface()
+{
+	if (MID)
+	{
+		// If the MID is not initialized yet, do so
+		InitializeMID();
+		return MID;
+	}
+
+	//Return the base material if no MID is present.
+	return Get<UMaterialInterface>();
+}
+
+void verse::material::InitializeMID()
+{
+	if (CVar_VerseMaterial_InitMIDOnServer || FApp::CanEverRender())
+	{
+		if (!MID || MID->IsInitialized())
+		{
+			return;
+		}
+
+		if (UMaterialInterface* ParentMaterial = Get<UMaterialInterface>())
+		{
+			MID->Initialize(ParentMaterial);
+
+			if (CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender())
+			{
+				verse::MaterialReflection::SetMaterialParametersFromVerseMaterial(MID, this);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogVerseAssets, Warning, "No ParentMaterial loaded for %ls, default material will be used.", *MID->GetPathName());
+		}
+
+	}
+}
+
+void verse::material::ResolveAssetPathFromMaterialPath()
+{
+	// There are many paths through editor code where the Verse AssetPath is not set from the MaterialPath
+	// as the Verse constructor block is not run.  This can leave the UI in a confusing state where the material
+	// shows as 'none' but will work as expected at runtime.
+	if (GetAssetPath().IsNone() && !MaterialPath.Get().IsEmpty())
+	{
+		SetAssetPath(VerseStringToFString(MaterialPath.Get()));
+	}
+}
+
+void verse::material::OnMIDAssigned(const UVerseMaterialInstanceDynamic* MaterialInstance, const UObject* Owner)
+{
+	if (ensure(Owner))
+	{
+		const UWorld* World = GetWorld();
+		if (!World)
+		{
+			World = Owner->GetWorld();
+		}
+
+		if (World && World->IsGameWorld() && !World->IsNetMode(NM_Client))
+		{
+			CreateReplicationLink(Owner);
+		}
+	}
+}
+
+void verse::material::OnMIDRemoved(const UVerseMaterialInstanceDynamic* MaterialInstance, const UObject* Owner)
+{
+	if (ensure(Owner))
+	{
+		const UWorld* World = GetWorld();
+		if (!World)
+		{
+			World = Owner->GetWorld();
+		}
+
+		if (World && World->IsGameWorld() && !World->IsNetMode(NM_Client))
+		{
+			RemoveReplicationLink(Owner);
+		}
+	}
+}
+
+void verse::material::CreateNestedMaterialLinks()
+{
+	UVerseClass* CurrentClass = Cast<UVerseClass>(GetClass());
+	while (CurrentClass && CurrentClass != material::StaticClass())
+	{
+		for (TFieldIterator<FObjectProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+		{
+			FObjectProperty* Prop = *It;
+			if (Prop && (Prop->GetPropertyFlags() & CPF_Net))
+			{
+				if (texture* Texture = Cast<texture>(Prop->GetObjectPropertyValue_InContainer(this)))
+				{
+					if (material* OuterMaterial = Cast<material>(Texture->GetOuter()))
+					{
+						if (OuterMaterial != this)
+						{
+							OuterMaterial->CreateReplicationLink(this);
+							NestedMaterialLinks.Add(Prop->GetFName(), OuterMaterial);
+						}
+					}
+				}
+			}
+		}
+
+		CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
+	}
+}
+
+void verse::material::RemoveNestedMaterialLinks()
+{
+	for (const TPair<FName, TWeakObjectPtr<material>>& Pair : NestedMaterialLinks)
+	{
+		if (material* OuterMat = Pair.Value.Get())
+		{
+			OuterMat->RemoveReplicationLink(this);
+		}
+	}
+	NestedMaterialLinks.Reset();
+}
+
+void verse::material::RefreshNestedMaterialLink(const FProperty* Property)
+{
+	const FObjectProperty* ObjProp = CastField<FObjectProperty>(Property);
+	if (!ObjProp || !(ObjProp->GetPropertyFlags() & CPF_Net))
+	{
+		return;
+	}
+
+	const FName PropName = Property->GetFName();
+
+	// Drop any link we previously established for this property before evaluating the new value.
+	if (TWeakObjectPtr<material>* ExistingWeak = NestedMaterialLinks.Find(PropName))
+	{
+		if (material* ExistingOuterMat = ExistingWeak->Get())
+		{
+			ExistingOuterMat->RemoveReplicationLink(this);
+		}
+		NestedMaterialLinks.Remove(PropName);
+	}
+
+	if (texture* Texture = Cast<texture>(ObjProp->GetObjectPropertyValue_InContainer(this)))
+	{
+		if (material* OuterMaterial = Cast<material>(Texture->GetOuter()))
+		{
+			if (OuterMaterial != this)
+			{
+				OuterMaterial->CreateReplicationLink(this);
+				NestedMaterialLinks.Add(PropName, OuterMaterial);
+			}
+		}
+	}
+}
+
+#if WITH_EDITOR
+FDelegateHandle verse::material::ObjectsReInstantiatedHandle;
+
+void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
+{
+	TSet<UMaterialInterface*> NewMaterialInterface;
+	FObjectCacheContextScope ObjectCacheScope;
+	for (const auto& ReplacedPair : OldToNewInstanceMap)
+	{
+		UObject* NewObject = ReplacedPair.Value;
+		UObject* OldObject = ReplacedPair.Key;
+
+		if (material* NewMaterial = Cast<material>(NewObject))
+		{
+			NewMaterialInterface.Add(NewMaterial->GetMaterialInterface());
+			if (material* OldVerseMaterial = static_cast<material*>(OldObject))
+			{
+				if (UMaterialInterface* MaterialInterface = OldVerseMaterial->GetMaterialInterface())
+				{
+					for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(MaterialInterface))
+					{
+						PrimitiveComponent->MarkRenderStateDirty();
+					}
+				}
+			}
+		}
+	}
+
+	// Ideally the decal would also use the FObjectCache, but just to unblock this problem we are looping on all decals here directly
+	for (UDecalComponent* DecalComp : TObjectRange<UDecalComponent>())
+	{
+		if (NewMaterialInterface.Contains(DecalComp->GetDecalMaterial()))
+		{
+			DecalComp->MarkRenderStateDirty();
+		}
+	}
+}
+
+#endif // WITH_EDITOR
+
+verse::particle_system::particle_system()
+{
+	static const FString DefaultAssetPath = TEXT("/Niagara/DefaultAssets/DefaultSystem.DefaultSystem");
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
+	AssetPathName = FName(*DefaultAssetPath);
+}
+
+UClass* verse::particle_system::GetAssetStaticClass() const
+{
+	return UNiagaraSystem::StaticClass();
+}
+
+verse::particle_data_channel::particle_data_channel()
+{
+}
+
+UClass* verse::particle_data_channel::GetAssetStaticClass() const
+{
+	return UNiagaraDataChannelAsset::StaticClass();
+}
+
+verse::skeletal_mesh::skeletal_mesh()
+{
+	static const FString DefaultAssetPath = TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube");
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
+	AssetPathName = FName(*DefaultAssetPath);
+}
+
+UClass* verse::skeletal_mesh::GetAssetStaticClass() const
+{
+	return USkeletalMesh::StaticClass();
+}
+
+verse::mesh::mesh()
+{
+	static const FString DefaultAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
+	AssetPathName = FName(*DefaultAssetPath);
+}
+
+UClass* verse::mesh::GetAssetStaticClass() const
+{
+	return UStaticMesh::StaticClass();
+}
+
+verse::landscape_mesh::landscape_mesh()
+{
+	UObject* CDO = ULandscapeHeightfieldCollisionComponent::StaticClass()->GetDefaultObject();
+	SoftObjectPtr = CDO;
+	AssetPathName = FName(*CDO->GetPathName());
+}
+
+UClass* verse::landscape_mesh::GetAssetStaticClass() const
+{
+	return ULandscapeHeightfieldCollisionComponent::StaticClass();
+}
+
+verse::sound::sound()
+{
+	static const FString DefaultAssetPath = TEXT("");
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
+	AssetPathName = FName(*DefaultAssetPath);
+}
+
+UClass* verse::sound::GetAssetStaticClass() const
+{
+	return USoundWave::StaticClass();
+}
+
+verse::sound_wave::sound_wave()
+{
+	static const FString DefaultAssetPath = TEXT("");
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
+	AssetPathName = FName(*DefaultAssetPath);
+}
+
+UClass* verse::sound_wave::GetAssetStaticClass() const
+{
+	return USoundWave::StaticClass();
+}
+
+verse::metasound::metasound()
+{
+	static const FString DefaultAssetPath = TEXT("");
+	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
+	AssetPathName = FName(*DefaultAssetPath);
+}
+
+UClass* verse::metasound::GetAssetStaticClass() const
+{
+	return UMetaSoundSource::StaticClass();
+}
+
+UClass* verse::font::GetAssetStaticClass() const
+{
+	return UFont::StaticClass();
+}
+
+UClass* verse::level::GetAssetStaticClass() const
+{
+	return UWorld::StaticClass();
+}
+
+UClass* verse::texture_base::GetAssetStaticClass() const
+{
+	return UTexture::StaticClass();
+}
+
+UClass* verse::texture::GetAssetStaticClass() const
+{
+	return UTexture2D::StaticClass();
+}
+
+UClass* verse::animation_sequence::GetAssetStaticClass() const
+{
+	return UAnimSequence::StaticClass();
+}
+
+UClass* verse::network_physics_settings_data::GetAssetStaticClass() const
+{
+	return UNetworkPhysicsSettingsDataAsset::StaticClass();
+}
+
+UClass* verse::control_rig::GetAssetStaticClass() const
+{
+	return UControlRigRuntimeAsset::StaticClass();
+}
+
+UClass* verse::control_rig_blueprint::GetAssetStaticClass() const
+{
+	// Handled by instanced reflection override
+	return nullptr;
+}
+
+UClass* verse::camera_rig_asset::GetAssetStaticClass() const
+{
+	return UCameraRigAsset::StaticClass();
+}
+
+UClass* verse::input_action::GetAssetStaticClass() const
+{
+	return UInputAction::StaticClass();
+}
+
+void verse::input_action::OnInputActionConstructed()
+{
+	SetAssetPath(FString(*Path));
+}
+
+bool verse::input_action::IsInGlobalReplicationList() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UVerseAssetReplicationSubsystem* Sys = World->GetSubsystem<UVerseAssetReplicationSubsystem>())
+		{
+			return Sys->IsAssetReplicated(this);
+		}	
+	}
+	
+	return false;
+}
+
+UClass* verse::input_mapping::GetAssetStaticClass() const
+{
+	return UInputMappingContext::StaticClass();
+}
+
+TNonNullPtr<verse::asset> verse::Assets::MakeAsset(verse::subtype<verse::asset> AssetType, verse::string const& AssetPath)
+{
+	// Cache a pointer to the runtime the first time we enter this function
+	static const TWeakPtr<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+
+	const TSharedPtr<ISolarisRuntime> RuntimePinned = Runtime.Pin();
+	check(RuntimePinned.IsValid());
+
+	asset* Asset = NewObject<asset>(
+		RuntimePinned->GetInstantiationOuter(),
+		AssetType.AsUEClassChecked(),
+		NAME_None,
+		RuntimePinned->GetInstantiationFlags());
+	checkf(Asset, TEXT("Expecting the asset to be created."));
+	Asset->SetAssetPath(FString(AssetPath));
+
+	return Asset;
+}
+
+TNonNullPtr<verse::texture> verse::Assets::MakeTextureAsset(verse::string const& AssetPath, double Width, double Height)
+{
+	static const TWeakPtr<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+
+	const TSharedPtr<ISolarisRuntime> RuntimePinned = Runtime.Pin();
+	check(RuntimePinned.IsValid());
+
+	texture* Texture = NewObject<texture>(
+		RuntimePinned->GetInstantiationOuter(),
+		texture::StaticClass(),
+		NAME_None,
+		RuntimePinned->GetInstantiationFlags());
+	checkf(Texture, TEXT("Expecting the texture to be created."));
+	Texture->SetAssetPath(FString(AssetPath));
+	Texture->Width.Init(Width, Texture);
+	Texture->Height.Init(Height, Texture);
+
+	return Texture;
+}
+
+bool verse::Assets::GetReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<FTopLevelAssetPath>& OutReferencedAssets, const EReferencedAssetsFlags Flags)
+{
+	TSet<FTopLevelAssetPath> UniqueComponentAssets;
+
+	CollectReferencedAssets(InRootObject, UniqueComponentAssets, Flags);
+
+	if (UniqueComponentAssets.Num())
+	{
+		OutReferencedAssets.Append(UniqueComponentAssets.Array());
+		return true;
+	}
+
+	return false;
+}
+
+void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TSet<FTopLevelAssetPath>& OutReferencedAssets, const EReferencedAssetsFlags Flags)
+{
+	UObject* RootObject = const_cast<UObject*>(InRootObject.Get());
+	TSet<UObject*> VisitedObjects{ RootObject };
+
+	RootObject->GetClass()->Visit(RootObject, [&OutReferencedAssets, &VisitedObjects, &RootObject, Flags](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+	{
+		const FPropertyVisitorPath& Path = Context.Path;
+		const FPropertyVisitorData& Data = Context.Data;
+		const FProperty* Property = Path.Top().Property;
+
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			UE_LOGF(LogVerseAssets, VeryVerbose, "GetReferencedAssets visiting: %ls::%ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty));
+
+			if (UObject* PropertyObject = ObjectProperty->GetObjectPropertyValue(Data.PropertyData))
+			{
+				bool bWasAlreadyInSet;
+				VisitedObjects.Add(PropertyObject, &bWasAlreadyInSet);
+
+				if (bWasAlreadyInSet)
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+
+				if (UVerseAssetPtr* VerseAssetPtr = Cast<UVerseAssetPtr>(PropertyObject))
+				{
+					const TSoftObjectPtr<UObject>& SoftAssetPtr = VerseAssetPtr->GetSoftObjectPtr();
+
+					UE_LOGF(LogVerseAssets, VeryVerbose, "GetReferencedAssets visiting: %ls::%ls '%ls' containing: %ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject), *SoftAssetPtr.ToSoftObjectPath().ToString());
+
+					if (EnumHasAnyFlags(Flags, EReferencedAssetsFlags::SkipClientOnly) && VerseAssetPtr->ShouldLoadOnServer() == false)
+					{
+						return EPropertyVisitorControlFlow::StepOver;
+					}
+
+					if (!SoftAssetPtr.IsNull())
+					{
+						UE_LOGF(LogVerseAssets, Verbose, "GetReferencedAssets visiting: %ls::%ls '%ls' ADDED: %ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject), *SoftAssetPtr.ToSoftObjectPath().GetAssetPath().ToString());
+
+						const FSoftObjectPath ObjectPath = SoftAssetPtr.ToSoftObjectPath();
+						if (ObjectPath.IsAsset() == false)
+						{
+							ensureMsgf(false, TEXT("Object %ls::%ls '%ls' was not an asset but tried to be loaded like one"), *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject));
+							return EPropertyVisitorControlFlow::StepOver;
+						}
+
+						FTopLevelAssetPath AssetPath = ObjectPath.GetAssetPath();
+						if (EnumHasAnyFlags(Flags, EReferencedAssetsFlags::SkipLoaded) && SoftAssetPtr.IsPending() == false)
+						{
+							return EPropertyVisitorControlFlow::StepOver;
+						}
+
+						OutReferencedAssets.Add(MoveTemp(AssetPath));
+					}
+
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+
+				if (!PropertyObject->IsIn(RootObject))
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+			}
+		}
+
+		return EPropertyVisitorControlFlow::StepInto;
+	}, FPropertyVisitorContext::EScope::ObjectRefs);
+}
+
+bool verse::Assets::PreloadAssets(const TSet<FTopLevelAssetPath>& AssetsToPreload, const FLoadAssetAsyncDelegate& OnAssetLoadedCallback)
+{
+	// Make sure to check IsEmpty() so we don't needlessly make a shared ptr
+	if (AssetsToPreload.IsEmpty())
+	{
+		return false;
+	}
+
+	// Once the last lambda finishes, this will get cleaned up
+	TSharedPtr<int32> SharedLoadingAssetCounter = MakeShared<int32>(AssetsToPreload.Num());
+	for (const FTopLevelAssetPath& AssetToPreload : AssetsToPreload)
+	{
+		// Launch async requests for each collected asset.
+		// We copy the Shared counter so it does not get GC'ed till all loads are done
+		LoadAssetAsync(
+			AssetToPreload,
+			FLoadAssetAsyncDelegate::CreateLambda([SharedLoadingAssetCounter, OnAssetLoadedCallback](const FTopLevelAssetPath& InAssetPath, UObject* InObject, const EAsyncLoadingResult::Type InResult)
+			{
+				int32* AmountLeft = nullptr;
+				if (SharedLoadingAssetCounter)
+				{
+					AmountLeft = SharedLoadingAssetCounter.Get();
+				}
+				else 
+				{
+					OnAssetLoadedCallback.ExecuteIfBound(InAssetPath, InObject, EAsyncLoadingResult::Failed);
+				}
+
+				if (!AmountLeft || *AmountLeft < 0) // Error occurred
+				{
+					return;
+				}
+
+				if (InResult == EAsyncLoadingResult::Succeeded)
+				{
+					if (--(*AmountLeft) == 0)
+					{
+						OnAssetLoadedCallback.ExecuteIfBound(InAssetPath, InObject, EAsyncLoadingResult::Succeeded);
+					}
+				}
+				else
+				{
+					// Set an error occurred
+					*AmountLeft = -1;
+					OnAssetLoadedCallback.ExecuteIfBound(InAssetPath, InObject, InResult);
+				}
+			})
+		);
+	}
+
+	return true;
+}

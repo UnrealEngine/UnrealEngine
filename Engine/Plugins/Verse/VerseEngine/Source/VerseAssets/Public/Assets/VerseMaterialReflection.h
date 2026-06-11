@@ -1,0 +1,53 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
+#include "Assets/VersePropertyReflection.h"
+
+class UMaterialInstanceDynamic;
+class FProperty;
+struct FMaterialParameterValue;
+
+namespace verse
+{
+
+class material;
+
+namespace MaterialReflection
+{
+#if WITH_VERSE_COMPILER
+	using namespace IPropertyReflection;
+	struct FMaterialInstancedReflection : public IPropertyReflection::InstancedReflection
+	{
+	public:
+		explicit FMaterialInstancedReflection(const FString& AssetTypeName);
+
+	protected:
+		virtual bool IsReflectionEnabledForAssetClass() const override;
+		virtual const FString& GetPropertyAssetClass() const override;
+		virtual void GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const override;
+		virtual bool IsVerseClassFinal() const override;
+
+		virtual bool OptionalParentRemapping(
+			const FInstancedAssetReflectionInput& Input,
+			const uLang::CUTF8String& DefaultQualifier,
+			const uLang::CUTF8String& DefaultType,
+			uLang::CUTF8String& OutInheritedType) const override;
+
+		virtual bool GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const override;
+		virtual uLang::CUTF8String GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const override;
+		virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const override;
+
+		bool ValidateParameterName(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output, TSet<FName>& DuplicateNameCheck, FName ParameterName) const;
+		bool TryConvertParameterValue(const FPropertyGeneratorInput& Input, const FPropertyConversion& Conversion, FVerseProperty& VerseProperty, const FMaterialParameterValue& ParameterValue) const;
+	};
+#endif //WITH_VERSE_COMPILER
+
+	void SetMaterialParametersFromVerseMaterial(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial);
+	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property);
+}
+
+}

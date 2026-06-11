@@ -1,0 +1,128 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Assets/VerseAnimationReflection.h"
+
+#include "Assets/AssetTypes.h"
+#include "Materials/MaterialInterface.h"
+#include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "ULangUEUtils.h"
+#include "UObject/UnrealType.h"
+#include "VerseAssetReflection.h"
+
+namespace verse::AnimationReflection
+{
+
+bool bEnableVerseAnimationSequenceClassReflection = true;
+FAutoConsoleVariableRef CVarEnableVerseParameterizedMeshReflection(
+	TEXT("Valkyrie.EnableVerseAnimationSequenceClassReflection"),
+	bEnableVerseAnimationSequenceClassReflection,
+	TEXT("Reflect animations in asset digest as classes (true/false)")
+);
+
+#if WITH_VERSE_COMPILER
+
+FAnimationReflection::FAnimationReflection(const FString& AssetTypeName)
+	: IPropertyReflection::InstancedReflection(AssetTypeName)
+{
+	RedirectorType = ERedirectorType::ClassAlias;
+}
+
+bool FAnimationReflection::IsReflectionEnabledForAssetClass() const
+{
+	return bEnableVerseAnimationSequenceClassReflection;
+}
+
+bool FAnimationReflection::CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const
+{
+	static const FString AnimationSequenceAssetClass = verse::animation_sequence::StaticClass()->GetName();
+	
+	if (!bEnableVerseAnimationSequenceClassReflection)
+	{
+		return false;
+	}
+
+	if (!Input.bIsSceneGraphAnimationEnabled)
+	{
+		return false;
+	}
+
+	if (Input.bProjectRequiresInternalAPI)
+	{
+		return true;
+	}
+
+	if (const FVerseAssetConfig* AnimationSequenceFoundConfig = Input.AssetsConfig.GetAssetConfig(AnimationSequenceAssetClass))
+	{
+		if (AnimationSequenceFoundConfig->IsParameterizedAssetAvailableAtUploadedFNVersion(Input.VerseUploadedAtFNVersion))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+const FString& FAnimationReflection::GetPropertyAssetClass() const
+{
+	static const FString AnimationSequenceString = verse::animation_sequence::StaticClass()->GetName();
+	return AnimationSequenceString;
+}
+
+void FAnimationReflection::GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const
+{
+	static TArray<FPropertyConversion> Conversions;
+	if(Conversions.IsEmpty())
+	{
+		Conversions.Add({ "float", "float", "float" });
+		Conversions.Add({ "bool", "logic", "logic" });
+	}
+	AvailableConversions.Append(Conversions);
+}
+
+void FAnimationReflection::OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const
+{
+	OutTypeRemapper.InheritedAssetType = "(/Verse.org/SceneGraph:)skeletal_animation";
+}
+
+bool FAnimationReflection::GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(verse::AnimationReflection::InstancedReflection::ReflectInstancedAsset);
+
+	Output.bRequiresSceneGraphDependencies = true;
+
+	Output.ParametersDependencyPackages.Add("EntityFramework/EntitySkeletalAnimation");
+	Output.ParametersDependencyPackages.Add("VerseModifier/VerseModifier");
+	Output.ParametersDependencyPackages.Add("Verse/Verse");
+
+	Output.ParametersUsingPaths.Add("/Verse.org/SceneGraph");
+	Output.ParametersUsingPaths.Add("/Verse.org/Verse");
+
+	if (Input.AssetData)
+	{
+		const uLang::CUTF8String ObjectPathString = FULangConversionUtils::FStringToULangStr(Input.AssetData->GetObjectPathString());
+		const uLang::CUTF8String AssetProxyAttribute = uLang::CUTF8String("%s@asset_proxy(\"%s\")", *Input.Indent, *ObjectPathString);
+		Output.PreFixes.Add(AssetProxyAttribute);
+	}
+
+	// The generated class inherits from skeletal_animation, which is @available{:=4100}. Mirror
+	// that constraint so the generated class isn't visible to consumers below 4100.
+	const uLang::CUTF8String AvailableAttribute = uLang::CUTF8String("%s@available{MinUploadedAtFNVersion := 4100}", *Input.Indent);
+	Output.PreFixes.Add(AvailableAttribute);
+
+	// We always want to create the skeletal_animation even if parameters are named badly/inaccessible so return true
+	return true;
+}
+
+uLang::CUTF8String FAnimationReflection::GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const
+{
+	return uLang::CUTF8String("InternalAsset<override>:(/Verse.org/Assets:)animation_asset = MakeAsset((/Verse.org/Assets:)animation_sequence, \"%s\")", *ObjectPathString);
+}
+
+Verse::AssetReflection::EMakeAssetType FAnimationReflection::GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const
+{
+	return bIsSceneGraphEnabled ? EMakeAssetType::AssetSuffix : EMakeAssetType::OriginalName;
+}
+
+#endif//WITH_VERSE_COMPILER
+
+} // namespace verse::AnimationReflection

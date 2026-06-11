@@ -1,0 +1,11 @@
+{
+	"Title": "Verse Tag",
+	"Description": "Tag classes enable granular classifiacation of objects such as entities. You can add instances of tags either in Verse or in the editor.",
+	"SortPriority": 100,
+	"Replacements": [
+		{
+			"Title": "Tag Class Name",
+			"Token": "example_tag"
+		}
+	]
+}

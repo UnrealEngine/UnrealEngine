@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseTagContainerCustomizationBase.h"
+
+#include "Containers/VersePath.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h" // FAssetReferenceFilterContext
+#include "PropertyHandle.h"
+#include "DetailWidgetRow.h"
+#include "TagRegistrationHandler.h"
+#include "IPropertyUtilities.h"
+#include "IVerseTagHolder.h"
+#include "IVerseTagsModule.h"
+#include "Modules/ModuleManager.h"
+#include "SVerseTagDisplayAndEditWidget.h"
+
+#define LOCTEXT_NAMESPACE "VerseTagContainerCustomizationBase"
+
+FVerseTagContainerCustomizationBase::~FVerseTagContainerCustomizationBase()
+{
+	GEditor->UnregisterForUndo(this);
+
+	IVerseTagsModule& Module = FModuleManager::GetModuleChecked<IVerseTagsModule>("VerseTags");
+	if (UTagRegistrationHandler* TagRegistrationHandler = Module.GetTagRegistrationHandler())
+	{
+		TagRegistrationHandler->OnRootTagsGathered.RemoveAll(this);
+	}
+}
+
+
+void FVerseTagContainerCustomizationBase::CustomizeHeader(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	using namespace UE::VerseTagsEditorUIUtil;
+
+	StructPropertyHandle = InStructPropertyHandle;
+
+	PropertyUtilitiesWeak = StructCustomizationUtils.GetPropertyUtilities();
+
+	TArray<TSharedPtr<IVerseTagHolder>> TagHolders = GetTagHolders();
+	if (TagHolders.IsEmpty())
+	{
+		return;
+	}
+
+	FSimpleDelegate OnTagContainerChanged = FSimpleDelegate::CreateSP(this, &FVerseTagContainerCustomizationBase::RefreshTagList);
+	StructPropertyHandle->SetOnPropertyValueChanged(OnTagContainerChanged);
+
+	HeaderRow
+		.NameContent()
+		[
+			StructPropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		.MaxDesiredWidth(512)
+		[
+			SAssignNew(TagWidget, SVerseTagDisplayAndEditWidget, TagHolders)
+				.ReadOnly(StructPropertyHandle->IsEditConst())
+				.InitializeAssetReferenceFilterContext(
+					SVerseTagDisplayAndEditWidget::FInitializeAssetReferenceFilterContext::CreateSPLambda(this,
+						[this](FAssetReferenceFilterContext& AssetReferenceFilterContext) 
+					{
+						AssetReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(StructPropertyHandle);
+					}))
+		];
+
+	GEditor->RegisterForUndo(this);
+
+	// Bind to any changes (e.g. script recompile)
+	IVerseTagsModule& Module = FModuleManager::GetModuleChecked<IVerseTagsModule>("VerseTags");
+	if (UTagRegistrationHandler* TagRegistrationHandler = Module.GetTagRegistrationHandler())
+	{
+		TagRegistrationHandler->OnRootTagsGathered.AddSP(this, &FVerseTagContainerCustomizationBase::OnNewRootTagsSet);
+	}
+}
+
+
+void FVerseTagContainerCustomizationBase::PostUndo(bool bSuccess)
+{
+	if (bSuccess && PropertyUtilitiesWeak.IsValid())
+	{
+		PropertyUtilitiesWeak.Pin()->RequestForceRefresh();
+	}
+}
+
+
+void FVerseTagContainerCustomizationBase::PostRedo(bool bSuccess)
+{
+	if (bSuccess && PropertyUtilitiesWeak.IsValid())
+	{
+		PropertyUtilitiesWeak.Pin()->RequestForceRefresh();
+	}
+}
+
+void FVerseTagContainerCustomizationBase::OnNewRootTagsSet(const TArray<TSharedRef<FVerseTagNode>>& RootTags)
+{
+	if (TagWidget.IsValid())
+	{
+		TagWidget.Pin()->OnNewRootTagsSet(RootTags);
+	}
+}
+
+void FVerseTagContainerCustomizationBase::RefreshTagList()
+{
+	if (TagWidget.IsValid())
+	{
+		TagWidget.Pin()->RefreshTagList();
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

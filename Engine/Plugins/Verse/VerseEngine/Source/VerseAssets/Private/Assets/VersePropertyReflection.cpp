@@ -1,0 +1,664 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Assets/VersePropertyReflection.h"
+
+#include "Algo/StableSort.h"
+#include "AssetRegistry/AssetData.h"
+#include "Assets/AssetTypes.h"
+#include "Containers/VersePath.h"
+#include "Engine/EngineTypes.h"
+#include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "ULangUEUtils.h"
+
+#include "Templates/Function.h"
+#include "UObject/NameTypes.h"
+#include "UObject/UnrealType.h"
+#include "VerseAssetReflection.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseInteropTypes.h"
+
+namespace verse
+{
+
+namespace IPropertyReflection
+{
+	bool bEnableVersePropertyReflection = true;
+	FAutoConsoleVariableRef CVarEnableVersePropertyReflection(
+		TEXT("Valkyrie.EnablePropertyReflection"),
+		bEnableVersePropertyReflection,
+		TEXT("Reflect properties in asset digest (true/false)")
+	);
+
+	bool bEnableVerseParentChildAssetMapping = true;
+	FAutoConsoleVariableRef CVarEnableVerseParentChildAssetMapping(
+		TEXT("Valkyrie.EnableParentChildAssetMapping"),
+		bEnableVerseParentChildAssetMapping,
+		TEXT("Reflect classes as children of their parent class if a known mapping is available.")
+	);
+
+	bool bEnableVerseGetterSetterPropertyReflection = true;
+	FAutoConsoleVariableRef CVarEnableVerseGetterSetterPropertyReflection(
+		TEXT("Valkyrie.EnableGetterSetterPropertyReflection"),
+		bEnableVerseGetterSetterPropertyReflection,
+		TEXT("Reflect properties using getters and setters instead of the OnPropertyChangedFromVerse path")
+	);
+
+
+#if WITH_VERSE_COMPILER
+	bool CanEnableParentChildAssetMapping(const Verse::AssetReflection::FRootModule* RootModule)
+	{
+		return bEnableVerseParentChildAssetMapping && RootModule && RootModule->CanHackPublicAccess();
+	}
+
+	bool CanEnableGetterSetterPropertyReflection(const Verse::AssetReflection::FRootModule* RootModule)
+	{
+		return bEnableVerseGetterSetterPropertyReflection && RootModule && RootModule->CanHackPublicAccess();
+	}
+
+	FVerseInterfaceReference::FVerseInterfaceReference(const FTopLevelAssetPath& AssetPath)
+	{
+		if (!AssetPath.IsValid())
+		{
+			return;
+		}
+
+		const FString PackageNameString = AssetPath.GetPackageName().ToString();
+
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithVerse())
+		{
+			const FString PluginMountPath = Plugin->GetMountedAssetPath();
+			if (PluginMountPath.IsEmpty() || !PackageNameString.StartsWith(PluginMountPath))
+			{
+				continue;
+			}
+
+			const FString PluginVersePath = Plugin->GetVersePath();
+			if (PluginVersePath.IsEmpty())
+			{
+				continue;
+			}
+
+			// Set interface name
+			InterfaceName = FULangConversionUtils::FNameToULangStr(AssetPath.GetAssetName());
+
+			// Set interface path
+			FString InnerPath = PackageNameString.RightChop(PluginMountPath.Len());
+			InnerPath.RemoveFromStart(TEXT("_Verse"));
+
+			InterfacePath = FULangConversionUtils::FStringToULangStr(PluginVersePath + InnerPath);
+
+			// Set interface package
+			FString MountPointName = PluginMountPath;
+			MountPointName.RemoveFromStart(TEXT("/"));
+			MountPointName.RemoveFromEnd(TEXT("/"));
+			InterfacePackage = FULangConversionUtils::FStringToULangStr(MountPointName);
+
+			// Done
+			return;
+		}
+
+		// Failed to find the plugin this interface belongs to
+	}
+
+	void InstancedReflection::AddRequiredDependencies(const FPropertyGeneratorOutput& VerseProperties, FInstancedAssetReflectionOutput& Output) const
+	{
+		AddReplicationDependencies(Output);
+
+		if (VerseProperties.bRequiresGetterSetterDependencies)
+		{
+			AddGetterSetterDependencies(Output);
+		}
+
+		if (VerseProperties.bRequiresSceneGraphDependencies)
+		{
+			AddSceneGraphDependencies(Output);
+		}
+
+		if (VerseProperties.bRequiresSimulationDependencies)
+		{
+			AddSimulationDependencies(Output);
+		}
+
+		if (VerseProperties.bRequiresAvailableAttributeDependencies)
+		{
+			AddAvailableAttributeDependenciesDependencies(Output);
+		}
+
+		for (const uLang::CUTF8String& UsingPath : VerseProperties.ParametersUsingPaths)
+		{
+			if (!Output.UsingPaths.Contains(UsingPath))
+			{
+				Output.UsingPaths.Add(UsingPath);
+			}
+		}
+
+		for (const uLang::CUTF8String& DependencyPackage : VerseProperties.ParametersDependencyPackages)
+		{
+			if (!Output.DependencyPackages.Contains(DependencyPackage))
+			{
+				Output.DependencyPackages.Add(DependencyPackage);
+			}
+		}
+	}
+
+	bool InstancedReflection::CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const
+	{
+		if (bEnableVersePropertyReflection)
+		{
+			if (Input.bProjectRequiresInternalAPI)
+			{
+				return true;
+			}
+			else
+			{
+				const FString PropertyClass = GetPropertyAssetClass();
+				if (const FVerseAssetConfig* FoundConfig = Input.AssetsConfig.GetAssetConfig(PropertyClass))
+				{
+					return FoundConfig->IsParameterizedAssetAvailableAtUploadedFNVersion(Input.VerseUploadedAtFNVersion);
+				}
+			}
+		}
+
+		return false;
+	}
+
+	bool InstancedReflection::IsCompatibleNameIdentifier(const uLang::TSet<uLang::CUTF8String>& ReservedWords, const FString& InVarName)
+	{
+		if (UE::Core::FVersePath::IsValidIdent(*InVarName)
+			&& !ReservedWords.Contains(FULangConversionUtils::FStringToULangStr(InVarName)))
+		{
+			return true;
+		}
+		return false;
+	}
+
+
+	bool InstancedReflection::CanAccessAssetParameter(const FString& ParameterType, const uint32 VerseUploadedAtFNVersion, const UVerseAssetsConfig* AssetsConfig) const
+	{
+		const FString PropertyClass = GetPropertyAssetClass();
+		const FVerseAssetConfig* FoundConfig = AssetsConfig ? AssetsConfig->GetAssetConfig(PropertyClass) : nullptr;
+		return FoundConfig && FoundConfig->IsParameterAvailableAtUploadedFNVersion(ParameterType, VerseUploadedAtFNVersion);
+	}
+
+	Verse::AssetReflection::EMakeAssetType InstancedReflection::GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const
+	{
+		return EMakeAssetType::None;
+	}
+
+	bool InstancedReflection::OptionalParentRemapping(
+		const FInstancedAssetReflectionInput& Input,
+		const uLang::CUTF8String& DefaultQualifier,
+		const uLang::CUTF8String& DefaultType,
+		uLang::CUTF8String& OutInheritedType) const
+	{
+		OutInheritedType = uLang::CUTF8String("%s%s", *DefaultQualifier, *DefaultType);
+		return false;
+	}
+
+	uLang::CUTF8String InstancedReflection::GetVerseAssetDeclaration(
+		const FPropertyGeneratorInput& Input, 
+		const FString& FullAssetPath, 
+		const uLang::CUTF8String& FullAssetTypePath,
+		const bool bRequiresInstantiation) const
+	{
+		uLang::CUTF8String OutDecl;
+
+		if (Input.RootModule)
+		{
+			OutDecl = Input.RootModule->FindVerseAssetDecl(Input.AssetAccessLevel, FullAssetPath);
+		}
+
+		if (OutDecl.IsFilled())
+		{
+			if (bRequiresInstantiation)
+			{
+				OutDecl = uLang::CUTF8String("%s{}", *OutDecl);
+			}
+		}
+		else
+		{
+			OutDecl = uLang::CUTF8String("MakeAsset(%s, \"%s\")", *FullAssetTypePath, *FULangConversionUtils::FStringToULangStr(FullAssetPath));
+		}
+
+		return OutDecl;
+	}
+
+	void InstancedReflection::ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, 
+		const FDefinition& Definition, const uLang::CUTF8String& ThisType, const uLang::CUTF8String& ThisModulePath) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(verse::IPropertyReflection::InstancedReflection::ReflectInstanceAsset);
+
+		uLang::CUTF8String GeneratedClassName = TCHAR_TO_UTF8(*Definition.Name);
+
+		TArray<FPropertyConversion> AvailableConversions;
+		GetAvailableConversions(AvailableConversions);
+		if (AvailableConversions.IsEmpty())
+		{
+			return;
+		}
+
+		for (FPropertyConversion& Conversion : AvailableConversions)
+		{
+			Conversion.bIsAccessible = CanAccessAssetParameter(FULangConversionUtils::ULangStrToFString(Conversion.VerseType), Input.VerseUploadedAtFNVersion, &Input.AssetsConfig);
+		}
+
+		uLang::CUTF8String AssetName = FULangConversionUtils::FNameToULangStr(Input.Asset.Data.AssetName);
+		const EAccessLevel AssetAccessLevel = Input.Asset.GetAccessLevel();
+		uLang::CUTF8String ThisQualifier = ThisModulePath.IsEmpty() ? "" : uLang::CUTF8String("(%s:)", *ThisModulePath);
+		
+		uLang::CUTF8String InheritedType;
+		bool bUsesParent = false;
+		if (CanEnableParentChildAssetMapping(Input.RootModule))
+		{
+			bUsesParent = OptionalParentRemapping(Input, ThisQualifier, ThisType, InheritedType);
+		}
+		else
+		{
+			InheritedType = uLang::CUTF8String("%s%s", *ThisQualifier, *ThisType);
+		}
+
+		const FPropertyGeneratorInput GeneratorInputs(
+			&Input.Asset.Data, 
+			AssetAccessLevel, 
+			AvailableConversions, 
+			Input.ReservedWords, 
+			GeneratedClassName, 
+			Input.RootModule, 
+			Input.Indent,
+			bUsesParent);
+
+		FPropertyGeneratorOutput VerseProperties(Output.Manifest, Output.DigestNotes);
+		const bool bPropertiesGenerated = GetVersePropertiesFromObjectProperties(GeneratorInputs, VerseProperties) && Input.bDefsInClasses;
+
+		const Verse::FIndent ErrorMessageIndent = Input.Indent[1];
+		const Verse::FIndent ParameterIndent = Input.Indent[2];
+		const bool bHasBadIndentifiers = VerseProperties.ParametersBadIdentifier.Num() > 0;
+		auto BadIdentifierErrorMessage = [&ErrorMessageIndent, &ParameterIndent, &bHasBadIndentifiers, &AssetName](uLang::CUTF8StringBuilder& ErrorReportStringBuilder, const TArray<uLang::CUTF8String>& ParametersBadIdentifier)
+			{
+				if(bHasBadIndentifiers)
+				{
+					ErrorReportStringBuilder.AppendFormat(" %sSome parameters from %s were skipped due to being an invalid identifier: \n", *ErrorMessageIndent, *AssetName);
+
+					for (const uLang::CUTF8String& Parameter : ParametersBadIdentifier)
+					{
+						ErrorReportStringBuilder.AppendFormat(" %s'%s'\n", *ParameterIndent, *Parameter);
+					}
+
+					ErrorReportStringBuilder.Append("\n");
+				}
+			};
+
+		const bool bHasDuplicatedParams = VerseProperties.ParametersDuplicated.Num() > 0;
+		auto DuplicateErrorMessage = [&ErrorMessageIndent, &ParameterIndent, &bHasDuplicatedParams, &AssetName](uLang::CUTF8StringBuilder& ErrorReportStringBuilder, const TArray<uLang::CUTF8String>& ParametersDuplicated)
+			{
+				if(ParametersDuplicated.Num() > 0)
+				{
+					ErrorReportStringBuilder.AppendFormat(" %sSome parameters from %s were skipped due to having a name that is already used: \n", *ErrorMessageIndent, *AssetName);
+
+					for (const uLang::CUTF8String& Parameter : ParametersDuplicated)
+					{
+						ErrorReportStringBuilder.AppendFormat(" %s'%s'\n", *ParameterIndent, *Parameter);
+					}
+
+					ErrorReportStringBuilder.Append("\n");
+				}
+			};
+
+			uLang::CUTF8StringBuilder ClassStringBuilder;
+			uLang::CUTF8String AssetAccessSpecifier = GetAccessSpecifier(AssetAccessLevel, *Input.PackageVersePath);
+
+			// Print prefixes to the class
+			for (const uLang::CUTF8String& PreFix : VerseProperties.PreFixes)
+			{
+				ClassStringBuilder.AppendFormat("%s\n", *PreFix);
+			}
+
+			uLang::CUTF8StringBuilder FullInheritanceString;
+			FullInheritanceString.Append(*InheritedType);
+
+			if (VerseProperties.InterfaceReferences.Num() > 0)
+			{
+				TArray<FVerseInterfaceReference> ClassInterfaces = VerseProperties.InterfaceReferences.Array();
+				Algo::StableSortBy(
+					ClassInterfaces,
+					[](const FVerseInterfaceReference& V)
+					{
+						// Note needs conversion to FString to avoid dragging in uLang deps
+						return FULangConversionUtils::ULangStrToFString(uLang::CUTF8String("%s,%s,%s", *V.InterfaceName, *V.InterfacePath, *V.InterfacePackage));
+					}
+				);
+
+				for (const FVerseInterfaceReference& InterfaceReference : ClassInterfaces)
+				{
+					if (InterfaceReference.IsValid())
+					{
+						Output.DependencyPackages.Add(InterfaceReference.InterfacePackage);
+
+						FullInheritanceString.AppendFormat(", (%s:)%s", *InterfaceReference.InterfacePath, *InterfaceReference.InterfaceName);
+					}
+				}
+			}
+
+			ClassStringBuilder.AppendFormat(
+				"%s%s%s := class%s%s%s(%s):\n",
+				*Input.Indent,
+				*GeneratedClassName,
+				*AssetAccessSpecifier,
+				IsVerseClassFinal() ? "<final>" : "",
+				IsVerseClassConcrete() ? "<concrete>" : "",
+				*AssetAccessSpecifier,
+				*FullInheritanceString
+			);
+
+			const uLang::CUTF8String ObjectPathString = FULangConversionUtils::FStringToULangStr(Input.Asset.GetObjectPathString());
+			const uLang::CUTF8String AssetDependencyString = GetAssetDependencyString(ObjectPathString);
+			if (AssetDependencyString.IsFilled())
+			{
+				ClassStringBuilder.AppendFormat("%s%s\n",
+					*Input.Indent[1],
+					*AssetDependencyString);
+			}
+
+			static const uLang::CUTF8String RawOverrideText = "<override>";
+			TArray<uLang::CUTF8String> BadOverrides;
+			if (bPropertiesGenerated)
+			{
+				// Check to see if we should enable getters & setters
+				// This is predicated on CanEnableGetterSetterPropertyReflection (console variable + epic_internal) or using interface properties.
+				// Interface properties need to use <override> which doesn't allow on rep to this class, we use a setter to call into the class to handle the value change.
+				const bool bGetterSetterEnabled =
+					CanEnableGetterSetterPropertyReflection(Input.RootModule) ||
+					VerseProperties.ParametersFound.ContainsByPredicate([](const FVerseProperty& Entry) { return Entry.InterfaceReference.IsSet(); });
+
+				for (const FVerseProperty& Entry : VerseProperties.ParametersFound)
+				{
+					uLang::CUTF8String PropertyAccessSpecifier = GetAccessSpecifier(Entry.AccessLevel, *Input.PackageVersePath);
+
+					// Find conversion function if we are replicated and use getters / setters
+					FPropertyConversion* AvailableSetConversion = nullptr;
+					if (bGetterSetterEnabled && Entry.bIsReplicated)
+					{
+						AvailableSetConversion = AvailableConversions.FindByPredicate(
+							[&Entry](FPropertyConversion& Conversion)
+							{
+								if (Conversion.FullPath == Entry.Type)
+								{
+									return Conversion.SetterCall.IsFilled();
+								}
+								return false;
+							}
+						);
+
+						// Properties belonging to interfaces must have an available conversion as they use getters and setters
+						if (Entry.InterfaceReference.IsSet() && !AvailableSetConversion)
+						{
+							const FVerseInterfaceReference& InterfaceReference = Entry.InterfaceReference.GetValue();
+							Output.DigestNotes.AppendFormat(" %sInterface (%s) Parameter (%s) for (%s) did not have conversion operators and is therefore skipped\n", *ErrorMessageIndent, *InterfaceReference.InterfaceName, *Entry.Name, *AssetName);
+							continue;
+						}
+					}
+
+					uLang::CUTF8String FullQualifiedPropertyName;
+					if (Entry.InterfaceReference.IsSet())
+					{
+						const FVerseInterfaceReference& InterfaceReference = Entry.InterfaceReference.GetValue();
+						FullQualifiedPropertyName = uLang::CUTF8String("(%s/%s:)%s", *InterfaceReference.InterfacePath, *InterfaceReference.InterfaceName, *Entry.Name);
+						PropertyAccessSpecifier = RawOverrideText;
+					}
+					else
+					{
+						FullQualifiedPropertyName = Entry.Name;
+					}
+
+					uLang::CUTF8String PropertySetGetDecl;
+					if (AvailableSetConversion)
+					{
+						/**
+						* We take the mangled name for the base property name at this point to use it for the reference the the internal version of the matching property. 
+						* The reason for this is that the mangled name is a unique property name identifier for us to use on the UE side. It's so unique that adding "internal"
+						* to the end of it for our internal name is the safest way to ensure we never have a name clash with a real property ending with "_Internal".
+						* This internal property is never "unmangled", and would be useless if it was, hence this is safe to remain as a truly unique reference.
+						*/
+						const uLang::CUTF8String MangledName = FULangConversionUtils::FStringToULangStr(Verse::Names::VersePropToUEName(FULangConversionUtils::ULangStrToFString(FullQualifiedPropertyName)));
+
+						//InternalProperty
+						uLang::CUTF8String InternalDecl("%sInternal", *MangledName);
+
+						if (bUsesParent)
+						{
+							ClassStringBuilder.AppendFormat("%svar %s<override>:%s = %s\n",
+								*Input.Indent[1],
+								*InternalDecl,
+								*Entry.Type,
+								*Entry.Value);
+						}
+						else
+						{
+							if (!VerseProperties.bRequiresGetterSetterDependencies)
+							{
+								VerseProperties.bRequiresGetterSetterDependencies = true;
+							}
+
+							ClassStringBuilder.AppendFormat("%s@replicated(\"RepNotify=OnRep_%s\")\n", *Input.Indent[1], *InternalDecl);
+							ClassStringBuilder.AppendFormat("%svar %s<epic_internal>:%s = %s\n",
+								*Input.Indent[1],
+								*InternalDecl,
+								*Entry.Type,
+								*Entry.Value);
+
+							//Getter/Setter Decls
+							uLang::CUTF8String SetterDecl("Set%s", *InternalDecl);
+							uLang::CUTF8String GetterDecl("Get%s", *InternalDecl);
+
+							const uLang::CUTF8String& SourcePropertyName = Entry.SourcePropertyName.Get(Entry.Name);
+
+							//PropertySetters
+							ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, NewValue:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *Entry.Type);
+							ClassStringBuilder.AppendFormat("%sset %s = NewValue\n", *Input.Indent[2], *InternalDecl);
+							ClassStringBuilder.AppendFormat("%s%s(\"%s\", NewValue)\n", *Input.Indent[2], *AvailableSetConversion->SetterCall, *SourcePropertyName);
+
+							const bool bRequiresSubstringReflection = AvailableSetConversion->OptionalSubstrings.IsValid();
+							if (bRequiresSubstringReflection)
+							{
+								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, FieldName:[]char, NewFieldValue:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *AvailableSetConversion->OptionalSubstrings.Type);
+								ClassStringBuilder.AppendFormat("%svar NewValue:%s = %s\n", *Input.Indent[2], *Entry.Type, *InternalDecl);
+								ClassStringBuilder.AppendFormat("%scase(FieldName):\n", *Input.Indent[2]);
+								for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
+								{
+									ClassStringBuilder.AppendFormat("%s\"%s\" => set NewValue.%s = NewFieldValue\n", *Input.Indent[3], *Substring, *Substring);
+								}
+								/*default*/	ClassStringBuilder.AppendFormat("%s_ =>\n", *Input.Indent[3]);
+
+								ClassStringBuilder.AppendFormat("%sset %s = NewValue\n", *Input.Indent[2], *InternalDecl);
+								ClassStringBuilder.AppendFormat("%s%s(\"%s\", NewValue)\n", *Input.Indent[2], *AvailableSetConversion->SetterCall, *SourcePropertyName);
+							}
+
+							//PropertyGetters
+							ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *Entry.Type);
+							ClassStringBuilder.AppendFormat("%s%s\n", *Input.Indent[2], *InternalDecl);
+
+							if (bRequiresSubstringReflection)
+							{
+								//A default substring return value MUST be specified.
+								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, FieldName:[]char)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *AvailableSetConversion->OptionalSubstrings.Type);
+								ClassStringBuilder.AppendFormat("%svar ExistingValue:%s = %s\n", *Input.Indent[2], *Entry.Type, *InternalDecl);
+								ClassStringBuilder.AppendFormat("%scase(FieldName):\n", *Input.Indent[2]);
+								for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
+								{
+									ClassStringBuilder.AppendFormat("%s\"%s\" => return ExistingValue.%s\n", *Input.Indent[3], *Substring, *Substring);
+								}
+								/*default*/	ClassStringBuilder.AppendFormat("%s_ => return %s\n", *Input.Indent[3], *AvailableSetConversion->OptionalSubstrings.DefaultReturnValue);
+							}
+
+							//InternalOnRep
+							ClassStringBuilder.AppendFormat("%sOnRep_%s<epic_internal>()<transacts>:void=\n", *Input.Indent[1], *InternalDecl);
+							ClassStringBuilder.AppendFormat("%s%s(\"%s\",%s)\n", *Input.Indent[2], *AvailableSetConversion->SetterCall, *SourcePropertyName, *InternalDecl);
+
+							//Update the SetGetDecl for the property write
+							PropertySetGetDecl = uLang::CUTF8String("<getter(%s)><setter(%s)>", *GetterDecl, *SetterDecl);
+						}
+					}
+					else
+					{
+						if (bUsesParent)
+						{
+							if (Entry.bIsOverride)
+							{
+								//If override, we only use the override keyword
+								PropertyAccessSpecifier = RawOverrideText;
+							}
+							else
+							{
+								BadOverrides.Add(Entry.Name);
+								continue;
+							}
+						}
+					}
+
+					//Add a comment highlighting the (sanitized) default value so the user can see it rather than "external"
+					uLang::CUTF8String DefaultValueStr = Entry.Value.Replace("MakeAsset", "").Replace("(", "").Replace(")", "");
+					//This will not print unless immediately before a public variable, 
+					//but we can't override getter/setter variables directly, so this needs addressing somehow.
+					//For MICs we always want this written out as a note to the user for what values are overridden
+					ClassStringBuilder.AppendFormat("%s# %s Default Value = %s\n",
+						*Input.Indent[1],
+						*Entry.Name,
+						*DefaultValueStr);
+
+					/**
+					* For getters and setters we override the internal value instead due to the nature of how these work.
+					* So we should never write out the base property a second time.
+					*/
+					if (!(AvailableSetConversion && bUsesParent))
+					{
+						if (Entry.bIsEditable)
+						{
+							ClassStringBuilder.AppendFormat("%s@editable\n", *Input.Indent[1]);
+							ClassStringBuilder.AppendFormat("%s@category(\"%s\")\n",
+								*Input.Indent[1],
+								*Entry.Category);
+
+							VerseProperties.bRequiresSimulationDependencies = true;
+						}
+						if (Entry.bIsDeprecated)
+						{
+							ClassStringBuilder.AppendFormat("%s@deprecated\n", *Input.Indent[1]);
+						}
+
+						if (Entry.bIsExperimental)
+						{
+							ClassStringBuilder.AppendFormat("%s@experimental\n", *Input.Indent[1]);
+						}
+
+						if (Entry.bIsAvailable)
+						{
+							ClassStringBuilder.AppendFormat("%s@available{MinUploadedAtFNVersion := %s}\n", *Input.Indent[1], *Entry.Available);
+
+							VerseProperties.bRequiresAvailableAttributeDependencies = true; 
+						}
+
+						if (!AvailableSetConversion && Entry.bIsReplicated && !Entry.InterfaceReference.IsSet())
+						{
+							const uLang::CUTF8String RepNotifyString = Entry.bHasRepNotify ? uLang::CUTF8String("RepNotify=___PropertyInterface_On_%s_Changed", *Entry.Name) : uLang::CUTF8String("");
+							ClassStringBuilder.AppendFormat("%s@replicated(\"%s\")\n", *Input.Indent[1], *RepNotifyString);
+						}
+
+						const uLang::CUTF8String VarStr = Entry.bIsVar ? "var " : "";
+						ClassStringBuilder.AppendFormat(
+							"%s%s%s%s%s:%s = %s\n",
+							*Input.Indent[1],
+							*VarStr,
+							*FullQualifiedPropertyName,
+							*PropertyAccessSpecifier,
+							*PropertySetGetDecl,
+							*Entry.Type,
+							PropertySetGetDecl.IsFilled() ? "external{}" : *Entry.Value
+						);
+					}
+				}
+			}
+			
+			if (VerseProperties.bRequiresGetterSetterDependencies)
+			{
+				/**
+				* Only necessary until we can deprecate OnPropertyChangedFromVerse entirely.
+				*/
+				ClassStringBuilder.AppendFormat("%sbUsesGetSetters<override>:logic = true\n\n", *Input.Indent[1]);
+			}
+
+			// Emit class-body blocks after all fields.
+			for (const uLang::CUTF8String& Block : VerseProperties.ClassBodyBlocks)
+			{
+				ClassStringBuilder.Append(Block);
+			}
+
+			if (bHasBadIndentifiers || bHasDuplicatedParams || !BadOverrides.IsEmpty())
+			{
+				// Write out to digest notes if we can't append to class definition
+				uLang::CUTF8StringBuilder ErrorReportStringBuilder;
+
+				ErrorReportStringBuilder.AppendFormat("\n%s<#> %s contain properties that were not reflected.\n", *Input.Indent, *GeneratedClassName);
+				BadIdentifierErrorMessage(ErrorReportStringBuilder, VerseProperties.ParametersBadIdentifier);
+				DuplicateErrorMessage(ErrorReportStringBuilder, VerseProperties.ParametersDuplicated);
+				
+				if (!BadOverrides.IsEmpty())
+				{
+					ErrorReportStringBuilder.AppendFormat(" %sSome parameters from %s (a child class) have been passed back up to digest generation as overrides but were not marked as such: \n", *ErrorMessageIndent, *AssetName);
+					for (const uLang::CUTF8String& Parameter : BadOverrides)
+					{
+						ErrorReportStringBuilder.AppendFormat(" %s'%s'\n", *ParameterIndent, *Parameter);
+					}
+					ErrorReportStringBuilder.Append("\n");
+				}
+
+				Output.DigestNotes.Append(ErrorReportStringBuilder);
+			}
+
+			Output.Manifest.Append(ClassStringBuilder);
+			AddRequiredDependencies(VerseProperties, Output);
+	}
+
+	void InstancedReflection::QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(verse::IPropertyReflection::InstancedReflection::QueryInstancedAsset);
+
+		FTypeRemap OptionalTypeRemapper;
+		OptionalTypeRemapping(Input, OptionalTypeRemapper);
+
+		const bool bSkipOptionalTypeRemapping = OptionalTypeRemapper.InheritedAssetType.IsEmpty();
+
+		uLang::CUTF8String PublifiedClassName = FULangConversionUtils::TCharToULangStr(Input.Asset.Type.PublifiedClassDesc.VerseScopeName);
+		uLang::CUTF8String ThisType = bSkipOptionalTypeRemapping ? PublifiedClassName : OptionalTypeRemapper.InheritedAssetType;
+		uLang::CUTF8String ThisModulePath = bSkipOptionalTypeRemapping ? FULangConversionUtils::TCharToULangStr(Input.Asset.Type.PublifiedClassDesc.VerseModulePath) : "";
+		uLang::CUTF8String AssetName = FULangConversionUtils::FNameToULangStr(Input.Asset.Data.AssetName);
+		uLang::CUTF8String GeneratedClassName = AssetName;
+		if (!Input.bIsSceneGraphEnabled)
+		{
+			GeneratedClassName = uLang::CUTF8String("%s_%s", *GeneratedClassName, OptionalTypeRemapper.bUseOverrideForName ? *ThisType : *PublifiedClassName);
+		}
+
+		if (bEnableVersePropertyReflection && IsReflectionEnabledForAssetClass())
+		{
+			Output.AddFragment(
+				FDefinition{ .Name = FULangConversionUtils::ULangStrToFString(GeneratedClassName), .AccessLevel = Input.Asset.GetAccessLevel() },
+				[this, ThisType, ThisModulePath](FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input) {
+					check(Input.Definitions.Num() == 1);
+					const FDefinition& Definition = Input.Definitions[0];
+					ReflectInstancedAsset(Output, Input, Definition, ThisType, ThisModulePath);
+				});
+
+			if (bPreloadAsset)
+			{
+				Output.PreloadAsset(Input.Asset.Data);
+			}
+		}
+
+		Output.AddMakeAssetFragment(Input, GetDefaultMakeAssetType(Input.bIsSceneGraphEnabled));
+	}
+#endif //WITH_VERSE_COMPILER
+} //IPropertyReflection
+
+} //verse
+

@@ -1,0 +1,516 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+#include "Misc/LowLevelTestAdapter.h"
+#include "VerseTagsTestUtil.h"
+#include "Serialization/BufferArchive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+
+#define LOCTEXT_NAMESPACE "VerseTagsTest"
+
+#if WITH_AUTOMATION_WORKER
+
+namespace FVerseTagsTest
+{
+	BEGIN_DEFINE_SPEC(FVerseTagsTestFixture, "Verse.Tags", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+		DECLARE_VERSE_TAGS_TEST_VARIABLES();
+	END_DEFINE_SPEC(FVerseTagsTestFixture)
+
+	void FVerseTagsTestFixture::Define()
+	{
+		BeforeEach([this]()
+		{
+			INITIALIZE_VERSE_TAGS_TEST_VARIABLES();
+		});
+
+		AfterEach([this]()
+		{
+			UNINITIALIZE_VERSE_TAGS_TEST_VARIABLES();
+		});
+
+		// Note that these logical operators do not abide by Verse rules, verse tags are not comparable atm.
+		// But we store tags in maps and sets etc so we must ensure these operators behave as they should.
+		Describe("FVerseTagTypeInfo", [this]()
+		{
+			Describe("Equality operator", [this]()
+			{
+				It("Two valid tags.", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that TagSaab is valid"), TagSaab->GetTagTypeInfo().IsValid());
+					CHECK_MESSAGE(TEXT("Test that TagDucati is valid"), TagDucati->GetTagTypeInfo().IsValid());
+
+					CHECK_MESSAGE(TEXT("Test that TagSaab equal to itself evaluates to true"), TagSaab->GetTagTypeInfo() == TagSaab->GetTagTypeInfo()); //-V501 
+					CHECK_MESSAGE(TEXT("Test that TagDucati equal to itself evaluates to true"), TagDucati->GetTagTypeInfo() == TagDucati->GetTagTypeInfo()); //-V501 
+					CHECK_FALSE_MESSAGE(TEXT("Test that TagSaab equal to TagDucati evaluates to false"), TagSaab->GetTagTypeInfo() == TagDucati->GetTagTypeInfo());
+				});
+
+				It("One valid and one invalid tag", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that TagSaab is valid"), TagSaab->GetTagTypeInfo().IsValid());
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
+
+					CHECK_MESSAGE(TEXT("Test that TagSaab equal to itself evaluates to true"), TagSaab->GetTagTypeInfo() == TagSaab->GetTagTypeInfo()); //-V501 
+					CHECK_MESSAGE(TEXT("Test that InvalidTagTypeInfo equal to itself evaluates to true"), InvalidTagTypeInfo == InvalidTagTypeInfo); //-V501 
+					CHECK_FALSE_MESSAGE(TEXT("Test that TagSaab equal to InvalidTagTypeInfo evaluates to false"), TagSaab->GetTagTypeInfo() == InvalidTagTypeInfo);
+				});
+
+				It("Two invalid tags", [this]()
+				{
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
+					CHECK_FALSE_MESSAGE(TEXT("Test that OtherInvalidTagTypeInfo is invalid"), OtherInvalidTagTypeInfo.IsValid());
+
+					CHECK_MESSAGE(TEXT("Test that InvalidTagTypeInfo equal to itself evaluates to true"), InvalidTagTypeInfo == InvalidTagTypeInfo); //-V501 
+					CHECK_MESSAGE(TEXT("Test that OtherInvalidTagTypeInfo equal to itself evaluates to true"), OtherInvalidTagTypeInfo == OtherInvalidTagTypeInfo); //-V501 
+					CHECK_MESSAGE(TEXT("Test that InvalidTagTypeInfo equal to OtherInvalidTagTypeInfo evaluates to true"), InvalidTagTypeInfo == OtherInvalidTagTypeInfo);
+				});
+			});
+
+			Describe("Inequality operator", [this]()
+			{
+				It("Two valid tags.", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that TagSaab is valid"), TagSaab->GetTagTypeInfo().IsValid());
+					CHECK_MESSAGE(TEXT("Test that TagDucati is valid"), TagDucati->GetTagTypeInfo().IsValid());
+
+					CHECK_FALSE_MESSAGE(TEXT("Test that TagSaab not equal to itself evaluates to false"), TagSaab->GetTagTypeInfo() != TagSaab->GetTagTypeInfo()); //-V501 
+					CHECK_FALSE_MESSAGE(TEXT("Test that TagDucati not equal to itself evaluates to false"), TagDucati->GetTagTypeInfo() != TagDucati->GetTagTypeInfo()); //-V501 
+					CHECK_MESSAGE(TEXT("Test that TagSaab not equal to TagDucati evaluates to true"), TagSaab->GetTagTypeInfo() != TagDucati->GetTagTypeInfo());
+				});
+
+				It("One valid and one invalid tag", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that TagSaab is valid"), TagSaab->GetTagTypeInfo().IsValid());
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
+
+					CHECK_FALSE_MESSAGE(TEXT("Test that TagSaab not equal to itself evaluates to false"), TagSaab->GetTagTypeInfo() != TagSaab->GetTagTypeInfo()); //-V501 
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo not equal to itself evaluates to false"), InvalidTagTypeInfo != InvalidTagTypeInfo); //-V501 
+					CHECK_MESSAGE(TEXT("Test that TagSaab not equal to InvalidTagTypeInfo evaluates to true"), TagSaab->GetTagTypeInfo() != InvalidTagTypeInfo);
+				});
+
+				It("Two invalid tags", [this]()
+				{
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
+					CHECK_FALSE_MESSAGE(TEXT("Test that OtherInvalidTagTypeInfo is invalid"), OtherInvalidTagTypeInfo.IsValid());
+
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo not equal to itself evaluates to false"), InvalidTagTypeInfo != InvalidTagTypeInfo); //-V501 
+					CHECK_FALSE_MESSAGE(TEXT("Test that OtherInvalidTagTypeInfo not equal to itself evaluates to false"), OtherInvalidTagTypeInfo != OtherInvalidTagTypeInfo); //-V501 
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo not equal to OtherInvalidTagTypeInfo evaluates to false"), InvalidTagTypeInfo != OtherInvalidTagTypeInfo);
+				});
+			}); 
+
+			Describe("GetTypeHash", [this]()
+			{
+				It("A valid tag", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that TagSaab is valid"), TagSaab->GetTagTypeInfo().IsValid());
+					CHECK_MESSAGE(TEXT("Test that GetTypeHash of TagSaab returns a non zero value"), GetTypeHash(TagSaab->GetTagTypeInfo()) != 0u);
+				});
+
+				It("An invalid tag", [this]()
+				{
+					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
+					CHECK_MESSAGE(TEXT("Test that GetTypeHash of InvalidTagTypeInfo returns zero"), GetTypeHash(InvalidTagTypeInfo) == 0u);
+				});
+			});
+
+			It("IsValid", [this]()
+			{
+				CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
+				CHECK_FALSE_MESSAGE(TEXT("Test that a default constructed  is invalid"), FVerseTagTypeInfo().IsValid());
+
+				CHECK_MESSAGE(TEXT("Test that a FVerseTagTypeInfo constructed from the type verse_tags_test_tag_animal is valid"), FVerseTagTypeInfo(verse::verse_tags_test_tag_animal::StaticClass()).IsValid());
+				CHECK_MESSAGE(TEXT("Test that a FVerseTagTypeInfo constructed from the type verse_tags_test_tag_animal_insect is valid"), FVerseTagTypeInfo(verse::verse_tags_test_tag_animal_insect::StaticClass()).IsValid());
+				CHECK_MESSAGE(TEXT("Test that a FVerseTagTypeInfo constructed from the type verse_tags_test_tag_animal_insect_butterfly is valid"), FVerseTagTypeInfo(verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass()).IsValid());
+			});
+
+			It("IsInstantiable", [this]()
+			{
+				CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is not instantiable since it is invalid"), InvalidTagTypeInfo.IsInstantiable());
+				CHECK_FALSE_MESSAGE(TEXT("Test that a default constructed FVerseTagTypeInfo is not instantiable since it is invalid"), FVerseTagTypeInfo().IsInstantiable());
+
+				CHECK_FALSE_MESSAGE(TEXT("Test that a FVerseTagTypeInfo constructed from the type verse_tags_test_tag_animal is not instantiable since it is abstract"), FVerseTagTypeInfo(verse::verse_tags_test_tag_animal::StaticClass()).IsInstantiable());
+				CHECK_FALSE_MESSAGE(TEXT("Test that a FVerseTagTypeInfo constructed from the type verse_tags_test_tag_animal_insect is not instantiable since it is abstract"), FVerseTagTypeInfo(verse::verse_tags_test_tag_animal_insect::StaticClass()).IsInstantiable());
+				CHECK_MESSAGE(TEXT("Test that a FVerseTagTypeInfo constructed from the type verse_tags_test_tag_animal_insect_butterfly is instantiable"), FVerseTagTypeInfo(verse::verse_tags_test_tag_animal_insect_butterfly::StaticClass()).IsInstantiable());
+			});
+			
+		}); // FVerseTagTypeInfo
+
+		Describe("FVerseTagTypeInfoContainer", [this]()
+		{
+			Describe("Default constructed FVerseTagTypeInfoContainer", [this]()
+			{
+				It("Num", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that Num() returns zero for a default constructed FVerseTagTypeInfoContainer"), FVerseTagTypeInfoContainer().Num() == 0);
+				});
+
+				It("Has", [this]()
+				{
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for InvalidTagTypeInfo"), FVerseTagTypeInfoContainer().Has(InvalidTagTypeInfo));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for default constructed FVerseTagTypeInfo"), FVerseTagTypeInfoContainer().Has(FVerseTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for any tag type"), FVerseTagTypeInfoContainer().Has(FVerseTagTypeInfo(verse::tag::StaticClass())));
+				});
+			});
+
+			Describe("A FVerseTagTypeInfoContainer with tags", [this]()
+			{
+				It("Num", [this]()
+				{
+					FVerseTagTypeInfoContainer C;
+					CHECK_MESSAGE(TEXT("Test that Num() returns zero for an empty FVerseTagTypeInfoContainer"), C.Num() == 0);
+
+					C.AddTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Num() returns one for a FVerseTagTypeInfoContainer with a tag added"), C.Num() == 1);
+
+					C.RemoveTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Num() returns sero for a FVerseTagTypeInfoContainer with a tag removed"), C.Num() == 0);
+				});
+
+				It("Has", [this]()
+				{
+					FVerseTagTypeInfoContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the correct tag when no tags are added"), C.Has(TagDucati->GetTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the incorrect tag when no tags are added"), C.Has(TagSaab->GetTagTypeInfo()));
+
+					C.AddTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Has() returns true for the correct tag"), C.Has(TagDucati->GetTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the incorrect tag"), C.Has(TagSaab->GetTagTypeInfo()));
+
+					CHECK_MESSAGE(TEXT("Test that Has() returns true for a parent tag"), C.Has(FVerseTagTypeInfo(verse::verse_tags_test_tag_vehicle_bike::StaticClass())));
+					CHECK_MESSAGE(TEXT("Test that Has() returns true for the base tag"), C.Has(FVerseTagTypeInfo(verse::tag::StaticClass())));
+
+					C.RemoveTag(TagDucati->GetTagTypeInfo());
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the correct tag when it has been removed"), C.Has(TagDucati->GetTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the incorrect tag when the correct tag has been removed"), C.Has(TagSaab->GetTagTypeInfo()));
+				});
+
+				It("Reset", [this]()
+				{
+					FVerseTagTypeInfoContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the correct tag when no tags are added"), C.Has(TagDucati->GetTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the incorrect tag when no tags are added"), C.Has(TagSaab->GetTagTypeInfo()));
+
+					C.AddTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Has() returns true for the correct tag"), C.Has(TagDucati->GetTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the incorrect tag"), C.Has(TagSaab->GetTagTypeInfo()));
+
+					C.Reset();
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the correct tag when the container has been reset"), C.Has(TagDucati->GetTagTypeInfo()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that Has() returns false for the incorrect tag when the container has been reset"), C.Has(TagSaab->GetTagTypeInfo()));
+				});
+
+				It("Add/RemoveTag", [this]()
+				{
+					FVerseTagTypeInfoContainer C;
+					CHECK_MESSAGE(TEXT("Test that Num() returns zero for an empty FVerseTagTypeInfoContainer"), C.Num() == 0);
+
+					C.AddTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Num() returns one for a FVerseTagTypeInfoContainer with a tag added"), C.Num() == 1);
+
+					C.AddTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Num() returns two for a FVerseTagTypeInfoContainer with a the same tag tag added twice"), C.Num() == 2);
+
+					// This remove behaviour of FVerseTagTypeInfoContainer is perhaps a bit strange since tags are hierarchical, but until
+					// we change it intentionally we should verify that it does not change without our knowledge.
+					// Note that FVerseTagTypeInfoContainer behaves like this but FVerseTagInstanceContainer does NOT behave like this. 
+					{
+						C.RemoveTag(FVerseTagTypeInfo(verse::verse_tags_test_tag_vehicle_bike::StaticClass()));
+						CHECK_MESSAGE(TEXT("Test that Num() still returns two for a FVerseTagTypeInfoContainer with a the same tag tag added twice, but a call to RemoveTag invoked for a parent tag type"), C.Num() == 2);
+
+						C.RemoveTag(FVerseTagTypeInfo(verse::tag::StaticClass()));
+						CHECK_MESSAGE(TEXT("Test that Num() still returns two for a FVerseTagTypeInfoContainer with a the same tag tag added twice, but a call to RemoveTag invoked for the base tag type"), C.Num() == 2);
+					}
+
+					C.RemoveTag(TagDucati->GetTagTypeInfo());
+					CHECK_MESSAGE(TEXT("Test that Num() returns zero for a FVerseTagTypeInfoContainer with correct tag removed"), C.Num() == 0);
+				});
+			}); 
+		}); // FVerseTagTypeInfoContainer
+
+		Describe("FVerseTagInstanceContainer", [this]()
+		{
+			Describe("Default constructed FVerseTagInstanceContainer", [this]()
+			{
+				It("ContainsTag", [this]()
+				{
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for any tag type"), FVerseTagInstanceContainer().ContainsTag(verse::tag::StaticClass()));
+				});
+
+				It("ContainsAllTags", [this]()
+				{
+					CHECK_MESSAGE(TEXT("Test that ContainsAllTags() returns true for an empty input array"), FVerseTagInstanceContainer().ContainsAllTags({}));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsAllTags() returns false for any tag type when called on an empty container"), FVerseTagInstanceContainer().ContainsAllTags({ verse::tag::StaticClass() }));
+				});
+
+				It("ContainsAnyTag", [this]()
+				{
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsAnyTag() returns false for an empty input array"), FVerseTagInstanceContainer().ContainsAnyTag({}));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsAnyTag() returns false for any tag type when called on an empty container"), FVerseTagInstanceContainer().ContainsAnyTag({ verse::tag::StaticClass() }));
+				});
+			});
+
+			Describe("A FVerseTagInstanceContainer with tags", [this]()
+			{
+				It("Add/RemoveTag via type", [this]()
+				{
+					FVerseTagInstanceContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					const bool bSuccess = C.RemoveAllTags(verse::verse_tags_test_tag_vehicle_bike::StaticClass());
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with a parent tag type"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveAllTags is correct."), bSuccess);
+
+					const bool bSuccess2 = C.RemoveAllTags(verse::verse_tags_test_tag_vehicle_bike::StaticClass());
+					CHECK_FALSE_MESSAGE(TEXT("Test that the return value from RemoveAllTags is correct when nothing was removed."), bSuccess2);
+
+					C.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when added back again"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.RemoveAllTags(verse::tag::StaticClass());
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with the base tag type"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when added back again"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.RemoveAllTags(TagDucati->GetTagTypeInfo().GetInternalType().Get());
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with the same tag type as the tag that was added had"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+				});
+
+				It("Add/RemoveTag via tag_key", [this]()
+				{
+					FVerseTagInstanceContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					auto K = C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+
+					const bool bSuccess = C.RemoveTag(K);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveTag is invoked with a tag_key"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveTag is correct."), bSuccess);
+
+					const bool bSuccess2 = C.RemoveTag(K);
+					CHECK_FALSE_MESSAGE(TEXT("Test that the return value from RemoveTag is correct when nothing was removed."), bSuccess2);
+				});
+
+				It("Add/RemoveTag via tag_key against copy of containers", [this]()
+				{
+					FVerseTagInstanceContainer C1;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C1.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					auto K = C1.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C1.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					FVerseTagInstanceContainer C2 = C1;
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					const bool bSuccess = C1.RemoveTag(K);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveTag is invoked with a tag_key"), C1.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveTag is correct."), bSuccess);
+
+					const bool bSuccess2 = C2.RemoveTag(K);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveTag is invoked with a tag_key"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveTag is correct."), bSuccess2);
+				});
+
+				It("Add/RemoveTag via tag_key against different containers", [this]()
+				{
+					FVerseTagInstanceContainer C1;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C1.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					auto K1 = C1.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C1.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					FVerseTagInstanceContainer C2;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					auto K2 = C2.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					const bool bSuccess = C1.RemoveTag(K1);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveTag is invoked with a tag_key"), C1.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveTag is correct."), bSuccess);
+
+					const bool bSuccess2 = C2.RemoveTag(K1);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when RemoveTag is invoked with a tag_key from a different container"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that the return value from RemoveTag is correct."), bSuccess2);
+
+					const bool bSuccess3 = C2.RemoveTag(K2);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveTag is invoked with a tag_key from the correct container"), C2.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveTag is correct."), bSuccess3);
+				});
+
+				It("Add/RemoveTag multiple tags", [this]()
+				{
+					FVerseTagInstanceContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.RemoveAllTags(verse::verse_tags_test_tag_vehicle_bike::StaticClass());
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with a parent tag type"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when RemoveAllTags is invoked with an unrelated parent tag type"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when added back again"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.RemoveAllTags(verse::tag::StaticClass());
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with the base tag type"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with the base tag type"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+				});
+
+				It("Add/RemoveAllTagsExcept", [this]()
+				{
+					FVerseTagInstanceContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+
+					const bool bSuccess = C.RemoveAllTagsExcept(verse::verse_tags_test_tag_vehicle_bike::StaticClass());
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when RemoveAllTagsExcept is invoked with a parent tag type"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTagsExcept is invoked with an unrelated parent tag type"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveAllTagsExcept is correct."), bSuccess);
+
+					const bool bSuccess2 = C.RemoveAllTagsExcept(verse::verse_tags_test_tag_vehicle_bike::StaticClass());
+					CHECK_FALSE_MESSAGE(TEXT("Test that the return value from RemoveAllTagsExcept is correct when nothing was removed."), bSuccess2);
+				});
+
+				It("Add/RemoveAllTagsExcept (array)", [this]()
+				{
+					FVerseTagInstanceContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					C.AddTag(TagButterfly);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagButterfly->GetTagTypeInfo().GetInternalType().Get()));
+
+					const bool bSuccess = C.RemoveAllTagsExcept({ verse::verse_tags_test_tag_vehicle_bike::StaticClass(), verse::verse_tags_test_tag_animal::StaticClass() });
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when RemoveAllTagsExcept is invoked with a parent tag type"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTagsExcept is invoked with an unrelated parent tag type"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag when RemoveAllTagsExcept is invoked with a parent tag type"), C.ContainsTag(TagButterfly->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_MESSAGE(TEXT("Test that the return value from RemoveAllTagsExcept is correct."), bSuccess);
+
+					const bool bSuccess2 = C.RemoveAllTagsExcept({ verse::verse_tags_test_tag_vehicle_bike::StaticClass(), verse::verse_tags_test_tag_animal::StaticClass() });
+					CHECK_FALSE_MESSAGE(TEXT("Test that the return value from RemoveAllTagsExcept is correct when nothing was removed."), bSuccess2);
+				});
+
+				It("ContainsTag", [this]()
+				{
+					FVerseTagInstanceContainer C;
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when no tags are added"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the incorrect tag when no tags are added"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+
+					C.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the incorrect tag"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for a parent tag"), C.ContainsTag(verse::verse_tags_test_tag_vehicle_bike::StaticClass()));
+					CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the base tag"), C.ContainsTag(verse::tag::StaticClass()));
+
+					C.RemoveAllTags(TagDucati->GetTagTypeInfo().GetInternalType().Get());
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the correct tag when it has been removed"), C.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsTag() returns false for the incorrect tag when the correct tag has been removed"), C.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+				});
+
+				It("ContainsAllTags", [this]()
+				{
+					FVerseTagInstanceContainer C;
+
+					C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					C.AddTag(TagButterfly);
+					CHECK_MESSAGE(TEXT("Test that ContainsAllTags() returns true for the correct tag"), C.ContainsAllTags({ TagDucati->GetTagTypeInfo().GetInternalType().Get(), TagSaab->GetTagTypeInfo().GetInternalType().Get(), TagButterfly->GetTagTypeInfo().GetInternalType().Get() }));
+				});
+
+				It("ContainsAllTags fail", [this]()
+				{
+					FVerseTagInstanceContainer C;
+
+					C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsAllTags() returns false for the correct tags"), C.ContainsAllTags({ TagDucati->GetTagTypeInfo().GetInternalType().Get(), TagSaab->GetTagTypeInfo().GetInternalType().Get(), TagButterfly->GetTagTypeInfo().GetInternalType().Get() }));
+				});
+
+				It("ContainsAnyTag", [this]()
+				{
+					FVerseTagInstanceContainer C;
+
+					C.AddTag(TagDucati);
+					C.AddTag(TagSaab);
+					C.AddTag(TagButterfly);
+					CHECK_MESSAGE(TEXT("Test that ContainsAnyTag() returns true for the correct tags"), C.ContainsAnyTag({ TagDucati->GetTagTypeInfo().GetInternalType().Get(), TagSaab->GetTagTypeInfo().GetInternalType().Get(), TagButterfly->GetTagTypeInfo().GetInternalType().Get() }));
+				});
+
+				It("ContainsAnyTag 2", [this]()
+				{
+					FVerseTagInstanceContainer C;
+
+					C.AddTag(TagDucati);
+					CHECK_MESSAGE(TEXT("Test that ContainsAnyTag() returns true for the correct tags"), C.ContainsAnyTag({ TagDucati->GetTagTypeInfo().GetInternalType().Get(), TagSaab->GetTagTypeInfo().GetInternalType().Get(), TagButterfly->GetTagTypeInfo().GetInternalType().Get() }));
+				});
+
+				It("ContainsAnyTag fail", [this]()
+				{
+					FVerseTagInstanceContainer C;
+
+					C.AddTag(TagDucati);
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsAnyTag() returns false for the correct tags"), C.ContainsAnyTag({ TagButterfly->GetTagTypeInfo().GetInternalType().Get() }));
+				});
+
+				It("ContainsAnyTag fail 2", [this]()
+				{
+					FVerseTagInstanceContainer C;
+
+					CHECK_FALSE_MESSAGE(TEXT("Test that ContainsAnyTag() returns false for the correct tags"), C.ContainsAnyTag({ TagDucati->GetTagTypeInfo().GetInternalType().Get(), TagSaab->GetTagTypeInfo().GetInternalType().Get(), TagButterfly->GetTagTypeInfo().GetInternalType().Get() }));
+				});
+			});
+		}); // FVerseTagInstanceContainer
+
+		Describe("SerializeFromMismatchedTag", [this]()
+		{
+			It("Allow serialization from a FVerseTagTypeInfoContainer to FVerseTagInstanceContainer", [this]()
+			{
+				UVerseTagsTestObject1* U1 = NewObject<UVerseTagsTestObject1>();
+				U1->TagContainer.AddTag(TagDucati->GetTagTypeInfo());
+				U1->TagContainer.AddTag(TagSaab->GetTagTypeInfo());
+				CHECK_MESSAGE(TEXT("Test that Has() returns true for the correct tag in the source container"), U1->TagContainer.Has(TagDucati->GetTagTypeInfo()));
+				CHECK_MESSAGE(TEXT("Test that Has() returns true for the correct tag in the source container"), U1->TagContainer.Has(TagSaab->GetTagTypeInfo()));
+				
+				FBufferArchive Mem;
+				FObjectAndNameAsStringProxyArchive OutAr(Mem, /*bPersistent=*/true);
+				U1->Serialize(OutAr);
+
+				UVerseTagsTestObject2* U2 = NewObject<UVerseTagsTestObject2>();
+
+				FMemoryReader MemIn(Mem);
+				FObjectAndNameAsStringProxyArchive InAr(MemIn, /*bPersistent=*/true);
+				U2->Serialize(InAr);
+				CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag in the target container"), U2->TagContainer.ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()));
+				CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag in the target container"), U2->TagContainer.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
+			});
+		}); // SerializeFromMismatchedTag
+
+	} // FVerseTagsTestFixture
+} // FVerseTagsTest
+
+#endif // WITH_AUTOMATION_WORKER
+
+#undef LOCTEXT_NAMESPACE

@@ -1,0 +1,513 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "VerseAsset.h"
+#include "Colors/VerseColor.h" 
+#include "Engine/StreamableManager.h"
+#include "Engine/WorldInitializationValues.h"
+#include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
+#include "Net/Iris/ReplicationSystem/NetRootObjectFactory.h"
+#include "UObject/SoftObjectPtr.h"
+
+#include "Assets.animation_asset.gen.h"
+#include "Assets.animation_sequence.gen.h"
+#include "Assets.asset.gen.h"
+#include "Assets.camera_rig_asset.gen.h"
+#include "Assets.client_asset.gen.h"
+#include "Assets.control_rig.gen.h"
+#include "Assets.control_rig_blueprint.gen.h"
+#include "Assets.font.gen.h"
+#include "Assets.image_dimensions.gen.h"
+#include "Assets.input_action.gen.h"
+#include "Assets.input_mapping.gen.h"
+#include "Assets.landscape_mesh.gen.h"
+#include "Assets.level.gen.h"
+#include "Assets.material.gen.h"
+#include "Assets.material_like.gen.h"
+#include "Assets.mesh.gen.h"
+#include "Assets.metasound.gen.h"
+#include "Assets.network_physics_settings_data.gen.h"
+#include "Assets.particle_system.gen.h"
+#include "Assets.particle_data_channel.gen.h"
+#include "Assets.skeletal_mesh.gen.h"
+#include "Assets.sound.gen.h"
+#include "Assets.sound_wave.gen.h"
+#include "Assets.texture.gen.h"
+#include "Assets.texture_base.gen.h"
+#include "Assets.has_icon.gen.h"
+#include "VerseAssets.Assets.gen.h"
+#include "AssetTypes.generated.h"
+
+#define UE_API VERSEASSETS_API
+
+class UMaterialInterface;
+class UVerseAssetReplicationSubsystem;
+class UVerseMaterialInstanceDynamic;
+class UVerseMaterialParameterCollection;
+
+UCLASS(MinimalAPI)
+class UVerseAssetPtr : public UVerseAsset, public INetRootObjectFactoryExtension
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UObject* Get(bool bLoadIfNotFound = true);
+
+	template<class T = UObject>
+	T* Get()
+	{
+		return Cast<T>(Get());
+	}
+
+	virtual bool IsSupportedForNetworking() const override { return true; }
+	virtual bool CanBeInCluster() const override { return false; }
+	virtual bool ShouldLoadOnServer() const { return true; }
+
+	FName GetAssetPath() const { return AssetPathName; }
+	UE_API void SetAssetPath(const FString& InAssetPath);
+	virtual void PostSetAssetPath() {}
+
+	UE_API void UpdateAssetForEditor();
+
+	UE_API const TSoftObjectPtr<UObject>& GetSoftObjectPtr();
+
+	UPROPERTY(EditAnywhere, SaveGame, Category = Asset)
+	TSoftObjectPtr<UObject> AssetForEditor;
+
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void SetFromAsset(const FAssetData& AssetData);
+#endif
+
+	UE_API virtual UClass* GetAssetStaticClass() const;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+
+	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate());
+
+	FSimpleMulticastDelegate& GetOnAssetPathNameReplicated() { return OnAssetPathNameReplicated; }
+
+protected:
+
+	UE_API virtual UObject* Load();
+
+	UE_API void UpdateSoftObjectPtr();
+
+	UFUNCTION()
+	UE_API void OnRep_AssetPathName();
+
+	// INetRootObjectFactoryExtension
+	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const;
+
+	UPROPERTY(ReplicatedUsing = OnRep_AssetPathName)
+	FName AssetPathName;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> Object = nullptr;
+
+	TSoftObjectPtr<UObject> SoftObjectPtr;
+
+	FSimpleMulticastDelegate OnAssetPathNameReplicated;
+
+	/** Manage autonomous replication of the verse asset when it's replicated as a root object. */
+	UE::Net::FNetRootObjectAdapter NetAdapter;
+};
+
+namespace verse {
+
+class asset : public UVerseAssetPtr
+{
+	ASSET_DEF()
+
+public:
+
+	UE_API virtual void BeginDestroy() override;
+	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	UE_API virtual UWorld* GetWorld() const override;
+
+	// Can be used for dynamically created instances which need replication. Should not be used for assets already in the digest.
+	UE_API void InitializeNetworkReplication();
+	UE_API virtual void AddToGlobalReplicationList(UWorld* InWorld = nullptr);
+	UE_API void RemoveFromGlobalReplicationList();
+
+	/**
+ 	* This function allows us to set the asset path directly from the constructor of the Verse asset object class declaration.
+ 	* This is healthier for class declarations in asset digests and works with both the VVM and legacy BPVM
+ 	*/
+	UE_API void SetPath(const verse::string& InPath);
+
+	// Link the asset to a root object (actor/entity/etc.) so the asset is relevant only when the root object is relevant to a client.
+    // Note: An asset can be linked to multiple entities at the same time and it is critical for every created link to also be removed explicitely.
+	UE_API void CreateReplicationLink(const UObject* RootObject);
+
+    // Remove a replication link now that it's no longer necessary. If it's the lask link the verse asset will remove itself from the replication system until a new link is created.
+    UE_API void RemoveReplicationLink(const UObject* RootObject);
+
+protected:
+	/** Function used know if the asset is replicated autonomously or through the VerseAssetReplicator */
+	UE_API virtual bool IsReplicatedAsRootObject() const;
+	virtual void OnFirstReplicationLinkCreated() {}
+	virtual void OnLastReplicationLinkRemoved() {}
+
+	void OnPostWorldInitialized(UWorld* InWorld, const FWorldInitializationValues);
+	void OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld);
+
+	UE_API virtual UObject* Load() override;
+
+	// Verse API
+	UE_API bool SyncLoad();
+
+	// Async loading implementation may be refactored away from sticky events as Verse matures
+	UE_API TNonNullPtr<sticky_event> Async_Load();
+	UE_API TOptional<TNonNullPtr<sticky_event>> GetAsyncLoadEvent();
+
+	UE_API TOptional<verse::subtype<verse::asset>> GetAssetType();
+
+	UE_API void InitNetAdapter();
+
+	TObjectPtr<sticky_event> AsyncLoadEvent;
+
+private:
+
+	TWeakObjectPtr<UVerseAssetReplicationSubsystem> AssetReplicationSubsystem;
+};
+
+/** 
+ * Client assets are assets that only need to be loaded on the clients 
+ * On a dedicated server the TSoftObjectPtr reference will not be manually loaded on-demand
+ */
+class client_asset : public asset
+{
+	CLIENT_ASSET_DEF()
+
+public:
+	virtual bool ShouldLoadOnServer() const override { return false; }
+
+protected:
+
+	UE_API virtual UObject* Load() override;
+	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate()) override;
+};
+
+class camera_rig_asset : public asset
+{
+	CAMERA_RIG_ASSET_DEF()
+
+public:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class input_action : public asset
+{
+	INPUT_ACTION_DEF()
+
+public:
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+	UE_API void OnInputActionConstructed();
+	UE_API bool IsInGlobalReplicationList() const;
+	
+
+private:
+	TVal<verse::string> Path;
+};
+
+class input_mapping : public asset
+{
+	INPUT_MAPPING_DEF()
+
+private:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class material : public asset, public material_like
+{
+	MATERIAL_DEF()
+
+public:
+	TVal<string> MaterialPath;
+	TVal<bool> bUsesGetSetters;
+
+	UE_API material();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+	VERSEASSETS_API virtual void PostSetAssetPath() override;
+	VERSEASSETS_API virtual void PostLoad() override;
+	VERSEASSETS_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	VERSEASSETS_API virtual void BeginDestroy() override;
+	VERSEASSETS_API virtual bool IsNameStableForNetworking() const override;
+	VERSEASSETS_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	VERSEASSETS_API virtual void PostNetReceive() override;
+	VERSEASSETS_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	VERSEASSETS_API virtual void AddToGlobalReplicationList(UWorld* InWorld = nullptr) override;
+
+	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UE_API  void SetFloatProperty(verse::string const& PropertyName, double NewFloat);
+	UE_API  void SetColorProperty(verse::string const& PropertyName, color const& NewColor);
+	UE_API  void SetTextureProperty(verse::string const& PropertyName, TNonNullPtr<verse::texture> NewTexture);
+
+	UE_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
+
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+	UE_API UMaterialInterface* GetMaterialInterface();
+	UE_API void InitializeMID();
+
+	// Remove when we have stable networking for creative device subobjects FORT-814745
+	void ForceDynamicNameForNetworking() { bForceDynamicNameForNetworking = true; }
+	UE_API static bool AllowStableNameForNetworking();
+
+	/** Materials are replicated autnomously when Verse.Assets.RootObjectReplication is true */
+	UE_API static bool IsRootObjectReplicationEnabled();
+	
+	/** Material assets don't need to load on the server */
+	virtual bool ShouldLoadOnServer() const override { return false; }
+
+protected:
+	UE_API virtual bool IsReplicatedAsRootObject() const override;
+	UE_API virtual void OnFirstReplicationLinkCreated() override;
+	UE_API virtual void OnLastReplicationLinkRemoved() override;
+
+private:
+	void ResolveAssetPathFromMaterialPath();
+
+	void OnMIDAssigned(const UVerseMaterialInstanceDynamic* MaterialInstance, const UObject* Owner);
+	void OnMIDRemoved(const UVerseMaterialInstanceDynamic* MaterialInstance, const UObject* Owner);
+
+	// When a CPF_Net property on this material references a verse::texture whose outer is a different
+	// verse::material, that outer material needs to be replicated alongside this one. We track each
+	// such link here keyed by property name so we can balance Create/Remove calls on the outer material
+	// when properties change or this material is destroyed.
+	void CreateNestedMaterialLinks();
+	void RemoveNestedMaterialLinks();
+	void RefreshNestedMaterialLink(const FProperty* Property);
+
+	TMap<FName, TWeakObjectPtr<material>> NestedMaterialLinks;
+
+	TObjectPtr<UVerseMaterialInstanceDynamic> MID;
+
+	bool bForceDynamicNameForNetworking = false;
+
+#if WITH_EDITOR
+	static FDelegateHandle ObjectsReInstantiatedHandle;
+	static void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+#endif // WITH_EDITOR
+};
+
+class particle_system : public client_asset
+{
+	PARTICLE_SYSTEM_DEF()
+
+public:
+	particle_system();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class particle_data_channel : public client_asset
+{
+	PARTICLE_DATA_CHANNEL_DEF()
+
+public:
+	particle_data_channel();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class mesh : public asset
+{
+	MESH_DEF()
+
+public:
+
+	UE_API mesh();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class skeletal_mesh : public mesh
+{
+	SKELETAL_MESH_DEF()
+
+public:
+
+	UE_API skeletal_mesh();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class landscape_mesh : public mesh
+{
+	LANDSCAPE_MESH_DEF()
+
+public:
+
+	UE_API landscape_mesh();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class sound : public client_asset
+{
+	SOUND_DEF()
+
+public:
+
+	UE_API sound();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class sound_wave : public client_asset
+{
+	SOUND_WAVE_DEF()
+
+public:
+
+	UE_API sound_wave();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class metasound : public client_asset
+{
+	METASOUND_DEF()
+
+public:
+
+	UE_API metasound();
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class font : public client_asset
+{
+	FONT_DEF()
+
+public:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class level : public asset
+{
+	LEVEL_DEF();
+
+public:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class texture_base : public asset
+{
+	TEXTURE_BASE_DEF()
+
+public:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class texture : public texture_base, public material_like, public image_dimensions
+{
+	TEXTURE_DEF()
+
+public:
+
+	texture()
+		: material_like(this)
+		, image_dimensions(this)
+	{}
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+
+	TVal<double> Width;
+	TVal<double> Height;
+};
+
+class animation_sequence : public asset
+{
+	ANIMATION_SEQUENCE_BODY()
+
+public:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class network_physics_settings_data : public asset
+{
+	NETWORK_PHYSICS_SETTINGS_DATA_BODY()
+
+public:
+
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class control_rig : public asset
+{
+	CONTROL_RIG_DEF()
+
+public:
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class control_rig_blueprint : public asset
+{
+	CONTROL_RIG_BLUEPRINT_DEF()
+
+public:
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+namespace Assets
+{
+
+enum class EReferencedAssetsFlags : uint8
+{
+	None = 0,
+
+	SkipClientOnly	= 0x1 << 0,
+	SkipLoaded		= 0x1 << 1,
+};
+ENUM_CLASS_FLAGS(EReferencedAssetsFlags)
+
+/**
+ * Create an asset reference to the given internal asset path
+ */
+UE_API TNonNullPtr<verse::asset> MakeAsset(verse::subtype<verse::asset> AssetType, verse::string const& AssetPath);
+
+/**
+ * Create a texture asset reference with dimensions.
+ * Width and Height are expected to be in centimetres.
+ */
+UE_API TNonNullPtr<verse::texture> MakeTextureAsset(verse::string const& AssetPath, double Width, double Height);
+
+/**
+ * Return the referenced assets from the specified object, including all references from subobjects.
+ * @param InRootObject: The object to find verse assets in.
+ * @param OutReferencedAssets: Array to which we append the list of assets found in the passed object.
+ * @param Flags: The flags that determine what assets to retrieve, @see EReferencedAssetsFlags.
+ */
+UE_API bool GetReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<FTopLevelAssetPath>& OutReferencedAssets, EReferencedAssetsFlags Flags = EReferencedAssetsFlags::None);
+
+/**
+ * Finds all referenced assets from the specified object, including all references from subobjects and add them to the set.
+ * @param InRootObject: The object to find verse assets in.
+ * @param OutReferencedAssets: A set in which to append all found assets.
+ * @param Flags: The flags that determine what assets to retrieve, @see EReferencedAssetsFlags.
+ */
+UE_API void CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TSet<FTopLevelAssetPath>& OutReferencedAssets, EReferencedAssetsFlags Flags = EReferencedAssetsFlags::None);
+
+/**
+ * Loads all the passed in assets, calling OnAssetLoadedCallback once the last asset is loaded or an error occurred.
+ */
+UE_API bool PreloadAssets(const TSet<FTopLevelAssetPath>& AssetsToPreload, const FLoadAssetAsyncDelegate& OnAssetLoadedCallback);
+
+} // namespace Assets
+} // namespace verse
+
+#undef UE_API

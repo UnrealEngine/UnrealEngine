@@ -1,0 +1,283 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Assets/VerseMeshReflection.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "Assets/AssetTypes.h"
+#include "Assets/MeshPartAssetUserData.h"
+#include "Containers/VersePath.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Assets/MeshPartValidator.h"
+#include "Templates/Function.h"
+#include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "ULangUEUtils.h"
+#include "UObject/NameTypes.h"
+#include "UObject/UnrealType.h"
+#include "VerseAssetsConfig.h"
+#include "VerseAssetReflection.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseInteropTypes.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/AggregateGeom.h"
+#include "String/CaseConversion.h"
+#include "VerseLogging.h"
+
+namespace verse
+{
+
+namespace MeshReflection
+{
+	bool bEnableVerseParameterizedMeshReflection = true;
+	FAutoConsoleVariableRef CVarEnableVerseParameterizedMeshReflection(
+		TEXT("Valkyrie.EnableVerseParameterizedMeshReflection"),
+		bEnableVerseParameterizedMeshReflection,
+		TEXT("Reflect parameterized meshes in asset digest (true/false)")
+	);
+
+	bool bInspectMaterialsForVerseMeshReflection = true;
+	FAutoConsoleVariableRef CVarInspectMaterialsForVerseMeshReflection(
+		TEXT("Valkyrie.InspectMaterialsForVerseMeshReflection"),
+		bInspectMaterialsForVerseMeshReflection,
+		TEXT("Whether we load the asset and inspect the material slots as part of verse parameterized mesh reflection")
+	);
+
+	bool bInspectMeshesForVersePartReflection = true;
+	FAutoConsoleVariableRef CVarInspectMeshesForVersePartReflection(
+		TEXT("Valkyrie.InspectMeshesForVersePartReflection"),
+		bInspectMeshesForVersePartReflection,
+		TEXT("Whether we load the asset and inspect the mesh parts as part of verse parameterized mesh reflection")
+	);
+
+	bool bFilterOutPropertyNamedMesh = true;
+	FAutoConsoleVariableRef CVarFilterOutProprtyNamedMesh(
+		TEXT("Valkyrie.FilterOutProprtyNamedMesh"),
+		bFilterOutPropertyNamedMesh,
+		TEXT("During mesh reflection, filter out properties called 'Mesh'. Fixes [SOL-8758]")
+	);
+
+#if WITH_VERSE_COMPILER
+
+	MeshInstancedReflection::MeshInstancedReflection(const FString& AssetTypeName)
+		: IPropertyReflection::InstancedReflection(AssetTypeName)
+	{
+		RedirectorType = ERedirectorType::ClassAlias;
+		bPreloadAsset = true;
+	}
+
+	bool MeshInstancedReflection::IsReflectionEnabledForAssetClass() const
+	{
+		return bEnableVerseParameterizedMeshReflection;
+	}
+
+	const FString& MeshInstancedReflection::GetPropertyAssetClass() const
+	{
+		static const FString MeshString = verse::mesh::StaticClass()->GetName();
+		return MeshString;
+	}
+
+	void MeshInstancedReflection::GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const
+	{
+		static TArray<FPropertyConversion> Conversions;
+		if(Conversions.IsEmpty())
+		{
+			Conversions.Add({ FStaticMaterial::StaticStruct()->GetName(), "material", "(/Verse.org/Assets:)material"});
+		}
+		AvailableConversions.Append(Conversions);
+	}
+
+	void MeshInstancedReflection::OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const
+	{
+		OutTypeRemapper.InheritedAssetType = "mesh_component";
+	}
+
+	static void AddOriginDependencies(TSet<uLang::CUTF8String>& ParametersUsingPaths, TSet<uLang::CUTF8String>& ParametersDependencyPackages)
+	{
+		// transform
+		ParametersUsingPaths.Add("/Verse.org/SpatialMath");
+		ParametersDependencyPackages.Add("VerseSpatialMath/VerseSpatialMath");
+
+		// origin
+		ParametersUsingPaths.Add("/Verse.org/SceneGraph");
+		ParametersDependencyPackages.Add("EntityFramework/Entity");
+	}
+
+	bool MeshInstancedReflection::GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(verse::MeshReflection::InstancedReflection::ReflectInstancedAsset);
+
+		if (bInspectMaterialsForVerseMeshReflection)
+		{
+			TArray<FStaticMaterialMinimalInfo> MeshMaterialSlots;
+			FString TagValueMap;
+			if (Input.AssetData->GetTagValue(UStaticMesh::GetStaticMaterialsName(), TagValueMap))
+			{
+				MeshMaterialSlots = UStaticMesh::ImportStaticMaterialsInfo(TagValueMap);
+			}
+
+			if(MeshMaterialSlots.IsEmpty())
+			{
+				const UStaticMesh* Mesh = Cast<UStaticMesh>(Input.AssetData->GetAsset());
+				if (Mesh == nullptr)
+				{
+					ensureMsgf(false, TEXT("Mesh %s was not able to load for verse reflection."), *Input.AssetData->AssetName.ToString());
+					return false;
+				}
+
+				MeshMaterialSlots = Mesh->GetCopyOfStaticMaterialsInfo();
+			}
+
+			TSet<uLang::CUTF8String> DuplicateNameCheck;
+			for (const FPropertyConversion& Conversion : Input.PropertyConversions)
+			{
+				if (!Conversion.bIsAccessible)
+				{
+					continue;
+				}
+
+				if (Conversion.PropertyType == FStaticMaterial::StaticStruct()->GetName())
+				{
+					for (const FStaticMaterialMinimalInfo& Slot : MeshMaterialSlots)
+					{
+						if (Slot.MaterialSlotName.IsNone())
+						{
+							continue;
+						}
+
+						if (bFilterOutPropertyNamedMesh && Slot.MaterialSlotName.IsEqual("Mesh", ENameCase::CaseSensitive))
+						{
+							continue;
+						}
+
+						FString MaterialPath = Slot.MaterialObjectPath;
+						if (MaterialPath.IsEmpty())
+						{
+							if (UMaterialInterface* Fallback = UMaterial::GetDefaultMaterial(MD_Surface))
+							{
+								MaterialPath = FTopLevelAssetPath(Fallback).ToString();
+							}
+						}
+
+						if (MaterialPath.IsEmpty())
+						{
+							continue;
+						}
+						
+						const uLang::CUTF8String VarName = FULangConversionUtils::FNameToULangStr(Slot.MaterialSlotName);
+						if (!IsCompatibleNameIdentifier(Input.ReservedWords, Slot.MaterialSlotName.ToString()))
+						{
+							Output.ParametersBadIdentifier.Add(VarName);
+							continue;
+						}
+
+						if (DuplicateNameCheck.Contains(VarName))
+						{
+							//If this is a duplicate, add it to the parameters duplcated list.
+							Output.ParametersDuplicated.Add(VarName);
+							continue;
+						}
+						else
+						{
+							DuplicateNameCheck.Add(VarName);
+						}
+
+						const uLang::CUTF8String ValueStr = GetVerseAssetDeclaration(Input, MaterialPath, Conversion.FullPath, true);
+						FVerseProperty& VerseProperty = Output.ParametersFound.AddDefaulted_GetRef();
+						VerseProperty.Type        = Conversion.FullPath;
+						VerseProperty.Name        = VarName;
+						VerseProperty.Value       = ValueStr;
+						VerseProperty.bIsEditable = true;
+					}
+				}
+			}
+		}
+
+		if (bInspectMeshesForVersePartReflection)
+		{
+			// NOTE: Mesh can't be const because `GetAssetUserDataOfClass` is not const
+			UStaticMesh* Mesh = Cast<UStaticMesh>(Input.AssetData->GetAsset());
+			const FString MeshName = Input.AssetData->AssetName.ToString();
+			if (Mesh == nullptr)
+			{
+				ensureMsgf(false, TEXT("Mesh %s was not able to load for verse reflection."), *MeshName);
+				return false;
+			}
+
+			if (UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(Mesh->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass())))
+			{
+				// Validate the arrangement of mesh parts before proceding to produce the
+				// mesh part properties in the digest
+				FString ErrorMessage;
+				if (!UserData->IsValid(&ErrorMessage))
+				{
+					UE_LOGF(LogVerse, Error, "Mesh %ls contains invalid mesh_parts. Validation error was: %ls", *MeshName, *ErrorMessage);
+					Output.DigestNotes.AppendFormat("\n%s<#> Mesh %s contains invalid mesh_parts. Validation error was: %s", *Input.Indent, *MeshName, *ErrorMessage);
+				}
+				else
+				{
+					for (const FMeshPartAssetAssociation& MeshPart : UserData->MeshPartAssetAssociations)
+					{
+						// Build up a prefix which defines the mesh_part class
+						FString MeshPartPreMangleClassName = MeshPart.Name.ToString().ToLower(); 
+						MeshPartPreMangleClassName.ReplaceCharInline(TEXT(' '), TEXT('_'));
+						const uLang::CUTF8String MeshPartClassName = uLang::CUTF8String("%s_%s", *Input.GeneratedClassName, *FULangConversionUtils::FStringToULangStr(MeshPartPreMangleClassName));
+						uLang::CUTF8String MeshPartInterfaces = "";
+						bool bFoundOriginInterface = false;
+						for (const FName& Interface : MeshPart.InterfaceNames)
+						{
+							MeshPartInterfaces += uLang::CUTF8String(", ") + FULangConversionUtils::FNameToULangStr(Interface);
+							if (Interface == FName(TEXT("origin")))
+							{
+								bFoundOriginInterface = true;
+								AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
+							}
+						}
+						const uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := 4100} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartClassName, *MeshPartInterfaces); 
+						Output.PreFixes.Add(VirtualClass);
+
+						FString MeshPartStringName = MeshPart.Name.ToString();
+						MeshPartStringName.ReplaceCharInline(TEXT('_'), TEXT(' '));
+						TStringBuilder<256> Builder;
+						UE::String::PascalCaseTo(MeshPartStringName, Builder);
+						MeshPartStringName = Builder;
+						// Add a property to the mesh which uses the new mesh_part type
+						FVerseProperty NewProp;
+						NewProp.Type          = uLang::CUTF8String("mesh_part");
+						NewProp.Name          = FULangConversionUtils::FStringToULangStr(MeshPartStringName);
+						NewProp.Value         = uLang::CUTF8String("%s{}", *MeshPartClassName);
+						NewProp.AccessLevel   = Verse::AssetReflection::EAccessLevel::Public;
+						NewProp.bIsVar        = false;
+						NewProp.bIsReplicated = false;
+						NewProp.bIsExperimental = true; 
+						NewProp.bIsAvailable = true; 
+						NewProp.Available = uLang::CUTF8String("4100"); 
+
+						Output.ParametersFound.Emplace(NewProp);
+					}
+				}
+			}
+		}
+
+		//We always want to create the mesh_component even if parameters are named badly/inaccessible so return true
+		Output.bRequiresSceneGraphDependencies = true;
+		return true;
+	}
+
+	uLang::CUTF8String MeshInstancedReflection::GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const
+	{
+		return uLang::CUTF8String("Mesh<override>:(/Verse.org/Assets:)mesh = MakeAsset((/Verse.org/Assets:)mesh, \"%s\")", *ObjectPathString);
+	}
+
+	Verse::AssetReflection::EMakeAssetType MeshInstancedReflection::GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const
+	{
+		return bIsSceneGraphEnabled ? EMakeAssetType::AssetSuffix : EMakeAssetType::OriginalName;
+	}
+#endif//WITH_VERSE_COMPILER
+}//MeshReflection
+
+}//verse
