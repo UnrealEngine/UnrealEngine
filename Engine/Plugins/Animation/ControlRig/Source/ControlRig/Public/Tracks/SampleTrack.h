@@ -6,6 +6,8 @@
 #include "Math/UnrealMath.h"
 #include "Math/UnrealMathUtility.h"
 
+#include <type_traits>
+
 namespace UE::ControlRig::Internal
 {
 
@@ -328,7 +330,7 @@ public:
 	
 	static bool IsArrayValue()
 	{
-		return TIsArray<T>::Value;
+		return std::is_array_v<T>;
 	}
 
 	/**

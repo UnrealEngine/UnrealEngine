@@ -10,7 +10,6 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Array.h"
 #include "Misc/CString.h"
-#include "Templates/IsArray.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/ElementType.h"
@@ -760,7 +759,7 @@ public:
 		typename FromRangeCharType = std::remove_cv_t<std::remove_pointer_t<decltype(GetData(std::declval<FromRangeType>()))>>
 		UE_REQUIRES(
 			TIsContiguousContainer<FromRangeType>::Value &&
-			!TIsArray<std::remove_reference_t<FromRangeType>>::Value &&
+			!std::is_array_v<std::remove_reference_t<FromRangeType>> &&
 			TIsCharEncodingCompatibleWith<FromRangeCharType, FromType>::Value
 		)
 	>
@@ -891,7 +890,7 @@ public:
 		typename FromRangeCharType = std::remove_cv_t<std::remove_pointer_t<decltype(GetData(std::declval<FromRangeType>()))>>
 		UE_REQUIRES(
 			TIsContiguousContainer<FromRangeType>::Value &&
-			!TIsArray<std::remove_reference_t<FromRangeType>>::Value &&
+			!std::is_array_v<std::remove_reference_t<FromRangeType>> &&
 			TIsCharEncodingCompatibleWith<FromRangeCharType, FromType>::Value
 		)
 	>
@@ -1346,3 +1345,7 @@ template <typename ToType, typename FromType>
 {
 	return StringToArray<ToType>(Str, TCString<FromType>::Strlen(Str) + 1);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Templates/IsArray.h"
+#endif

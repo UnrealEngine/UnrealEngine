@@ -662,17 +662,9 @@ protected:
 		bool bIsCallable;
 	};
 
-	/** Base implementations that always return false. Generated nativized subclasses
-	 *  override these to provide asset-specific default values for their properties. */
-	template <typename T,
-			  typename TEnableIf<!TIsArray<T>::Value, int>::Type = 0>
-	bool ImportDefaultValue(T& OutValue, const FProperty* Property, const FString& InBuffer)
-	{
-		return false;
-	}
-
-	template <typename T,
-			  typename TEnableIf<TIsArray<T>::Value, int>::Type = 0>
+	/** Base implementation that always returns false. Generated nativized subclasses
+	 *  overrides this to provide asset-specific default values for their properties. */
+	template <typename T>
 	bool ImportDefaultValue(T& OutValue, const FProperty* Property, const FString& InBuffer)
 	{
 		return false;
