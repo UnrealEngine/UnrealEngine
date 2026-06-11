@@ -39,6 +39,15 @@ namespace UE::Interchange::USD
 			UInterchangeUsdContext& UsdContext,
 			TOptional<UE::Interchange::FImportBlockedImage>& InOutPayloadData
 		) override;
+
+	private:
+		// MaterialX material prim name (e.g. "M_Bishop_B") -> the UID we rebound that
+		// material's translated shader graph node to on the first OnTranslate call that
+		// consumed it. After the rebind the node's UID no longer matches the prim name,
+		// so subsequent consumers of the same MaterialX material can't find it via
+		// GetMaterialXMaterialUid; they look it up here instead and deep-clone off of it
+		// for their own pregen target.
+		TMap<FString, FString> MaterialPrimNameToRemappedUid;
 	};
 }
 
