@@ -27,6 +27,8 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/KismetRenderingLibrary.h"
+#include "Engine/Canvas.h"
 #include "Components/SplineMeshComponent.h"
 #include "PhysicsEngine/ConvexElem.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -38,6 +40,7 @@
 #include "FFTOceanPatchSubsystem.h"
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Math/Float16Color.h"
 #include "Kismet/GameplayStatics.h"
 #include "Landscape.h"
@@ -429,6 +432,88 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 	UpdateRenderState();
 	ReregisterComponent();
 
+#if WITH_EDITOR
+	// While painting, any property edit (incl. RenderState) reassigns the water-body materials back to
+	// normal via the Rebuild()/UpdateRenderState() above, wiping the live preview swap. The preview also
+	// only renders in WaterComponent, so pin the render state there and re-apply the swap so leaving the
+	// preview is impossible until the user exits paint mode.
+	if (bInputPaintPreviewActive)
+	{
+		if (RenderState != EShallowWaterRenderState::WaterComponent)
+		{
+			RenderState = EShallowWaterRenderState::WaterComponent;
+			UpdateRenderState();
+		}
+		ApplyInputPaintPreview();
+	}
+#endif
+}
+
+bool UShallowWaterRiverComponent::ComputeSimTransform(FVector& OutOrigin, FVector2D& OutWorldSize, FIntPoint& OutRes) const
+{
+	if (ResolutionMaxAxis <= 0)
+	{
+		return false;
+	}
+
+	// Accumulate bounds over the valid source and sink water bodies. This mirrors Rebuild()'s
+	// accumulation over AllWaterBodies (which is the union of valid sources and sinks), but is
+	// self-contained and const so it can run before any sim exists. NOTE: TSoftObjectPtr's
+	// operator bool() tests whether the object is loaded, not whether a path is set, so an
+	// unloaded body is simply skipped here.
+	FBoxSphereBounds::Builder CombinedWorldBoundsBuilder;
+	auto AccumulateBody = [&CombinedWorldBoundsBuilder](const TSoftObjectPtr<AWaterBody>& CurrWaterBody)
+	{
+		if (CurrWaterBody && CurrWaterBody->GetWaterBodyComponent() != nullptr)
+		{
+			FBoxSphereBounds WorldBounds;
+			CurrWaterBody->GetActorBounds(true, WorldBounds.Origin, WorldBounds.BoxExtent);
+			CombinedWorldBoundsBuilder += WorldBounds;
+		}
+	};
+
+	for (const TSoftObjectPtr<AWaterBody>& CurrWaterBody : SourceRiverWaterBodies)
+	{
+		AccumulateBody(CurrWaterBody);
+	}
+	for (const TSoftObjectPtr<AWaterBody>& CurrWaterBody : SinkRiverWaterBodies)
+	{
+		AccumulateBody(CurrWaterBody);
+	}
+
+	const FBoxSphereBounds CombinedBounds(CombinedWorldBoundsBuilder);
+	if (CombinedBounds.BoxExtent.Length() < SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const FVector Origin = CombinedBounds.Origin - FVector(0, 0, CombinedBounds.BoxExtent.Z);
+	const FVector2D WorldSize = 2.0f * FVector2D(CombinedBounds.BoxExtent.X, CombinedBounds.BoxExtent.Y);
+	if (WorldSize.X < SMALL_NUMBER || WorldSize.Y < SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	// Resolution along each axis, scaled to the longest axis. Mirrors the SimRes math in Rebuild().
+	const double CellSize = FMath::Max(WorldSize.X, WorldSize.Y) / ResolutionMaxAxis;
+	FIntPoint Res(ResolutionMaxAxis, FMath::FloorToInt(ResolutionMaxAxis * WorldSize.Y / WorldSize.X));
+	if (WorldSize.Y > WorldSize.X)
+	{
+		Res = FIntPoint(FMath::FloorToInt(ResolutionMaxAxis * WorldSize.X / WorldSize.Y), ResolutionMaxAxis);
+	}
+	if (WorldSize.X > WorldSize.Y && FMath::Abs(CellSize * Res.Y - WorldSize.Y) > SMALL_NUMBER)
+	{
+		Res.Y++;
+	}
+	if (WorldSize.X < WorldSize.Y && FMath::Abs(CellSize * Res.X - WorldSize.X) > SMALL_NUMBER)
+	{
+		Res.X++;
+	}
+
+	OutOrigin = Origin;
+	OutWorldSize = WorldSize;
+	OutRes = Res;
+	return true;
 }
 
 void UShallowWaterRiverComponent::Rebuild()
@@ -555,15 +640,16 @@ void UShallowWaterRiverComponent::Rebuild()
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - river bodies have zero bounds");
 		return;
 	}
+
+	// Derive the sim region (origin, world size, resolution) from ComputeSimTransform so the grid sizing math
+	// lives in one place. CombinedBounds is still used below for the source box Z extent (FinalSourceHeight).
+	FIntPoint SimResolution(ResolutionMaxAxis, ResolutionMaxAxis);
 	
-	SystemPos = CombinedBounds.Origin - FVector(0, 0, CombinedBounds.BoxExtent.Z);
-	WorldGridSize = 2.0f * FVector2D(CombinedBounds.BoxExtent.X, CombinedBounds.BoxExtent.Y);
-	
-	if (WorldGridSize.X < SMALL_NUMBER || WorldGridSize.Y < SMALL_NUMBER)
+	if (!ComputeSimTransform(SystemPos, WorldGridSize, SimResolution))
 	{
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Simulation grid has (0,0) size.");
 		return;
-	}
+	}	
 
 	RiverSimSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);
 	RiverSimSystem->bUseAttachParentBound = false;
@@ -730,26 +816,8 @@ void UShallowWaterRiverComponent::Rebuild()
 	RiverSimSystem->SetVariableVec2(FName("WorldGridSize"), WorldGridSize);
 	RiverSimSystem->SetVariableInt(FName("ResolutionMaxAxis"), ResolutionMaxAxis);
 
-	// #todo(dmp): would be better to initialize the user var inside of niagara rather than recomputing res here
-	double CellSize = FMath::Max(WorldGridSize.X, WorldGridSize.Y) / ResolutionMaxAxis;
-
-	SimRes = FVector2D(ResolutionMaxAxis, FMath::FloorToInt(ResolutionMaxAxis * WorldGridSize.Y / WorldGridSize.X));
-	
-	if (WorldGridSize.Y > WorldGridSize.X)
-	{
-		SimRes = FVector2D(FMath::FloorToInt(ResolutionMaxAxis * WorldGridSize.X / WorldGridSize.Y), ResolutionMaxAxis);
-	}
-
-	if (WorldGridSize.X > WorldGridSize.Y && FMath::Abs(CellSize * SimRes.Y - WorldGridSize.Y) > SMALL_NUMBER)
-	{
-		SimRes.Y++;
-	}
-
-	if (WorldGridSize.X < WorldGridSize.Y && FMath::Abs(CellSize * SimRes.X - WorldGridSize.X) > SMALL_NUMBER)
-	{
-		SimRes.X++;
-	}
-
+	// Resolution comes from ComputeSimTransform above (single source of the grid-sizing math).
+	SimRes = FVector2D(SimResolution.X, SimResolution.Y);
 	RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
 
 	// pad out source's box height a so it intersects the sim plane.  This value doesn't matter much so we hardcode it
@@ -865,6 +933,16 @@ void UShallowWaterRiverComponent::Rebuild()
 	RiverSimSystem->SetVariableBool(FName("MatchSpline"), bMatchSpline);
 	RiverSimSystem->SetVariableFloat(FName("RemoveOutsideSplineAmount"), RemoveOutsideSplineAmount);
 	RiverSimSystem->SetVariableFloat(FName("SplineHeightMatchingAmount"), MatchSplineHeightAmount);
+	
+	// Painted sim input (R=acceleration, G=drag, B=sink; alpha unused - additive canvas draws are CW_RGB),
+	// sampled over the sim grid. Editor-only / editor-live-sim only; consumed at bake time.
+	// See ClaudeProjects/WaterInputPainting.
+#if WITH_EDITORONLY_DATA
+	if (SimPaintTexture)
+	{
+		RiverSimSystem->SetVariableTexture(FName("SimPaintTexture"), SimPaintTexture);
+	}
+#endif
 	
 	BakedWaterSurfaceRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	BakedWaterSurfaceRT->InitAutoFormat(1, 1);
@@ -1531,6 +1609,10 @@ void UShallowWaterRiverComponent::Bake()
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseTextures", "Preparing simulation textures..."));
 
+	// Persist the painted input canvases (if any) alongside the sim bake so the material's
+	// normal blend mask is kept in sync. No-ops when nothing has been painted this session.
+	BakeInputPaintTextures();
+
 	SimRes = FVector2D(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
 	RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
 
@@ -1644,6 +1726,484 @@ void UShallowWaterRiverComponent::Bake()
 	}
 }
 
+// RGBA selector for a channel (1 in its canvas component, 0 elsewhere). Used both to tint the additive
+// paint stamp and to build the channel-isolated modulate erase brush.
+FLinearColor UShallowWaterRiverComponent::WaterInputPaintChannelMask(EWaterInputPaintChannel Channel)
+{
+	switch (Channel)
+	{
+	case EWaterInputPaintChannel::Acceleration: return FLinearColor(1, 0, 0, 0);
+	case EWaterInputPaintChannel::Drag:         return FLinearColor(0, 1, 0, 0);
+	case EWaterInputPaintChannel::Sink:         return FLinearColor(0, 0, 1, 0);
+	case EWaterInputPaintChannel::NormalMask:   return FLinearColor(1, 0, 0, 0);
+	default:                                    return FLinearColor(1, 0, 0, 0);
+	}
+}
+
+bool UShallowWaterRiverComponent::EnsureInputPaintCanvases()
+{
+	FVector Origin;
+	FVector2D WorldSize;
+	FIntPoint Res;
+	if (!ComputeSimTransform(Origin, WorldSize, Res))
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::EnsureInputPaintCanvases() - invalid sim region (no valid water bodies?)");
+		return false;
+	}
+
+	const int32 SizeX = FMath::Max(1, FMath::RoundToInt(Res.X * InputPaintResolutionScale));
+	const int32 SizeY = FMath::Max(1, FMath::RoundToInt(Res.Y * InputPaintResolutionScale));
+
+	auto EnsureCanvas = [&](TObjectPtr<UTextureRenderTarget2D>& RT, EPixelFormat Format, UTexture2D* SeedTexture)
+	{
+		const bool bNew = (RT == nullptr);
+		if (bNew)
+		{
+			RT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+			// Clear fully to zero so every painted channel (R=accel, G=drag, B=sink) starts empty. Use
+			// (0,0,0,0) rather than FLinearColor::Black (0,0,0,1) to keep alpha at 0 too; alpha is unused
+			// (additive draws are CW_RGB) but a stray 1 there would be misleading.
+			RT->ClearColor = FLinearColor(0, 0, 0, 0);
+			RT->bAutoGenerateMips = false;
+			RT->InitCustomFormat(SizeX, SizeY, Format, /*bForceLinearGamma=*/true);
+			RT->UpdateResourceImmediate(true);
+			UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0, 0, 0, 0));
+
+			// Seed from the previously baked texture so re-entering paint after a bake restores prior strokes.
+			// A plain Canvas copy (BLEND_Opaque, stretched to the RT) suffices - no copy material needed. Callers
+			// pass a non-VT seed (a VT can't be Canvas-sampled; the material mask uses MaterialPaintSeedTexture).
+			if (SeedTexture)
+			{
+				UCanvas* Canvas = nullptr;
+				FVector2D CanvasSize(0, 0);
+				FDrawToRenderTargetContext Context;
+				UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, RT, Canvas, CanvasSize, Context);
+				if (Canvas)
+				{
+					Canvas->K2_DrawTexture(SeedTexture, FVector2D::ZeroVector, CanvasSize, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Opaque);
+				}
+				UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+			}
+		}
+		else if (RT->SizeX != SizeX || RT->SizeY != SizeY)
+		{
+			RT->ResizeTarget(SizeX, SizeY);
+		}
+	};
+
+	EnsureCanvas(SimPaintRT, PF_FloatRGBA, SimPaintTexture);
+
+	// MaterialPaintTexture is a VT under bUseVirtualTextures and can't be Canvas-sampled; seed from the
+	// editor-only non-VT companion when it exists, else directly from the (non-VT) MaterialPaintTexture.
+	const TObjectPtr<UTexture2D> MaterialSeed = MaterialPaintSeedTexture ? MaterialPaintSeedTexture : MaterialPaintTexture;
+	EnsureCanvas(MaterialPaintRT, PF_R16F, MaterialSeed);
+	return true;
+}
+
+// Lazily build a soft radial brush. A null canvas texture draws a hard square; this round, soft-edged
+// alpha falloff makes circular stamps. Cached in a strong pointer (GC-safe) and reused for every stamp.
+// Not reflected, so this remains a pure .cpp change (Live Coding friendly).
+static UTexture2D* GetRadialPaintBrushTexture()
+{
+	static TStrongObjectPtr<UTexture2D> BrushTexture;
+	if (BrushTexture.IsValid())
+	{
+		return BrushTexture.Get();
+	}
+
+	constexpr int32 Size = 64;
+	UTexture2D* Texture = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	Texture->SRGB = false;
+	Texture->Filter = TF_Bilinear;
+	Texture->AddressX = TA_Clamp;
+	Texture->AddressY = TA_Clamp;
+
+	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+	uint8* Data = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	const double Center = (Size - 1) * 0.5;
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		for (int32 X = 0; X < Size; ++X)
+		{
+			const double Dx = (X - Center) / Center;
+			const double Dy = (Y - Center) / Center;
+			const double Dist = FMath::Sqrt(Dx * Dx + Dy * Dy);
+			// 1 at the centre, smoothly to 0 at the unit radius, 0 outside -> round soft brush.
+			double Falloff = FMath::Clamp(1.0 - Dist, 0.0, 1.0);
+			Falloff = Falloff * Falloff * (3.0 - 2.0 * Falloff); // smoothstep
+			const uint8 V = static_cast<uint8>(FMath::RoundToInt(Falloff * 255.0));
+			uint8* Pixel = Data + (Y * Size + X) * 4;
+			Pixel[0] = V; // B
+			Pixel[1] = V; // G
+			Pixel[2] = V; // R
+			Pixel[3] = V; // A
+		}
+	}
+	Mip.BulkData.Unlock();
+	Texture->UpdateResource();
+
+	BrushTexture.Reset(Texture);
+	return BrushTexture.Get();
+}
+
+// Lazily build a channel-isolated MODULATE erase brush for the given channel/strength. Each texel is
+// (1 - falloff*Strength) in the active channel and 1 in the others, so a BLEND_Modulate draw drives the
+// active channel toward 0 while leaving the other packed channels untouched. Cached and rebuilt only when
+// the channel or strength changes (both are constant within a single drag stroke). Mirrors the additive
+// radial brush: procedural, not reflected, Live Coding friendly.
+static UTexture2D* GetInputPaintEraseBrushTexture(EWaterInputPaintChannel Channel, const FLinearColor& Mask, float Strength)
+{
+	static TStrongObjectPtr<UTexture2D> EraseBrush;
+	static EWaterInputPaintChannel CachedChannel = EWaterInputPaintChannel::Acceleration;
+	static float CachedStrength = -1.0f;
+
+	if (EraseBrush.IsValid() && CachedChannel == Channel && CachedStrength == Strength)
+	{
+		return EraseBrush.Get();
+	}
+
+	constexpr int32 Size = 64;
+	UTexture2D* Texture = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	Texture->SRGB = false;
+	Texture->Filter = TF_Bilinear;
+	Texture->AddressX = TA_Clamp;
+	Texture->AddressY = TA_Clamp;
+
+	// Mask is 1 in the active channel's BGRA component, 0 elsewhere (Acceleration->R, Drag->G, Sink->B,
+	// NormalMask->R; the material canvas is single-channel R, so R is correct there too).
+	const float ClampedStrength = FMath::Clamp(Strength, 0.0f, 1.0f);
+
+	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+	uint8* Data = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	const double Center = (Size - 1) * 0.5;
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		for (int32 X = 0; X < Size; ++X)
+		{
+			const double Dx = (X - Center) / Center;
+			const double Dy = (Y - Center) / Center;
+			const double Dist = FMath::Sqrt(Dx * Dx + Dy * Dy);
+			double Falloff = FMath::Clamp(1.0 - Dist, 0.0, 1.0);
+			Falloff = Falloff * Falloff * (3.0 - 2.0 * Falloff); // smoothstep, matches the paint brush
+
+			// Per-channel modulate factor: active channel scaled toward 0 by falloff*strength, others = 1.
+			auto FactorFor = [&](float ChannelMask) -> uint8
+			{
+				const double Factor = 1.0 - (Falloff * ClampedStrength * ChannelMask);
+				return static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(Factor, 0.0, 1.0) * 255.0));
+			};
+
+			uint8* Pixel = Data + (Y * Size + X) * 4;
+			Pixel[0] = FactorFor(Mask.B); // B
+			Pixel[1] = FactorFor(Mask.G); // G
+			Pixel[2] = FactorFor(Mask.R); // R
+			Pixel[3] = 255;               // A: modulate writes CW_RGB only, but keep alpha neutral (1)
+		}
+	}
+	Mip.BulkData.Unlock();
+	Texture->UpdateResource();
+
+	EraseBrush.Reset(Texture);
+	CachedChannel = Channel;
+	CachedStrength = Strength;
+	return EraseBrush.Get();
+}
+
+void UShallowWaterRiverComponent::StampInputPaint(EWaterInputPaintChannel Channel, const FVector2D& UV, const FVector2D& RadiusUV, float Strength, bool bErase)
+{
+	UTextureRenderTarget2D* RT = (Channel == EWaterInputPaintChannel::NormalMask) ? MaterialPaintRT : SimPaintRT;
+	if (!RT)
+	{
+		return;
+	}
+
+	const FVector2D SizePx(RT->SizeX, RT->SizeY);
+	const FVector2D ExtentPx = RadiusUV * SizePx;
+	const FVector2D TopLeftPx = (UV * SizePx) - ExtentPx;
+	const FVector2D QuadPx = 2.0 * ExtentPx;
+
+	const FLinearColor Mask = WaterInputPaintChannelMask(Channel); // 1 in the active channel, 0 elsewhere
+
+	UCanvas* Canvas = nullptr;
+	FVector2D CanvasSize(0, 0);
+	FDrawToRenderTargetContext Context;
+	// BeginDrawCanvasToRenderTarget does NOT clear, so successive stamps accumulate.
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, RT, Canvas, CanvasSize, Context);
+	if (Canvas)
+	{
+		if (bErase)
+		{
+			// Erase toward zero. The brush can't simply subtract (BLEND_Additive clamps at 0), so we
+			// MODULATE (dest *= src): a channel-isolated brush carries (1 - falloff*Strength) in the active
+			// channel and 1 in the others, so dest's active channel is driven toward 0 while the other packed
+			// channels are left untouched. Overlapping stamps compound (1-f*s)^n -> 0 over a drag. Modulate
+			// writes CW_RGB (alpha unwritten), which is fine - nothing reads the canvas alpha.
+			UTexture2D* EraseBrush = GetInputPaintEraseBrushTexture(Channel, Mask, Strength);
+			Canvas->K2_DrawTexture(EraseBrush, TopLeftPx, QuadPx, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Modulate);
+		}
+		else
+		{
+			// Soft radial brush (procedural) tinted by the channel mask * strength, accumulated additively.
+			// Its falloff makes a round, soft-edged stamp instead of the hard square a null texture would give.
+			const FLinearColor StampColor = Mask * Strength;
+			UTexture2D* BrushTexture = GetRadialPaintBrushTexture();
+			Canvas->K2_DrawTexture(BrushTexture, TopLeftPx, QuadPx, FVector2D::ZeroVector, FVector2D(1, 1), StampColor, BLEND_Additive);
+		}
+	}
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+}
+
+void UShallowWaterRiverComponent::ClearInputPaintCanvas(EWaterInputPaintChannel Channel)
+{
+	UTextureRenderTarget2D* RT = (Channel == EWaterInputPaintChannel::NormalMask) ? MaterialPaintRT : SimPaintRT;
+	if (RT)
+	{
+		// Clear all channels to 0 (R=accel, G=drag, B=sink); alpha unused. (0,0,0,0), not Black's (0,0,0,1).
+		UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0, 0, 0, 0));
+	}
+}
+
+void UShallowWaterRiverComponent::BakeInputPaintTextures()
+{
+	const EObjectFlags TextureObjectFlags = RF_Public;
+
+	if (SimPaintRT)
+	{
+		SimPaintTexture = SimPaintRT->ConstructTexture2D(this, TEXT("SimPaintTexture"), TextureObjectFlags);
+		if (SimPaintTexture)
+		{
+			SimPaintTexture->SRGB = false;
+			SimPaintTexture->CompressionSettings = TC_HDR;
+			SimPaintTexture->MipGenSettings = TMGS_NoMipmaps;
+			SimPaintTexture->UpdateResource();
+			SimPaintTexture->PostEditChange();
+		}
+	}
+
+	if (MaterialPaintRT)
+	{
+		MaterialPaintTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintTexture"), TextureObjectFlags);
+		if (MaterialPaintTexture)
+		{
+			MaterialPaintTexture->SRGB = false;
+			MaterialPaintTexture->CompressionSettings = TC_HalfFloat;
+			MaterialPaintTexture->MipGenSettings = TMGS_NoMipmaps;
+			MaterialPaintTexture->UpdateResource();
+			MaterialPaintTexture->PostEditChange();
+
+			// The water material samples this at render time, so stream it as a virtual texture when the
+			// component is using VTs (matches the baked surface/foam/normal textures). InitializeVirtualTexture
+			// sets VirtualTextureStreaming + mip settings and rebuilds the resource.
+			if (bUseVirtualTextures)
+			{
+				InitializeVirtualTexture(MaterialPaintTexture);
+
+				// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
+				// when re-entering paint after a bake. (Not needed in the non-VT case - MaterialPaintTexture is
+				// itself Canvas-seedable then, see EnsureInputPaintCanvases.)
+				MaterialPaintSeedTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
+				if (MaterialPaintSeedTexture)
+				{
+					MaterialPaintSeedTexture->SRGB = false;
+					MaterialPaintSeedTexture->CompressionSettings = TC_HalfFloat;
+					MaterialPaintSeedTexture->MipGenSettings = TMGS_NoMipmaps;
+					MaterialPaintSeedTexture->UpdateResource();
+					MaterialPaintSeedTexture->PostEditChange();
+				}
+			}
+			else
+			{
+				MaterialPaintSeedTexture = nullptr; // non-VT: seed directly from MaterialPaintTexture
+			}
+		}
+	}
+}
+
+bool UShallowWaterRiverComponent::IsPaintableWaterBody(const AActor* HitActor) const
+{
+	if (!HitActor)
+	{
+		return false;
+	}
+
+	for (const TSoftObjectPtr<AWaterBody>& WaterBody : SourceRiverWaterBodies)
+	{
+		if (static_cast<const AActor*>(WaterBody.Get()) == HitActor)
+		{
+			return true;
+		}
+	}
+	for (const TSoftObjectPtr<AWaterBody>& WaterBody : SinkRiverWaterBodies)
+	{
+		if (static_cast<const AActor*>(WaterBody.Get()) == HitActor)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UShallowWaterRiverComponent::BeginInputPaintPreview(EWaterInputPaintChannel Channel)
+{
+	// Restore any existing preview first, then capture fresh restore state per water body.
+	EndInputPaintPreview();
+	InputPaintPreviewStates.Reset();
+
+	// The preview works by swapping the water-body materials, which are only rendered in the
+	// WaterComponent render state. Capture the current render state so we can restore it on exit, then
+	// force WaterComponent so the swap is visible (capture the water-component material as the per-body
+	// restore state below).
+	InputPaintPriorRenderState = RenderState;
+	if (RenderState != EShallowWaterRenderState::WaterComponent)
+	{
+		RenderState = EShallowWaterRenderState::WaterComponent;
+		UpdateRenderState();
+	}
+
+	auto CaptureBody = [this](const TSoftObjectPtr<AWaterBody>& CurrWaterBody)
+	{
+		AWaterBody* WaterBodyActor = CurrWaterBody.Get();
+		if (!WaterBodyActor)
+		{
+			return;
+		}
+		TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = WaterBodyActor->GetWaterBodyComponent();
+		if (!CurrWaterBodyComponent)
+		{
+			return;
+		}
+		for (const FWaterBodyPaintPreviewState& Existing : InputPaintPreviewStates)
+		{
+			if (Existing.WaterBodyComp.Get() == CurrWaterBodyComponent)
+			{
+				return; // dedup (a body can appear in both source and sink lists)
+			}
+		}
+		FWaterBodyPaintPreviewState State;
+		State.WaterBodyComp = CurrWaterBodyComponent;
+		State.PriorMaterial = CurrWaterBodyComponent->GetWaterMaterial();
+		State.bPriorVisible = CurrWaterBodyComponent->IsVisible();
+		InputPaintPreviewStates.Add(State);
+	};
+
+	for (const TSoftObjectPtr<AWaterBody>& CurrWaterBody : SourceRiverWaterBodies)
+	{
+		CaptureBody(CurrWaterBody);
+	}
+	for (const TSoftObjectPtr<AWaterBody>& CurrWaterBody : SinkRiverWaterBodies)
+	{
+		CaptureBody(CurrWaterBody);
+	}
+
+	bInputPaintPreviewActive = true;
+	InputPaintPreviewChannel = Channel;
+	ApplyInputPaintPreview();
+}
+
+void UShallowWaterRiverComponent::SetInputPaintPreviewChannel(EWaterInputPaintChannel Channel)
+{
+	if (!bInputPaintPreviewActive)
+	{
+		return;
+	}
+	InputPaintPreviewChannel = Channel;
+	ApplyInputPaintPreview();
+}
+
+void UShallowWaterRiverComponent::ApplyInputPaintPreview()
+{
+	// The preview material just samples its PaintRT texture parameter, so the same material previews either
+	// canvas - we feed whichever the active channel routes to. The normal-mask channel lives on the material
+	// canvas; accel/drag/source/sink on sim.
+	const bool bMaterialChannel = (InputPaintPreviewChannel == EWaterInputPaintChannel::NormalMask);
+
+	// Resolve the preview material: a user-assigned PaintPreviewMaterial wins; otherwise fall back to a
+	// lazily-loaded default. The default is cached in a Transient member rather than written back into the
+	// EditAnywhere PaintPreviewMaterial, so entering paint preview never dirties the user's level/actor.
+	if (!PaintPreviewMaterial && !DefaultPaintPreviewMaterial)
+	{
+		DefaultPaintPreviewMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/WaterAdvanced/Materials/M_SW_PaintPreview.M_SW_PaintPreview"));
+	}
+
+	TObjectPtr<UMaterialInterface> PreviewMat = PaintPreviewMaterial ? PaintPreviewMaterial : DefaultPaintPreviewMaterial;
+	TObjectPtr<UTextureRenderTarget2D> PaintRT = bMaterialChannel ? MaterialPaintRT : SimPaintRT;
+	const int32 ChannelIndex = bMaterialChannel ? 0 : (int32)InputPaintPreviewChannel; // Accel=0,Drag=1,Sink=2 (B)
+
+	if (!PreviewMat)
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::ApplyInputPaintPreview() - PaintPreviewMaterial is not assigned");
+		return;
+	}
+
+	FVector Origin;
+	FVector2D WorldSize;
+	FIntPoint Res;
+	const bool bHaveTransform = ComputeSimTransform(Origin, WorldSize, Res);
+
+	for (const FWaterBodyPaintPreviewState& State : InputPaintPreviewStates)
+	{
+		TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = State.WaterBodyComp.Get();
+		if (!CurrWaterBodyComponent)
+		{
+			continue;
+		}
+
+		CurrWaterBodyComponent->SetWaterMaterial(PreviewMat);
+		CurrWaterBodyComponent->SetVisibility(true);
+
+		if (TObjectPtr<UMaterialInstanceDynamic> MID = CurrWaterBodyComponent->GetWaterMaterialInstance())
+		{
+			MID->SetTextureParameterValue(FName("PaintRT"), PaintRT);
+			MID->SetScalarParameterValue(FName("PreviewChannel"), (float)ChannelIndex);
+			if (bHaveTransform)
+			{
+				// Same convention as SetWaterMIDParameters / the brush: Origin is the region centre.
+				MID->SetVectorParameterValue(FName("BakedWaterSimLocation"), Origin);
+				MID->SetDoubleVectorParameterValue(FName("BakedWaterSimLocationDouble"), Origin);
+				MID->SetVectorParameterValue(FName("BakedWaterSimSize"), FVector(WorldSize.X, WorldSize.Y, 1.0));
+			}
+		}
+	}
+}
+
+void UShallowWaterRiverComponent::EndInputPaintPreview()
+{
+	if (!bInputPaintPreviewActive)
+	{
+		return;
+	}
+
+	for (const FWaterBodyPaintPreviewState& State : InputPaintPreviewStates)
+	{
+		if (TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = State.WaterBodyComp.Get())
+		{
+			CurrWaterBodyComponent->SetWaterMaterial(State.PriorMaterial.Get());
+			CurrWaterBodyComponent->SetVisibility(State.bPriorVisible);
+		}
+	}
+
+	InputPaintPreviewStates.Reset();
+	bInputPaintPreviewActive = false;
+
+	// Restore the render state that was active before painting forced WaterComponent. UpdateRenderState()
+	// reassigns the correct water-body materials/visibility for that state (superseding the per-body restore
+	// above, which only matters when the prior state was already WaterComponent). Clearing
+	// bInputPaintPreviewActive first ensures PostEditChangeProperty's re-pin guard doesn't fight this.
+	if (RenderState != InputPaintPriorRenderState)
+	{
+		RenderState = InputPaintPriorRenderState;
+		UpdateRenderState();
+	}
+}
+
 void UShallowWaterRiverComponent::InitializeVirtualTexture(TObjectPtr<UTexture2D> InTexture)
 {	
 	InTexture->Modify();
@@ -1753,6 +2313,43 @@ void UShallowWaterRiverComponent::SetPaused(bool Pause)
 			OceanSystem->SetPaused(Pause);
 		}
 	}
+}
+
+void UShallowWaterRiverComponent::GetBakedWaterSimTextureSampleParameters(FVector& OutSystemPos, FVector2D& OutWorldGridSize, UTexture2D*& OutBakedWaterSurfaceTexture) const
+{
+	OutSystemPos = SystemPos;
+	OutWorldGridSize = WorldGridSize;
+	OutBakedWaterSurfaceTexture = BakedWaterSurfaceTexture;
+}
+
+void UShallowWaterRiverComponent::SetBakedWaterSimTextureSampleParametersOnMID(UMaterialInstanceDynamic* MID) const
+{
+	if (MID == nullptr)
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::SetBakedWaterSimTextureSampleParametersOnMID() - MID is null");
+		return;
+	}
+
+	// Write the baked surface texture into the virtual or non-virtual slot to match this component's render path,
+	// clearing the unused slot - mirrors SetWaterMIDParameters().
+	if (bUseVirtualTextures)
+	{
+		MID->SetTextureParameterValue("BakedWaterSimTexVT", BakedWaterSurfaceTexture);
+
+		UTexture2D* EmptyPtr = nullptr;
+		MID->SetTextureParameterValue("BakedWaterSimTex", EmptyPtr);
+	}
+	else
+	{
+		MID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
+
+		UTexture2D* EmptyPtr = nullptr;
+		MID->SetTextureParameterValue("BakedWaterSimTexVT", EmptyPtr);
+	}
+
+	MID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
+	MID->SetDoubleVectorParameterValue("BakedWaterSimLocationDouble", SystemPos);
+	MID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
 }
 
 void UShallowWaterRiverComponent::UpdateRenderState()
@@ -1935,6 +2532,10 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", EmptyPtr);
 				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", EmptyPtr);
 			}
+
+			// Painted material mask is baked as a VT under bUseVirtualTextures, so bind it through the VT slot.
+			WaterMID->SetTextureParameterValue("MaterialPaintTextureVT", MaterialPaintTexture);
+			WaterMID->SetTextureParameterValue("MaterialPaintTexture", EmptyPtr);
 		}
 		else
 		{
@@ -1946,6 +2547,9 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 			WaterMID->SetTextureParameterValue("BakedWaterSimTexVT", EmptyPtr);
 			WaterMID->SetTextureParameterValue("FoamTexVT", EmptyPtr);
 			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", EmptyPtr);
+
+			WaterMID->SetTextureParameterValue("MaterialPaintTexture", MaterialPaintTexture);
+			WaterMID->SetTextureParameterValue("MaterialPaintTextureVT", EmptyPtr);
 		}
 
 
@@ -1960,6 +2564,10 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 		WaterMID->SetScalarParameterValue("UseBakedSimHack", RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim ? 1 : 0);
 
 		WaterMID->SetVectorParameterValue("SimRes", FVector(SimRes.X, SimRes.Y, 0));
+
+		// Note: the painted material mask (MaterialPaintTexture / ...VT) is bound in the VT/non-VT branches
+		// above. It shares the baked sim transform (BakedWaterSimLocation / BakedWaterSimSize), so it needs
+		// no extra transform params here.
 	}
 	else
 	{
