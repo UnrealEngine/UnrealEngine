@@ -30,7 +30,6 @@ class ISolIdeDataSource;
 class IVplHost;
 class FAssetUsageInjection;
 class FVersePathInjection;
-class FVerseSymbolIndexSourceInjection;
 
 namespace uLang
 {
@@ -110,7 +109,6 @@ private:
 	uLang::TOptional<uLang::TModularFeatureRegHandle<uLang::CDeprecatedUsageTelemetryInjection>> DeprecatedUsageTelemetryInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseMarketplaceInjection>> MarketplaceInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection>> VerseExportMetadataInjection;
-	uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseSymbolIndexSourceInjection>> SymbolIndexInjection;
 	
 
 	TArray<TWeakPtr<FSolIdeDataSource>> DataSources; // Weak pointers to break reference cycle between IDE and data sources
