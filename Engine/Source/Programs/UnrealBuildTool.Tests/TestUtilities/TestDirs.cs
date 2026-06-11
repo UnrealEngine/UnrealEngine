@@ -27,5 +27,12 @@ namespace UnrealBuildTool.Tests.TestUtilities
 			string tempDirPath = Path.Combine(UBTTestFolderRoot, tempDirName);
 			return SafeTestDirectory.CreateTestDirectory(tempDirPath);
 		}
+
+		internal static SafeTestFile CreateUniqueUproject(string outputFolder)
+		{
+			string stubContent = File.ReadAllText(Path.Combine(Stubs.FullName, "UprojectStubs", "TestStub.uproject.ubttest"));
+			string uniqueName = $"TestStub_{Guid.NewGuid():N}.uproject";
+			return new SafeTestFile(stubContent, uniqueName, outputFolder);
+		}
 	}
 }
