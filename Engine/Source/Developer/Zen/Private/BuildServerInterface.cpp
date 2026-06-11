@@ -1192,6 +1192,25 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 	}
 
 	FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(ZenUtilityPath);
+
+	// Log the command being run, mirroring the build-download path. The access token
+	// (appended by AddZenUtilityBuildServerArguments) is redacted so it never reaches the log.
+	{
+		FString LoggedCommandLineArgs = CommandLineArgs;
+		const TCHAR* AccessTokenPrefix = TEXT("--access-token \"");
+		const int32 PrefixIndex = LoggedCommandLineArgs.Find(AccessTokenPrefix, ESearchCase::CaseSensitive);
+		if (PrefixIndex != INDEX_NONE)
+		{
+			const int32 ValueStart = PrefixIndex + FCString::Strlen(AccessTokenPrefix);
+			const int32 ValueEnd = LoggedCommandLineArgs.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, ValueStart);
+			if (ValueEnd != INDEX_NONE)
+			{
+				LoggedCommandLineArgs = LoggedCommandLineArgs.Left(ValueStart) + TEXT("<redacted>") + LoggedCommandLineArgs.RightChop(ValueEnd);
+			}
+		}
+		UE_LOGF(LogBuildServiceInstance, Display, "Running: \"%ls\" %ls.", *AbsoluteUtilityPath, *LoggedCommandLineArgs);
+	}
+
 	FMonitoredProcess MonitoredUtilityProcess(AbsoluteUtilityPath, *CommandLineArgs, FPaths::GetPath(AbsoluteUtilityPath), true);
 	if (!MonitoredUtilityProcess.Launch())
 	{
