@@ -276,10 +276,12 @@ public:
 protected:
 
 	/** Whether or not this rig has an Inversion Event */
-	virtual bool& GetSupportsInversion() = 0;
+	virtual bool GetSupportsInversion() const = 0;
+	virtual void SetSupportsInversion(bool bInSupportsInversion) = 0;
 
 	/** Whether or not this rig has Controls on It */
-	virtual bool& GetSupportsControls() = 0;
+	virtual bool GetSupportsControls() const = 0;
+	virtual void SetSupportsControls(bool bInSupportsControls) = 0;
 
 	/** The default skeletal mesh to use when previewing this asset */
 #if WITH_EDITORONLY_DATA
@@ -293,7 +295,8 @@ protected:
 	virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() = 0;
 
 	/** If set to true, this control rig has animatable controls */
-	virtual bool& GetExposesAnimatableControls() = 0;
+	virtual bool GetExposesAnimatableControls() const = 0;
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) = 0;
 public:
 
 	/** If set to true, multiple control rig tracks can be created for the same rig in sequencer*/
@@ -475,12 +478,15 @@ protected:
 	virtual EControlRigType GetControlRigType() const override;
 	virtual void SetItemTypeDisplayName(FName InName) override;
 	virtual FName GetItemTypeDisplayName() const override;
-	virtual bool& GetSupportsInversion() override;
-	virtual bool& GetSupportsControls() override;
+	virtual bool GetSupportsInversion() const override;
+	virtual void SetSupportsInversion(bool bInSupportsInversion) override;
+	virtual bool GetSupportsControls() const override;
+	virtual void SetSupportsControls(bool bInSupportsControls) override;
 	virtual TSoftObjectPtr<USkeletalMesh> GetPreviewSkeletalMesh() const override;
 	virtual TSoftObjectPtr<UObject>& GetSourceHierarchyImport() override;
 	virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() override;
-	virtual bool& GetExposesAnimatableControls() override;
+	virtual bool GetExposesAnimatableControls() const override;
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) override;
 	virtual bool& GetAllowMultipleInstances() override;
 	virtual void GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders) override {  } 
 	virtual TObjectPtr<UControlRigValidator>& GetValidator() override;

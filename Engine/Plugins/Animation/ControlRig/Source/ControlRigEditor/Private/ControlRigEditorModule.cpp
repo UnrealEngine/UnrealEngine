@@ -1791,11 +1791,11 @@ bool FControlRigClassFilter::MatchesFilter(const FAssetData& AssetData)
 		return false;
 	}
 	if (bFilterInversion)
-	{		
+	{
 		FAssetDataTagMapSharedView::FFindTagResult Tag = AssetData.TagsAndValues.FindTag(TEXT("SupportedEventNames"));
+		bool bHasInversion = false;
 		if (Tag.IsSet())
 		{
-			bool bHasInversion = false;
 			FString EventString = FRigUnit_InverseExecution::EventName.ToString();
 			FString OldEventString = FString(TEXT("Inverse"));
 			TArray<FString> SupportedEventNames;
@@ -1809,12 +1809,14 @@ bool FControlRigClassFilter::MatchesFilter(const FAssetData& AssetData)
 					break;
 				}
 			}
-			if (bHasInversion == false)
-			{
-				return false;
-			}
+		}
+
+		if (bHasInversion == false)
+		{
+			return false;
 		}
 	}
+
 	if (bFilterAssetBySkeleton)
 	{
 		FString SkeletonName;

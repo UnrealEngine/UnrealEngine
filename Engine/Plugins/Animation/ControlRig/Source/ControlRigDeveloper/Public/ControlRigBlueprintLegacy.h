@@ -50,7 +50,8 @@ public:
 	virtual void SetCustomThumbnail(FString InThumbnail) override { CustomThumbnail = InThumbnail; }
 	virtual FString GetCustomThumbnail() const override { return CustomThumbnail; }
 	virtual float& GetDebugBoneRadius() override { return DebugBoneRadius; }
-	virtual bool& GetExposesAnimatableControls() override { return bExposesAnimatableControls; }
+	virtual bool GetExposesAnimatableControls() const override { return bExposesAnimatableControls; }
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) override { bExposesAnimatableControls = bInExposesAnimatableControls; }
 	virtual FRigHierarchySettings& GetHierarchySettings() override { return HierarchySettings; }
 	virtual FRigInfluenceMapPerEvent& GetInfluences() override { return Influences; }
 	virtual void SetItemTypeDisplayName(FName InName) override { ItemTypeDisplayName = InName; }
@@ -61,8 +62,10 @@ public:
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() override { return ShapeLibraries; }
 	virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() override { return SourceCurveImport; }
 	virtual TSoftObjectPtr<UObject>& GetSourceHierarchyImport() override { return SourceHierarchyImport; }
-	virtual bool& GetSupportsControls() override { return bSupportsControls; }
-	virtual bool& GetSupportsInversion() override { return bSupportsInversion; }
+	virtual bool GetSupportsControls() const override { return bSupportsControls; }
+	virtual void SetSupportsControls(bool bInSupportsControls) override { bSupportsControls = bInSupportsControls; }
+	virtual bool GetSupportsInversion() const override { return bSupportsInversion; }
+	virtual void SetSupportsInversion(bool bInSupportsInversion) override { bSupportsInversion = bInSupportsInversion; }
 	virtual TObjectPtr<UControlRigValidator>& GetValidator() override { return Validator; }
 	virtual UObject* GetDefaultHierarchyOuter() override { return this; }
 

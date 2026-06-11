@@ -76,9 +76,12 @@ public:
 	virtual EControlRigType GetControlRigType() const override { return ControlRigType; }
 	virtual void SetItemTypeDisplayName(FName& InName) override { ItemTypeDisplayName = InName; }
 	virtual FName GetItemTypeDisplayName() const override { return ItemTypeDisplayName; }
-	virtual bool& GetSupportsInversion() override { return bSupportsInversion; }
-	virtual bool& GetSupportsControls() override { return bSupportsControls; }
-	virtual bool& GetExposesAnimatableControls() override { return bExposesAnimatableControls; }
+	virtual bool GetSupportsInversion() const override { return bSupportsInversion; }
+	virtual void SetSupportsInversion(bool bInSupportsInversion) override { bSupportsInversion = bInSupportsInversion; }
+	virtual bool GetSupportsControls() const override { return bSupportsControls; }
+	virtual void SetSupportsControls(bool bInSupportsControls) override { bSupportsControls = bInSupportsControls; }
+	virtual bool GetExposesAnimatableControls() const override { return bExposesAnimatableControls; }
+	virtual void SetExposesAnimatableControls(bool bInExposesAnimatableControls) override { bExposesAnimatableControls = bInExposesAnimatableControls; }
 	virtual bool& GetAllowMultipleInstances() override { return bAllowMultipleInstances; }
 	UE_API virtual FRigElementKeyRedirector& GetElementKeyRedirector() override;
 	UE_API virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() override;
