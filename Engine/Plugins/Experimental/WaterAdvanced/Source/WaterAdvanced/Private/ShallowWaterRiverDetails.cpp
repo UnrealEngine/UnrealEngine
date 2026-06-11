@@ -17,7 +17,9 @@
 #include "GameDelegates.h"
 #include "IAssetTools.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "ShallowWaterRiverActor.h"
+#include "EditorModeManager.h"
 #include "Engine/World.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
@@ -79,6 +81,31 @@ void FShallowWaterRiverDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 	Builder = &DetailBuilder;
 
+	// Cache the component being customized so the button/property enable-states can query paint mode.
+	{
+		TArray<TWeakObjectPtr<UObject>> Customized;
+		DetailBuilder.GetObjectsBeingCustomized(Customized);
+		for (const TWeakObjectPtr<UObject>& Obj : Customized)
+		{
+			if (UShallowWaterRiverComponent* Comp = Cast<UShallowWaterRiverComponent>(Obj.Get()))
+			{
+				Component = Comp;
+				break;
+			}
+		}
+	}
+
+	// Grey out Render State while painting (switching it tears down the live preview swap).
+	{
+		TSharedRef<IPropertyHandle> RenderStateHandle = DetailBuilder.GetProperty(
+			GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, RenderState));
+		// EditDefaultProperty can return null if the row isn't in the default layout (hidden/customized away).
+		if (IDetailPropertyRow* RenderStateRow = DetailBuilder.EditDefaultProperty(RenderStateHandle))
+		{
+			RenderStateRow->IsEnabled(TAttribute<bool>::CreateSP(this, &FShallowWaterRiverDetails::IsNotPainting));
+		}
+	}
+
 	static const FName ParamUtilitiesName = TEXT("ShallowWaterRiverComponent_Utilities");
 	IDetailCategoryBuilder& CustomCategory = DetailBuilder.EditCategory(ParamUtilitiesName, LOCTEXT("ParamUtilsCategoryName", "Utilities"), ECategoryPriority::Important);
 
@@ -87,10 +114,11 @@ void FShallowWaterRiverDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 		.HAlign(HAlign_Left)
 		[
 			SNew(SBox)
-			.MaxDesiredWidth(300.f)
+			.MaxDesiredWidth(420.f)
 			[
 				SNew(SUniformGridPanel)
 				.SlotPadding(2.0f)
+				.MinDesiredSlotWidth(120.f)
 				+ SUniformGridPanel::Slot(0, 0)
 				[
 					SNew(SButton)
@@ -106,21 +134,77 @@ void FShallowWaterRiverDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				[
 					SNew(SButton)
 					.OnClicked(this, &FShallowWaterRiverDetails::OnBakeSelectedSystem)
-					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system."))
+					.IsEnabled(this, &FShallowWaterRiverDetails::IsNotPainting)
+					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system. Disabled while painting inputs."))
 					.HAlign(HAlign_Center)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("BakeSystemButton", "Bake"))
 					]
 				]
+				+ SUniformGridPanel::Slot(2, 0)
+				[
+					SNew(SButton)
+					.OnClicked(this, &FShallowWaterRiverDetails::OnPaintInputs)
+					.ToolTipText(LOCTEXT("PaintInputsButtonTooltip", "Toggle the Water Input Paint mode to paint sim/material input textures on the water bodies."))
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &FShallowWaterRiverDetails::GetPaintButtonText)
+					]
+				]
 			]
 		];
+}
+
+FReply FShallowWaterRiverDetails::OnPaintInputs()
+{
+	// Toggle the editor mode by ID (defined in WaterAdvancedEditor's UWaterInputPaintEdMode).
+	// Decoupled by name so this runtime-module customization needn't depend on the editor module.
+	// The mode's tool reads the current actor selection to find the ShallowWaterRiver component.
+	// Deactivating runs the tool's Shutdown, which restores the water materials and bakes the canvases.
+	static const FEditorModeID WaterInputPaintModeId = TEXT("EM_WaterInputPaint");
+	if (GLevelEditorModeTools().IsModeActive(WaterInputPaintModeId))
+	{
+		GLevelEditorModeTools().DeactivateMode(WaterInputPaintModeId);
+	}
+	else
+	{
+		GLevelEditorModeTools().ActivateMode(WaterInputPaintModeId);
+	}
+	return FReply::Handled();
+}
+
+FText FShallowWaterRiverDetails::GetPaintButtonText() const
+{
+	return IsNotPainting()
+		? LOCTEXT("PaintInputsButton", "Paint Inputs")
+		: LOCTEXT("StopPaintingButton", "Stop Painting");
+}
+
+bool FShallowWaterRiverDetails::IsNotPainting() const
+{
+	// Use the editor mode's active state - the same authoritative signal OnPaintInputs() toggles - rather
+	// than the per-component bInputPaintPreviewActive flag. With multiple rivers selected, the tool targets
+	// the first selected river (which may differ from this customized Component), so the per-component flag
+	// could report the wrong river and make the button label / Bake enable-state lie. The mode being active
+	// is the true "are we painting" signal regardless of which river the tool latched onto.
+	static const FEditorModeID WaterInputPaintModeId = TEXT("EM_WaterInputPaint");
+	return !GLevelEditorModeTools().IsModeActive(WaterInputPaintModeId);
 }
 
 FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 {
 	if (!Builder)
 		return FReply::Handled();
+
+	// If we're painting, leave paint mode first. Deactivating the EdMode runs the tool's Shutdown,
+	// which restores the water materials and bakes the painted canvases - then the reset below runs the sim.
+	static const FEditorModeID WaterInputPaintModeId = TEXT("EM_WaterInputPaint");
+	if (GLevelEditorModeTools().IsModeActive(WaterInputPaintModeId))
+	{
+		GLevelEditorModeTools().DeactivateMode(WaterInputPaintModeId);
+	}
 
 	const TArray< TWeakObjectPtr<UObject> >& SelectedObjects = Builder->GetSelectedObjects();
 
