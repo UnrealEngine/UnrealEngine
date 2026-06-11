@@ -79,6 +79,7 @@
 #include "AnimNextSharedVariableNode.h"
 #include "UAFStyle.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "UAFEditorSearchScope.h"
 #include "Common/Outliner/OutlinerCommands.h"
 #include "Functions/Outliner/FunctionsOutlinerView.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
@@ -449,11 +450,11 @@ void FAnimNextEditorModule::StartupModule()
 											}
 										};
 
-										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceProjectReferences", FOutlinerCommands::Get().ReplaceReferencesInProject->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInProject->GetDescription(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Global))));
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceProjectReferences", FOutlinerCommands::Get().ReplaceReferencesInProject->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInProject->GetDescription(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Global), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Global))));
 
-										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceWorkspaceReferences", FOutlinerCommands::Get().ReplaceReferencesInWorkspace->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInWorkspace->GetDescription(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Workspace))));
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceWorkspaceReferences", FOutlinerCommands::Get().ReplaceReferencesInWorkspace->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInWorkspace->GetDescription(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Workspace), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Workspace))));
 
-										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceAssetReferences", FOutlinerCommands::Get().ReplaceReferencesInAsset->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInAsset->GetDescription(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Asset))));
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("ReplaceAssetReferences", FOutlinerCommands::Get().ReplaceReferencesInAsset->GetLabel(), FOutlinerCommands::Get().ReplaceReferencesInAsset->GetDescription(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Asset), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Asset))));
 									}),
 									FToolUIActionChoice(),
 									EUserInterfaceActionType::Button,

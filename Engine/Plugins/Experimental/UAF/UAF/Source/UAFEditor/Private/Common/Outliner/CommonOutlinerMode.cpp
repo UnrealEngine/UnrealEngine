@@ -22,6 +22,7 @@
 #include "OutlinerCommands.h"
 #include "ScopedTransaction.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "UAFEditorSearchScope.h"
 #include "OutlinerDragDropOps.h"
 #include "SCommonOutliner.h"
 #include "Variables/Outliner/VariablesOutlinerCategoryItem.h"
@@ -975,13 +976,13 @@ void FCommonOutlinerMode::RegisterToolMenus()
 						FNewToolMenuDelegate::CreateLambda(
 							[MenuContext](UToolMenu* InSubmenu)
 								{
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInProject, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global)));
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInProject, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Global)));
 
 									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInWorkspace, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
-										UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace)));
+										UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Workspace)));
 
 									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
-										UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset)));
+										UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Asset)));
 								}),
 								FUIAction(FExecuteAction(), FCanExecuteAction(), FGetActionCheckState(), FIsActionButtonVisible::CreateLambda([MenuContext]() -> bool
 								{

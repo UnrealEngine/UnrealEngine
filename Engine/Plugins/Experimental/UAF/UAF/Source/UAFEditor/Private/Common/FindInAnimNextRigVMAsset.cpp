@@ -1,19 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FindInAnimNextRigVMAsset.h"
-#include "IWorkspaceEditor.h"
-#include "AnimNextEdGraphNode.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "EdGraph/RigVMEdGraph.h"
+#include "Editor.h"
 #include "EditorUtils.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
+#include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
-#include "RigVMModel/RigVMGraph.h"
+#include "Misc/ScopedSlowTask.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMModel/RigVMFunctionLibrary.h"
+#include "RigVMModel/RigVMGraph.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Toolkits/ToolkitManager.h"
 #include "UncookedOnlyUtils.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "FindInAnimNextRigVMAsset"
 
@@ -28,6 +41,50 @@ FFindInAnimNextRigVMAssetResult::FFindInAnimNextRigVMAssetResult(const FFindInGr
 {
 }
 
+namespace
+{
+	/** True if the asset is in the workspace's document set (directly or as a reference). */
+	bool WorkspaceContainsAsset(const TSharedPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, const UUAFRigVMAsset* Asset)
+	{
+		if (!WorkspaceEditor || !Asset)
+		{
+			return false;
+		}
+		TArray<FAssetData> KnownAssets;
+		constexpr bool bIncludeReferences = true;
+		WorkspaceEditor->GetAssets(KnownAssets, bIncludeReferences);
+		const FSoftObjectPath AssetPath(Asset);
+		for (const FAssetData& Known : KnownAssets)
+		{
+			if (Known.GetSoftObjectPath() == AssetPath)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Mirrors the UBlueprintGeneratedClass branch in FBlueprintEditor::JumpToHyperlink.
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> OpenForeignAssetEditor(UUAFRigVMAsset* ForeignAsset)
+	{
+		if (!ForeignAsset || !GEditor)
+		{
+			return nullptr;
+		}
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if (!AssetEditorSubsystem)
+		{
+			return nullptr;
+		}
+		if (!AssetEditorSubsystem->OpenEditorForAsset(ForeignAsset))
+		{
+			return nullptr;
+		}
+		const TSharedPtr<IToolkit> ForeignToolkit = FToolkitManager::Get().FindEditorForAsset(ForeignAsset);
+		return StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(ForeignToolkit);
+	}
+}
+
 void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit, const UEdGraphNode* InNode) const
 {
 	if (!InNode)
@@ -35,15 +92,15 @@ void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> A
 		return;
 	}
 
-	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorToolkit.Pin());
-	if (!WorkspaceEditor)
+	const UEdGraph* NodeGraph = InNode->GetGraph();
+	if (!NodeGraph)
 	{
 		return;
 	}
 
-	auto TryJumpInOpenEditor = [InNode]() -> bool
+	auto TryJumpInOpenEditor = [InNode, NodeGraph]() -> bool
 	{
-		if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InNode->GetGraph()))
+		if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(NodeGraph))
 		{
 			GraphEditor->JumpToNode(InNode, false);
 			return true;
@@ -68,7 +125,29 @@ void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> A
 	}
 
 	// Fallback: no group ancestor or the group didn't surface this graph, open it directly.
-	WorkspaceEditor->OpenObjects({ const_cast<UEdGraph*>(InNode->GetGraph()) });
+	UEdGraph* EdGraph = const_cast<UEdGraph*>(NodeGraph);
+	UUAFRigVMAsset* OwningAsset = EdGraph->GetTypedOuter<UUAFRigVMAsset>();
+	if (!OwningAsset)
+	{
+		return;
+	}
+
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorToolkit.Pin());
+	if (WorkspaceEditor && WorkspaceContainsAsset(WorkspaceEditor, OwningAsset))
+	{
+		// Same-workspace asset: OpenObjects can surface the graph here.
+		WorkspaceEditor->OpenObjects({ EdGraph });
+		TryJumpInOpenEditor();
+		return;
+	}
+
+	// Foreign asset (or current toolkit isn't a workspace editor): spawn the asset's own editor.
+	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> ForeignWorkspaceEditor = OpenForeignAssetEditor(OwningAsset))
+	{
+		ForeignWorkspaceEditor->OpenObjects({ EdGraph });
+	}
+	// The foreign editor registered its graph widget during construction, so the global lookup in
+	// TryJumpInOpenEditor now resolves it.
 	TryJumpInOpenEditor();
 }
 
@@ -106,6 +185,24 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 			}
 		}
 
+		// Double-clicking a function reference will open the Shared Variable instead of the function unless we explicitly open the function.
+		if (const URigVMLibraryNode* FunctionDefinition = Cast<URigVMLibraryNode>(Target))
+		{
+			if (FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionDefinition))
+			{
+				return;
+			}
+		}
+
+		if (const UUAFRigVMAsset* TargetAsset = Cast<UUAFRigVMAsset>(Target))
+		{
+			if (!WorkspaceContainsAsset(WorkspaceEditor, TargetAsset))
+			{
+				OpenForeignAssetEditor(const_cast<UUAFRigVMAsset*>(TargetAsset));
+				return;
+			}
+		}
+
 		// @TODO: Make `OpenObjects` const, requires some wide but reasonable workspace refactors
 		WorkspaceEditor->OpenObjects({ const_cast<UObject*>(Target) });
 		return;
@@ -118,6 +215,121 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 
 //////////////////////////////////////////////////////////////////////////
 // SFindInAnimNextRigVMAsset
+
+void SFindInAnimNextRigVMAsset::Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit)
+{
+	AssetEditorToolkitPtr = InAssetEditorToolkit;
+
+	// Replicate SFindInGraph::Construct so we can interleave a scope-picker combo with the search box.
+	this->ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SComboButton)
+				.ToolTipText(LOCTEXT("ScopeButtonToolTip", "Choose the search scope: Asset, Workspace, or Project"))
+				.OnGetMenuContent(this, &SFindInAnimNextRigVMAsset::BuildScopeMenu)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image_Lambda([this]() -> const FSlateBrush*
+					{
+						return UE::UAF::Editor::GetIconFromSearchScope(CurrentSearchScope).GetIcon();
+					})
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SAssignNew(SearchTextField, SSearchBox)
+				.HintText(LOCTEXT("GraphSearchHint", "Search"))
+				.OnTextChanged(this, &SFindInAnimNextRigVMAsset::OnSearchTextChanged)
+				.OnTextCommitted(this, &SFindInAnimNextRigVMAsset::OnSearchTextCommitted)
+			]
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1.f)
+		.Padding(0.f, 4.f, 0.f, 0.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			[
+				SAssignNew(TreeView, STreeViewType)
+				.TreeItemsSource(&ItemsFound)
+				.OnGenerateRow(this, &SFindInAnimNextRigVMAsset::OnGenerateRow)
+				.OnGetChildren(this, &SFindInAnimNextRigVMAsset::OnGetChildren)
+				.OnSelectionChanged(this, &SFindInAnimNextRigVMAsset::OnTreeSelectionChanged)
+				.OnMouseButtonDoubleClick(this, &SFindInAnimNextRigVMAsset::OnTreeSelectionDoubleClick)
+				.SelectionMode(ESelectionMode::Multi)
+			]
+		]
+	];
+}
+
+TSharedRef<SWidget> SFindInAnimNextRigVMAsset::BuildScopeMenu()
+{
+	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection=*/true, /*InCommandList=*/nullptr);
+
+	if (UEnum* ScopeEnum = StaticEnum<ESearchScope>())
+	{
+		for (int32 Index = 0; Index < ScopeEnum->NumEnums(); ++Index)
+		{
+			const uint64 Value = ScopeEnum->GetValueByIndex(Index);
+			if (Value == ScopeEnum->GetMaxEnumValue())
+			{
+				continue;
+			}
+			const ESearchScope TypedValue = static_cast<ESearchScope>(Value);
+
+			MenuBuilder.AddMenuEntry(
+				ScopeEnum->GetDisplayNameTextByIndex(Index),
+				ScopeEnum->GetToolTipTextByIndex(Index),
+				UE::UAF::Editor::GetIconFromSearchScope(TypedValue),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SFindInAnimNextRigVMAsset::SetSearchScope, TypedValue),
+					FCanExecuteAction::CreateSP(this, &SFindInAnimNextRigVMAsset::IsSearchScopeEnabled, TypedValue),
+					FGetActionCheckState::CreateSP(this, &SFindInAnimNextRigVMAsset::IsCurrentSearchScope, TypedValue)),
+				NAME_None,
+				EUserInterfaceActionType::RadioButton);
+		}
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SFindInAnimNextRigVMAsset::SetSearchScope(ESearchScope InSearchScope)
+{
+	if (CurrentSearchScope == InSearchScope)
+	{
+		return;
+	}
+	CurrentSearchScope = InSearchScope;
+	// Re-run the current search against the new scope.
+	InitiateSearch();
+}
+
+bool SFindInAnimNextRigVMAsset::IsSearchScopeEnabled(ESearchScope InSearchScope) const
+{
+	if (InSearchScope == ESearchScope::Workspace || InSearchScope == ESearchScope::Asset)
+	{
+		return AssetEditorToolkitPtr.IsValid();
+	}
+
+	// @TODO: Purposely disable ESearchScope::Project until I can figure out SlowTask. It currently crashes in existing content too.
+	return false;
+}
+
+ECheckBoxState SFindInAnimNextRigVMAsset::IsCurrentSearchScope(ESearchScope InSearchScope) const
+{
+	return CurrentSearchScope == InSearchScope ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
 
 TSharedPtr<FFindInGraphResult> SFindInAnimNextRigVMAsset::MakeSearchResult(const FFindInGraphResult::FCreateParams& InParams)
 {
@@ -153,16 +365,47 @@ void SFindInAnimNextRigVMAsset::GetGroupHierarchyForGraph(const UEdGraph* Graph,
 	FString GraphName = Graph->GetFName().ToString();
 	GraphName.RemoveFromEnd("_SubGraph");
 
+	// Detect the owning function node so a function-graph hit opens the function rather than the host asset.
+	const URigVMLibraryNode* OwningFunctionLibraryNode = nullptr;
+	if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(Graph))
+	{
+		if (const URigVMGraph* Model = RigVMEdGraph->GetModel())
+		{
+			OwningFunctionLibraryNode = Model->GetTypedOuter<URigVMLibraryNode>();
+
+			if (!OwningFunctionLibraryNode && OwningAsset)
+			{
+				if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(OwningAsset))
+				{
+					if (URigVMFunctionLibrary* FunctionLibrary = EditorData->GetLocalFunctionLibrary())
+					{
+						for (const URigVMLibraryNode* LibraryNode : FunctionLibrary->GetFunctions())
+						{
+							if (LibraryNode && LibraryNode->GetContainedGraph() == Model)
+							{
+								OwningFunctionLibraryNode = LibraryNode;
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 	FFindInGraphGroupResult::FGroupCreateParams GraphGroup;
 	GraphGroup.GroupKey = Graph->GetFName();
 	GraphGroup.DisplayText = GraphName;
 	GraphGroup.CategoryText = LOCTEXT("GraphCategory", "Graph");
 	GraphGroup.IconBrush = FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
 
-	// Open the function reference or asset if it exists, so we can open it with full UAF context
-	if (CurrentFunctionReferenceNode)
+	// Pick the most specific target so SelectGroup can open the right thing:
+	// 1. OwningFunctionLibraryNode: graph belongs to a function definition; opens via FUtils::OpenFunctionInWorkspace.
+	// 2. OwningAsset: regular event/anim graphs; opens the host asset.
+	// 3. Graph: fallback.
+	if (OwningFunctionLibraryNode)
 	{
-		GraphGroup.TargetObject = CurrentFunctionReferenceNode;
+		GraphGroup.TargetObject = OwningFunctionLibraryNode;
 	}
 	else if (OwningAsset)
 	{
@@ -178,86 +421,111 @@ void SFindInAnimNextRigVMAsset::GetGroupHierarchyForGraph(const UEdGraph* Graph,
 
 void SFindInAnimNextRigVMAsset::MatchTokens(const TArray<FString>& Tokens)
 {
-	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorToolkitPtr.Pin()))
+	UUAFRigVMAsset* FocusedAsset = nullptr;
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorToolkitPtr.Pin());
+	if (WorkspaceEditor)
 	{
-		const Workspace::FWorkspaceDocument& FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument();
-		if (UEdGraph* Graph = FocusedDocument.GetTypedObject<UEdGraph>())
+		const UE::Workspace::FWorkspaceDocument& FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument();
+		if (UUAFRigVMAsset* DirectAsset = FocusedDocument.GetTypedObject<UUAFRigVMAsset>())
 		{
-			// If we just selected a plain graph, rely on default graph search
-			MatchTokensInGraph(Graph, Tokens);
+			FocusedAsset = DirectAsset;
 		}
-		else if (UUAFRigVMAsset* AnimNextRigVMAsset = FocusedDocument.GetTypedObject<UUAFRigVMAsset>())
+		else if (UEdGraph* Graph = FocusedDocument.GetTypedObject<UEdGraph>())
 		{
-			// Note: This is where we search subgraphs in say a module
-			if (UUAFRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset))
+			FocusedAsset = Graph->GetTypedOuter<UUAFRigVMAsset>();
+		}
+		else if (const UObject* FocusedObject = FocusedDocument.Object)
+		{
+			FocusedAsset = FocusedObject->GetTypedOuter<UUAFRigVMAsset>();
+		}
+	}
+
+	// Resolve the current scope into the set of assets to search.
+	TArray<UUAFRigVMAsset*> AssetsToSearch;
+	switch (CurrentSearchScope)
+	{
+	case ESearchScope::Asset:
+		if (FocusedAsset)
+		{
+			AssetsToSearch.AddUnique(FocusedAsset);
+		}
+		break;
+
+	case ESearchScope::Workspace:
+		if (WorkspaceEditor.IsValid())
+		{
+			TArray<FAssetData> Assets;
+			constexpr bool bIncludeAssetReferences = true;
+			WorkspaceEditor->GetAssets(Assets, bIncludeAssetReferences);
+			for (const FAssetData& AssetData : Assets)
 			{
-				TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
-				for (const UEdGraph* ContainedGraph : ContainedGraphs)
+				if (UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()))
 				{
-					MatchTokensInGraph(ContainedGraph, Tokens);
+					AssetsToSearch.AddUnique(Asset);
 				}
+			}
+		}
+		else if (FocusedAsset)
+		{
+			// No workspace context — fall back to the focused asset rather than searching nothing.
+			AssetsToSearch.AddUnique(FocusedAsset);
+		}
+		break;
+
+	case ESearchScope::Global:
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetData> Assets;
+		AssetRegistry.GetAssetsByClass(UUAFRigVMAsset::StaticClass()->GetClassPathName(), Assets, /*bSearchSubClasses=*/true);
+		for (const FAssetData& AssetData : Assets)
+		{
+			if (UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()))
+			{
+				AssetsToSearch.AddUnique(Asset);
+			}
+		}
+		break;
+	}
+	}
+
+	// @TODO: This is not actually behaving like a slow task, and is still a blocking function.
+	const bool bShowSlowTask = (CurrentSearchScope == ESearchScope::Global) && (AssetsToSearch.Num() > 8);
+	FScopedSlowTask SlowTask(bShowSlowTask ? static_cast<float>(AssetsToSearch.Num()) : 0.f, LOCTEXT("FindInProject", "Searching UAF assets..."));
+	if (bShowSlowTask)
+	{
+		SlowTask.MakeDialog();
+	}
+
+	for (UUAFRigVMAsset* Asset : AssetsToSearch)
+	{
+		if (bShowSlowTask)
+		{
+			SlowTask.EnterProgressFrame(1.f);
+		}
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+		if (!EditorData)
+		{
+			continue;
+		}
+		// GetAllEdGraphs() returns parents and their subgraphs flat; SFindInGraph::MatchTokensInGraph already
+		// recurses into subgraphs, so walk only top-level graphs (whose outer isn't another graph in the set)
+		// to avoid visiting a subgraph twice.
+		const TArray<UEdGraph*> AllGraphs = EditorData->GetAllEdGraphs();
+		const TSet<UEdGraph*> AllGraphsSet(AllGraphs);
+		for (UEdGraph* Graph : AllGraphs)
+		{
+			if (Graph && !AllGraphsSet.Contains(Cast<UEdGraph>(Graph->GetOuter())))
+			{
+				MatchTokensInGraph(Graph, Tokens);
 			}
 		}
 	}
 }
 
 bool SFindInAnimNextRigVMAsset::MatchTokensInNode(const UEdGraphNode* Node, const TArray<FString>& Tokens)
-{	
-	// Search all animnext node pins to see if any graphs are referenced. If so add them to the search list
-	if (const UAnimNextEdGraphNode* AnimNextEdGraphNode = Cast<UAnimNextEdGraphNode>(Node))
-	{
-		// Search function graphs
-		if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(AnimNextEdGraphNode->GetModelNode()))
-		{
-			if (FunctionReferenceNode->IsReferencedNodeLoaded())
-			{
-				if (const URigVMLibraryNode* FunctionDefinition = FunctionReferenceNode->LoadReferencedNode())
-				{
-					if (const URigVMGraph* FunctionModelGraph = FunctionDefinition->GetContainedGraph())
-					{
-						if (const UUAFRigVMAssetEditorData* HostEditorData = FunctionDefinition->GetTypedOuter<UUAFRigVMAssetEditorData>())
-						{
-							if (UEdGraph* FunctionEdGraph = Cast<UEdGraph>(HostEditorData->GetEditorObjectForRigVMGraph(FunctionModelGraph)))
-							{
-								TGuardValue<const URigVMFunctionReferenceNode*> CurrentFunctionValueScope(CurrentFunctionReferenceNode, FunctionReferenceNode);
-								MatchTokensInGraph(FunctionEdGraph, Tokens);
-							}
-						}
-					}
-				}
-			}
-		}
-
-		// Search referenced assets on pins if already loaded, don't change return value as this node still technically failed the search
-		for (const UEdGraphPin* Pin : AnimNextEdGraphNode->Pins)
-		{
-			if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
-			{
-				if (URigVMPin* RigVMPin = AnimNextEdGraphNode->FindModelPinFromGraphPin(Pin))
-				{
-					if (UClass* PinClass = Cast<UClass>(RigVMPin->GetCPPTypeObject()))
-					{
-						if (PinClass->IsChildOf<UUAFRigVMAsset>() || RigVMPin->GetMetaData("GetAllowedClasses") == "/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses")
-						{
-							const FSoftObjectPath ObjectPath(RigVMPin->GetDefaultValue());
-							if (UUAFRigVMAsset* AnimNextRigVMAsset = Cast<UUAFRigVMAsset>(ObjectPath.ResolveObject()))
-							{
-								if (UUAFRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset))
-								{
-									TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
-									for (const UEdGraph* ContainedGraph : ContainedGraphs)
-									{
-										MatchTokensInGraph(ContainedGraph, Tokens);
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
+{
+	// No need to match tokens in node since we're searching assets by workspace now.
+	// Extend this if we plan to support searching assets not represented in the workspace outliner.
 	return false;
 }
 

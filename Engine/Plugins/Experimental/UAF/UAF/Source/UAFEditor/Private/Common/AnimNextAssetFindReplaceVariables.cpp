@@ -162,7 +162,7 @@ void UAnimNextAssetFindReplaceVariables::ExtendToolbar(FToolMenuSection& InSecti
 								ScopeEnum->GetNameByIndex(Index),
 								ScopeEnum->GetDisplayNameTextByIndex(Index),
 								ScopeEnum->GetToolTipTextByIndex(Index),
-								GetIconFromSearchScope(TypedValue),
+								UE::UAF::Editor::GetIconFromSearchScope(TypedValue),
 								FUIAction
 								(
 									FExecuteAction::CreateUObject(this, &UAnimNextAssetFindReplaceVariables::SetSearchScope, TypedValue),
@@ -180,7 +180,7 @@ void UAnimNextAssetFindReplaceVariables::ExtendToolbar(FToolMenuSection& InSecti
 			TAttribute<FSlateIcon>::CreateLambda(
 				[this]() -> FSlateIcon
 				{
-					return GetIconFromSearchScope(CurrentSearchScope);
+					return UE::UAF::Editor::GetIconFromSearchScope(CurrentSearchScope);
 				}
 			),
 			true
@@ -221,24 +221,6 @@ void UAnimNextAssetFindReplaceVariables::OnWorkspaceDocumentChanged(const UE::Wo
 	{
 		RequestRefreshSearchResults();
 	}
-}
-
-FSlateIcon UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope InSearchScope)
-{
-	if (InSearchScope == ESearchScope::Global)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RelativeCoordinateSystem_World");
-	}
-	else if (InSearchScope == ESearchScope::Workspace)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner");
-	}
-	else if (InSearchScope == ESearchScope::Asset)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Default");
-	}
-
-	return FSlateIcon();
 }
 
 TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
