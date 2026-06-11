@@ -1382,10 +1382,8 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	}
 
 	// Cull obsolete packages from ProjectDesc, and additionally hide API-scope packages from the
-	// workspace when their source isn't on disk so they're surfaced via "Built-in Digests" instead
-	//
-	// Note: WorkspaceDesc._Folders mirrors ProjectDesc._Packages order (with some packages omitted + ProjectContentDirs sorted to top),
-	// so iterating packages high-to-low yields strictly decreasing folder indices making RemoveAt safe (as Content dirs are never removed and first)
+	// workspace when their source isn't on disk so they're surfaced via "Built-in Digests" instead.
+	TArray<int32> WorkspaceFoldersToRemove;
 	for (int32_t Index = ProjectDesc._Packages.Num() - 1; Index >= 0; --Index)
 	{
 		const uLang::SPackageRef& PackageRef = ProjectDesc._Packages[Index];
@@ -1395,17 +1393,23 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 			&& (PackageRef._Desc->_Settings._VerseScope == uLang::EVerseScope::PublicAPI
 				|| PackageRef._Desc->_Settings._VerseScope == uLang::EVerseScope::InternalAPI);
 
+		if ((bShouldCull || (!bShowBuiltInSource && bIsApiScope)) && WorkspaceIndex >= 0)
+		{
+			WorkspaceFoldersToRemove.AddUnique(WorkspaceIndex);
+		}
 		if (bShouldCull)
 		{
 			ProjectDesc._Packages.RemoveAt(Index);
 		}
-		if ((bShouldCull || (!bShowBuiltInSource && bIsApiScope)) && WorkspaceIndex >= 0)
-		{
-			WorkspaceDesc._Folders.RemoveAt(WorkspaceIndex);
-		}
 	}
 	// ProjectWorkspaceIndexMap is no longer valid after this loop since indices might have changed
 	ProjectWorkspaceIndexMap.Reset();
+
+	WorkspaceFoldersToRemove.Sort([](int32 A, int32 B) { return A > B; });
+	for (const int32 FolderIndex : WorkspaceFoldersToRemove)
+	{
+		WorkspaceDesc._Folders.RemoveAt(FolderIndex);
+	}
 
 	// Add amalgamated packages
 	for (const uLang::SPackageRef& NewAmalgamatedDigestPackage : NewAmalgamatedDigestPackages)
