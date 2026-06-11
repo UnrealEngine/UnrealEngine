@@ -461,7 +461,7 @@ private:
 	static CORE_API FDestructionSentinelStackTls& GetDestructionSentinelStackTls();
 //////////////////////////////////////////////////////////////////////
 
-public:
+private:
 	///////////////////////////////////////////////
 	// to support a write access from inside a read access on the same thread, we need to know that there're no readers on other threads.
 	// As we can't have TLS slot per access detector instance, a single one is shared between multiple instances with the assumption that
