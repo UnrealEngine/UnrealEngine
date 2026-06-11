@@ -1883,36 +1883,55 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 		return;
 	}
 
-	UInteractiveToolManager* ToolManager = GetToolManager();
-	UInteractiveTool* ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
-
 	using FHotkeyHint = IHotkeyHintProvider::FHotkeyHint;
 	TArray<FHotkeyHint> Hints;
 	
-	// Give Quick Access Menu the priority so users are aware they can switch to geo mode even if a tool is active
+	if (bShowHotkeyHints)
 	{
-		const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
-		const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
-		IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.ShowQuickAccessMenu, ToolkitCommandList);
-	}
-
-	// Mesh edges rendering is also a frequently used command, surface to users in all contexts
-	if (const TSharedPtr<const FUICommandInfo> MeshEdgesCmd =
-			FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges))
-	{
-		Hints.Add({ LOCTEXT("HintToggleMeshEdgeRendering", "Toggle Mesh Edges Rendering"), MeshEdgesCmd->GetInputText() });
-	}
-	
-	if (ActiveTool)
-	{
-		if (const IHotkeyHintProvider* Provider = Cast<IHotkeyHintProvider>(ActiveTool))
+		UInteractiveToolManager* ToolManager = GetToolManager();
+		UInteractiveTool* ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
+		
+		// Give Quick Access Menu the priority so users are aware they can switch to geo mode even if a tool is active
 		{
-			Provider->GetHotkeyHints(Hints);
+			const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
+			const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
+			IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.ShowQuickAccessMenu, ToolkitCommandList);
 		}
-	}
-	else
-	{
-		GetHotkeyHints(Hints);
+
+		// Mesh edges rendering is also a frequently used command, surface to users in all contexts
+		if (const TSharedPtr<const FUICommandInfo> MeshEdgesCmd =
+				FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges))
+		{
+			Hints.Add({ LOCTEXT("HintToggleMeshEdgeRendering", "Toggle Mesh Edges Rendering"), MeshEdgesCmd->GetInputText() });
+		}
+	
+		if (ActiveTool)
+		{
+			if (const IHotkeyHintProvider* Provider = Cast<IHotkeyHintProvider>(ActiveTool))
+			{
+				Provider->GetHotkeyHints(Hints);
+			}
+			else
+			{
+				if (FInteractiveToolActionSet* ToolActionSet = ActiveTool->GetActionSet())
+				{
+					TArray<FInteractiveToolAction> ToolActions;
+					ToolActionSet->CollectActions(ToolActions);
+					for (const FInteractiveToolAction& Action : ToolActions)
+					{
+						const FInputChord Chord(Action.DefaultModifiers, Action.DefaultKey);
+						if (Chord.IsValidChord())
+						{
+							Hints.Emplace(Action.ShortName, Chord.GetInputText());
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			GetHotkeyHints(Hints);
+		}
 	}
 	
 	const float DPIInvScale = Canvas->GetDPIScale() > 0.f ? (1.f / Canvas->GetDPIScale()) : 1.f;
