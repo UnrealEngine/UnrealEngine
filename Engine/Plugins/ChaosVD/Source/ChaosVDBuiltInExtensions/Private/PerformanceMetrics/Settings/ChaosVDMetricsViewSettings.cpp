@@ -14,8 +14,10 @@ UChaosVDMetricsViewSettings::UChaosVDMetricsViewSettings()
 
 void UChaosVDMetricsViewSettings::PostInitProperties()
 {
+	using namespace Chaos::VD::PerformanceMetrics;
+
 	Super::PostInitProperties();
-	HeatmapCellSize = FMath::Clamp(HeatmapCellSize, 1000, 12800);
+	HeatmapCellSize = FMath::Clamp(HeatmapCellSize, SettingsBounds::MinCellSize, SettingsBounds::MaxCellSize);
 }
 
 uint32 UChaosVDMetricsViewSettings::GetHeatmapCellSize() const

@@ -7,6 +7,12 @@
 #include "UObject/StrongObjectPtr.h"
 #include "ChaosVDMetricsViewSettings.generated.h"
 
+namespace Chaos::VD::PerformanceMetrics::SettingsBounds
+{ 
+	constexpr uint32 MinCellSize = 1000;
+	constexpr uint32 MaxCellSize = 12800;
+}
+
 USTRUCT()
 struct FChaosVDHeatmapColorSettings
 {
