@@ -1826,14 +1826,14 @@ struct FCachedConfigBool
 
 bool ShouldWriteInfoToOpLog()
 {
-	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataPayloadToOpLog"), false);
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataMetadataToOpLog"), false);
 	return OutputToOpLog.bValue;
 }
 
 bool ShouldWriteAdditionalMetaData()
 {
-	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataMetadataToOpLog"), ShouldWriteInfoToOpLog());
-	return OutputToOpLog.bValue;
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteAdditionalBulkDataMetadata"), true);
+	return ShouldWriteInfoToOpLog() && OutputToOpLog.bValue;
 }
 
 bool ShouldUseClassPath()
