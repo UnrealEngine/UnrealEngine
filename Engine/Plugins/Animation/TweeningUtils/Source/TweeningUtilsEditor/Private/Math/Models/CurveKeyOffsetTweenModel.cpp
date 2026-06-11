@@ -55,33 +55,40 @@ void FCurveKeyOffsetTweenModel::BlendValues(float InNormalizedValue)
 	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue);
 	TweeningUtilsEditor::BlendCurves_BySingleKey(*CurveEditor, ContiguousKeySelection,
 		[this, ScaledBlendValue](
-			const FCurveModelID&,
+			const FCurveModelID& CurveId,
 			const FContiguousKeyMapping::FContiguousKeysArray& AllBlendedKeys, const FContiguousKeys& CurrentBlendRange,
 			int32 Index
 		)
 	{
 		const FVector2d& CurrentKey = AllBlendedKeys.GetCurrent(CurrentBlendRange, Index);
-		return ComputeBlendedValue(ScaledBlendValue, CurrentKey, TimeToFrame(CurrentKey.X));
+		return ComputeBlendedValue(CurveId, ScaledBlendValue, CurrentKey, TimeToFrame(CurrentKey.X));
 	});
 }
 
 void FCurveNoiseTweenModel::OnStartBlend()
 {
-	// A fresh random offset into the noise field each drag => a different noise pattern every time.
-	SeedOffset = FMath::FRandRange(0.0f, 10000.0f);
+	// Roll a fresh random offset into the noise field for each blended curve, so the pattern differs every drag and
+	// each curve gets its own independent noise (identical curves don't pick up the exact same jitter).
+	SeedOffsetByCurve.Reset();
+	for (const TPair<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray>& Pair : ContiguousKeySelection.KeyMap)
+	{
+		SeedOffsetByCurve.Add(Pair.Key, FMath::FRandRange(0.0f, 10000.0f));
+	}
 }
 
-double FCurveNoiseTweenModel::ComputeBlendedValue(double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const
+double FCurveNoiseTweenModel::ComputeBlendedValue(const FCurveModelID& InCurveId, double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const
 {
 	const UTweenSettings* Settings = GetDefault<UTweenSettings>();
+	const double SeedOffset = SeedOffsetByCurve.FindRef(InCurveId);
 	return TweeningUtils::Blend_ToNoise(
 		InScaledBlendValue, InCurrentKey, InFrameNumber,
 		Settings->NoiseFrequency, Settings->NoiseAmplitude, SeedOffset
 		);
 }
 
-double FCurveWaveTweenModel::ComputeBlendedValue(double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const
+double FCurveWaveTweenModel::ComputeBlendedValue(const FCurveModelID& /*InCurveId*/, double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const
 {
+	// The wave blends identically for every curve, so the curve id is intentionally unused here.
 	const UTweenSettings* Settings = GetDefault<UTweenSettings>();
 	// Express the period (in seconds) in frames so the wave matches the requested frequency at the current frame rate.
 	const double PeriodFrames = TimeToFrame(Settings->WavePeriodSeconds);

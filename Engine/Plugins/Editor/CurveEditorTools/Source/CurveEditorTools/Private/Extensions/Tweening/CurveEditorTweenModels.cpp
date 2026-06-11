@@ -3,6 +3,7 @@
 #include "CurveEditorTweenModels.h"
 
 #include "ContextAwareTweeningModel.h"
+#include "Math/Models/CurveBufferTweenModel.h"
 #include "Math/Models/CurveKeyOffsetTweenModel.h"
 #include "Math/Models/CurveTimeOffsetTweenModel.h"
 #include "Math/Models/EditorTweenModel.h"
@@ -26,7 +27,7 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	};
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 11, "You probably want to add the new tween function here.");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 12, "You probably want to add the new tween function here.");
 
 	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
 	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
@@ -60,6 +61,14 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			InCurveEditor		// FCurveWaveTweenModel
 			),
 		FTweenModelDisplayInfo(EBlendFunction::BlendToWave)
+	);
+	Result.Emplace(
+		MakeUnique<TEditorTweenModel<FCurveBufferTweenModel>>(
+			InCurveEditor,		// TTransactionalTweenModelProxy
+			InCurveEditor,		// TTangentFlatteningTweenProxy
+			InCurveEditor		// FCurveBufferTweenModel
+			),
+		FTweenModelDisplayInfo(EBlendFunction::BlendToBuffer)
 	);
 
 	return Result;

@@ -21,6 +21,7 @@ public:
 	TSharedPtr<FUICommandInfo> SetTweenTimeOffset;
 	TSharedPtr<FUICommandInfo> SetTweenBlendToNoise;
 	TSharedPtr<FUICommandInfo> SetTweenBlendToWave;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToBuffer;
 	TSharedPtr<FUICommandInfo> ToggleOvershootMode;
 
 	/** Triggers detection of mouse movement to drive the slider indirectly. */

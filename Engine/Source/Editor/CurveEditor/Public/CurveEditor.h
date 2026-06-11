@@ -34,6 +34,7 @@
 #include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
 #include "Modification//TransactionManager.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tree/CurveEditorTree.h"
@@ -374,6 +375,24 @@ public:
 	UE_API void AddBufferedCurves(const TSet<FCurveModelID>& InCurves);
 	/** Attempts to apply the buffered curve to the passed in curve set. Returns true on success. */
 	UE_API bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves);
+	/**
+	 * Blends the passed in curve set toward their matching buffered curves by InWeight, without starting a transaction
+	 * or showing user notifications. Intended to be driven repeatedly (e.g. from a tween slider): callers are responsible
+	 * for the transaction and for restoring the pre-blend state before each call so the blend stays relative to it.
+	 *
+	 * Uses the same buffered-curve matching as ApplyBufferedCurves (intent name, then 1:1 fallback).
+	 *
+	 * @param InCurvesToBlend The curves to blend toward their buffered counterparts.
+	 * @param InWeight Blend weight. 0 leaves a curve unchanged; 1 fully matches the buffered curve; negative values blend
+	 *	away from the buffer (exaggerating the difference from it).
+	 * @param InKeysToBlend Optional per-curve key handles to restrict the blend to. A curve absent from this map (or with
+	 *	an empty entry) is blended over all of its keys.
+	 * @return Whether any curve was matched to a buffered curve and blended.
+	 */
+	UE_API bool BlendBufferedCurves(
+		const TSet<FCurveModelID>& InCurvesToBlend, double InWeight,
+		const TMap<FCurveModelID, TArray<FKeyHandle>>& InKeysToBlend = {}
+		);
 	/** Return the number of stored Buffered Curves. */
 	int32 GetNumBufferedCurves() const { return BufferedCurves.Num(); }
 	/** Return the array of buffered curves */
@@ -719,6 +738,32 @@ protected:
 	*	Apply a specific buffered curve to a specific target curve.
 	*/
 	UE_API void ApplyBufferedCurveToTarget(const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve);
+
+	/**
+	*	Blend a specific target curve toward a specific buffered curve by InWeight, in place.
+	*	For each affected key, the new value is Lerp(TargetValue, BufferedValueAtKeyTime, InWeight), so the keys keep
+	*	their times and only their values move. If InKeysToBlend is non-empty only those keys are affected; otherwise all
+	*	keys of the target curve are. Does not start a transaction.
+	*/
+	UE_API void BlendBufferedCurveToTarget(
+		const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve,
+		double InWeight, TArrayView<const FKeyHandle> InKeysToBlend = {}
+		);
+
+	/**
+	*	Shared matching/fallback core used by ApplyBufferedCurves and BlendBufferedCurves. Resolves each target curve to a
+	*	buffered curve using the same logic (by intent name first, then a 1:1 index fallback when the counts match) and
+	*	invokes InApplyToTarget for each matched pair. The actual mutation (wholesale apply, swap, or weighted blend) is
+	*	supplied by the caller through InApplyToTarget, so the matching is written once. Transactions are the caller's
+	*	responsibility; notifications are emitted only when bShowNotifications is true (the tween slider suppresses them).
+	*
+	*	@return Whether any target curve was matched to a buffered curve.
+	*/
+	UE_API bool ProcessBufferedCurves(
+		const TSet<FCurveModelID>& InCurvesToApplyTo,
+		const TFunctionRef<void(const FCurveModelID& /*CurveId*/, const IBufferedCurveModel* /*BufferedCurve*/, FCurveModel* /*TargetCurve*/, int32 /*MatchedBufferedCurveIndex*/)>& InApplyToTarget,
+		bool bShowNotifications
+		);
 
 	UE_API void OnCustomColorsChanged();
 	UE_API void OnAxisSnappingChanged();
