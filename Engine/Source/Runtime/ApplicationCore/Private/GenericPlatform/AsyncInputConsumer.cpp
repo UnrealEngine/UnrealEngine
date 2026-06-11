@@ -5,12 +5,20 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformTLS.h"
 #include "Misc/TVariant.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 FAsyncInputConsumer::FAsyncInputConsumer() = default;
 FAsyncInputConsumer::~FAsyncInputConsumer() = default;
 
+const TCHAR* FAsyncInputConsumer::GetConsumerName() const
+{
+	return TEXT("FAsyncInputConsumer");
+}
+
 void FAsyncInputConsumer::ProcessQueuedEvents()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("%s::ProcessQueuedEvents"), GetConsumerName()));
+
 	// Enforce the MPSC consumer-thread invariant: only one thread may drain a given
 	// handler. The first ProcessQueuedEvents claims this thread; subsequent calls assert
 	// they're on the same one. Without this guard, a future caller routing the drain

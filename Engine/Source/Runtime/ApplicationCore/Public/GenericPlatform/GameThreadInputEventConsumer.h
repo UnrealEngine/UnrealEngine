@@ -24,6 +24,9 @@ public:
 	
 	APPLICATIONCORE_API virtual void HandleInputEvent(const FGenericPlatformInputEvent& InEvent) override;
 
+protected:
+	APPLICATIONCORE_API virtual const TCHAR* GetConsumerName() const override;
+
 private:
 	TSharedRef<FGenericApplicationMessageHandler> InnerHandler;
 };

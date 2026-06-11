@@ -15,6 +15,11 @@ FGameThreadInputEventConsumer::FGameThreadInputEventConsumer(const TSharedRef<FG
 
 FGameThreadInputEventConsumer::~FGameThreadInputEventConsumer() = default;
 
+const TCHAR* FGameThreadInputEventConsumer::GetConsumerName() const
+{
+	return TEXT("FGameThreadInputEventConsumer");
+}
+
 void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInputEvent& InEvent)
 {
 	// Forward the input events on to the associated inner message handler (Slate) 
