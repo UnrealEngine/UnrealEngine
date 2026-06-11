@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -63,6 +64,17 @@ DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionHLODsBuilder, Log, All);
 static const FString DistributedBuildWorkingDirName = TEXT("HLODTemp");
 static const FString DistributedBuildManifestName = TEXT("HLODBuildManifest.ini");
 static const FString BuildProductsFileName = TEXT("BuildProducts.txt");
+
+// Temporary mitigation for distributed HLOD builds running against stale agent workspaces. When a parent HLOD's
+// persisted child list references a child HLOD that no longer exists in the world partition, the Build step drops
+// the dangling reference and rebuilds the parent from its remaining children instead of failing the whole build.
+// Set to 0 to restore strict validation once the build agents have been conformed.
+static int32 GHLODBuildTolerateDanglingChildren = 1;
+static FAutoConsoleVariableRef CVarHLODBuildTolerateDanglingChildren(
+	TEXT("r.HLOD.Build.TolerateDanglingChildren"),
+	GHLODBuildTolerateDanglingChildren,
+	TEXT("When enabled (default), the distributed HLOD Build step ignores references to child HLODs no longer present in the world partition (rebuilding the parent without them) instead of failing validation. Children known to the world partition but out of order remain a fatal error."),
+	ECVF_Default);
 
 FString GetHLODBuilderFolderName(uint32 BuilderIndex) { return FString::Printf(TEXT("HLODBuilder%d"), BuilderIndex); }
 FString GetToSubmitFolderName() { return TEXT("ToSubmit"); }
@@ -1381,10 +1393,23 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 			{
 				const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(bUsingUnsavedHLODActor ? UnsavedHLODActorDesc.Get() : ActorDescInstance->GetActorDesc());
 
+				// A child that is missing from the workload AND no longer known to the world partition is a stale/dangling
+				// reference (a child actor that was deleted or superseded but still listed in this parent's persisted desc).
+				// It cannot be a real ordering dependency, so when toleration is enabled we drop the reference and let the
+				// parent rebuild from its remaining children instead of failing the whole distributed build. A child that IS
+				// known but out of order stays fatal, as that indicates a genuine workload partitioning problem.
+				const bool bTolerateDangling = GHLODBuildTolerateDanglingChildren != 0;
+
 				for (const FGuid& ChildHLODActorGuid : HLODActorDesc->GetChildHLODActors())
 				{
 					if (!ProcessedHLOD.Contains(ChildHLODActorGuid))
 					{
+						if (bTolerateDangling && !CurrentWorldPartition->GetActorDescInstance(ChildHLODActorGuid))
+						{
+							UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "HLOD actor (\"%ls\") references child (\"%ls\") that no longer exists in the world partition; rebuilding without it.", *HLODActorGuid.ToString(), *ChildHLODActorGuid.ToString());
+							continue;
+						}
+
 						UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Child HLOD actor (\"%ls\") missing or out of order in HLOD workload, exiting...", *ChildHLODActorGuid.ToString());
 						return false;
 					}
@@ -1397,6 +1422,12 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 					{
 						if (!ProcessedHLOD.Contains(ExternalChildHLODActorGuid))
 						{
+							if (bTolerateDangling && !CurrentWorldPartition->GetActorDescInstance(ExternalChildHLODActorGuid))
+							{
+								UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "HLOD actor (\"%ls\") references external child (\"%ls\") that no longer exists in the world partition; rebuilding without it.", *HLODActorGuid.ToString(), *ExternalChildHLODActorGuid.ToString());
+								continue;
+							}
+
 							UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "External child HLOD actor (\"%ls\") missing or out of order in HLOD workload, exiting...", *ExternalChildHLODActorGuid.ToString());
 							return false;
 						}
