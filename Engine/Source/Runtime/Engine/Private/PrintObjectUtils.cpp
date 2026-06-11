@@ -32,6 +32,12 @@ static void LogObjectState(const UObject* Object, FOutputDevice* OutputDevice, b
 	if (Object)
 	{
 		Object->GetFName().ToString(NameBuilder);
+#if WITH_EDITORONLY_DATA
+		if (const UStruct* AsStruct = Cast<const UStruct>(Object); FPropertyBagRepository::Get().IsPropertyBagPlaceholderType(AsStruct))
+		{
+			NameBuilder.Append(TEXT(" (Placeholder)"));
+		}
+#endif
 		Object->GetPathName(/*StopOuter*/nullptr, PathBuilder);
 	}
 	else
@@ -40,10 +46,15 @@ static void LogObjectState(const UObject* Object, FOutputDevice* OutputDevice, b
 		PathBuilder.Append(TEXT(""));
 	}
 
-	const UClass* ObjectClass = Object ? Object->GetClass() : nullptr;
-	if (ObjectClass)
+	if (const UClass* ObjectClass = Object ? Object->GetClass() : nullptr)
 	{
 		ObjectClass->GetFName().ToString(ClassNameBuilder);
+#if WITH_EDITORONLY_DATA
+		if (FPropertyBagRepository::Get().IsPropertyBagPlaceholderType(ObjectClass))
+		{
+			ClassNameBuilder.Append(TEXT(" (Placeholder)"));
+		}
+#endif
 	}
 	else
 	{
