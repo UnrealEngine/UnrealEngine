@@ -112,7 +112,7 @@ enum EBulkDataFlags : uint32
 	BULKDATA_None = 0,
 	/** Indicates that when the payload was saved/cooked as part of a package was stored at the end of the package file rather than inline. */
 	BULKDATA_PayloadAtEndOfFile = 1 << 0,
-	/** If set, payload should be [un]compressed using ZLIB during serialization. */
+	/** If set, payload should be (un)compressed using ZLIB during serialization. */
 	BULKDATA_SerializeCompressedZLIB = 1 << 1,
 	/** Force usage of SerializeElement over bulk serialization. */
 	BULKDATA_ForceSingleElementSerialization = 1 << 2,
@@ -120,7 +120,7 @@ enum EBulkDataFlags : uint32
 	BULKDATA_SingleUse = 1 << 3,
 	/** DEPRECATED */
 	BULKDATA_Unused UE_DEPRECATED(5.3, "This feature is being removed") = 1 << 5,
-	/** Should be set before saing/cooking to force the internal payload to be stored inline */
+	/** Should be set before saving/cooking to force the internal payload to be stored inline */
 	BULKDATA_ForceInlinePayload = 1 << 6,
 	/** @see BULKDATA_SerializeCompressedZLIB */
 	BULKDATA_SerializeCompressed = (BULKDATA_SerializeCompressedZLIB),
