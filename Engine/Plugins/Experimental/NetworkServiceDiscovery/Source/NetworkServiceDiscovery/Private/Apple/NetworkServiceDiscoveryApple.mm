@@ -618,19 +618,22 @@ void FNetworkServiceDiscoveryApple::HandleServiceLost(const FNetworkServiceInfo&
 
 void FNetworkServiceDiscoveryApple::HandleServiceResolved(const FNetworkServiceInfo& Service)
 {
+	FNetworkServiceInfo Resolved = Service;
+	NetworkServiceDiscovery::ApplyResolvedAddressHint(Resolved);
+
 	{
 		FScopeLock Lock(&ServicesLock);
 		// Update the existing entry with resolved info
 		for (FNetworkServiceInfo& Existing : DiscoveredServices)
 		{
-			if (Existing.ServiceName == Service.ServiceName && Existing.ServiceType == Service.ServiceType)
+			if (Existing.ServiceName == Resolved.ServiceName && Existing.ServiceType == Resolved.ServiceType)
 			{
-				Existing = Service;
+				Existing = Resolved;
 				break;
 			}
 		}
 	}
-	OnServiceResolvedDelegate.Broadcast(Service);
+	OnServiceResolvedDelegate.Broadcast(Resolved);
 }
 
 void FNetworkServiceDiscoveryApple::HandleServiceRegistered(const FNetworkServiceInfo& Service)
