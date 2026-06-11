@@ -2158,6 +2158,18 @@ void FAnimationViewportClient::UpdateBonesToDraw()
 	}
 }
 
+void FAnimationViewportClient::SetBoneColorOverrides(TArray<FLinearColor> InColors)
+{
+	BoneColorOverrides = MoveTemp(InColors);
+	Invalidate();
+}
+
+void FAnimationViewportClient::ClearBoneColorOverrides()
+{
+	BoneColorOverrides.Reset();
+	Invalidate();
+}
+
 void FAnimationViewportClient::DrawMeshBones(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const
 {
 	if (!MeshComponent ||
@@ -2184,7 +2196,9 @@ void FAnimationViewportClient::DrawMeshBones(UDebugSkelMeshComponent* MeshCompon
 	{
 		const int32 BoneIndex = DrawBoneIndices[Index];
 		WorldTransforms[BoneIndex] = MeshComponent->GetDrawTransform(BoneIndex) * MeshComponent->GetComponentTransform();
-		BoneColours[BoneIndex] = MeshComponent->GetBoneColor(BoneIndex);
+		BoneColours[BoneIndex] = (BoneColorOverrides.IsValidIndex(BoneIndex))
+			? BoneColorOverrides[BoneIndex]
+			: MeshComponent->GetBoneColor(BoneIndex);
 	}
 
 	// color virtual bones

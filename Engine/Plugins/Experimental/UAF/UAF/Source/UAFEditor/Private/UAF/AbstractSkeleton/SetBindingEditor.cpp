@@ -3,6 +3,9 @@
 #include "SetBindingEditor.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "AnimationEditorViewportClient.h"
+#include "Animation/DebugSkelMeshComponent.h"
+#include "IPersonaViewport.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ToolMenus.h"
 #include "PersonaModule.h"
@@ -41,6 +44,7 @@ namespace UE::UAF::Editor
 	FSetBindingEditor::~FSetBindingEditor()
 	{
 		SetBinding->UnregisterOnSkeletonChanged(OnSkeletonChangedDelegateHandle);
+		SetBinding->UnregisterOnBindingsChanged(BindingsChangedHandle);
 	}
 
 	void FSetBindingEditor::InitEditor(const TArray<UObject*>& InObjects, const TSharedPtr<IToolkitHost> InToolkitHost)
@@ -132,13 +136,16 @@ namespace UE::UAF::Editor
 			{
 				SkeletonTreeWidget->SetSelection(SelectedBoneNames);
 			}));
-		
+
+		BindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &FSetBindingEditor::UpdateBoneColourOverrides));
+
 		// Viewport tab
 		InTabManager->RegisterTabSpawner(TabId_Viewport, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&)
 			{
 				FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 
 				FPersonaViewportArgs PersonaViewportArgs(PersonaToolkit->GetPreviewScene());
+				PersonaViewportArgs.OnViewportCreated = FOnViewportCreated::CreateSP(this, &FSetBindingEditor::OnViewportCreated);
 
 				TSharedRef<FWorkflowTabFactory> ViewportTabFactory = PersonaModule.CreatePersonaViewportTabFactory(SharedThis(this), PersonaViewportArgs);
 
@@ -253,6 +260,50 @@ namespace UE::UAF::Editor
 		InTabManager->UnregisterTabSpawner(TabId_AssetBrowser);
 	}
 	
+	void FSetBindingEditor::OnViewportCreated(const TSharedRef<IPersonaViewport>& InPersonaViewport)
+	{
+		FAnimationViewportClient& AnimViewportClient = static_cast<FAnimationViewportClient&>(InPersonaViewport->GetViewportClient());
+		WeakViewportClient = AnimViewportClient.AsShared();
+		UpdateBoneColourOverrides();
+	}
+
+	void FSetBindingEditor::UpdateBoneColourOverrides() const
+	{
+		TSharedPtr<FAnimationViewportClient> ViewportClient = WeakViewportClient.Pin();
+		if (!ViewportClient.IsValid() || !SetBinding)
+		{
+			return;
+		}
+
+		UDebugSkelMeshComponent* MeshComp = PersonaToolkit->GetPreviewScene()->GetPreviewMeshComponent();
+		if (!MeshComp)
+		{
+			return;
+		}
+
+		const UPersonaOptions* PersonaOptions = GetDefault<UPersonaOptions>();
+		const FLinearColor UnboundColour = PersonaOptions->UnboundBoneColor;
+		const FLinearColor BoundColour = PersonaOptions->BoundBoneColor;
+
+		TSet<FName> BoundBones;
+		for (const FAbstractSkeleton_BoneBinding& Binding : SetBinding->GetBoneBindings())
+		{
+			BoundBones.Add(Binding.BoneName);
+		}
+
+		const FReferenceSkeleton& RefSkeleton = MeshComp->GetReferenceSkeleton();
+		const int32 NumBones = RefSkeleton.GetNum();
+
+		TArray<FLinearColor> BoneColors;
+		BoneColors.SetNum(NumBones);
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			BoneColors[BoneIndex] = BoundBones.Contains(RefSkeleton.GetBoneName(BoneIndex)) ? BoundColour : UnboundColour;
+		}
+
+		ViewportClient->SetBoneColorOverrides(MoveTemp(BoneColors));
+	}
+
 	void FSetBindingEditor::ExtendToolbar()
 	{
 		TSharedPtr<FExtender> ToolbarExtender = MakeShareable(new FExtender);

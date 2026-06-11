@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
+class FAnimationViewportClient;
 class IPersonaToolkit;
+class IPersonaViewport;
 class UAbstractSkeletonLabelBinding;
 class UAbstractSkeletonSetBinding;
 
@@ -35,18 +37,22 @@ namespace UE::UAF::Editor
 
 	private:
 		void ExtendToolbar();
+		void OnViewportCreated(const TSharedRef<IPersonaViewport>& InPersonaViewport);
+		void UpdateBoneColourOverrides() const;
 
 		TObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
 
 		TSharedPtr<IPersonaToolkit> PersonaToolkit;
 
 		TSharedPtr<SSetsSkeletonTree> SkeletonTreeWidget;
-		
+
 		TSharedPtr<SSetsAttributesList> AttributesListWidget;
-		
+
 		TSharedPtr<SSetBinding> SetBindingWidget;
 
 		FDelegateHandle OnSkeletonChangedDelegateHandle;
+		FDelegateHandle BindingsChangedHandle;
+		TWeakPtr<FAnimationViewportClient> WeakViewportClient;
 	};
 
 }
