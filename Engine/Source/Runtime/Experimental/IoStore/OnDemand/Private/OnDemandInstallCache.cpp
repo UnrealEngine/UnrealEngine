@@ -368,19 +368,17 @@ struct FCasMetadata
 ///////////////////////////////////////////////////////////////////////////////
 struct FCasBlockInfo
 {
+	// Size on Disk
 	uint64	FileSize = 0;
+	// Size of data with valid CAS locations (<= FileSize)
+	uint64	UsedSize = 0;
+	// Size of data reffed by content handles (<= UsedSize)
+	uint64	RefSize = 0;
+	
+
 	int64	LastAccess = 0;
 	int64	CreationTime = 0;
-	uint64	RefSize = 0;
-
-	bool operator==(const FCasBlockInfo& Other) const
-	{
-		return
-			FileSize == Other.FileSize &&
-			LastAccess == Other.LastAccess &&
-			CreationTime == Other.CreationTime &&
-			RefSize == Other.RefSize;
-	}
+	
 };
 
 using FCasBlockInfoMap = TMap<FCasBlockId, FCasBlockInfo>;
@@ -2809,6 +2807,14 @@ private:
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 	};
 
+	enum EVisitedChunk : uint8
+	{
+		None = 0,
+		Cached = (1 << 0),
+		Referenced = (1 << 1)
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EVisitedChunk);
+
 public:
 	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& IoStore, IDiskCacheGovernor& Governor);
 	virtual ~FOnDemandInstallCache();
@@ -2900,6 +2906,9 @@ private:
 	TArray<IConsoleCommand*> ConsoleCommands;
 #endif // UE_IAD_DEBUG_CONSOLE_CMDS
 };
+
+///////////////////////////////////////////////////////////////////////////////
+ENUM_CLASS_FLAGS(FOnDemandInstallCache::EVisitedChunk)
 
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& InIoStore, IDiskCacheGovernor& InGovernor)
@@ -4793,17 +4802,24 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 {
 	OutTotalReferencedBytes = 0;
 
-	TSet<FCasAddr> VisitedReferencedChunks;
-	{
-		int32 ReserveSize = 0;
-		for (int32 Index = 0; FSharedOnDemandContainer Container : Containers)
-		{
-			const TBitArray<>& IsReferenced = ChunkEntryIndices[Index++];
-			ReserveSize += IsReferenced.CountSetBits();
-		}
+	// Because the same hash can appear in multiple chunk entries with 
+	// independent referenced / unreferenced status across containers,
+	// we need to avoid double counting or undercounting.
 
-		VisitedReferencedChunks.Reserve(ReserveSize);
-	}
+	TMap<FCasAddr, EVisitedChunk> VisitedCasChunks;
+	auto AlreadyVisitedCasChunk = [&VisitedCasChunks]
+		(const FCasAddr& Addr, const bool bIsReferenced) -> EVisitedChunk
+		{
+			EVisitedChunk& Visited = VisitedCasChunks.FindOrAdd(Addr, EVisitedChunk::None);
+			const EVisitedChunk OutAlreadyVisited = Visited;
+			Visited |= EVisitedChunk::Cached;
+			if (bIsReferenced)
+			{
+				Visited |= EVisitedChunk::Referenced;
+			};
+			
+			return OutAlreadyVisited;
+		};
 
 	for (int32 Index = 0; FSharedOnDemandContainer Container : Containers)
 	{
@@ -4811,29 +4827,37 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 		for (int32 EntryIndex = 0; const FOnDemandChunkEntry& Entry : Container->ChunkEntries)
 		{
 			const bool bIsReferenced = IsReferenced[EntryIndex];
+
 			if (!bIsReferenced)
 			{
+				if (FCasLocation Loc = InCacheState.Cas.FindChunk(Entry.Hash); Loc.IsValid())
+				{
+					EVisitedChunk AlreadyVisited = AlreadyVisitedCasChunk(Entry.Hash, bIsReferenced);
+					if (!EnumHasAnyFlags(AlreadyVisited, EVisitedChunk::Cached))
+					{
+						if (FCasBlockInfo* BlockInfo = BlockInfoMap.Find(Loc.BlockId))
+						{
+							BlockInfo->UsedSize += Entry.GetDiskSize();
+						}
+						else
+						{
+							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for valid CAS Location, CAS=%ls, ChunkId='%ls', Container='%ls'",
+								LexToString(InCacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
+						}
+					}
+				}
+
 				EntryIndex++;
 				continue;
 			}
-
-			bool bAlreadyVisited = false;
-			VisitedReferencedChunks.Add(Entry.Hash, &bAlreadyVisited);
-			if (bAlreadyVisited)
-			{
-				EntryIndex++;
-				continue;
-			}
-
-			const uint64 ChunkDiskSize = Entry.GetDiskSize();
 			
 			if (InCacheState.Cas.GetType() == GetCasType(Container->ChunkIds[EntryIndex].GetChunkType()))
 			{
-				OutTotalReferencedBytes += ChunkDiskSize;
+				OutTotalReferencedBytes += Entry.GetDiskSize();
 			}
 
 			auto VisitChunk = 
-				[&InCacheState, &BlockInfoMap, &Container, EntryIndex, ChunkDiskSize]
+				[&InCacheState, &BlockInfoMap, &AlreadyVisitedCasChunk, &Container, &Entry, EntryIndex]
 				(const FCacheState& CacheState, const FOnDemandChunkHash& Hash, bool bSearchPending) -> bool
 			{
 				bool bFound = false;
@@ -4842,15 +4866,27 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 					bFound = true;
 					if (&CacheState == &InCacheState)
 					{
-						FCasBlockInfo* BlockInfo = BlockInfoMap.Find(Loc.BlockId);
-						if (!BlockInfo)
+						EVisitedChunk AlreadyVisited = AlreadyVisitedCasChunk(Entry.Hash, /*bIsReferenced*/ true);
+						if (!EnumHasAllFlags(AlreadyVisited, EVisitedChunk::Cached | EVisitedChunk::Referenced))
 						{
-							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for referenced chunk, CAS=%ls, ChunkId='%ls', Container='%ls'",
-								LexToString(CacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
-						}
-						else
-						{
-							BlockInfo->RefSize += ChunkDiskSize;
+							FCasBlockInfo* BlockInfo = BlockInfoMap.Find(Loc.BlockId);
+							if (!BlockInfo)
+							{
+								UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for referenced chunk, CAS=%ls, ChunkId='%ls', Container='%ls'",
+									LexToString(CacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
+							}
+							else
+							{
+								const uint64 ChunkDiskSize = Entry.GetDiskSize();
+								if (!EnumHasAnyFlags(AlreadyVisited, EVisitedChunk::Cached))
+								{
+									BlockInfo->UsedSize += ChunkDiskSize;
+								}
+								if (!EnumHasAnyFlags(AlreadyVisited, EVisitedChunk::Referenced))
+								{
+									BlockInfo->RefSize += ChunkDiskSize;
+								}
+							}
 						}
 					}
 				}
@@ -4918,7 +4954,7 @@ FResult FOnDemandInstallCache::PurgeInternal(
 		}
 
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
-		TArray<int64> RemovedChunkCreationTicks;
+		FOnDemandInstallCacheStats::FChunkAgeBucketTracker RemovedChunkCreationTicks;
 
 		auto HandleChunkRemoved = [
 			&Transaction,
@@ -4929,7 +4965,7 @@ FResult FOnDemandInstallCache::PurgeInternal(
 			{
 				if (ChunkMetadata.IsValid())
 				{
-					RemovedChunkCreationTicks.Add(
+					RemovedChunkCreationTicks.OnChunkRemoved(
 						DecodeChunkCreationDelta(ChunkMetadata.RelativeCreationTime, BlockCreationTime, TicksPerUnit));
 				}
 
@@ -4955,7 +4991,7 @@ FResult FOnDemandInstallCache::PurgeInternal(
 
 		constexpr bool bFromDefragFalse = false;
 		FOnDemandInstallCacheStats::OnBlockDeleted(
-			CacheState.Cas.GetType(), Info.LastAccess, Info.CreationTime, RemovedChunkCreationTicks, bFromDefragFalse);
+			CacheState.Cas.GetType(), Info.LastAccess, Info.CreationTime, RemovedChunkCreationTicks, Info.UsedSize, bFromDefragFalse);
 
 		// This should be the only thread writing to CurrentBlock
 		FCasBlockId MaybeCurrentBlock = BlockId;
@@ -5018,6 +5054,7 @@ FResult FOnDemandInstallCache::Defrag(
 		FCasBlockId BlockId;
 		int64 LastAccess = 0;
 		int64 CreationTime = 0;
+		uint64 EvictionSize = 0;
 		TArray<FDefragBlockReferencedChunk> ReferencedChunks;
 		TArray<FCasMetadata> ReferencedChunkMetadata;
 
@@ -5025,6 +5062,7 @@ FResult FOnDemandInstallCache::Defrag(
 			: BlockId(InBlockId)
 			, LastAccess(InBlockInfo.LastAccess)
 			, CreationTime(InBlockInfo.CreationTime)
+			, EvictionSize(ensure(InBlockInfo.RefSize <= InBlockInfo.UsedSize) ? InBlockInfo.UsedSize - InBlockInfo.RefSize : 0)
 		{ }
 	};
 
@@ -5068,7 +5106,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 			TotalCachedBytes += Info.FileSize;
 			TotalFragmentedBytes += ensure(Info.RefSize <= Info.FileSize) ?
-				(Info.FileSize - Info.RefSize) : Info.FileSize;
+				(Info.FileSize - Info.RefSize) : 0;
 
 			if (!bPossibleToFreeBytes && Info.RefSize < Info.FileSize)
 			{
@@ -5127,7 +5165,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 			TotalCachedBytes += Info.FileSize;
 			TotalFragmentedBytes += ensure(Info.RefSize <= Info.FileSize) ?
-				(Info.FileSize - Info.RefSize) : Info.FileSize;
+				(Info.FileSize - Info.RefSize) : 0;
 
 			if (Info.RefSize < Info.FileSize)
 			{
@@ -5410,7 +5448,7 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
-		TArray<int64> RemovedChunkCreationTicks;
+		FOnDemandInstallCacheStats::FChunkAgeBucketTracker RemovedChunkCreationTicks;
 
 		auto HandleChunkRemoved = [
 			&Transaction,
@@ -5421,7 +5459,7 @@ FResult FOnDemandInstallCache::Defrag(
 			{
 				if (ChunkMetadata.IsValid())
 				{
-					RemovedChunkCreationTicks.Add(
+					RemovedChunkCreationTicks.OnChunkRemoved(
 						DecodeChunkCreationDelta(ChunkMetadata.RelativeCreationTime, BlockCreationTime, TicksPerUnit));
 				}
 
@@ -5438,7 +5476,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 		constexpr bool bFromDefragTrue = true;
 		FOnDemandInstallCacheStats::OnBlockDeleted(
-			CacheState.Cas.GetType(), DefragBlock.LastAccess, DefragBlock.CreationTime, RemovedChunkCreationTicks, bFromDefragTrue);
+			CacheState.Cas.GetType(), DefragBlock.LastAccess, DefragBlock.CreationTime, RemovedChunkCreationTicks, DefragBlock.EvictionSize, bFromDefragTrue);
 
 		Transaction.BlockDeleted(DefragBlock.BlockId, FDateTime::UtcNow().GetTicks());
 
