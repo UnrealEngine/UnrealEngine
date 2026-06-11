@@ -87,6 +87,7 @@ namespace UE::Interchange::USD
 	inline const FString MeshPrefix = TEXT("\\Mesh\\");
 	inline const FString MorphTargetPrefix = TEXT("\\MorphTarget\\");
 	inline const FString PrimitiveShapePrefix = TEXT("\\PrimitiveShape\\");
+	inline const FString ShadersPrefix = TEXT("\\Shaders\\");
 	inline const FString SpatialAudioPrefix = TEXT("\\SpatialAudio\\");
 	inline const FString TexturePrefix = TEXT("\\Texture\\");
 	inline const FString VolumePrefix = TEXT("\\Volume\\");
