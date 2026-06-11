@@ -1,0 +1,332 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Modules/ModuleManager.h"
+
+#include "Engine/NetConnection.h"
+#include "Entity.h"
+#include "EntityFrameworkAssetTypes.h"
+#include "EntityReplicationUtil.h"
+
+#include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
+#include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+
+#include "Misc/CoreDelegates.h"
+
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "NetComponentFactory.h"
+#include "NetEntityFactory.h"
+#include "VersePredicts.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
+class FEntityModule : public IModuleInterface
+{
+public:
+
+	/** IModuleInterface implementation */
+	AUTORTFM_DISABLE virtual void StartupModule() override;
+	AUTORTFM_DISABLE virtual void ShutdownModule() override;
+
+	void RegisterPredictsTypes();
+
+private:
+	void OnReplicationSystemCreated(UReplicationSystem* RepSystem);
+	void OnReplicationSystemDestroyed(UReplicationSystem* RepSystem);
+	void RegisterParentRelevancyGridFilter(UReplicationSystem* RepSystem);
+
+	FDelegateHandle RepSysCreatedHandle;
+	FDelegateHandle RepSysDestroyedHandle;
+
+#if WITH_EDITOR
+	TUniquePtr<UE::SceneGraphAPI::FBatchOperationScope> BatchOperationScope;
+
+	void OnPreWorldGenerationProcess(UWorld* World);
+	void OnPostWorldGenerationProcess(UWorld* World);
+#endif // WITH_EDITOR
+};
+
+IMPLEMENT_MODULE(FEntityModule, Entity);
+
+void FEntityModule::StartupModule()
+{
+	verse::EntityPrefabAssetReflection::Register();
+	UE::Net::FNetObjectFactoryRegistry::RegisterFactory(UNetComponentFactory::StaticClass(), UNetComponentFactory::GetFactoryName());
+	UE::Net::FNetObjectFactoryRegistry::RegisterFactory(UNetEntityFactory::StaticClass(), UNetEntityFactory::GetFactoryName());
+	RegisterPredictsTypes();
+
+	RepSysCreatedHandle   = UE::Net::FReplicationSystemFactory::GetReplicationSystemCreatedDelegate().AddRaw(this, &FEntityModule::OnReplicationSystemCreated);
+	RepSysDestroyedHandle = UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().AddRaw(this, &FEntityModule::OnReplicationSystemDestroyed);
+
+	// Catch any ReplicationSystems that were created before this module loaded.
+	for (UReplicationSystem* RepSystem : UE::Net::FReplicationSystemFactory::GetAllReplicationSystems())
+	{
+		if (RepSystem)
+		{
+			RegisterParentRelevancyGridFilter(RepSystem);
+		}
+	}
+
+#if WITH_EDITOR
+	verse::entity::RegisterClassHandlers();
+
+	FEditorDelegates::OnPreWorldGenerationProcess.AddRaw(this, &FEntityModule::OnPreWorldGenerationProcess);
+	FEditorDelegates::OnPostWorldGenerationProcess.AddRaw(this, &FEntityModule::OnPostWorldGenerationProcess);
+#endif // WITH_EDITOR
+}
+
+void FEntityModule::ShutdownModule()
+{
+	UE::Net::FReplicationSystemFactory::GetReplicationSystemCreatedDelegate().Remove(RepSysCreatedHandle);
+	UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().Remove(RepSysDestroyedHandle);
+	RepSysCreatedHandle.Reset();
+	RepSysDestroyedHandle.Reset();
+
+	UE::Net::FNetObjectFactoryRegistry::UnregisterFactory(UNetEntityFactory::GetFactoryName());
+	UE::Net::FNetObjectFactoryRegistry::UnregisterFactory(UNetComponentFactory::GetFactoryName());
+	verse::EntityPrefabAssetReflection::Unregister();
+
+#if WITH_EDITOR
+	verse::entity::UnregisterClassHandlers();
+
+	FEditorDelegates::OnPreWorldGenerationProcess.RemoveAll(this);
+	FEditorDelegates::OnPostWorldGenerationProcess.RemoveAll(this);
+#endif // WITH_EDITOR
+}
+
+void FEntityModule::OnReplicationSystemCreated(UReplicationSystem* RepSystem)
+{
+	if (RepSystem != nullptr)
+	{
+		RegisterParentRelevancyGridFilter(RepSystem);
+	}
+}
+
+void FEntityModule::OnReplicationSystemDestroyed(UReplicationSystem* /*RepSystem*/)
+{
+	// The filter is owned by the ReplicationSystem and torn down with it; no work needed here.
+}
+
+void FEntityModule::RegisterParentRelevancyGridFilter(UReplicationSystem* RepSystem)
+{
+	FNetObjectFilterDefinition Definition;
+	Definition.FilterName = UE::Net::EntityReplicationUtil::GetSceneGraphParentRelevancyFilterName();
+	Definition.ClassName = FName(TEXT("/Script/IrisCore.NetObjectParentRelevancyGridFilter"));
+	Definition.ConfigClassName = FName(TEXT("/Script/IrisCore.NetObjectParentRelevancyGridFilterConfig"));
+
+	RepSystem->CreateFilter(Definition);
+}
+
+void FEntityModule::RegisterPredictsTypes()
+{
+	static auto FindReplicationBridge = [](UWorld* World) -> UObjectReplicationBridge*
+	{
+		check(World);
+		if (auto* RepSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(World))
+		{
+			return RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
+		}
+		return nullptr;
+	};
+
+	static auto FindNetRefHandle = [](UObject* Obj, UWorld* World) -> UE::Net::FNetRefHandle
+	{
+		check(World);
+		check(Obj);
+		if (UObjectReplicationBridge* Bridge = FindReplicationBridge(World))
+		{
+			return Bridge->GetReplicatedRefHandle(Obj);
+		}
+		return UE::Net::FNetRefHandle{};
+	};
+
+	static auto GetWorldForEntityOrComponent = [](UObject* Obj) -> UWorld*
+	{
+		if (verse::entity* Entity = Cast<verse::entity>(Obj))
+		{
+			return Entity->GetWorld();
+		}
+		if (verse::component* Component = Cast<verse::component>(Obj))
+		{
+			return Component->GetWorld();
+		}
+		return nullptr;
+	};
+
+	VersePredicts().WithManagedObjectHandler(TEXT("EntityModule"), [](FVersePredictsManagedObjectHandler& Handler)
+	{
+		Handler.ServerClaimObject = [](UObject* Obj)
+		{
+			return Cast<verse::entity>(Obj) || Cast<verse::component>(Obj);
+		};
+
+		Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info)
+		{
+			if (!Obj->IsSupportedForNetworking())
+			{
+				return;
+			}
+			UWorld* World = GetWorldForEntityOrComponent(Obj);
+			if (!World)
+			{
+				return;
+			}
+
+			UE::Net::FNetRefHandle NetRefHandle = FindNetRefHandle(Obj, World);
+
+			uint8 bHasNetRefHandle = NetRefHandle.IsValid();
+			uint8 bHasStableName = Obj->IsNameStableForNetworking();
+			if (!(bHasNetRefHandle || bHasStableName))
+			{
+				return;
+			}
+
+			Info.ManagedID << bHasNetRefHandle;
+			if (NetRefHandle.IsValid())
+			{
+				Info.ManagedID << NetRefHandle;
+			}
+
+			Info.ManagedID << bHasStableName;
+			if (bHasStableName)
+			{
+				FString StableName = Obj->GetPathName();
+				Info.ManagedID << StableName;
+			}
+		};
+
+		Handler.ServerGetIrisRelevancyInfo = [](UObject* Obj) -> FIrisRelevancyInfo
+		{
+			if (!Obj->IsSupportedForNetworking())
+			{
+				return {FIrisRelevancyInfo::EStatus::NeverRelevant};
+			}
+			if (Obj->IsNameStableForNetworking())
+			{
+				return {FIrisRelevancyInfo::EStatus::AlwaysRelevant};
+			}
+			UWorld* World = GetWorldForEntityOrComponent(Obj);
+			if (!World)
+			{
+				return {FIrisRelevancyInfo::EStatus::Pending};
+			}
+			UE::Net::FNetRefHandle NetRefHandle = FindNetRefHandle(Obj, World);
+			if (NetRefHandle.IsValid())
+			{
+				return {FIrisRelevancyInfo::EStatus::Tracked};
+			}
+			return {FIrisRelevancyInfo::EStatus::Pending};
+		};
+
+		Handler.ClientFindObjectWithID = [](FVersePredictsManagedObjectClient& Info) -> UObject*
+		{
+			uint8 bHasNetRefHandle{false};
+			Info.ManagedID << bHasNetRefHandle;
+			if (bHasNetRefHandle)
+			{
+				UE::Net::FNetRefHandle NetRefHandle;
+				Info.ManagedID << NetRefHandle;
+				if (NetRefHandle.IsValid())
+				{
+					if (UObjectReplicationBridge* Bridge = FindReplicationBridge(Info.WorldContext->GetWorld()))
+					{
+						if (UObject* Obj = Bridge->GetReplicatedObject(NetRefHandle);
+							IsValid(Obj))
+						{
+							return Obj;
+						}
+					}
+				}
+			}
+
+			uint8 bHasStableName{false};
+			Info.ManagedID << bHasStableName;
+			if (bHasStableName)
+			{
+				FString StableName;
+				Info.ManagedID << StableName;
+
+				UObject* Obj = FindObject<UObject>(nullptr, *StableName);
+				if (!Obj)
+				{
+					return nullptr;
+				}
+
+				if (auto* Entity = Cast<verse::entity>(Obj);
+					IsValid(Entity))
+				{
+					return Entity;
+				}
+				else if (auto* Component = Cast<verse::component>(Obj);
+						 IsValid(Component))
+				{
+					return Component;
+				}
+			}
+
+			return nullptr;
+		};
+
+		Handler.ClientSetObjectID = [](UObject* Obj, FVersePredictsManagedObjectClient& Info)
+		{
+			if (verse::component* Component = Cast<verse::component>(Obj))
+			{
+				Component->OnPredictsClientSetObjectID();
+			}
+		};
+
+ 		Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool
+		{
+			if (!IsValid(Obj))
+			{
+				return false;
+			}
+
+			const verse::entity* Entity = Cast<verse::entity>(Obj);
+			if (!Entity)
+			{
+				if (const auto* Component = Cast<verse::component>(Obj);
+					IsValid(Component))
+				{
+					Entity = Component->GetEntity();
+				}
+			}
+
+			return Entity && IsValid(Entity) && Entity->IsInValidState();
+
+			// TODO: predicts-core needs to allow native interop modules (like this one) to
+			//       establish a runtime distinction between "is this object valid" vs "is this
+			//       object valid *and* can have <predicts> functions called on it". for this
+			//       specific module, the "can call <predicts> function" predicate requires the
+			//       entity to have a parent + IsSimulating().
+		};
+	});
+}
+
+#if WITH_EDITOR
+void FEntityModule::OnPreWorldGenerationProcess(UWorld* World)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityModule::OnPreWorldGenerationProcess);
+
+	check(!BatchOperationScope);
+	BatchOperationScope = MakeUnique<UE::SceneGraphAPI::FBatchOperationScope>(World);
+
+	// Temporary solution to avoid triggering the BPVM runaway detection when generating large maps with Verse objects.
+	FBlueprintCoreDelegates::SetScriptMaximumLoopIterations(MAX_int32);
+}
+
+void FEntityModule::OnPostWorldGenerationProcess(UWorld* World)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityModule::OnPostWorldGenerationProcess);
+
+	check(BatchOperationScope);
+	check(BatchOperationScope->World == World);
+	BatchOperationScope.Reset();
+
+	FBlueprintCoreDelegates::SetScriptMaximumLoopIterations(GEngine->MaximumLoopIterationCount);
+}
+#endif // WITH_EDITOR

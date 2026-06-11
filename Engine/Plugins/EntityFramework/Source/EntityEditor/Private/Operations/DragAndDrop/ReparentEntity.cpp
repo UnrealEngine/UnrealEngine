@@ -1,0 +1,191 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Operations/DragAndDrop/RegisterDropOperations.h"
+
+#include "Columns/EntityIdentificationColumns.h"
+#include "DragAndDrop/DropOperationInput.h"
+#include "DragAndDrop/DropOperationSystem.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "LevelEntity.h"
+#include "Operations/DragAndDrop/EntityUtilities.h"
+#include "SceneGraphUtil.h"
+#include "TedsOperationInput.h"
+#include "TransformEntityComponent.h"
+
+#define LOCTEXT_NAMESPACE "DragAndDrop_ReparentEntity"
+
+namespace UE::Editor::DataStorage::Operations
+{
+
+namespace ReparentEntity_Private
+{
+
+static bool Probe(const ICoreProvider& Storage, RowHandle InputRow)
+{
+	// Just test that the source is an entity.
+	RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
+	return Storage.HasColumns<FEntityTag>(SourceRow);
+}
+	
+static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle InputRow, bool bApply)
+{	
+	FText* OutDescription = Utilities::GetDescriptionPtr(Storage, InputRow);
+	if (!Utilities::IsValidEntityInput(Storage, InputRow, OutDescription))
+	{
+		return {};
+	}
+
+	RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
+	verse::entity* SourceEntity = Utilities::GetEntityFromRow(Storage, SourceRow);
+	if (!SourceEntity)
+	{
+		if (OutDescription)
+		{
+			*OutDescription = LOCTEXT("SourceInvalid", "Source is not a valid entity.");
+		}
+		return {};
+	}
+
+	const RowHandle TargetRow = Utilities::GetDropTargetRow(Storage, InputRow);
+
+	verse::entity* TargetEntity = nullptr;
+	bool bIsWorldRootTarget = false;
+
+	// World row: treat as a drop onto the level entity. 
+	// Only reached via the outliner empty-space; this is the only path that root-reparents an entity.
+	if (Storage.HasColumns<FWorldTag>(TargetRow))
+	{
+		const FTypedElementWorldColumn* WorldColumn = Storage.GetColumn<FTypedElementWorldColumn>(TargetRow);
+		UWorld* TargetWorld = WorldColumn ? WorldColumn->World.Get() : nullptr;
+		if (!TargetWorld || TargetWorld != SourceEntity->GetWorld())
+		{
+			if (OutDescription)
+			{
+				*OutDescription = LOCTEXT("TargetInvalid", "Entity cannot be placed on this target.");
+			}
+			return {};
+		}
+
+		TargetEntity = SourceEntity->GetRootEntity();
+		bIsWorldRootTarget = true;
+		
+	}
+	else
+	{
+		TargetEntity = Utilities::GetTargetEntity(Storage, InputRow, OutDescription);
+		if (!TargetEntity)
+		{
+			return {};
+		}
+
+		// Reject cross-world targets explicitly
+		if (TargetEntity->GetWorld() != SourceEntity->GetWorld())
+		{
+			if (OutDescription)
+			{
+				*OutDescription = LOCTEXT("TargetInvalid", "Entity cannot be placed on this target.");
+			}
+			return {};
+		}
+
+		// GetTargetEntity promotes a bare ULevel target (e.g. a viewport drop on empty level geometry) to the
+		// source's level-entity root, which is the same object as an intentional root reparent. Suppress that implicit promotion here.
+		if (SourceEntity->GetRootEntity() == TargetEntity)
+		{
+			TargetEntity = nullptr;
+		}
+	}
+
+	const bool bWouldReparent = (TargetEntity != nullptr) && (SourceEntity->GetParentNative() != TargetEntity);
+	if (bWouldReparent && !SceneGraphUtil::CanParent(TargetEntity, SourceEntity, OutDescription))
+	{
+		return {};
+	}
+
+	// Dropping on the entity's current parent is a no-op
+	if (TargetEntity != nullptr && !bWouldReparent)
+	{
+		if (OutDescription)
+		{
+			*OutDescription = bIsWorldRootTarget
+				? LOCTEXT("AlreadyAtWorldRoot", "Entity is already at world root.")
+				: FText::Format(LOCTEXT("AlreadyParented", "Entity is already a child of '{0}'."),
+					Utilities::GetPlainEntityName(TargetEntity));
+		}
+		return {};
+	}
+
+	if (!bApply)
+	{
+		if (OutDescription)
+		{
+			if (bIsWorldRootTarget)
+			{
+				*OutDescription = FText::Format(LOCTEXT("DescriptionMoveToWorldRoot", "Move '{0}' to world root."),
+					Utilities::GetPlainEntityName(SourceEntity));
+			}
+			else
+			{
+				*OutDescription = bWouldReparent
+					? FText::Format(LOCTEXT("Description", "Reparent '{0}' to '{1}'."),
+						Utilities::GetPlainEntityName(SourceEntity), Utilities::GetPlainEntityName(TargetEntity))
+					: FText::Format(LOCTEXT("DescriptionMove", "Move '{0}'."), Utilities::GetPlainEntityName(SourceEntity));
+			}
+		}
+		return FResult(); // Successful test call.
+	}
+
+	if (bWouldReparent && !SceneGraphAPI::AddEntity(TargetEntity, SourceEntity))
+	{
+		if (OutDescription)
+		{
+			*OutDescription = bIsWorldRootTarget
+				? FText::Format(LOCTEXT("MoveToWorldRootFailed", "Moving '{0}' to world root failed."),
+					Utilities::GetPlainEntityName(SourceEntity))
+				: FText::Format(LOCTEXT("UnspecifiedError", "Reparenting '{0}' to '{1}' failed."),
+					Utilities::GetPlainEntityName(SourceEntity), Utilities::GetPlainEntityName(TargetEntity));
+		}
+		return {};
+	}
+	
+	if (const FDropTransformColumn* Column = Storage.GetColumn<FDropTransformColumn>(InputRow))
+	{
+		if (verse::transform_component* Component = UE::SceneGraphAPI::GetOrCreateComponentByType<verse::transform_component>(SourceEntity))
+		{
+			ETransformElements TransformedElements = GetChangedTransformElements(Component->GetGlobalFTransform(), Column->Value);
+			UE::SceneGraphAPI::SetGlobalTransformOnComponent(Component, Column->Value, TransformedElements);
+		}
+	}
+
+	FResult Result;
+	Result.Changed.Add(SourceRow);
+	return Result;
+}
+
+static bool Test(ICoreProvider& Storage, RowHandle InputRow)
+{
+	return ReparentEntity(Storage, InputRow, false).IsSet();
+}
+
+static TOptional<FResult> Apply(ICoreProvider& Storage, RowHandle InputRow)
+{
+	return ReparentEntity(Storage, InputRow, true);
+}
+}
+	
+void RegisterReparentEntity(ICoreProvider& Storage)
+{
+	if (UDropOperationSystem* DropOperations = Storage.FindFactory<UDropOperationSystem>())
+	{
+		DropOperations->AddOperation(
+			FName("ReparentEntity"),
+			ReparentEntity_Private::Apply,
+			ReparentEntity_Private::Test,
+			ReparentEntity_Private::Probe
+		);
+	}	
+}
+    
+}
+
+#undef LOCTEXT_NAMESPACE

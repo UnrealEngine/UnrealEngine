@@ -1,0 +1,1412 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MeshEntityComponent.h"
+
+#include "Assets/AssetTypes.h"
+#include "Assets/MeshPartValidator.h"
+#include "Assets/VerseMeshReflection.h"
+#include "Chaos/PhysicsObjectInterface.h"
+#include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Components/ComponentInterfaces.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/StaticMesh.h"
+#include "Entity.h"
+#include "EntityReplicationUtil.h"
+#include "EntityTypedElementSupport.h"
+#include "ExecutionManager.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshEntityComponentBaseImpl.h"
+#include "MeshEntityComponentImpl.h"
+#include "MeshPart.h"
+#include "MeshPartPhysicsAssociation.h"
+#include "NaniteSceneProxy.h"
+#include "Net/Core/PushModel/PushModel.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsEngine/AggregateGeom.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsReplicationEntityComponent.h"
+#include "ReplicationEntityComponent.h"
+#include "RigidBodyComponent.h"
+#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "RigidPhysicsCore/Scene/VersePhysicsScene.h"
+#include "Scalability.h"
+#include "SceneInterface.h"
+#include "StaticMeshResources.h"
+#include "TransformEntityComponent.h"
+#include "UObject/OverridableManager.h"
+#include "VerseEvent.h"
+#include "Assets/MeshPartAssetUserData.h"
+#include "VersePredicts.h"
+#include "VerseVM/VVMNames.h"
+#include "GameFramework/PlayerState.h"
+#include "Player/VersePlayerPrimitiveDataContext.h"
+
+#include "SceneGraph.detail_mode.gen.ipp"
+#include "SceneGraph.mesh_component.gen.ipp"
+
+namespace verse {
+	// ----------------------------------------------------------------
+	//	mesh_component
+	// ----------------------------------------------------------------
+
+	MESH_COMPONENT_IMPL()
+
+	static TMap<FName, TSubclassOf<const UMeshEntityComponentBaseImpl>> GMeshEntityComponentImplementationsMap;
+
+	template<typename TFunc>
+	static void ForEachMaterialProperty(verse::mesh_component* InComponent, TFunc&& Visitor)
+	{
+		// Map from the mesh_component generated material fields to the material slots
+		UVerseClass* CurrentClass = Cast<UVerseClass>(InComponent->GetClass());
+		while (CurrentClass != nullptr && !CurrentClass->IsNativeBound())
+		{
+			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			{
+				FProperty* Property = *It;
+				if (Property && (Property->GetPropertyFlags() & CPF_Net))
+				{
+					const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+					if (ObjectProperty && ObjectProperty->PropertyClass->IsChildOf<verse::material>())
+					{
+						Visitor(ObjectProperty);
+					}
+				}
+			}
+			CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
+		}
+	}
+
+	mesh_component::mesh_component()
+		: CollidableInternal(true)
+		, QueryableInternal(true)
+	{
+		// Hack to patch the class definition to correctly reference the native interface, this should get moved to code generation
+		_Verse_Private___::FInteropUtils::BindObjectToNativeInterface<mesh_component, IPhysicsBodyInstanceOwnerResolver>(this);
+	}
+
+	void mesh_component::OnInitializedInternal()
+	{
+		Super::OnInitializedInternal();
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::OnInitializedInternal);
+
+		if (!OnScalabilityChangedHandle.IsValid())
+		{
+			OnScalabilityChangedHandle = Scalability::OnScalabilitySettingsChanged.AddUObject(this, &mesh_component::OnScalabilitySettingsChanged);
+		}
+
+		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
+		checkf(TransformComponent.IsValid(), TEXT("This mesh component is expecting a transform component"));
+
+		FUpdateDependencies Deps;
+		Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
+		UpdateMeshTransformConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
+
+		// If impl is not set, we need to determine it from our asset reference
+		if (ImplementationClass == nullptr)
+		{
+			if (UObject* MeshAsset = GetUEAsset())
+			{
+				ImplementationClass = GMeshEntityComponentImplementationsMap.FindRef(MeshAsset->GetClass()->GetFName());
+			}
+		}
+
+		if (ImplementationClass && bWantsImplementation.Get())
+		{
+			// When re-initializing in the editor Impl is preserved. Creating a new one
+			// would throw away editor state, such as highlighting while dragging a mesh around.
+			// Only initialize on first loadup or if the ImplementationClass type changes.
+			if (!Impl || Impl->GetClass() != ImplementationClass.Get())
+			{
+				Impl = NewObject<UMeshEntityComponentBaseImpl>(this, ImplementationClass.Get(), NAME_None, RF_Transient);
+				Impl->AddToCluster(this);
+			}
+		}
+		else
+		{
+			// Might be re-initialized with ImplementationClass or bWantsImplementation disabled now.
+			// Ensure that we clear the existing Impl if there was one before.
+			Impl = nullptr;
+		}
+
+		// Once the impl is initialized, refresh our material cache.
+		RefreshMaterialCache();
+
+		if (Impl)
+		{
+			Impl->PrecachePSOs();
+		}
+
+		// Create associated Mass fragment
+		if (Impl)
+		{
+			Impl->InitializeMass(GetEntityChecked());
+		}
+
+		// NOTE: Might be re-initialized, in which case we can reuse the body, and bWantsImplementation may have changed
+		// in which case we may need to destroy the body.
+		if (bWantsImplementation.Get())
+		{
+			if (!RigidBodyImpl)
+			{
+				// NOTE: adds a mass fragment so this must come after the mass_component creation
+				RigidBodyImpl = NewObject<verse::rigid_body>(GetEntity(), NAME_None, RF_Transient);
+				RigidBodyImpl->InitPhysics(this);
+			}
+			RigidBodyImpl->SetIsStrictlyStatic(!HasMeshParts());
+			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
+			RigidBodyImpl->SetIsQueryable(QueryableInternal.Get());
+			RigidBodyImpl->SetOnCollisionCallback([this](FVerseRigidBody* InRigidBody, const Chaos::FCollisionEventData& InCollisionEventData) { OnCollision(InRigidBody, InCollisionEventData); });
+		}
+		else
+		{
+			RigidBodyImpl = nullptr;
+		}
+
+		InitMeshParts();
+	}
+
+	void mesh_component::OnUninitializingInternal()
+	{
+		if (OnScalabilityChangedHandle.IsValid())
+		{
+			Scalability::OnScalabilitySettingsChanged.Remove(OnScalabilityChangedHandle);
+			OnScalabilityChangedHandle.Reset();
+		}
+
+		check(!IsValid(RigidBodyImpl) || !RigidBodyImpl->IsInScene());
+		RigidBodyImpl = nullptr;
+
+		TransformComponent.Reset();
+		FExecutionManager::Get().Unregister(UpdateMeshTransformConnector);
+
+		Super::OnUninitializingInternal();
+	}
+
+	void mesh_component::OnAddedToSceneInternal()
+	{
+		Super::OnAddedToSceneInternal();
+
+		if (Impl)
+		{
+			RefreshMaterialCache();
+			if (Enabled.Get() && IsAllowedByDetailMode())
+			{
+				Impl->AddToWorld();
+
+				// Update cached bounds
+				if (Impl->IsAddedToWorld())
+				{
+					CachedLocalBounds.Init(FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()), this);
+				}
+			}
+		}
+
+		if (Enabled.Get() && IsValid(RigidBodyImpl))
+		{
+			RigidBodyImpl->AddToPhysicsScene(GetTransform());
+		}
+	}
+
+	void mesh_component::OnRemovingFromSceneInternal()
+	{
+		if (IsValid(RigidBodyImpl))
+		{
+			RigidBodyImpl->RemoveFromPhysicsScene();
+		}
+
+		if (Impl)
+		{
+			Impl->RemoveFromWorld();
+		}
+
+		Super::OnRemovingFromSceneInternal();
+	}
+
+	void mesh_component::OnBeginSimulation()
+	{
+		Super::OnBeginSimulation();
+
+		if (UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+		{
+			// Replicate "this" to predicts clients, but only once one of these events has a <predicts> subscriber.
+			VersePredicts().ServerAddEventTriggers(this, {
+				EntityEnteredEvent.Get().GetObject(),
+				EntityExitedEvent.Get().GetObject(),
+				ComputePlayerPrimitiveDataEvent.Get().GetObject(),
+			});
+		}
+
+		if (material::IsRootObjectReplicationEnabled() && UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+		{
+			replication_component* RepComp = Entity->GetComponentByType<replication_component>();
+			if (RepComp && RepComp->IsReplicationEnabled())
+			{
+				for (const TObjectPtr<verse::material>& Material : Materials)
+				{
+					if (Material)
+					{
+						Material->CreateReplicationLink(Entity);
+					}
+				}
+			}
+		}
+	}
+
+	void mesh_component::OnEndSimulation()
+	{
+		Super::OnEndSimulation();
+
+		if (material::IsRootObjectReplicationEnabled() && UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+		{
+			replication_component* RepComp = Entity->GetComponentByType<replication_component>();
+			if (RepComp && RepComp->IsReplicationEnabled())
+			{
+				for (const TObjectPtr<verse::material>& Material : Materials)
+				{
+					if (Material)
+					{
+						Material->RemoveReplicationLink(Entity);
+					}
+				}
+			}
+		}
+	}
+
+	void mesh_component::OnBeginSimulationInternal()
+	{
+		Super::OnBeginSimulationInternal();
+
+		if (QueryableInternal.Get() && !OverlapUpdateConnector.IsConnected())
+		{
+			OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
+		}
+		
+		if (Impl)
+		{
+			Impl->BeginSimulation();
+		}
+
+		ForEachMeshPart([this](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		{
+			MeshPart.OnBeginSimulationInternal();
+			return EVisitResult::Continue;
+		});
+
+#if WITH_SERVER_CODE
+		// Initial state for setting dynamic-ness
+		// Do it here because this is the first place we have a "valid" IsDynamic value
+		// Primarily used for the PhysicsReplicationComponent
+		if (FVerseRigidBody* Body = GetVerseRigidBody())
+		{
+			UpdateIsDynamic(Body->GetIsDynamic());
+		}
+#endif
+	}
+
+	void mesh_component::UpdateIsDynamic(bool IsDynamic)
+	{
+#if WITH_SERVER_CODE
+		verse::physics_replication_component* PhysRepComponent = nullptr;
+		if (IsValid(Entity.Get()))
+		{
+			PhysRepComponent = Entity->GetComponentByType<verse::physics_replication_component>();
+			if (PhysRepComponent)
+			{
+				PhysRepComponent->UpdateIsDynamic(IsDynamic);
+			}
+			else
+			{
+				if (IsDynamic)
+				{
+					if (!GetWorld())
+					{
+						return;
+					}
+
+					if (!GetWorld()->GetPhysicsScene())
+					{
+						return;
+					}
+
+					if (!GetWorld()->GetPhysicsScene()->GetSolver())
+					{
+						return;
+					}
+
+					if (FVerseRigidBody* Body = GetVerseRigidBody())
+					{
+						if (!Body->GetAllPhysicsObjects().IsEmpty())
+						{
+							Chaos::FPhysicsObjectHandle PhysicsObject = Body->GetAllPhysicsObjects()[0];
+							Chaos::FPhysicsSolver* Solver = GetWorld()->GetPhysicsScene()->GetSolver();
+
+							// Set dynamic entities to NeverSleep due to issues with waking up objects on clients during a desync.
+							// For now keep objects as NeverSleep indefinitely if they are ever set to Dynamic
+							Solver->EnqueueCommandScheduled_External(-1, [PhysicsObject]
+								{
+									Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+									if (Chaos::FPBDRigidParticleHandle* Handle = Interface.GetRigidParticle(PhysicsObject))
+									{
+										Handle->SetSleepType(Chaos::ESleepType::NeverSleep);
+									}
+								});
+						}
+					}
+
+					physics_replication_component* PhysRepComp = NewObject<physics_replication_component>(Entity, NAME_None, RF_NoFlags);
+					Entity->AddComponents({ PhysRepComp });
+				}
+			}
+		}
+#endif
+	}
+
+	void mesh_component::OnEndSimulationInternal()
+	{
+		if (Impl)
+		{
+			Impl->EndSimulation();
+		}
+
+		ForEachMeshPart([this](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		{
+			MeshPart.OnEndSimulationInternal();
+			return EVisitResult::Continue;
+		});
+
+		if (OverlapUpdateConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
+		}
+
+		Super::OnEndSimulationInternal();
+	}
+
+	void mesh_component::OnPredictsClientSetObjectID()
+	{
+		Super::OnPredictsClientSetObjectID();
+
+		if (OnPredictsFuncRegisteredHandle.IsValid())
+		{
+			return;
+		}
+
+		// Register a delegate to get notified when something subscribes to PlayerPrimitiveDataTransportEvent on the server.
+		// mesh_component can then react by triggering ComputePlayerPrimitiveDataEvent and passing the replicated self-object (the user data)
+		// that got subscribed to PlayerPrimitiveDataTransportEvent.
+		subscribable_event_intrnl* Transport = PlayerPrimitiveDataTransportEvent.Get();
+		OnPredictsFuncRegisteredHandle = VersePredicts().ClientAddPredictsFuncRegistrationListener(Transport, FClientOnPredictsFuncRegistered::CreateUObject(this, &mesh_component::OnPredictsFuncRegistered));
+	}
+
+	IPhysicsBodyInstanceOwner* mesh_component::ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+	{
+		return RigidBodyImpl;
+	}
+
+	TNonNullPtr<rigid_body> mesh_component::GetRigidBody()
+	{
+		return RigidBodyImpl.Get();
+	}
+
+	UObject* mesh_component::GetUEAsset() const
+	{
+		if (Mesh.Get().IsInitialized())
+		{
+			return Mesh.Get()->Get<UObject>();
+		}
+
+		return nullptr;
+	}
+
+	UMaterialInterface* mesh_component::GetUEMaterial(int32 Index) const
+	{
+		if (Materials.IsValidIndex(Index) && Materials[Index])
+		{
+			return Materials[Index]->GetMaterialInterface();
+		}
+		return nullptr;
+	}
+
+	void mesh_component::GetUEMaterials(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const
+	{
+		OutMaterials.Reset(Materials.Num());
+
+		for (const TObjectPtr<verse::material>& Material : Materials)
+		{
+			OutMaterials.Emplace(Material ? Material->GetMaterialInterface() : nullptr);
+		}
+	}
+
+	verse::material* mesh_component::GetMaterial(int32 Index) const
+	{
+		return Materials.IsValidIndex(Index) ? Materials[Index].Get() : nullptr;
+	}
+
+	TArray<TNonNullPtr<verse::material>> mesh_component::GetMaterials() const
+	{
+		TArray<TNonNullPtr<verse::material>> Result;
+		Result.Reserve(Materials.Num());
+
+		ForEachMaterialProperty(const_cast<mesh_component*>(this),
+			[this, &Result](const FObjectProperty* MaterialProperty)
+			{
+				if (MaterialProperty == nullptr)
+				{
+					return;
+				}
+
+				if (material* Material = Cast<material>(MaterialProperty->GetObjectPropertyValue_InContainer(this)))
+				{
+					Result.Emplace(Material);
+				}
+			}
+		);
+
+		return Result;
+	}
+
+	UBodySetup* mesh_component::GetBodySetup()
+	{
+		if (Impl)
+		{
+			return Impl->GetBodySetup();
+		}
+
+		return nullptr;
+	}
+
+	void mesh_component::UpdateMeshTransform(float DeltaTime)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdateMeshTransform);
+
+		if (Impl)
+		{
+			Impl->UpdateMeshTransform(DeltaTime);
+		}
+
+		if (IsValid(RigidBodyImpl))
+		{
+			RigidBodyImpl->SetTransform(GetTransform());
+		}
+	}
+
+	void mesh_component::Enable()
+	{
+		if (!Enabled.Get())
+		{
+			Enabled = true;
+			OnEnableChanged();
+		}
+	}
+
+	void mesh_component::Disable()
+	{
+		if (Enabled.Get())
+		{
+			Enabled = false;
+			OnEnableChanged();
+		}
+	}
+
+	TOptional<EVerseTrue> mesh_component::IsEnabled()
+	{
+		return Enabled.Get() ? TOptional<EVerseTrue>{EVerseTrue::Value} : TOptional<EVerseTrue>{};
+	}
+
+#if WITH_EDITOR
+
+	void mesh_component::SetRenderAsSelected(bool bInSelected)
+	{
+		if (Impl)
+		{
+			Impl->SetRenderAsSelected(bInSelected);
+		}
+	}
+
+	void mesh_component::SetLevelInstanceEditingState(bool bLevelInstanceEditingState)
+	{
+		if (Impl)
+		{
+			Impl->SetLevelInstanceEditingState(bLevelInstanceEditingState);
+		}
+	}
+
+	void mesh_component::SetHiddenInEditor(bool bHidden)
+	{
+		if (Impl)
+		{
+			Impl->SetHiddenInEditor(bHidden);
+		}
+	}
+
+#endif // WITH_EDITOR
+
+	void mesh_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
+	{
+		OutBoundedBox = FBoundedBox::FromFBox((Impl && Impl->IsAddedToWorld()) ? Impl->GetBounds().GetBox() : FBoundedBox::ToFBox(CachedLocalBounds.Get()).TransformBy(GetTransform()));
+	}
+
+	void mesh_component::GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const
+	{
+		OutBoundedBox = (Impl && Impl->IsAddedToWorld()) ? FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()) : CachedLocalBounds.Get();
+	}
+
+	void mesh_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	{
+		Super::AddReferencedObjects(InThis, Collector);
+
+		mesh_component* StaticMeshComponent = (mesh_component*)InThis;
+		check(StaticMeshComponent);
+		Collector.AddReferencedObject(StaticMeshComponent->Impl, StaticMeshComponent);
+		Collector.AddReferencedObject(StaticMeshComponent->RigidBodyImpl, StaticMeshComponent);
+	}
+
+	void mesh_component::SetWantsImplementation(bool bWants)
+	{
+		bWantsImplementation = bWants;
+	}
+
+	void mesh_component::SetMaterial(const TObjectPtr<material>& InMaterial, int32 Index)
+	{
+		if (!IsValid(InMaterial) || !Materials.IsValidIndex(Index))
+		{
+			return;
+		}
+
+		material* OldMaterial = Materials[Index].Get();
+		if (OldMaterial == InMaterial.Get())
+		{
+			return;
+		}
+
+		// Locate the Verse field for this slot, can be nullptr if we didn't generate a field (i.e. bad name, etc)
+		FObjectProperty* SlotProperty = nullptr;
+		if (Impl)
+		{
+			ForEachMaterialProperty(
+				this,
+				[this, Index, &SlotProperty](const FObjectProperty* MaterialProperty)
+				{
+					if (SlotProperty != nullptr || MaterialProperty == nullptr || !IsValid(Impl))
+					{
+						return;
+					}
+
+					if (Impl->GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(MaterialProperty->GetFName())) == Index)
+					{
+						SlotProperty = const_cast<FObjectProperty*>(MaterialProperty);
+					}
+				}
+			);
+		}
+
+		if (IsSimulating() && UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+		{
+			replication_component* RepComp = Entity->GetOrCreateComponentByType<replication_component>();
+			if (RepComp && RepComp->IsReplicationEnabled())
+			{
+				if (OldMaterial)
+				{
+					OldMaterial->RemoveReplicationLink(Entity);
+				}
+
+				if (InMaterial)
+				{
+					InMaterial->CreateReplicationLink(Entity);
+				}
+			}
+		}
+
+		Materials[Index] = InMaterial;
+
+		if (SlotProperty)
+		{
+			SlotProperty->SetObjectPropertyValue_InContainer(this, InMaterial);
+			MARK_PROPERTY_DIRTY(this, SlotProperty);
+		}
+
+		OnMaterialsChanged();
+	}
+
+#if WITH_EDITOR
+	void mesh_component::SetMaterialsFromUEMeshComponent(const UMeshComponent* InMeshComponent)
+	{
+		if (!InMeshComponent || !Impl)
+		{
+			return;
+		}
+
+		// Build a slot -> FObjectProperty index once for this call so we can write through to Verse fields
+		TArray<FObjectProperty*> SlotProperties;
+		SlotProperties.SetNumZeroed(Materials.Num());
+		ForEachMaterialProperty(
+			this,
+			[this, &SlotProperties](const FObjectProperty* MaterialProperty)
+			{
+				if (MaterialProperty == nullptr || !IsValid(Impl))
+				{
+					return;
+				}
+
+				const int32 SlotIndex = Impl->GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(MaterialProperty->GetFName()));
+				if (SlotProperties.IsValidIndex(SlotIndex))
+				{
+					SlotProperties[SlotIndex] = const_cast<FObjectProperty*>(MaterialProperty);
+				}
+			}
+		);
+
+		const int32 NumSlots = FMath::Min(InMeshComponent->GetNumMaterials(), Materials.Num());
+
+		bool bAnySlotWritten = false;
+		for (int32 Idx = 0; Idx < NumSlots; ++Idx)
+		{
+			UMaterialInterface* SourceMaterial = InMeshComponent->GetMaterial(Idx);
+			if (!IsValid(SourceMaterial))
+			{
+				continue;
+			}
+
+			verse::material* NewMaterial = NewObject<verse::material>(this, NAME_None, RF_Transactional | RF_Public);
+			NewMaterial->SetAssetPath(SourceMaterial->GetPathName());
+
+			Materials[Idx] = NewMaterial;
+
+			if (FObjectProperty* SlotProperty = SlotProperties[Idx])
+			{
+				SlotProperty->SetObjectPropertyValue_InContainer(this, NewMaterial);
+				MARK_PROPERTY_DIRTY(this, SlotProperty);
+			}
+
+			bAnySlotWritten = true;
+		}
+
+		if (bAnySlotWritten)
+		{
+			OnMaterialsChanged();
+		}
+	}
+#endif //WITH_EDITOR
+
+	void mesh_component::SetCollidable(Eaccessor, bool bInCollidable)
+	{
+		if (CollidableInternal.Get() != bInCollidable)
+		{
+			CollidableInternal.Set(bInCollidable, this);
+
+			if (IsValid(RigidBodyImpl))
+			{
+				RigidBodyImpl->SetIsCollidable(bInCollidable);
+			}
+		}
+	}
+
+	void mesh_component::SetIsVisible(Eaccessor, bool bInVisible)
+	{
+		if (VisibleInternal.Get() != bInVisible)
+		{
+			VisibleInternal.Set(bInVisible, this);
+
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetQueryable(Eaccessor, bool bInQueryable)
+	{
+		if (QueryableInternal.Get() != bInQueryable)
+		{
+			QueryableInternal.Set(bInQueryable, this);
+
+			if (IsValid(RigidBodyImpl))
+			{
+				RigidBodyImpl->SetIsQueryable(bInQueryable);
+			}
+			if (QueryableInternal.Get() && !OverlapUpdateConnector.IsConnected())
+			{
+				OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
+			}
+			if (!QueryableInternal.Get() && OverlapUpdateConnector.IsConnected())
+			{
+				FExecutionManager::Get().Unregister(OverlapUpdateConnector);
+			}
+		}
+	}
+
+	FVerseRigidBody* mesh_component::GetVerseRigidBody()
+	{
+		if (IsValid(RigidBodyImpl))
+		{
+			return RigidBodyImpl->GetVerseRigidBody();
+		}
+		return nullptr;
+	}
+
+	const FVerseRigidBody* mesh_component::GetVerseRigidBody() const
+	{
+		if (IsValid(RigidBodyImpl))
+		{
+			return RigidBodyImpl->GetVerseRigidBody();
+		}
+		return nullptr;
+	}
+
+	FTransform mesh_component::GetTransform() const
+	{
+		return TransformComponent.IsValid() ? TransformComponent->GetGlobalFTransformDirect() : FTransform();
+	}
+
+	void mesh_component::OnVisualPropertyChanged() 
+	{
+		if (Impl)
+		{
+			Impl->OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::OnMaterialsChanged()
+	{
+		OnVisualPropertyChanged();
+		OnMaterialsChangedEvent.Broadcast(*this);
+	}
+
+	void mesh_component::OnRep_Enabled()
+	{
+		OnEnableChanged();
+	}
+
+	void mesh_component::OnRep_CollidableInternal()
+	{
+		if (IsValid(RigidBodyImpl))
+		{
+			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
+		}
+		// TODO: Notify
+	}
+
+	void mesh_component::OnRep_QueryableInternal()
+	{
+		if (IsValid(RigidBodyImpl))
+		{
+			RigidBodyImpl->SetIsQueryable(QueryableInternal.Get());
+		}
+		
+		if (QueryableInternal.Get() && !OverlapUpdateConnector.IsConnected())
+		{
+			OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
+		}
+		if (!QueryableInternal.Get() && OverlapUpdateConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
+		}
+		// TODO: Notify
+	}
+	
+	void mesh_component::OnRep_VisibleInternal()
+	{
+		OnVisualPropertyChanged();
+	}
+
+	IPrimitiveComponent* mesh_component::GetPrimitiveComponentInterface()
+	{ 
+		if (UMeshEntityComponentImpl* MeshEntityComponentImpl = Cast<UMeshEntityComponentImpl>(Impl))
+		{
+			return static_cast<IPrimitiveComponent*>(MeshEntityComponentImpl);
+		}
+
+		return nullptr;
+	}
+
+#if MESH_DRAW_COMMAND_STATS
+	void mesh_component::SetMeshDrawCommandStatsCategory(FName InCategory)
+	{
+		if (UMeshEntityComponentImpl* MeshEntityComponentImpl = Cast<UMeshEntityComponentImpl>(Impl))
+		{
+			return MeshEntityComponentImpl->SetMeshDrawCommandStatsCategory(InCategory);
+		}
+	}
+#endif // MESH_DRAW_COMMAND_STATS
+
+	void mesh_component::OnPredictsFuncRegistered(const FPredictsFuncRegistration& Reg)
+	{
+		verse::player_primitive_data_payload* UserData = Cast<verse::player_primitive_data_payload>(Reg.SelfObject);
+		if (!UserData)
+		{
+			return;
+		}
+		RecomputePlayerPrimitiveData(TNonNullPtr<verse::player_primitive_data_payload>(UserData));
+	}
+
+	void mesh_component::RecomputePlayerPrimitiveData(TNonNullPtr<verse::player_primitive_data_payload> UserData)
+	{
+		UWorld* World = GetWorld();
+		if (!World)
+		{
+			return;
+		}
+
+		// No local players on a dedicated server.
+		if (UE::Net::EntityReplicationUtil::IsServerWorld(World))
+		{
+			return;
+		}
+
+		verse::entity* OwnerEntity = GetEntity();
+		if (!OwnerEntity)
+		{
+			return;
+		}
+
+		// Custom primitive data lives on the mesh impl. Nothing to write to without one.
+		UMeshEntityComponentImpl* MeshImpl = Cast<UMeshEntityComponentImpl>(Impl);
+		if (!MeshImpl)
+		{
+			return;
+		}
+
+		subscribable_event_intrnl* ComputeEvent = Cast<subscribable_event_intrnl>(ComputePlayerPrimitiveDataEvent.Get().GetObject().Get());
+		if (!ComputeEvent)
+		{
+			return;
+		}
+
+		TArray<verse::player*, TInlineAllocator<4>> LocalVersePlayers;
+		if (UGameInstance* GameInstance = World->GetGameInstance())
+		{
+			for (ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
+			{
+				if (APlayerController* PlayerController = LocalPlayer->GetPlayerController(World))
+				{
+					if (PlayerController->PlayerState)
+					{
+						const FUniqueNetIdRepl& UniqueId = PlayerController->PlayerState->GetUniqueId();
+						if (verse::player* Player = verse::player::GetPlayerForNetId(World, UniqueId))
+						{
+							LocalVersePlayers.Add(Player);
+						}
+					}
+				}
+			}
+		}
+
+		if (LocalVersePlayers.IsEmpty())
+		{
+			return;
+		}
+
+		bool bAnyWrite = false;
+		for (verse::player* Player : LocalVersePlayers)
+		{
+			TStrongObjectPtr<verse::player_primitive_data_context> Ctx(NewObject<verse::player_primitive_data_context>());
+			Ctx->Player.Init(Player, Ctx.Get());
+			Ctx->Entity.Init(OwnerEntity, Ctx.Get());
+			Ctx->UserData.Init(UserData, Ctx.Get());
+
+			// Point the context at the mesh's live buffer. Untouched slots persist across invalidations.
+			Ctx->Target = &MeshImpl->CustomPrimitiveData;
+
+			ComputeEvent->Signal(FVerseValue(TNonNullPtr<verse::player_primitive_data_context>(Ctx.Get())));
+
+			// Clear the target so a stashed context can't write into the mesh after this Signal returns.
+			Ctx->Target = nullptr;
+			bAnyWrite |= Ctx->bDirty;
+		}
+
+		if (bAnyWrite)
+		{
+			MeshImpl->FlushCustomPrimitiveDataToScene();
+		}
+	}
+
+	void mesh_component::OnEnableChanged()
+	{
+		if (Impl)
+		{
+			if (Enabled.Get() && IsInScene())
+			{
+				if (!Impl->IsAddedToWorld())
+				{
+					Impl->AddToWorld();
+				}
+			}
+			else
+			{
+				if (Impl->IsAddedToWorld())
+				{
+					Impl->RemoveFromWorld();
+				}
+			}
+		}
+
+		if (IsValid(RigidBodyImpl))
+		{
+			if (Enabled.Get() && IsInScene())
+			{
+				RigidBodyImpl->AddToPhysicsScene(GetTransform());
+			}
+			else
+			{
+				RigidBodyImpl->RemoveFromPhysicsScene();
+			}
+		}
+
+		OnEnabledChangedEvent.Broadcast(*this);
+	}
+
+	void mesh_component::FindOverlaps(float)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::FindOverlaps);
+
+		if (!IsValid(RigidBodyImpl))
+		{
+			return;
+		}
+
+		TNotNull<subscribable_event_intrnl*> LocalEntityEnteredEvent = CastChecked<subscribable_event_intrnl>(EntityEnteredEvent.Get().GetObject().Get());
+		TNotNull<subscribable_event_intrnl*> LocalEntityExitedEvent = CastChecked<subscribable_event_intrnl>(EntityExitedEvent.Get().GetObject().Get());
+
+		// Avoid doing the overlap query if no one is waiting for the results
+		if (!LocalEntityEnteredEvent->HasListeners() && !LocalEntityExitedEvent->HasListeners())
+		{
+			return;
+		}
+
+		RigidBodyImpl->GenerateOverlapEvents(GetTransform(),
+			// Entity Entered
+			[LocalEntityEnteredEvent](entity* EnteredEntity)
+			{
+				LocalEntityEnteredEvent->Signal(FVerseValue(TNonNullPtr<entity>(EnteredEntity)));
+			},
+			// Entity Exited
+			[LocalEntityExitedEvent](entity* ExitedEntity)
+			{
+				LocalEntityExitedEvent->Signal(FVerseValue(TNonNullPtr<entity>(ExitedEntity)));
+			},
+			// Begin Overlap (not supported on mesh_component yet)
+			{},
+			// End Overlap (not supported on mesh_component yet)
+			{});
+	}
+
+	void mesh_component::OnCollision(FVerseRigidBody* InRigidBody, const Chaos::FCollisionEventData& CollisionEventData)
+	{
+		if (RigidBodyImpl && RigidBodyImpl->IsInScene() && ensure(InRigidBody == RigidBodyImpl->GetVerseRigidBody()))
+		{
+			// TODO: Ideally we would pass VerseRigidBody to DispatchCollisions rather than proxies,
+			// but we still need to dispatch events from UEFramework physics objects.
+			const FVerseRigidBody* Body = RigidBodyImpl->GetVerseRigidBody();
+			const IPhysicsProxyBase* Proxy = Body->GetPhysicsProxy();
+			TArrayView<const IPhysicsProxyBase*> Proxies = MakeArrayView(&Proxy, 1);
+
+			const bool bHasPriorContacts = CollisionEventDispatcher.DispatchCollisions(
+				Body->GetPhysicsScene(),
+				this,
+				Proxies,
+				GetCollisionEnteredEvent(),
+				GetCollisionEvent(),
+				GetCollisionExitedEvent(),
+				CollisionEventData
+			);
+
+			if (bHasPriorContacts)
+			{
+				InRigidBody->NotifyHadContactThisFrame();
+			}
+		}
+	}
+
+	subscribable_event_intrnl* mesh_component::GetCollisionEnteredEvent()
+	{
+		return Cast<subscribable_event_intrnl>(CollisionEnteredEvent.Get().GetObject().Get());
+	}
+
+	subscribable_event_intrnl* mesh_component::GetCollisionExitedEvent()
+	{
+		return Cast<subscribable_event_intrnl>(CollisionExitedEvent.Get().GetObject().Get());
+	}
+
+	subscribable_event_intrnl* mesh_component::GetCollisionEvent()
+	{
+		return Cast<subscribable_event_intrnl>(CollisionEvent.Get().GetObject().Get());
+	}
+
+	void mesh_component::OnPropertyChangedFromVerse(verse::string const& PropertyName)
+	{
+		if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
+		{
+			MARK_PROPERTY_DIRTY(this, Property);
+
+			if (Impl)
+			{
+				Impl->SetParameterFromProperty(Property);
+			}
+		}
+	}
+
+	void mesh_component::RefreshMaterialCache()
+	{
+		TArray<TObjectPtr<material>> NewMaterials;
+		if (Impl)
+		{
+			NewMaterials.SetNum(Impl->GetNumMaterials());
+
+			ForEachMaterialProperty(this,
+				[this, &NewMaterials](const FObjectProperty* MaterialProperty)
+				{
+					if (MaterialProperty == nullptr || !IsValid(Impl))
+					{
+						return;
+					}
+
+					const int32 SlotIndex = Impl->GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(MaterialProperty->GetFName()));
+					if (NewMaterials.IsValidIndex(SlotIndex))
+					{
+						NewMaterials[SlotIndex] = Cast<material>(MaterialProperty->GetObjectPropertyValue_InContainer(this));
+					}
+				}
+			);
+		}
+
+		if (Materials != NewMaterials)
+		{
+			Materials = MoveTemp(NewMaterials);
+			OnMaterialsChanged();
+		}
+	}
+
+	bool mesh_component::HasMeshParts()
+	{
+		bool bHasMeshParts = false;
+		ForEachMeshPart([&bHasMeshParts](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+			{
+				bHasMeshParts = true;
+				return EVisitResult::Stop;
+			});
+		return bHasMeshParts;
+	}
+
+	bool mesh_component::InitMeshParts()
+	{
+		bool bHasMeshParts = false;
+		ForEachMeshPart([this, &bHasMeshParts](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		{
+			bHasMeshParts = true;
+			const FName MeshPartName = *ObjectProperty.GetAuthoredName();
+			MeshPart.OnInitializedInternal(this, MeshPartName);
+			return EVisitResult::Continue;
+		});
+
+#if !UE_BUILD_SHIPPING 
+		if (UObject* AssetObject = GetUEAsset())
+		{
+			if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetObject))
+			{
+				if (const UMeshPartAssetUserData* UserData = StaticMesh->GetAssetUserData<UMeshPartAssetUserData>())
+				{
+					FMeshPartValidatorCumulative Validator(UserData);
+					FString ErrorMessage;
+					ensureMsgf(Validator.IsValid(&ErrorMessage), TEXT("Mesh parts invalid for mesh %s. Validation failed with error: %s"), *GetFName().ToString(), *ErrorMessage);
+				}
+			}
+		}
+#endif
+
+		return bHasMeshParts;
+	}
+
+	void mesh_component::ForEachMeshPart(const TFunction<EVisitResult(verse::mesh_part&, const FObjectProperty&)>& Lambda)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::ForEachMeshPart);
+
+		UVerseClass* CurrentClass = Cast<UVerseClass>(GetClass());
+		while (CurrentClass != nullptr)
+		{
+			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			{
+				if (const FProperty* Prop = *It)
+				{
+					if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Prop))
+					{
+						if (ObjectProperty->PropertyClass->IsChildOf<verse::mesh_part>())
+						{
+							if (verse::mesh_part* MeshPart = Cast<mesh_part>(ObjectProperty->GetObjectPropertyValue_InContainer(this)))
+							{
+								if (Lambda(*MeshPart, *ObjectProperty) == EVisitResult::Stop)
+								{
+									return;
+								}
+							}
+						}
+					}
+				}
+			}
+			CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
+		}
+	}
+
+	TArray<TNonNullPtr<verse::mesh_part>> mesh_component::GetMeshParts() 
+	{
+		TArray<TNonNullPtr<verse::mesh_part>> Result;
+
+		// Because we don't have a cached mesh_part array (like Materials does), there's not a nice way to know how many mesh_part's there are before iterating
+
+		ForEachMeshPart([this, &Result](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+			{
+				Result.Add(&MeshPart);
+				return EVisitResult::Continue;
+			});
+
+		return Result;
+	}
+
+	/////////////////////////////////////////////////////////////////////////////////
+	// FN1 Internal Extensions BEGIN
+
+	FLightingChannels mesh_component::GetLightingChannels() const
+	{
+		FLightingChannels LightingChannels;
+		LightingChannels.bChannel0 = GetAffectedByLightingChannel0();
+		LightingChannels.bChannel1 = GetAffectedByLightingChannel1();
+		LightingChannels.bChannel2 = GetAffectedByLightingChannel2();
+		return LightingChannels;
+	}
+
+	void mesh_component::SetTranslucencySortPriority(const int64 InTranslucencySortPriority)
+	{
+		if (TranslucencySortPriority.Get() != InTranslucencySortPriority)
+		{
+			TranslucencySortPriority.Set(InTranslucencySortPriority, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetAffectDynamicIndirectLighting(const bool InAffectDynamicIndirectLighting)
+	{
+		if (AffectDynamicIndirectLighting.Get() != InAffectDynamicIndirectLighting)
+		{
+			AffectDynamicIndirectLighting.Set(InAffectDynamicIndirectLighting, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetAffectIndirectLightingWhileHidden(const bool InAffectIndirectLightingWhileHidden)
+	{
+		if (AffectIndirectLightingWhileHidden.Get() != InAffectIndirectLightingWhileHidden)
+		{
+			AffectIndirectLightingWhileHidden.Set(InAffectIndirectLightingWhileHidden, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCastShadow(const bool InCastShadow)
+	{
+		if (CastShadow.Get() != InCastShadow)
+		{
+			CastShadow.Set(InCastShadow, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCastShadowAsTwoSided(const bool InCastShadowAsTwoSided)
+	{
+		if (CastShadowAsTwoSided.Get() != InCastShadowAsTwoSided)
+		{
+			CastShadowAsTwoSided.Set(InCastShadowAsTwoSided, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCastHiddenShadow(const bool InCastHiddenShadow)
+	{
+		if (CastHiddenShadow.Get() != InCastHiddenShadow)
+		{
+			CastHiddenShadow.Set(InCastHiddenShadow, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCastFarShadow(const bool InCastFarShadow)
+	{
+		if (CastFarShadow.Get() != InCastFarShadow)
+		{
+			CastFarShadow.Set(InCastFarShadow, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCastInsetShadow(const bool InCastInsetShadow)
+	{
+		if (CastInsetShadow.Get() != InCastInsetShadow)
+		{
+			CastInsetShadow.Set(InCastInsetShadow, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCastContactShadow(const bool InCastContactShadow)
+	{
+		if (CastContactShadow.Get() != InCastContactShadow)
+		{
+			CastContactShadow.Set(InCastContactShadow, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetHiddenInGame(const bool InHiddenInGame)
+	{
+		if (HiddenInGame.Get() != InHiddenInGame)
+		{
+			HiddenInGame.Set(InHiddenInGame, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetNeverDistanceCull(const bool InNeverDistanceCull)
+	{
+		if (NeverDistanceCull.Get() != InNeverDistanceCull)
+		{
+			NeverDistanceCull.Set(InNeverDistanceCull, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetReceivesDecals(const bool InReceivesDecals)
+	{
+		if (ReceivesDecals.Get() != InReceivesDecals)
+		{
+			ReceivesDecals.Set(InReceivesDecals, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetRenderCustomDepth(bool InRenderCustomDepth)
+	{
+		if (RenderCustomDepth.Get() != InRenderCustomDepth)
+		{
+			RenderCustomDepth.Set(InRenderCustomDepth, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetCustomDepthStencilValue(int64 InCustomDepthStencilValue)
+	{
+		if (CustomDepthStencilValue.Get() != InCustomDepthStencilValue)
+		{
+			CustomDepthStencilValue.Set(InCustomDepthStencilValue, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetAffectedByLightingChannel0(const bool InAffectedByLightingChannel0)
+	{
+		if (AffectedByLightingChannel0.Get() != InAffectedByLightingChannel0)
+		{
+			AffectedByLightingChannel0.Set(InAffectedByLightingChannel0, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetAffectedByLightingChannel1(const bool InAffectedByLightingChannel1)
+	{
+		if (AffectedByLightingChannel1.Get() != InAffectedByLightingChannel1)
+		{
+			AffectedByLightingChannel1.Set(InAffectedByLightingChannel1, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetAffectedByLightingChannel2(const bool InAffectedByLightingChannel2)
+	{
+		if (AffectedByLightingChannel2.Get() != InAffectedByLightingChannel2)
+		{
+			AffectedByLightingChannel2.Set(InAffectedByLightingChannel2, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetVisibleInReflections(bool InVisibleInReflections)
+	{
+		if (VisibleInReflections.Get() != InVisibleInReflections)
+		{
+			VisibleInReflections.Set(InVisibleInReflections, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetDetailMode(Edetail_mode InDetailMode)
+	{
+		if (DetailMode.Get() != InDetailMode)
+		{
+			DetailMode.Set(InDetailMode, this);
+
+			// Detail mode change is all-or-nothing add/remove, not a render-state-dirty visual tweak,
+			// so we don't call OnVisualPropertyChanged here
+			RefreshDetailModeVisibility();
+		}
+	}
+
+	bool mesh_component::IsAllowedByDetailMode() const
+	{
+		// Read directly from the CVar instead of GetCachedScalabilityCVars() — the cache is refreshed
+		// by a CVar sink that runs end-of-frame, so it lags one change behind when called from inside
+		// the OnScalabilitySettingsChanged delegate
+		static const IConsoleVariable* DetailModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DetailMode"));
+
+		int32 WorldDetailMode = static_cast<int32>(Edetail_mode::Epic);
+		if (ensureMsgf(DetailModeCVar != nullptr, TEXT("Failed to find r.DetailMode console variable")))
+		{
+			WorldDetailMode = DetailModeCVar->GetInt();
+		}
+
+		return static_cast<int32>(DetailMode.Get()) <= WorldDetailMode;
+	}
+
+	void mesh_component::RefreshDetailModeVisibility()
+	{
+		const bool bComponentInScene = IsInScene().IsSet();
+		if (!Impl || !bComponentInScene)
+		{
+			return;
+		}
+
+		const bool bWantImplInWorld = Enabled.Get() && IsAllowedByDetailMode();
+		const bool bImplInWorld = Impl->IsAddedToWorld();
+
+		if (bWantImplInWorld && !bImplInWorld)
+		{
+			RefreshMaterialCache();
+			Impl->AddToWorld();
+			if (Impl->IsAddedToWorld())
+			{
+				CachedLocalBounds.Init(FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()), this);
+			}
+		}
+		else if (!bWantImplInWorld && bImplInWorld)
+		{
+			Impl->RemoveFromWorld();
+		}
+	}
+
+	void mesh_component::OnScalabilitySettingsChanged(const Scalability::FQualityLevels& /*NewLevels*/)
+	{
+		RefreshDetailModeVisibility();
+	}
+
+	// FN1 Internal Extensions END
+	/////////////////////////////////////////////////////////////////////////////////
+
+	void mesh_component::RegisterDefaultImplementation(FName InAssetClassName, TSubclassOf<const UMeshEntityComponentBaseImpl> InImplementationClass)
+	{
+		GMeshEntityComponentImplementationsMap.Add(InAssetClassName, InImplementationClass);
+	}
+
+	void mesh_component::UnregisterDefaultImplementation(FName InAssetClassName)
+	{
+		GMeshEntityComponentImplementationsMap.Remove(InAssetClassName);
+	}
+} // verse
+
+// SceneGraphAPI

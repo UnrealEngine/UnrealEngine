@@ -1,0 +1,120 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Net/Serialization/FastArraySerializer.h"
+
+#include "ActorEntityComponent.generated.h"
+
+class ALevelEntity;
+class FActorEntityBridge;
+class UBaseEntity;
+class USceneComponent;
+
+enum ENetMode : int;
+
+namespace verse
+{
+	class entity;
+}
+
+USTRUCT()
+struct FActorEntityMappingArrayItem : public FFastArraySerializerItem
+{
+	GENERATED_BODY()
+
+public:
+	FActorEntityMappingArrayItem() = default;
+	FActorEntityMappingArrayItem(TNotNull<verse::entity*> InEntity, TNotNull<UObject*> InObject);
+
+	UPROPERTY()
+	TObjectPtr<UBaseEntity> Entity;
+
+	UPROPERTY()
+	TObjectPtr<UObject> Object;
+};
+
+USTRUCT()
+struct FActorEntityMappingArray : public FFastArraySerializer
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin of FFastArraySerializer
+	void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
+	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	//~ End of FFastArraySerializer
+
+	void Add(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object);
+	void Empty();
+	void ReplicatedChangeOrAdd(const TArrayView<int32> Indices);
+
+	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+	{
+		return FFastArraySerializer::FastArrayDeltaSerialize<FActorEntityMappingArrayItem, FActorEntityMappingArray>(Entities, DeltaParms, *this);
+	}
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnReplicatedAdd, TNotNull<verse::entity*>, TNotNull<UObject*>)
+	FOnReplicatedAdd OnReplicatedAdd;
+
+private:
+	UPROPERTY()
+	TArray<FActorEntityMappingArrayItem> Entities;
+};
+
+template<>
+struct TStructOpsTypeTraits<FActorEntityMappingArray> : public TStructOpsTypeTraitsBase2<FActorEntityMappingArray>
+{
+	enum
+	{
+		WithNetDeltaSerializer = true,
+	};
+};
+
+UCLASS(MinimalAPI)
+class UActorEntityComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UActorEntityComponent();
+
+	virtual void OnComponentCreated() override;
+	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	ACTORENTITY_API verse::entity* GetRootEntity() const;
+	ACTORENTITY_API void SetRootEntity(TNotNull<verse::entity*> Entity);
+	verse::entity* GetEntityForComponent(const USceneComponent* Component) const;
+
+	USceneComponent* GetComponentForEntity(const verse::entity* Entity) const;
+
+	ACTORENTITY_API void AddEntityToSimulation(bool bDisableTransformReplication = true);
+	
+private:
+	enum class ECreateBridgesBehavior
+	{
+		All,
+		ForAllowedComponents,
+		ForExistingComponents,
+	};
+
+	TNotNull<verse::entity*> CreateInteropEntity(UObject* Outer, FName Name, bool bEnableEntityReplication) const;
+	TNotNull<verse::entity*> InitInteropForRootEntity(TNotNull<AActor*> Actor, TNotNull<UObject*> Outer, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents);
+	TNotNull<verse::entity*> InitInteropForSubEntity(TNotNull<USceneComponent*> Component, TNotNull<verse::entity*> ParentEntity, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents);
+	TArray<TSharedRef<FActorEntityBridge>> CreateBridgesForEntity(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object, ECreateBridgesBehavior CreateBehavior, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, ENetMode LoggingNetMode);
+
+	bool HasAuthority() const;
+	void OnEntityReplicatedAdd(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object);
+
+	UPROPERTY(Replicated)
+	FActorEntityMappingArray EntityMappingArray;
+
+	TArray<TSharedRef<FActorEntityBridge>> ActorEntityBridges;
+
+	TWeakObjectPtr<verse::entity> RootEntity;
+	TMap<TWeakObjectPtr<USceneComponent>, TWeakObjectPtr<verse::entity>> ComponentToEntity;
+	FDelegateHandle PostRegisterLevelEntityHandle;
+};

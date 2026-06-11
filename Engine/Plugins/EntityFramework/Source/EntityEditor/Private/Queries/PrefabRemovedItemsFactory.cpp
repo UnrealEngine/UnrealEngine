@@ -1,0 +1,811 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Queries/PrefabRemovedItemsFactory.h"
+
+#include "Columns/EntityIdentificationColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Entity.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
+#include "SceneGraphEditorUtil.h"
+#include "SceneGraphSubobjectEditorUtil.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "UObject/OverridableManager.h"
+#include "VerseVM/VVMNames.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PrefabRemovedItemsFactory)
+
+namespace UE::EntityFramework::Editor::Private
+{
+	// Returns true for classes being swapped out by a Verse recompile or UObject hot reload. These show up transiently as VERSE_DEAD_ prefixed
+	// classes (or with CLASS_NewerVersionExists set) and should not be treated as real user-authored component removals.
+	static bool IsStaleReloadClass(const UClass* ComponentClass)
+	{
+		if (!ComponentClass)
+		{
+			return false;
+		}
+		return ComponentClass->HasAnyClassFlags(CLASS_NewerVersionExists) || ::Verse::Names::HasVerseDeadPrefix(ComponentClass->GetName());
+	}
+
+	// Returns true if any class in PrefabClass's inheritance chain declares a component of ComponentClass. HasComponentOfType only inspects
+	// components declared directly on that class so a derived prefab's CDO returns false for components inherited from a base prefab.
+	static bool PrefabClassHierarchyHasComponent(const UClass* PrefabClass, UClass* ComponentClass)
+	{
+		for (const UClass* Class = PrefabClass; Class; Class = Class->GetSuperClass())
+		{
+			const verse::entity* CDO = Cast<verse::entity>(Class->GetDefaultObject());
+			if (CDO && CDO->HasComponentOfType(verse::component::GetComponentKeyType(ComponentClass)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Returns true when ParentRow carries FPrefabColumn (i.e. the parent is a prefab instance). PrefabColumnSubqueryIndex is the
+	// DependsOn slot the caller registered PrefabColumnReadOnlyQuery at.
+	static bool ParentIsPrefab(UE::Editor::DataStorage::IQueryContext& Context, UE::Editor::DataStorage::RowHandle ParentRow, int32 PrefabColumnSubqueryIndex)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+		bool bIsPrefab = false;
+		Context.RunSubquery(PrefabColumnSubqueryIndex, ParentRow, CreateSubqueryCallbackBinding(
+			[&bIsPrefab](ISubqueryContext&, RowHandle, const FPrefabColumn&)
+				{
+					bIsPrefab = true;
+				}));
+		return bIsPrefab;
+	}
+
+	// Helper to visit all removed override descriptors of a given entity
+	template <typename TFunc>
+	static void VisitRemoveOverrideSubObjects(verse::entity* InstanceEntity, TFunc Visitor)
+	{
+		using namespace UE::SceneGraphEditorUtil;
+
+		if (!InstanceEntity || FOverridableManager::Get().GetOverriddenProperties(InstanceEntity) == nullptr)
+		{
+			return;
+		}
+
+		TArray<FOverrideDesc> OverrideDescs;
+		GetOverrideDescriptorsForObject(InstanceEntity, EOverrideDescsOptions::None, OverrideDescs);
+		for (const FOverrideDesc& Desc : OverrideDescs)
+		{
+			if (Desc.Operation != EOverriddenPropertyOperation::Remove)
+			{
+				continue;
+			}
+			// Only surface removals authored on this instance. GetOverrideDescriptorsForObject walks the whole archetype chain, so removals
+			// from inherited classes will be here too
+			if (Desc.Object.Get() != InstanceEntity)
+			{
+				continue;
+			}
+			if (!Visitor(Desc.SubObject.Get()))
+			{
+				return;
+			}
+		}
+	}
+
+	// Collects the classes of all components explicitly removed on a prefab entity instance.
+	static TSet<UClass*> CollectRemovedComponentClasses(verse::entity* InstanceEntity)
+	{
+		TSet<UClass*> RemovedClasses;
+
+		VisitRemoveOverrideSubObjects(InstanceEntity, [InstanceEntity, &RemovedClasses](UObject* SubObject) -> bool
+			{
+				verse::component* SubObjectComponent = Cast<verse::component>(SubObject);
+				if (!SubObjectComponent)
+				{
+					return true;
+				}
+
+				UClass* ComponentClass = SubObjectComponent->GetClass();
+				if (IsStaleReloadClass(ComponentClass))
+				{
+					return true;
+				}
+
+				// The deletion override can exist alongside an add (if the removal was undone or re-added). Ignore if the component does exist
+				if (InstanceEntity->HasComponentOfType(verse::component::GetComponentKeyType(ComponentClass)))
+				{
+					return true;
+				}
+
+				RemovedClasses.Add(ComponentClass);
+				return true;
+			});
+		return RemovedClasses;
+	}
+	
+	// Returns true if FOverridableManager records a Remove override on InstanceEntity targeting ArchetypeEntity. Same source of truth as
+	// CollectRemovedEntityArchetypes / the prefab-init reconcile path.
+	static bool HasRemoveOverrideForArchetype(verse::entity* InstanceEntity, const verse::entity* ArchetypeEntity)
+	{
+		if (!ArchetypeEntity)
+		{
+			return false;
+		}
+
+		bool bFound = false;
+		VisitRemoveOverrideSubObjects(InstanceEntity, [ArchetypeEntity, &bFound](UObject* SubObject) -> bool
+			{
+				if (SubObject == ArchetypeEntity)
+				{
+					bFound = true;
+					return false;
+				}
+				return true;
+			});
+		return bFound;
+	}
+
+	// Collects archetype entities for child entities explicitly removed on a prefab instance.
+	static TArray<verse::entity*> CollectRemovedEntityArchetypes(verse::entity* InstanceEntity)
+	{
+		TArray<verse::entity*> RemovedArchetypes;
+		if (!InstanceEntity)
+		{
+			return RemovedArchetypes;
+		}
+
+		// Pre-collect the archetypes of every entity currently owned by InstanceEntity so the descriptor loop below can reject Remove
+		// overrides whose target archetype has been re-instantiated (deletion undone or re-added)
+		TArray<TObjectPtr<verse::entity>> OwnedEntities;
+		FForEachEntityHelper::CopyOwnedEntitiesToArray(InstanceEntity, OwnedEntities);
+		TSet<const UObject*> InstantiatedArchetypes;
+		InstantiatedArchetypes.Reserve(OwnedEntities.Num());
+		for (const TObjectPtr<verse::entity>& Owned : OwnedEntities)
+		{
+			if (Owned)
+			{
+				InstantiatedArchetypes.Add(Owned->GetArchetype());
+			}
+		}
+
+		VisitRemoveOverrideSubObjects(InstanceEntity, [&InstantiatedArchetypes, &RemovedArchetypes](UObject* SubObject) -> bool
+		{
+			verse::entity* Archetype = Cast<verse::entity>(SubObject);
+			if (!Archetype || IsStaleReloadClass(Archetype->GetClass()))
+			{
+				return true;
+			}
+			if (InstantiatedArchetypes.Contains(Archetype))
+			{
+				return true;
+			}
+			RemovedArchetypes.Add(Archetype);
+			return true;
+		});
+
+		return RemovedArchetypes;
+	}
+
+	// Adds a removed-component ghost row as a child of the ParentEntityRow
+	static UE::Editor::DataStorage::RowHandle CreateRemovedComponentGhostRow(
+		UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::RowHandle ParentEntityRow,
+		UE::Editor::DataStorage::TableHandle Table,
+		UClass* ComponentClass)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+		{
+			return InvalidRowHandle;
+		}
+
+		// Avoid adding duplicate removed-component rows. The prefab-init reconcile and OnRemove observers can both fire for the same component 
+		RowHandle ExistingRow = InvalidRowHandle;
+		DataStorage.IterateChildren(HierarchyHandle, ParentEntityRow,
+			[&ExistingRow, ComponentClass](const ICoreProvider& Provider, RowHandle Child) -> bool
+			{
+				const FPrefabRemovedComponentColumn* ClassCol = Provider.GetColumn<FPrefabRemovedComponentColumn>(Child);
+				if (ClassCol && ClassCol->RemovedComponentClass.Get() == ComponentClass)
+				{
+					ExistingRow = Child;
+					return false;
+				}
+				return true;
+			});
+		if (ExistingRow != InvalidRowHandle)
+		{
+			return ExistingRow;
+		}
+
+		RowHandle NewRow = DataStorage.AddRow(Table);
+
+		FPrefabRemovedComponentColumn* ClassCol = DataStorage.GetColumn<FPrefabRemovedComponentColumn>(NewRow);
+		FTypedElementLabelColumn* LabelCol = DataStorage.GetColumn<FTypedElementLabelColumn>(NewRow);
+		FTypedElementClassTypeInfoColumn* TypeInfoCol = DataStorage.GetColumn<FTypedElementClassTypeInfoColumn>(NewRow);
+		if (!ensure(ClassCol && LabelCol && TypeInfoCol))
+		{
+			DataStorage.RemoveRow(NewRow);
+			return InvalidRowHandle;
+		}
+
+		ClassCol->RemovedComponentClass = ComponentClass;
+		LabelCol->Label = ComponentClass->GetDisplayNameText().ToString();
+		TypeInfoCol->TypeInfo = ComponentClass;
+
+		DataStorage.SetParentRow(HierarchyHandle, NewRow, ParentEntityRow);
+
+		const FTypedElementWorldColumn* ParentWorldCol = DataStorage.GetColumn<FTypedElementWorldColumn>(ParentEntityRow);
+		DataStorage.AddColumn(NewRow, FTypedElementWorldColumn{.World = ParentWorldCol ? ParentWorldCol->World : nullptr});
+
+		return NewRow;
+	}
+	
+	// Adds a removed-entity ghost row as a child of ParentEntityRow.
+	static UE::Editor::DataStorage::RowHandle CreateRemovedEntityGhostRow(
+		UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::RowHandle ParentEntityRow,
+		UE::Editor::DataStorage::TableHandle GhostTable,
+		verse::entity* Archetype)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle) || !Archetype)
+		{
+			return InvalidRowHandle;
+		}
+
+		RowHandle GhostRow = DataStorage.AddRow(GhostTable);
+
+		FPrefabRemovedEntityColumn* GhostCol = DataStorage.GetColumn<FPrefabRemovedEntityColumn>(GhostRow);
+		FTypedElementLabelColumn* LabelCol = DataStorage.GetColumn<FTypedElementLabelColumn>(GhostRow);
+		FTypedElementClassTypeInfoColumn* TypeInfoCol = DataStorage.GetColumn<FTypedElementClassTypeInfoColumn>(GhostRow);
+		if (!ensure(GhostCol && LabelCol && TypeInfoCol))
+		{
+			DataStorage.RemoveRow(GhostRow);
+			return InvalidRowHandle;
+		}
+
+		GhostCol->ArchetypeEntity = Archetype;
+
+		bool bWasVerseName = false;
+		LabelCol->Label = ::Verse::Names::UEPropToVerseName(GetNameSafe(Archetype), &bWasVerseName);
+
+		TypeInfoCol->TypeInfo = Archetype->GetClass();
+
+		// Carry the archetype's own prefab class through if the archetype is itself a prefab instance, so the ghost can render the Type hyperlink
+		if (const UClass* ArchetypeClass = Archetype->GetClass())
+		{
+			if (ArchetypeClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+			{
+				DataStorage.AddColumn(GhostRow, FPrefabColumn{.Prefab = ArchetypeClass, .Type = ECorePrefabType::Blueprint});
+			}
+		}
+
+		DataStorage.SetParentRow(HierarchyHandle, GhostRow, ParentEntityRow);
+
+		const FTypedElementWorldColumn* ParentWorldCol = DataStorage.GetColumn<FTypedElementWorldColumn>(ParentEntityRow);
+		DataStorage.AddColumn(GhostRow, FTypedElementWorldColumn{.World = ParentWorldCol ? ParentWorldCol->World : nullptr});
+
+		return GhostRow;
+	}
+
+	// Reconciles removed-component rows against RemovedComponentClasses: adds rows for classes in the set that
+	// aren't tracked yet, and removes tracked rows whose class is no longer in the set.
+	static void ReconcileRemovedComponentRows(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+											  UE::Editor::DataStorage::RowHandle EntityRow,
+											  UE::Editor::DataStorage::TableHandle RemovedTableHandle,
+											  const TSet<UClass*>& RemovedComponentClasses)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!DataStorage.IsRowAvailable(EntityRow))
+		{
+			return;
+		}
+
+		FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+		{
+			return;
+		}
+
+		// Collect existing removed-component rows already tracked as children of this entity row
+		TMap<UClass*, RowHandle> ExistingRemovedRows;
+		DataStorage.IterateChildren(HierarchyHandle, EntityRow,
+			[&ExistingRemovedRows](const ICoreProvider& Provider, RowHandle Child) -> bool
+			{
+				if (const FPrefabRemovedComponentColumn* ClassCol = Provider.GetColumn<FPrefabRemovedComponentColumn>(Child))
+				{
+					if (ensure(ClassCol->RemovedComponentClass.IsValid()))
+					{
+						ExistingRemovedRows.Add(ClassCol->RemovedComponentClass.Get(), Child);
+					}
+				}
+				return true;
+			});
+
+		// Add new removed-component rows not yet tracked
+		for (UClass* ComponentClass : RemovedComponentClasses)
+		{
+			if (!ExistingRemovedRows.Contains(ComponentClass))
+			{
+				CreateRemovedComponentGhostRow(DataStorage, EntityRow, RemovedTableHandle, ComponentClass);
+			}
+		}
+
+		// Delete removed-component rows no longer needed
+		for (const TPair<UClass*, RowHandle>& Pair : ExistingRemovedRows)
+		{
+			if (!RemovedComponentClasses.Contains(Pair.Key))
+			{
+				DataStorage.RemoveRow(Pair.Value);
+			}
+		}
+	}
+
+	// Reconciles removed-entity ghost rows under EntityRow against RemovedArchetypes. Adds rows for archetypes not yet tracked, removes
+	// rows whose archetype is no longer in the set or has gone null (e.g. prefab class deleted).
+	static void ReconcileRemovedEntityRows(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	                                       UE::Editor::DataStorage::RowHandle EntityRow,
+	                                       UE::Editor::DataStorage::TableHandle GhostTable,
+	                                       const TArray<verse::entity*>& RemovedArchetypes)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!DataStorage.IsRowAvailable(EntityRow))
+		{
+			return;
+		}
+
+		FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+		{
+			return;
+		}
+
+		TMap<verse::entity*, RowHandle> ExistingGhosts;
+		TArray<RowHandle> StaleGhosts;
+		DataStorage.IterateChildren(HierarchyHandle, EntityRow,
+			[&ExistingGhosts, &StaleGhosts](const ICoreProvider& Provider, RowHandle Child) -> bool
+			{
+				if (const FPrefabRemovedEntityColumn* GhostCol = Provider.GetColumn<FPrefabRemovedEntityColumn>(Child))
+				{
+					if (verse::entity* Archetype = GhostCol->ArchetypeEntity.Get())
+					{
+						ExistingGhosts.Add(Archetype, Child);
+					}
+					else
+					{
+						StaleGhosts.Add(Child);
+					}
+				}
+				return true;
+			});
+
+		// Drop ghosts whose archetype has been GC'd (e.g. prefab class deleted while the override descriptor stayed behind)
+		for (RowHandle StaleRow : StaleGhosts)
+		{
+			DataStorage.RemoveRow(StaleRow);
+		}
+
+		TSet<verse::entity*> DesiredArchetypes;
+		DesiredArchetypes.Reserve(RemovedArchetypes.Num());
+		for (verse::entity* Archetype : RemovedArchetypes)
+		{
+			DesiredArchetypes.Add(Archetype);
+			if (!ExistingGhosts.Contains(Archetype))
+			{
+				CreateRemovedEntityGhostRow(DataStorage, EntityRow, GhostTable, Archetype);
+			}
+		}
+
+		for (const TPair<verse::entity*, RowHandle>& Pair : ExistingGhosts)
+		{
+			if (!DesiredArchetypes.Contains(Pair.Key))
+			{
+				DataStorage.RemoveRow(Pair.Value);
+			}
+		}
+	}
+}
+
+void UPrefabRemovedItemsFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+                                                UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility)
+{
+	using namespace UE::Editor::DataStorage;
+
+	PrefabRemovedComponentsTable = DataStorage.RegisterTable<
+		FPrefabRemovedComponentColumn, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn>(TEXT("PrefabRemovedComponentsTable"));
+	PrefabRemovedEntitiesTable = DataStorage.RegisterTable<FPrefabRemovedEntityColumn, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn>(
+		TEXT("PrefabRemovedEntitiesTable"));
+}
+
+void UPrefabRemovedItemsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityFramework::Editor::Private;
+
+	// Read-only subquery used below to safely fetch the parent entity's FPrefabColumn from inside observer callbacks
+	PrefabColumnReadOnlyQuery = DataStorage.RegisterQuery(
+		Select()
+		.ReadOnly<FPrefabColumn>()
+		.Compile());
+
+	SetupQueries_RemovedComponentObservers(DataStorage);
+	SetupQueries_RemovedEntityObservers(DataStorage);
+	SetupQueries_PrefabInitReconcile(DataStorage);
+	SetupQueries_SyncGhostWorldColumn(DataStorage);
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_RemovedComponentObservers(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityFramework::Editor::Private;
+
+	// A component was removed from an entity. If the parent is a prefab instance and the component
+	// belongs to the parent's prefab CDO, add a removed-component ghost row.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Add removed-component rows when component is deleted on prefab instance"),
+			FObserver::OnRemove<FEntityComponentTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this, &DataStorage](IQueryContext& Context, RowHandle ComponentRow, const FTypedElementClassTypeInfoColumn& TypeInfoCol)
+				{
+					UClass* ComponentClass = const_cast<UClass*>(TypeInfoCol.TypeInfo.Get());
+					if (!ComponentClass || IsStaleReloadClass(ComponentClass))
+					{
+						return;
+					}
+
+					RowHandle ParentEntityRow = Context.GetParentRow(ComponentRow);
+					if (ParentEntityRow == InvalidRowHandle || !ParentIsPrefab(Context, ParentEntityRow, /*PrefabColumnSubqueryIndex=*/ 0))
+					{
+						return;
+					}
+
+					// Check if a removed-component row needs to be generated based on the owning entity's CDO
+					Context.PushCommand([ComponentClass, ParentEntityRow, TableHandle = PrefabRemovedComponentsTable, &DataStorage]()
+						{
+							if (!DataStorage.IsRowAvailable(ParentEntityRow))
+							{
+								return;
+							}
+
+							const FPrefabColumn* PrefabCol = DataStorage.GetColumn<FPrefabColumn>(ParentEntityRow);
+							if (!PrefabCol || !PrefabCol->Prefab)
+							{
+								return;
+							}
+
+							// Ignore if the component is not part of the prefab class chain. Walks supers because a derived prefab's CDO
+							// only carries components declared on itself, inherited components live on the base class CDO.
+							if (!PrefabClassHierarchyHasComponent(PrefabCol->Prefab, ComponentClass))
+							{
+								return;
+							}
+
+							CreateRemovedComponentGhostRow(DataStorage, ParentEntityRow, TableHandle, ComponentClass);
+						});
+				})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.DependsOn()
+			.SubQuery(PrefabColumnReadOnlyQuery)
+		.Compile());
+
+	// A component was added or restored on an entity. Clear any removed-component row for this component's class.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Clear removed-component rows when component is added/restored on prefab instance"),
+			FObserver::OnAdd<FEntityComponentTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this, &DataStorage](IQueryContext& Context, RowHandle ComponentRow, const FTypedElementUObjectColumn& UObjectColumn)
+				{
+					const verse::component* Component = Cast<verse::component>(UObjectColumn.Object.Get());
+					UClass* ComponentClass = Component ? Component->GetClass() : nullptr;
+					if (!ComponentClass)
+					{
+						return;
+					}
+
+					// Get the parent entity row. Newly created component rows may not have a parent wired yet
+					RowHandle ParentEntityRow = Context.GetParentRow(ComponentRow);
+					if (ParentEntityRow == InvalidRowHandle)
+					{
+						if (!Component->Entity.Get().IsInitialized())
+						{
+							return;
+						}
+						const UObject* Owner = Component->Entity;
+						ParentEntityRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Owner));
+					}
+
+					if (ParentEntityRow == InvalidRowHandle || !ParentIsPrefab(Context, ParentEntityRow, /*PrefabColumnSubqueryIndex=*/ 0))
+					{
+						return;
+					}
+
+					// Delete the removed-component row if found
+					Context.PushCommand([ComponentClass, ParentEntityRow, &DataStorage]()
+						{
+							if (!DataStorage.IsRowAvailable(ParentEntityRow))
+							{
+								return;
+							}
+
+							// OnAdd<FEntityComponentTag> fires both when the user restores a removed component AND when the component reinstanced
+							// Use HasComponentOfType to validate that the component is truly re-added before cleaning up the ghost row
+							const FTypedElementUObjectColumn* ParentObjCol = DataStorage.GetColumn<FTypedElementUObjectColumn>(ParentEntityRow);
+							verse::entity* InstanceEntity = ParentObjCol ? Cast<verse::entity>(ParentObjCol->Object.Get()) : nullptr;
+							if (!InstanceEntity || !InstanceEntity->HasComponentOfType(verse::component::GetComponentKeyType(ComponentClass)))
+							{
+								return;
+							}
+
+							FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+							if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+							{
+								return;
+							}
+
+							// Search the entity for a removed-component row and remove it since the component has been re-added
+							DataStorage.IterateChildren(HierarchyHandle, ParentEntityRow,
+								[ComponentClass, &DataStorage](const ICoreProvider& Provider, RowHandle Child) -> bool
+								{
+									const FPrefabRemovedComponentColumn* ClassCol = Provider.GetColumn<FPrefabRemovedComponentColumn>(Child);
+									if (ClassCol && ClassCol->RemovedComponentClass.Get() == ComponentClass)
+									{
+										DataStorage.RemoveRow(Child);
+										return false;
+									}
+									return true;
+								});
+						});
+				})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.DependsOn()
+			.SubQuery(PrefabColumnReadOnlyQuery)
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_RemovedEntityObservers(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityFramework::Editor::Private;
+
+	// An entity was removed from its parent. If the parent is a prefab instance and the entity
+	// belongs to the parent's prefab CDO, add a ghost row.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Add removed-entity ghost row when entity is deleted on prefab instance"),
+			FObserver::OnRemove<FEntityTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this, &DataStorage](IQueryContext& Context, RowHandle EntityRow, const FTypedElementUObjectColumn& UObjectColumn)
+				{
+					const verse::entity* DestroyedEntity = Cast<verse::entity>(UObjectColumn.Object.Get());
+					verse::entity* Archetype = DestroyedEntity ? Cast<verse::entity>(DestroyedEntity->GetArchetype()) : nullptr;
+					if (!Archetype || IsStaleReloadClass(Archetype->GetClass()))
+					{
+						return;
+					}
+
+					RowHandle ParentEntityRow = Context.GetParentRow(EntityRow);
+					if (ParentEntityRow == InvalidRowHandle || !ParentIsPrefab(Context, ParentEntityRow, /*PrefabColumnSubqueryIndex=*/ 0))
+					{
+						return;
+					}
+
+					Context.PushCommand([Archetype, ParentEntityRow, GhostTable = PrefabRemovedEntitiesTable, &DataStorage]()
+						{
+							if (!DataStorage.IsRowAvailable(ParentEntityRow))
+							{
+								return;
+							}
+
+							const FTypedElementUObjectColumn* ParentObjCol = DataStorage.GetColumn<FTypedElementUObjectColumn>(ParentEntityRow);
+							verse::entity* InstanceParent = ParentObjCol ? Cast<verse::entity>(ParentObjCol->Object.Get()) : nullptr;
+							if (!HasRemoveOverrideForArchetype(InstanceParent, Archetype))
+							{
+								return;
+							}
+
+							CreateRemovedEntityGhostRow(DataStorage, ParentEntityRow, GhostTable, Archetype);
+						});
+				})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.DependsOn()
+			.SubQuery(PrefabColumnReadOnlyQuery)
+		.Compile());
+
+	// An entity was added/restored to a parent. If the parent is a prefab instance, clear any ghost row whose archetype matches this entity's.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Clear removed-entity ghost row when entity is added/restored on prefab instance"),
+			FObserver::OnAdd<FEntityTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this, &DataStorage](IQueryContext& Context, RowHandle EntityRow, const FTypedElementUObjectColumn& UObjectColumn)
+				{
+					const verse::entity* Entity = Cast<verse::entity>(UObjectColumn.Object.Get());
+					verse::entity* Archetype = Entity ? Cast<verse::entity>(Entity->GetArchetype()) : nullptr;
+					if (!Archetype)
+					{
+						return;
+					}
+
+					// Parent linkage may not be wired yet (the SyncExternalToDataStorage processor that drives it runs after this observer).
+					// Fall back to resolving the parent entity via the verse-side GetParentNative().
+					RowHandle ParentEntityRow = Context.GetParentRow(EntityRow);
+					if (ParentEntityRow == InvalidRowHandle)
+					{
+						const UObject* ParentObj = Entity->GetParentNative();
+						if (!ParentObj)
+						{
+							return;
+						}
+						ParentEntityRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(ParentObj));
+					}
+
+					if (ParentEntityRow == InvalidRowHandle || !ParentIsPrefab(Context, ParentEntityRow, /*PrefabColumnSubqueryIndex=*/ 0))
+					{
+						return;
+					}
+
+					Context.PushCommand([Archetype, ParentEntityRow, &DataStorage]()
+						{
+							if (!DataStorage.IsRowAvailable(ParentEntityRow))
+							{
+								return;
+							}
+
+							FHierarchyHandle HierarchyHandle = DataStorage.
+								FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+							if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+							{
+								return;
+							}
+
+							DataStorage.IterateChildren(HierarchyHandle, ParentEntityRow,
+								[Archetype, &DataStorage](const ICoreProvider& Provider, RowHandle Child) -> bool
+								{
+									const FPrefabRemovedEntityColumn* GhostCol = Provider.GetColumn<FPrefabRemovedEntityColumn>(Child);
+									if (GhostCol && GhostCol->ArchetypeEntity.Get() == Archetype)
+									{
+										DataStorage.RemoveRow(Child);
+										return false;
+									}
+									return true;
+								});
+						});
+				})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.DependsOn()
+			.SubQuery(PrefabColumnReadOnlyQuery)
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_PrefabInitReconcile(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityFramework::Editor::Private;
+
+	// Reconcile both removed-component and removed-entity ghost rows on prefab
+	// initialization / undo: both are derived from FOverridableManager Remove overrides, so walking
+	// them once per prefab-init event re-derives the full set. Needed because the per-component and
+	// per-entity delta observers don't fire for items that were already removed in a prior session.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Reconcile removed-component and removed-entity rows on prefab initialization"),
+			FObserver::OnAdd<FPrefabColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[this, &DataStorage](IQueryContext& Context, RowHandle EntityRow, const FTypedElementUObjectColumn& UObjectColumn)
+				{
+					verse::entity* InstanceEntity = Cast<verse::entity>(UObjectColumn.Object.Get());
+					if (!InstanceEntity)
+					{
+						return;
+					}
+
+					// Gather a set of all the components/entities removed from the prefab instance
+					TSet<UClass*> RemovedComponentClasses = CollectRemovedComponentClasses(InstanceEntity);
+					TArray<verse::entity*> RemovedEntityArchetypes = CollectRemovedEntityArchetypes(InstanceEntity);
+
+					Context.PushCommand(
+						[RemovedClasses = MoveTemp(RemovedComponentClasses),
+							RemovedArchetypes = MoveTemp(RemovedEntityArchetypes),
+							EntityRow,
+							ComponentsTable = PrefabRemovedComponentsTable,
+							EntitiesTable = PrefabRemovedEntitiesTable,
+							&DataStorage]()
+						{
+							ReconcileRemovedComponentRows(DataStorage, EntityRow, ComponentsTable, RemovedClasses);
+							ReconcileRemovedEntityRows(DataStorage, EntityRow, EntitiesTable, RemovedArchetypes);
+						});
+				})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Compile());
+
+	// Tracking rows (removed-components) and ghost rows (removed-entities) both outlive their parent
+	// prefab instance: when the parent is destroyed TEDS strips the hierarchy ChildTag off each of
+	// its children but does not destroy the child rows. Observing that ChildTag removal lets us
+	// delete any orphaned row from either table.
+	//
+	// .None<FSceneGraphSubobjectComponent>() excludes SubobjectEditor display rows: they also carry
+	// FPrefabRemovedComponentColumn but live in SubobjectDataTable (not owned by this factory).
+	const FHierarchyHandle EditorObjectHierarchy = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+	if (!ensure(DataStorage.IsValidHierarchyHandle(EditorObjectHierarchy)))
+	{
+		return;
+	}
+	const UScriptStruct* ChildTag = DataStorage.GetChildTagType(EditorObjectHierarchy);
+	if (!ensure(ChildTag))
+	{
+		return;
+	}
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Cleanup removed-item row when its parent entity is destroyed"),
+			FObserver(FObserver::EEvent::Remove, ChildTag).SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.RemoveRow(Row);
+				})
+		.Where()
+			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityColumn>()
+			.None<FSceneGraphSubobjectComponent>()
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// Propagate world changes from prefab instance entities to their removed-item ghost children
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Sync ghost row world columns from prefab instance to children"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[&DataStorage](IQueryContext& Context, RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+			{
+				// There is currently no way to iterate children from within a process so we defer using a command
+				Context.PushCommand([NewWorld = WorldColumn.World, ParentRow = Row, &DataStorage]()
+				{
+					if (!DataStorage.IsRowAvailable(ParentRow))
+					{
+						return;
+					}
+					const FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+					if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+					{
+						return;
+					}
+
+					FRowHandleArray GhostRows;
+					DataStorage.IterateChildren(HierarchyHandle, ParentRow,
+						[&GhostRows](const ICoreProvider& Provider, RowHandle Child) -> bool
+						{
+							if (Provider.HasColumns<FPrefabRemovedComponentColumn>(Child) || Provider.HasColumns<FPrefabRemovedEntityColumn>(Child))
+							{
+								GhostRows.Add(Child);
+							}
+							return true;
+						});
+
+					for (RowHandle GhostRow : GhostRows.GetRows())
+					{
+						if (FTypedElementWorldColumn* GhostWorldCol = DataStorage.GetColumn<FTypedElementWorldColumn>(GhostRow))
+						{
+							if (GhostWorldCol->World != NewWorld)
+							{
+								GhostWorldCol->World = NewWorld;
+							}
+						}
+					}
+				});
+			})
+		.Where()
+			.All<FPrefabColumn, FTypedElementSyncFromWorldTag>()
+		.Compile());
+}

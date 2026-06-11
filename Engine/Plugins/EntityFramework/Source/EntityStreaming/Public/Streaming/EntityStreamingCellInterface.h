@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EntityStreamingFwd.h"
+#include "Compiler/GraphCompiler.h"
+#include "Streaming/EntityInitializer.h"
+#include "WorldCookPackageSplitter.h"
+
+/**
+ * IEntityStreamingCellInterface
+ */
+class IEntityStreamingCellInterface
+#if WITH_EDITOR
+	: public FGraphCompiler::ILinker
+	, public FWorldCookPackageSplitter::ISubSplitter
+#endif // WITH_EDITOR
+{
+public:
+	virtual ~IEntityStreamingCellInterface()
+	{}
+
+#if WITH_EDITOR
+	virtual FWorldCookPackageSplitter::ISubSplitter* MakeCookPackageSplitter() = 0;
+	virtual void ReleaseCookPackageSplitter(TNotNull<FWorldCookPackageSplitter::ISubSplitter*> CookPackageSplitter) = 0;
+#endif // WITH_EDITOR
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) = 0;
+};

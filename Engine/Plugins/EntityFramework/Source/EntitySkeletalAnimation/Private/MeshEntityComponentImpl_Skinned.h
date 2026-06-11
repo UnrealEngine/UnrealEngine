@@ -1,0 +1,172 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ISystemOutputAdapter.h"
+#include "Mass/EntityElementTypes.h"
+#include "MassProcessor.h"
+#include "MeshEntityComponentImpl.h"
+#include "SkinnedMeshSceneProxyDesc.h"
+#include "Components/ComponentInterfaces.h"
+#include "MassEntityQuery.h"
+
+#include "MeshEntityComponentImpl_Skinned.generated.h"
+
+namespace verse
+{
+class modifier_stack;
+}
+
+class UEntitySkeletonModifierStackImpl;
+class USkinnedAsset;
+class ISkinnedMeshComponent;
+class FSkinnedMeshComponentHelper;
+class FMeshComponentHelper;
+struct FSkinnedMeshSceneProxyDesc;
+class UPhysicsAsset;
+class UMeshEntityComponentImpl_Skinned;
+class FEntitySkeletalAnimationModule;
+
+namespace verse
+{
+class entity;
+class skeletal_animation;
+}
+
+/**
+ * Fragment holding a pointer to the UMeshEntityComponentImpl_Skinned associated with the entity
+ */
+USTRUCT()
+struct FEntitySkinnedAssetImplFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FEntitySkinnedAssetImplFragment() = default;
+	explicit FEntitySkinnedAssetImplFragment(TNotNull<UMeshEntityComponentImpl_Skinned*> InImplementation);
+
+	UPROPERTY(Transient, VisibleAnywhere, Category=Debug)
+	TWeakObjectPtr<UMeshEntityComponentImpl_Skinned> Implementation;
+};
+
+/**
+ * Fragment holding a pointer to the USkinnedAsset associated with the entity
+ */
+USTRUCT()
+struct FEntitySkinnedAssetFragment : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	FEntitySkinnedAssetFragment() = default;
+	explicit FEntitySkinnedAssetFragment(TNotNull<const USkinnedAsset*> InAsset);
+
+	UPROPERTY(Transient, VisibleAnywhere, Category=Debug)
+	TWeakObjectPtr<const USkinnedAsset> Asset;
+};
+
+/** Processor responsible for updating current frame's LOD level */ 
+UCLASS()
+class UMeshEntityComponentImpl_SkinnedLODProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMeshEntityComponentImpl_SkinnedLODProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
+/** Implementation for mesh_component supporting USkinnedAsset */
+UCLASS()
+class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public ISkinnedMeshComponent, public UE::UAF::ISystemOutputAdapter
+{
+	GENERATED_BODY()
+	
+	friend FEntitySkeletalAnimationModule;
+	friend FSkinnedMeshComponentHelper;
+	friend FMeshComponentHelper;
+	friend UMeshEntityComponentImpl_SkinnedLODProcessor;
+	using UMeshEntityComponentImpl::GetMaterial;
+
+	// UObject interface
+	virtual void BeginDestroy() override;
+
+	// UMeshEntityComponentImpl interface
+	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;
+	virtual void BeginSimulation() override;
+	virtual void EndSimulation() override;
+	virtual void RegisterRenderProxyUpdate() override;
+	virtual void AddToWorld() override;
+	virtual void RemoveFromWorld() override;
+	virtual FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const override;
+	virtual FBoxSphereBounds ComputeLocalBounds() const override;
+	virtual void InitializeSceneProxyDescDynamicProperties() override;
+	virtual UBodySetup* GetBodySetup() const override;
+	virtual int32 GetNumMaterials() const override;
+	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	virtual void SetParameterFromProperty(const FProperty* InProperty) override;
+	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override { return SceneProxyDesc; }
+	virtual void UpdateRenderProxy(float DeltaTime) override;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
+	virtual void SetupPrecachePSOParams(FPSOPrecacheParams& Params) override;
+#endif
+	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
+	virtual bool HasSocket(FName InSocketName) const override;
+
+	// UE::UAF::ISystemOutputAdapter interface
+	virtual UE::UAF::ISystemOutputAdapter::FInputData GetInputData() const override;
+	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) override;
+
+	// IPrimitiveComponent support overrides
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
+	virtual void DestroyRenderState() override;
+	virtual bool ShouldCreateRenderState() const override;
+	virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex) override;
+	virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
+
+	// ISkinnedMeshComponent support
+#if WITH_EDITOR
+	virtual void PostAssetCompilation() override;
+	virtual void PostSkeletalHierarchyChange() override;
+#endif
+	virtual USkinnedAsset* GetSkinnedAsset() const override;
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
+
+	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
+	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
+	UMaterialInterface* GetOverlayMaterial() const;
+	const TArray<TObjectPtr<UMaterialInterface>>& GetComponentMaterialSlotsOverlayMaterial() const;
+	void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& AssetMaterialSlotOverlayMaterials) const;
+	UPhysicsAsset* GetPhysicsAsset() const;
+	FSkeletalMeshObject* CreateMeshObject() const;
+	void DestroyMeshObject();
+	FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
+	void InitializeSkinning();
+	void UpdateSkinning(bool bInRenderStateRecreating = false);
+	void ComputePredictedLODLevel();
+	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
+	void InitializeBounds();
+
+	FSkinnedMeshSceneProxyDesc SceneProxyDesc{};
+	FSkeletalMeshObject* MeshObject = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEntitySkeletonModifierStackImpl> ModifierStackImpl;
+
+	TArray<FTransform> CachedComponentSpacePose;
+
+	FBoxSphereBounds WorldBounds = FBoxSphereBounds(ForceInit);
+	FBoxSphereBounds LocalBounds = FBoxSphereBounds(ForceInit);
+	uint32 PoseSerialNumber = 0;
+	int32 PredictedLODLevel = 0;
+	int32 MinLodModel = 0;
+	uint8 bOverrideMinLod : 1 = false;
+	uint8 bIncludeComponentLocationIntoBounds : 1 = false;
+	uint8 bHideSkin : 1 = false;
+};

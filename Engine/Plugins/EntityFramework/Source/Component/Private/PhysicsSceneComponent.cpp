@@ -1,0 +1,288 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "PhysicsSceneComponent.h"
+
+#include "Chaos/PhysicsObjectInterface.h"
+#include "Containers/Array.h"
+#include "Engine/HitResult.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "MeshEntityComponent.h"
+#include "MeshPartCollisionElementBuilder.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "RigidPhysicsCore/Scene/VersePhysicsScene.h"
+#include "SimulationEntity.h"
+#include "SpatialMath/Vector3.h"
+#include "TransformEntityComponent.h"
+
+#include "Component.gen.h"
+
+#include "SceneGraph.physics_scene_component.gen.ipp"
+
+namespace verse::SceneGraph
+{
+	TOptional<TNonNullPtr<physics_scene_component>> GetPhysicsSceneForEntity(TNonNullPtr<entity> InEntity)
+	{
+		physics_scene_component* PhysicsScene = physics_scene_component::GetForEntity(InEntity);
+		return PhysicsScene ? TOptional<TNonNullPtr<physics_scene_component>>(PhysicsScene) : NullOpt;
+	}
+
+	void EmptyOverlapHitsGenerator(TArray<verse::overlap_hit>&)
+	{
+	}
+
+	void EmptySweepHitsGenerator(TArray<verse::sweep_hit>&)
+	{
+	}
+}
+
+namespace verse
+{
+	PHYSICS_SCENE_COMPONENT_IMPL();
+
+	void physics_scene_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	{
+		Super::AddReferencedObjects(InThis, Collector);
+
+		physics_scene_component* Component = (physics_scene_component*)InThis;
+		if(Component != nullptr)
+		{
+			Component->QueryConvertor.AddReferencedObjects(Collector);
+			Component->CollisionElementBuilder.AddReferencedObjects(Collector);
+
+			if (Component->PhysicsScene.IsValid())
+			{
+				Component->PhysicsScene->AddReferencedObjects(Component, Collector);
+			}
+		}
+	}
+
+	physics_scene_component* physics_scene_component::GetForEntity(TNotNull<entity*> InEntity)
+	{
+		physics_scene_component* PhysicsScene = nullptr;
+
+		if (simulation_entity* SimulationEntity = ASimulationEntity::GetSimulationEntity(InEntity))
+		{
+			if (SimulationEntity->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return nullptr;
+			}
+
+			PhysicsScene = SimulationEntity->GetComponentByType<physics_scene_component>();
+
+			// Lazily create the physics scene on first access
+			// NOTE: physics scene exists on clients and servers
+			if (PhysicsScene == nullptr)
+			{
+				PhysicsScene = NewObject<verse::physics_scene_component>(SimulationEntity, NAME_None, RF_Transient);
+				SimulationEntity->AddComponentsNative({ PhysicsScene });
+			}
+		}
+
+		return PhysicsScene;
+	}
+
+	physics_scene_component::physics_scene_component()
+	{
+	}
+
+	physics_scene_component::~physics_scene_component()
+	{
+		ensureMsgf(!PhysicsScene.IsValid(), TEXT("physics_scene_component missing call to OnUninitializing. Perhaps GC'd while still registered?"));
+	}
+
+	void physics_scene_component::OnInitializedInternal()
+	{
+		ensureMsgf(!PhysicsScene.IsValid(), TEXT("physics_scene_component already initialized"));
+
+		Super::OnInitializedInternal();
+	}
+
+	void physics_scene_component::OnUninitializingInternal()
+	{
+		ensureMsgf(!PhysicsScene.IsValid(), TEXT("physics_scene_component missing call to OnRemovingFromScene. Perhaps GC'd while still registered?"));
+
+		Super::OnUninitializingInternal();
+	}
+
+	ICollisionQueryActorConvertor* physics_scene_component::GetQueryConvertor()
+	{
+		return QueryConvertor.GetInterface();
+	}
+
+	void physics_scene_component::SetQueryConvertor(const TScriptInterface<ICollisionQueryActorConvertor>& InQueryConvertor)
+	{
+		QueryConvertor = InQueryConvertor;
+		if (PhysicsScene.IsValid())
+		{
+			PhysicsScene->SetQueryConvertor(GetQueryConvertor());
+		}
+	}
+
+	ICollisionElementBuilder* physics_scene_component::GetCollisionElementBuilder()
+	{
+		return CollisionElementBuilder.GetInterface();
+	}
+
+	void physics_scene_component::SetCollisionElementBuilder(const TScriptInterface<ICollisionElementBuilder>& InCollisionElementBuilder)
+	{
+		CollisionElementBuilder = InCollisionElementBuilder;
+		if (PhysicsScene.IsValid())
+		{
+			PhysicsScene->SetCollisionElementBuilder(GetCollisionElementBuilder());
+		}
+	}
+
+	void physics_scene_component::OnAddedToSceneInternal()
+	{
+		Super::OnAddedToSceneInternal();
+
+		if (ensure(!PhysicsScene.IsValid()))
+		{
+			PhysicsScene = MakeShared<FVersePhysicsScene>(GetWorld());
+
+			// HACK: get a query converter from the simulation entity of our parent if we don't have
+			//		 one. (this happens on clients under certain conditions.)
+			//
+			// TODO: the real fix should probably involve the client explicitly calling
+			//		 ConfigureSimulationEntityForPhysics for replicated sim entities, mirroring what
+			//		 the server does in FortSimulationLifetimeComponent
+			if (!GetQueryConvertor())
+			{
+				if (entity* ParentEntity = GetEntity())
+				{
+					if (simulation_entity* OuterSim = ASimulationEntity::GetOuterSimulationEntity(ParentEntity))
+					{
+						if (physics_scene_component* ParentPhysScene = OuterSim->GetComponentByType<physics_scene_component>())
+						{
+							if (ICollisionQueryActorConvertor* ParentConvertor = ParentPhysScene->GetQueryConvertor())
+							{
+								QueryConvertor = ParentPhysScene->QueryConvertor;
+							}
+						}
+					}
+				}
+			}
+
+			PhysicsScene->SetQueryConvertor(GetQueryConvertor());
+
+			// Install a default collision element builder so that mesh_part injection works without
+			// depending on UActorEntitySubsystem (which is gated behind a cvar in verse prototypes).
+			if (!GetCollisionElementBuilder())
+			{
+				CollisionElementBuilder = NewObject<UMeshPartCollisionElementBuilder>(this);
+			}
+			PhysicsScene->SetCollisionElementBuilder(GetCollisionElementBuilder());
+
+			PhysicsScene->OnAddedToScene();
+		}
+	}
+
+	void physics_scene_component::OnRemovingFromSceneInternal()
+	{
+		if (ensure(PhysicsScene.IsValid()))
+		{
+			PhysicsScene->OnRemovingFromScene();
+
+			PhysicsScene.Reset();
+		}
+
+		Super::OnRemovingFromSceneInternal();
+	}
+
+#if WITH_EDITOR
+	void physics_scene_component::OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld)
+	{
+		if (PhysicsScene.IsValid())
+		{
+			PhysicsScene->OnTearDownForReInstantiation();
+		}
+
+		Super::OnTearDownForReInstantiation(InWorld);
+	}
+#endif
+
+	void physics_scene_component::FindShapeOverlaps(TNonNullPtr<verse::collision_volume> QueryShape, FVTransform const& QueryTransform, TArray<verse::overlap_hit>& OutHits) const
+	{
+		// OutHits is pure output (not in-out) and must be initialized.
+		// NOTE: When called from a verse loop, the output array is reused and not emptied
+		OutHits.Reset();
+
+		if (!PhysicsScene.IsValid())
+		{
+			return;
+		}
+
+		FOverlapHitFunctor HitCollector =
+			[&OutHits](const overlap_hit& Hit)
+			{
+				OutHits.Add(Hit);
+			};
+
+		PhysicsScene->OverlapShape(QueryShape, VerseSpatialMath::GetFTransform(QueryTransform), HitCollector);
+	}
+
+	void physics_scene_component::FindShapeSweepHits(TNonNullPtr<verse::collision_volume> QueryShape, FVTransform const& QueryTransform, FVVector3 const& QueryTraceVector, TArray<verse::sweep_hit>& OutHits) const
+	{
+		// OutHits is pure output (not in-out) and must be initialized.
+		// NOTE: When called from a verse loop, the output array is reused and not emptied
+		OutHits.Reset();
+
+		if (!PhysicsScene.IsValid())
+		{
+			return;
+		}
+
+		FSweepHitFunctor HitCollector =
+			[&OutHits](const sweep_hit& Hit)
+			{
+				OutHits.Add(Hit);
+			};
+
+		PhysicsScene->TraceShape(QueryShape, VerseSpatialMath::GetFTransform(QueryTransform), VerseSpatialMath::ToFVector(QueryTraceVector), HitCollector);
+	}
+
+	void physics_scene_component::FindEntityOverlaps(TNonNullPtr<verse::entity> QueryEntity, FVTransform const& QueryTransform, TArray<verse::overlap_hit>& OutHits) const
+	{
+		// OutHits is pure output (not in-out) and must be initialized.
+		// NOTE: When called from a verse loop, the output array is reused and not emptied
+		OutHits.Reset();
+
+		if (transform_component* QueryTransformComponent = QueryEntity->GetComponentByType<transform_component>())
+		{
+			if (mesh_component* QueryComponent = QueryEntity->GetComponentByType<mesh_component>())
+			{
+				FOverlapHitFunctor HitCollector =
+					[&OutHits](const overlap_hit& Hit)
+					{
+						OutHits.Emplace(Hit);
+					};
+
+				PhysicsScene->OverlapRigidBody(QueryComponent->GetVerseRigidBody(), VerseSpatialMath::GetFTransform(QueryTransform), QueryTransformComponent->GetGlobalFTransform(), HitCollector);
+			}
+		}
+	}
+
+	void physics_scene_component::FindEntitySweepHits(TNonNullPtr<verse::entity> QueryEntity, FVTransform const& QueryTransform, FVVector3 const& QueryTraceVector, TArray<verse::sweep_hit>& OutHits) const
+	{
+		// OutHits is pure output (not in-out) and must be initialized.
+		// NOTE: When called from a verse loop, the output array is reused and not emptied
+		OutHits.Reset();
+
+		if (transform_component* QueryTransformComponent = QueryEntity->GetComponentByType<transform_component>())
+		{
+			if (mesh_component* QueryComponent = QueryEntity->GetComponentByType<mesh_component>())
+			{
+				FSweepHitFunctor HitCollector =
+					[&OutHits](const sweep_hit& Hit)
+					{
+						OutHits.Emplace(Hit);
+					};
+
+				PhysicsScene->TraceRigidBody(QueryComponent->GetVerseRigidBody(), VerseSpatialMath::GetFTransform(QueryTransform), VerseSpatialMath::ToFVector(QueryTraceVector), QueryTransformComponent->GetGlobalFTransform(), HitCollector);
+			}
+		}
+	}
+
+}

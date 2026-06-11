@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Templates/SubclassOf.h"
+#include "Templates/UnrealTypeTraits.h"
+
+namespace verse
+{
+	class component;
+	class entity;
+}
+
+class FActorEntityBridge : public TSharedFromThis<FActorEntityBridge>
+{
+
+public:
+	virtual ~FActorEntityBridge() = default;
+
+	virtual void Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity) {}
+	virtual void Bind() {}
+	virtual void UnBind() {}
+
+protected:
+
+#ifndef BRIDGE_GUARD
+	#define BRIDGE_GUARD(GuardName) if(BridgeGuards.Contains(GuardName)){return;} FScopedBridgeGuard ScopedGuard = FScopedBridgeGuard(this, GuardName);
+#endif
+
+	TSet<FName> BridgeGuards;
+	struct FScopedBridgeGuard
+	{
+		FScopedBridgeGuard(FActorEntityBridge* InBridge, FName InName)
+		{
+			Bridge = InBridge;
+			Name = InName;
+
+			Bridge->BridgeGuards.Add(Name);
+		}
+
+		~FScopedBridgeGuard()
+		{
+			Bridge->BridgeGuards.Remove(Name);
+		}
+
+	private:
+		FActorEntityBridge* Bridge = nullptr;
+		FName Name;
+	};
+};
+
+
+template <typename EntityComponentType
+	UE_REQUIRES(std::is_base_of_v<verse::component, EntityComponentType>)>
+class TActorEntityBridge : public FActorEntityBridge
+{
+public:
+	static TSubclassOf<verse::component> GetEntityComponentType() { return EntityComponentType::StaticClass(); }
+};

@@ -1,0 +1,379 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Component.h"
+#include "Components/ComponentInterfaces.h"
+#include "Bounded.h"
+#include "Engine/EngineTypes.h"
+#include "MassEntityTypes.h"
+#include "MeshDrawCommandStatsDefines.h"
+#include "RenderCommandFence.h"
+#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "SceneTypes.h"
+#include "UpdateConnector.h"
+#include "VerseCollisionEventDispatcher.h"
+#include "VersePredictsTypes.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
+
+#include "SceneGraph.detail_mode.gen.h"
+#include "SceneGraph.mesh_component.gen.h"
+
+#define UE_API COMPONENT_API
+
+class IInterface_AsyncCompilation;
+class FPrimitiveSceneProxy;
+class FStaticMeshEntityComponentInterface;
+class HHitProxy;
+class IStaticMeshComponent;
+class UMeshComponent;
+class UBodySetup;
+class UMaterialInterface;
+class UStaticMesh;
+class UMeshEntityComponentBaseImpl;
+class rigid_body;
+struct FStaticMeshSceneProxyDesc;
+
+namespace Chaos
+{
+	struct FCollisionEventData;
+} // namespace Chaos
+
+namespace Nanite
+{
+	struct FMaterialAudit;
+} // namespace Nanite
+
+namespace Scalability
+{
+	struct FQualityLevels;
+} // namespace Scalability
+
+namespace verse {
+
+	class listenable;
+	class mesh;
+	class material;
+	class player_primitive_data_payload;
+	class player_primitive_data_context;
+	class transform_component;
+	struct overlap_hit;
+	class FVerseRigidBody;
+	class subscribable_event_intrnl;
+	class mesh_part;
+
+	class mesh_component : public component, public IPhysicsBodyInstanceOwnerResolver
+	{
+		MESH_COMPONENT_DEF();
+
+	public:
+
+		TVal<TNonNullPtr<verse::mesh>> Mesh{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+		UE_API mesh_component();
+
+		UE_API virtual void OnBeginSimulation() override;
+		UE_API virtual void OnEndSimulation() override;
+	
+		// Needed to support UINTERFACE casting, should get moved to code generation
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		virtual UObject* _getUObject() const override { return const_cast<mesh_component*>(this); }
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		// component interface
+		UE_API virtual void OnInitializedInternal() override;
+		UE_API virtual void OnUninitializingInternal() override;
+		UE_API virtual void OnAddedToSceneInternal() override;
+		UE_API virtual void OnRemovingFromSceneInternal() override;
+		UE_API virtual void OnBeginSimulationInternal() override;
+		UE_API virtual void OnEndSimulationInternal() override;
+		UE_API virtual void OnPredictsClientSetObjectID() override;
+
+		//~Begin IPhysicsBodyInstanceOwnerResolver
+		UE_API virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
+		//~End IPhysicsBodyInstanceOwnerResolver
+
+		/** Gets the underlying rigid body */
+		UE_API TNonNullPtr<rigid_body> GetRigidBody();
+
+		/** Gets an asset pointer from the Mesh assets, could be null, static mesh or skinned asset */
+		UE_API UObject* GetUEAsset() const;
+
+		/** Verse material setters and getters */
+		UE_API void SetMaterial(const TObjectPtr<verse::material>& InMaterial, int32 Index);
+		UE_API verse::material* GetMaterial(int32 Index = 0) const;
+		UE_API TArray<TNonNullPtr<verse::material>> GetMaterials() const;
+
+		// Number of UE-side material slots (size of the slot-aligned cache, equal to Impl->GetNumMaterials()).  NOT the Verse-visible material count.
+		inline int32 GetUENumMaterials() const
+		{
+			return Materials.Num();
+		}
+
+		/** Getters for the UE material pointers from within the Verse material assets*/
+		UE_API UMaterialInterface* GetUEMaterial(int32 Index = 0) const;
+		UE_API void GetUEMaterials(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
+
+#if WITH_EDITOR
+		/**
+		Internal only setter used to force a Verse mesh component's materials array to match a UE mesh component's array
+		Note: Does not set the appropriate Verse generated class for the material, so you can not modify the parameterization!
+		*/
+		UE_API void SetMaterialsFromUEMeshComponent(const UMeshComponent* InMeshComponent);
+#endif //WITH_EDITOR
+
+		/** Gets the UBodySetup from the mesh asset*/
+		UE_API virtual UBodySetup* GetBodySetup();
+		/**
+		 * This method will update this mesh transform
+		 * @param DeltaTime
+		 */
+		UE_API virtual void UpdateMeshTransform(/*const*/ float DeltaTime);
+
+		UE_API void Enable();
+		UE_API void Disable();
+		UE_API TOptional<EVerseTrue> IsEnabled();
+
+		inline bool IsCollidable() const
+		{
+			return CollidableInternal.Get();
+		}
+
+		UE_API void SetCollidable(Eaccessor, bool bInCollidable);
+
+		inline bool IsQueryable(Eaccessor) const
+		{
+			return QueryableInternal.Get();
+		}
+
+		UE_API void SetQueryable(Eaccessor, bool bInQueryable);
+
+		inline bool IsVisible() const
+		{
+			return VisibleInternal.Get();
+		}
+
+		UE_API void SetIsVisible(Eaccessor, bool bInVisible);
+
+		UE_API FTransform GetTransform() const;
+
+		UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
+		UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
+		
+		UE_API TArray<TNonNullPtr<verse::mesh_part>> GetMeshParts();
+
+#if WITH_EDITOR
+
+	public:
+		UE_API virtual void SetRenderAsSelected(bool bSelected) override;
+		UE_API virtual void SetHiddenInEditor(bool bHidden) override;
+		UE_API virtual void SetLevelInstanceEditingState(bool bLevelInstanceEditingState);
+
+#endif // WITH_EDITOR
+
+		UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+		UE_API void SetWantsImplementation(bool bWants);
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FMeshEntityComponentEvent, mesh_component&)
+		FMeshEntityComponentEvent& GetOnMaterialChangedDelegate() const
+		{
+			return OnMaterialsChangedEvent;
+		}
+		FMeshEntityComponentEvent& GetOnEnabledChangedDelegate() const
+		{
+			return OnEnabledChangedEvent;
+		}
+
+		UE_API FVerseRigidBody* GetVerseRigidBody();
+		UE_API const FVerseRigidBody* GetVerseRigidBody() const;
+
+		/////////////////////////////////////////////////////////////////////////////////
+		// Physics Replication Hook
+		UE_API void UpdateIsDynamic(bool IsDynamic);
+		/////////////////////////////////////////////////////////////////////////////////
+
+		/////////////////////////////////////////////////////////////////////////////////
+		// FN1 Internal Extensions BEGIN
+
+		int64 GetTranslucencySortPriority() const { return TranslucencySortPriority.Get(); }
+		bool GetAffectDynamicIndirectLighting() const { return AffectDynamicIndirectLighting.Get(); }
+		bool GetAffectIndirectLightingWhileHidden() const { return AffectIndirectLightingWhileHidden.Get(); }
+		bool GetCastShadow() const { return CastShadow.Get(); }
+		bool GetCastShadowAsTwoSided() const { return CastShadowAsTwoSided.Get(); }
+		bool GetCastHiddenShadow() const { return CastHiddenShadow.Get(); }
+		bool GetCastFarShadow() const { return CastFarShadow.Get(); }
+		bool GetCastInsetShadow() const { return CastInsetShadow.Get(); }
+		bool GetCastContactShadow() const { return CastContactShadow.Get(); }
+		bool GetHiddenInGame() const { return HiddenInGame.Get(); }
+		bool GetNeverDistanceCull() const { return NeverDistanceCull.Get(); }
+		bool GetReceivesDecals() const { return ReceivesDecals.Get(); }
+		bool GetRenderCustomDepth() const { return RenderCustomDepth.Get(); }
+		int64 GetCustomDepthStencilValue() const { return CustomDepthStencilValue.Get(); }
+		bool GetAffectedByLightingChannel0() const { return AffectedByLightingChannel0.Get(); }
+		bool GetAffectedByLightingChannel1() const { return AffectedByLightingChannel1.Get(); }
+		bool GetAffectedByLightingChannel2() const { return AffectedByLightingChannel2.Get(); }
+		UE_API FLightingChannels GetLightingChannels() const;
+		bool GetVisibleInReflections() const { return VisibleInReflections.Get(); }
+		Edetail_mode GetDetailMode() const { return DetailMode.Get(); }
+
+		UE_API void SetTranslucencySortPriority(int64 InTranslucencySortPriority);
+		UE_API void SetAffectDynamicIndirectLighting(bool InAffectDynamicIndirectLighting);
+		UE_API void SetAffectIndirectLightingWhileHidden(bool InAffectIndirectLightingWhileHidden);
+		UE_API void SetCastShadow(bool InCastShadow);
+		UE_API void SetCastShadowAsTwoSided(bool InCastShadowAsTwoSided);
+		UE_API void SetCastHiddenShadow(bool InCastHiddenShadow);
+		UE_API void SetCastFarShadow(bool InCastFarShadow);
+		UE_API void SetCastInsetShadow(bool InCastInsetShadow);
+		UE_API void SetCastContactShadow(bool InCastContactShadow);
+		UE_API void SetHiddenInGame(bool InHiddenInGame);
+		UE_API void SetNeverDistanceCull(bool InNeverDistanceCull);
+		UE_API void SetReceivesDecals(bool InReceivesDecals);
+		UE_API void SetRenderCustomDepth(bool InRenderCustomDepth);
+		UE_API void SetCustomDepthStencilValue(int64 InCustomDepthStencilValue);
+		UE_API void SetAffectedByLightingChannel0(bool InAffectedByLightingChannel0);
+		UE_API void SetAffectedByLightingChannel1(bool InAffectedByLightingChannel1);
+		UE_API void SetAffectedByLightingChannel2(bool InAffectedByLightingChannel2);
+		UE_API void SetVisibleInReflections(bool InVisibleInReflections);
+		UE_API void SetDetailMode(Edetail_mode InDetailMode);
+
+		// FN1 Internal Extensions END
+		/////////////////////////////////////////////////////////////////////////////////
+
+		// Register a default implementation class, used when no implementation class has been specified
+		UE_API static void RegisterDefaultImplementation(FName InAssetClassName, TSubclassOf<const UMeshEntityComponentBaseImpl> InImplementationClass);
+
+		// Unregister a default implementation class, previously registered via RegisterDefaultImplementation
+		UE_API static void UnregisterDefaultImplementation(FName InAssetClassName);
+
+		UE_API IPrimitiveComponent* GetPrimitiveComponentInterface();
+
+#if MESH_DRAW_COMMAND_STATS
+		UE_API void SetMeshDrawCommandStatsCategory(FName InCategory);
+#else
+		void SetMeshDrawCommandStatsCategory(FName) {}
+#endif // MESH_DRAW_COMMAND_STATS
+
+		void OnPredictsFuncRegistered(const FPredictsFuncRegistration& Reg);
+		UE_API void RecomputePlayerPrimitiveData(TNonNullPtr<verse::player_primitive_data_payload> UserData);
+
+		TVal<TNonNullPtr<subscribable_event_intrnl>> PlayerPrimitiveDataTransportEvent = EDefaultConstructNonNullPtr::UnsafeDoNotUse;
+		TVal<TInterfaceInstance<verse::listenable>> ComputePlayerPrimitiveDataEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+	protected:
+		mutable FMeshEntityComponentEvent OnMaterialsChangedEvent;
+		mutable FMeshEntityComponentEvent OnEnabledChangedEvent;
+
+		/**
+		 * To support interoperability with actor based content we need to treat components somewhat
+		 * like data interfaces where the actual implementation can be abstracted away or optional.
+		 */
+		TPtr<bool> bWantsImplementation;
+		TPtr<bool> Enabled;
+		TSubclassOf<UMeshEntityComponentBaseImpl> ImplementationClass;
+		TObjectPtr<UMeshEntityComponentBaseImpl> Impl;
+
+		/** Cache pointer of this entity transform component */
+		TWeakObjectPtr<transform_component> TransformComponent;
+		FUpdateConnector UpdateMeshTransformConnector;
+
+		// Overlap events
+		TVal<TInterfaceInstance<verse::listenable>> EntityEnteredEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		TVal<TInterfaceInstance<verse::listenable>> EntityExitedEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		FUpdateConnector OverlapUpdateConnector;
+
+		// Collision events
+		TVal<TInterfaceInstance<verse::listenable>> CollisionEnteredEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		TVal<TInterfaceInstance<verse::listenable>> CollisionEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		TVal<TInterfaceInstance<verse::listenable>> CollisionExitedEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		FVerseCollisionEventDispatcher CollisionEventDispatcher;
+
+		// Rigid body physics
+		TObjectPtr<rigid_body> RigidBodyImpl;
+		verse::TPtr<bool> CollidableInternal;
+		verse::TPtr<bool> QueryableInternal;
+		verse::TPtr<bool> VisibleInternal;
+
+		// Slot-aligned material cache, runtime only, can contain nullptr's.
+		TArray<TObjectPtr<verse::material>> Materials;
+
+		UE_API void FindOverlaps(float);
+
+		subscribable_event_intrnl* GetCollisionEnteredEvent();
+		subscribable_event_intrnl* GetCollisionExitedEvent();
+		subscribable_event_intrnl* GetCollisionEvent();
+		UE_API void OnCollision(FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData& CollisionEventData);
+
+		void OnEnableChanged();
+		void OnMaterialsChanged();
+		void OnVisualPropertyChanged();
+
+		UE_API void OnRep_Enabled();
+		UE_API void OnRep_CollidableInternal();
+		UE_API void OnRep_QueryableInternal();
+		UE_API void OnRep_VisibleInternal();
+
+		// Listener entries in the predicts module are keyed by the ContextObject (here, PlayerPrimitiveDataTransportEvent) and reaped when that UObject is garbage-collected.
+		// PlayerPrimitiveDataTransportEvent is a sub-object of this component, so we never need an explicit Remove call.
+		FDelegateHandle OnPredictsFuncRegisteredHandle;
+
+		UE_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
+
+		/////////////////////////////////////////////////////////////////////////////////
+		// FN1 Internal Extensions BEGIN
+
+		verse::TPtr<int64> TranslucencySortPriority;
+		verse::TPtr<bool> HiddenInGame;
+		verse::TPtr<bool> CastShadow;
+		verse::TPtr<bool> CastShadowAsTwoSided;
+		verse::TPtr<bool> CastHiddenShadow;
+		verse::TPtr<bool> CastFarShadow;
+		verse::TPtr<bool> CastInsetShadow;
+		verse::TPtr<bool> CastContactShadow;
+		verse::TPtr<bool> AffectDynamicIndirectLighting;
+		verse::TPtr<bool> AffectIndirectLightingWhileHidden;
+		verse::TPtr<bool> ReceivesDecals;
+		verse::TPtr<bool> NeverDistanceCull;
+		verse::TPtr<bool> RenderCustomDepth;
+		verse::TPtr<int64> CustomDepthStencilValue;
+		verse::TPtr<bool> AffectedByLightingChannel0;
+		verse::TPtr<bool> AffectedByLightingChannel1;
+		verse::TPtr<bool> AffectedByLightingChannel2;
+		verse::TPtr<bool> VisibleInReflections;
+		verse::TPtr<Edetail_mode> DetailMode;
+		FDelegateHandle OnScalabilityChangedHandle;
+
+		// FN1 Internal Extensions END
+		/////////////////////////////////////////////////////////////////////////////////
+
+	private:
+		TVal<::FBoundedBox> CachedLocalBounds;
+
+		enum class EVisitResult : uint8
+		{
+			Continue,
+			Stop,
+		};
+
+		void RefreshMaterialCache();
+		bool HasMeshParts();
+		bool InitMeshParts();
+
+		// Returns true if the component's DetailMode is allowed by the r.DetailMode scalability tier
+		bool IsAllowedByDetailMode() const;
+
+		// Adds or removes the impl from the world to match `Enabled() && IsAllowedByDetailMode() && IsInScene()`
+		// Safe to call repeatedly as the work only acts on the transition
+		void RefreshDetailModeVisibility();
+
+		// Bound to Scalability::OnScalabilitySettingsChanged so quality slider changes propagate in real time
+		void OnScalabilitySettingsChanged(const Scalability::FQualityLevels& NewLevels);
+
+		// Iterates over each mesh part. The lambda returns EVisitResult::Continue to keep iterating, or EVisitResult::Stop to break out early.
+		void ForEachMeshPart(const TFunction<EVisitResult(verse::mesh_part&, const FObjectProperty&)>& Lambda);
+
+	};
+
+} // verse
+
+#undef UE_API

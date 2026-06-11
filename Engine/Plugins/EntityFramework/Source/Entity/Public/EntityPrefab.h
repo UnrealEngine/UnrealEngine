@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
+#include "Templates/SharedPointer.h"
+
+#include "EntityPrefab.generated.h"
+
+#if WITH_EDITOR
+class ITransactionObjectAnnotation;
+#endif
+
+namespace EntityPrefabMetaData
+{
+	ENTITY_API extern const FLazyName Name_EntityPrefabMetaDataAssetRegistryTag;
+	ENTITY_API extern const FLazyName Name_SimulationPrefabAssetRegistryTag;
+}
+
+/** Metadata about entity prefab returned in serialized form by GetAssetRegistryTags */
+USTRUCT(MinimalAPI)
+struct FEntityPrefabMetaData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bIsConcrete = false;
+
+	/**
+	 * Mirrored from UEntityPrefab::ReadAccess / ::ConstructAccess so the verse asset reflection
+	 * pipeline can emit access decorators without synchronously loading the prefab asset.
+	 * Older assets that predate these fields deserialize to default (Unspecified).
+	 */
+	UPROPERTY()
+	FVerseAccessSpecifier ReadAccess;
+
+	UPROPERTY()
+	FVerseAccessSpecifier ConstructAccess;
+};
+
+/**
+ * A prefab is essentially a specialized Blueprint class for verse::entity
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class  UEntityPrefab : public UBlueprint
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVerseAccessSpecifier ReadAccess;
+
+	UPROPERTY()
+	FVerseAccessSpecifier ConstructAccess;
+
+public:
+	const FVerseAccessSpecifier& GetReadAccess() const { return ReadAccess; }
+	const FVerseAccessSpecifier& GetConstructAccess() const { return ConstructAccess; }
+	void SetReadAccess(FVerseAccessSpecifier InAccess) { ReadAccess = MoveTemp(InAccess); }
+	void SetConstructAccess(FVerseAccessSpecifier InAccess) { ConstructAccess = MoveTemp(InAccess); }
+
+#if WITH_EDITOR
+
+private:
+	// UBlueprint interface
+	virtual bool SupportedByDefaultBlueprintFactory() const override
+	{
+		// The generic blueprint factory does not work for this blueprint
+		return false;
+	}
+	// End of UBlueprint interface
+
+	ENTITY_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
+public:
+	// Add extra required flags for prefabs
+	ENTITY_API virtual EBlueprintCompileOptions GetDefaultCompileOptions() const override;
+	ENTITY_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+
+	ENTITY_API virtual void GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+	ENTITY_API virtual void GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+
+	//~ UObject undo/redo wiring for TEDS-backed verse access state.
+	// FactoryTransactionAnnotation captures the current TEDS access state (two access enums,
+	// two grant lists, and the FVersePathAccessAuthoredTag) into an annotation that rides on
+	// the transaction record. PostEditUndo then replays the annotation back into TEDS. This
+	// is necessary because the access state lives in TEDS rows and relations rather than on
+	// UEntityPrefab UPROPERTYs, so the standard transaction serializer cannot see it.
+	// After restoring TEDS state, the prefab editor toolkit's PostUndo / PostRedo overrides
+	// rebuild the grants list widgets to reflect the restored relations.
+	ENTITY_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+	ENTITY_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+
+private:
+
+	TOptional<FAssetRegistryTag> GetPrefabMetaDataTags(FAssetRegistryTagsContext Context) const;
+
+#endif // WITH_EDITOR
+
+};

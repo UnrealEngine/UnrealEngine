@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class EntityEditor : ModuleRules
+	{
+		public EntityEditor(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+			PublicIncludePaths.AddRange(
+			new string[] {
+			}
+			);
+
+			PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"InputCore",
+				"AssetTools",
+				"UnrealEd",
+				"Slate",
+				"SlateCore",
+				"PropertyEditor",
+				"Entity",
+				"Component",
+				"DetailCustomizations",
+				"ComponentVisualizers",
+				"TypedElementFramework",
+				"EpicGamesTemporary",
+				"WidgetRegistration",
+				"TedsOutliner",
+				"PropertyEditor",
+				"InstanceDataObjectFixupTool",
+				"EditorSubsystem"
+			}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"Component",
+				"ContentBrowser",
+				"ContentBrowserData",
+				"ClassViewer",
+				"DeveloperSettings",
+				"EditorFramework", // ITypedElementDetailsInterface
+				"EditorWidgets",
+				"RenderCore",
+				"GraphEditor",
+				"KismetWidgets",
+				"MassCore",
+				"MassEntity",
+				"PropertyEditor",
+				"ToolMenus",
+				"BlueprintGraph",
+				"RigidPhysicsCore",
+				"Solaris",
+				"SolarisLoadCompiler",
+				"SolarisEditor",
+				"SubobjectEditor",
+				"Kismet",
+				"EntityLevel",
+				"EntityStreaming",
+				"VerseAssets",
+				"VerseNative",
+				"VerseColors",
+				"VerseTags",
+				"VerseTagsEditor",
+				"PlacementMode",
+				"TedsAlerts",
+				"TedsPropertyEditor",
+				"TedsTypedElementBridge",
+				"ToolWidgets",
+				"TypedElementRuntime",
+				"GameProjectGeneration",
+				"Projects",
+				"GameFeatures",
+				"Verse",
+				"ApplicationCore",
+				"AdvancedRenamer",
+
+				// Needed for the TEDS-Outliner integration, can probably be removed once that is moved into an engine module
+				"LevelEditor",
+				"SceneOutliner",
+				"WorkspaceMenuStructure",
+				"SourceControl",
+				"TedsCore",
+				"TedsTableViewer",
+				"TedsEverythingPicker",
+				"TedsQueryStack",
+				"TedsTypeInfo",
+				"SubobjectDataInterface",
+				"TedsAssetData",
+				"TedsOperations",
+				"TedsActorCompatibility",
+				"TedsEditorCompatibility",
+				"uLangCore",
+				"TedsVerseEntityFields",
+				"TedsVersePathRegistry"
+			}
+			);
+
+			// This module needs AutoRTFM so disable the auto disable since its in a plugin.
+			// The call to `ICompatibilityProvider::AddCompatibleObject` calls into here.
+			bDisableAutoRTFMInstrumentation = false;
+		}
+	}
+}

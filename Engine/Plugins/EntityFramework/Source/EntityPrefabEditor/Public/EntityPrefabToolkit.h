@@ -1,0 +1,341 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "AdvancedPreviewScene.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Delegates/IDelegateInstance.h" // FDelegateHandle
+#include "Tools/BaseAssetToolkit.h"
+#include "EditorUndoClient.h"
+#include "SceneOutlinerFwd.h"
+#include "DataStorage/Handles.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/ObjectSaveContext.h"
+
+#define UE_API ENTITYPREFABEDITOR_API
+
+namespace UE::Editor::DataStorage
+{
+	class FTedsFilter;
+	class STedsCompositeHierarchyViewer;
+}
+
+class AEntityProxyActor;
+class FSubobjectEditorTreeNode;
+class UEntityPrefab;
+class SEntityPrefabViewport;
+class SSubobjectEditor;
+class FAdvancedPreviewScene;
+class FSpawnTabArgs;
+class FEditorViewportClient;
+class UAssetEditor;
+class IStructureDetailsView;
+class FTabManager;
+class FEntityPrefabEditorViewportClient;
+class SVerseAccessSpecifierCombo;
+class SVerseScopeGrantsList;
+class UTypedElementSelectionSet;
+class UViewportInteractionsBehaviorSource;
+
+namespace verse
+{
+	class mesh_component;
+	class entity;
+	class component;
+}
+
+namespace EntityPrefabToolkitLocals
+{
+	class FPrefabEditorWorldNode;
+}
+
+/*
+ * Editor to edit a prefab of an entity. Will create a blueprint class and then can be used to add to a level.
+ */
+class FEntityPrefabToolkit : public FBaseAssetToolkit, public FSelfRegisteringEditorUndoClient, public FTickableEditorObject, public FGCObject
+{
+public:
+	UE_API explicit FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor);
+	UE_API ~FEntityPrefabToolkit();
+
+	enum class ESelectionType
+	{
+		Replace, // Selection will always be set to only the given element(s)
+		Append,  // Selection will only, regardless of the current selection state of the given element(s)
+		Toggle,  // Selection will toggle on / off based on the current state of the given element(s)
+	};
+	/**
+	 * Selects an entity. Passing in nullptr is a way to clear the selection.
+	 * @param Entity The entity to select.
+	 * @param SelectionType Specification of the selection behavior.
+	 */
+	UE_API void SelectEntity(const verse::entity* Entity, ESelectionType SelectionType = ESelectionType::Replace);
+	/**
+	 * Selects the given handles in the prefab editor.
+	 * @param EntityHandles The typed element handles to select. Clears selection if empty.
+	 * @param SelectionType Specification of the selection behavior.
+	 */
+	void SelectEntities(TArrayView<FTypedElementHandle> EntityHandles, ESelectionType SelectionType = ESelectionType::Replace);
+
+	/**
+	 * Convenience method to query  because it handles caching the result. It can also be used if TEDS is not enabled.
+	 */
+	UE_API TArray<TWeakObjectPtr<verse::entity>> QuerySelectedEntities() const;
+
+
+	/**
+	 * Get all components marked as selected in TEDS
+	 */
+	UE_API TArray<TWeakObjectPtr<verse::component>> QuerySelectedComponents() const;
+
+#if WITH_AUTOMATION_WORKER
+	/**
+	 * Returns all verse::component objects currently visible in the subobject editor for the selected entity.
+	 * The result reflects the live state of the editor tree — components appear here only after the toolkit
+	 * has ticked and called UpdateTree() in response to the TEDS component-row registration.
+	 */
+	UE_API TArray<TWeakObjectPtr<verse::component>> QueryComponentsOnSelectedEntity() const;
+#endif
+
+	/** Row handle of each removed-component ghost row currently selected in the prefab outliner. */
+	TArray<UE::Editor::DataStorage::RowHandle> QuerySelectedRemovedComponents() const;
+
+	/** Row handle of each removed-entity ghost row currently selected in the prefab outliner. */
+	TArray<UE::Editor::DataStorage::RowHandle> QuerySelectedRemovedEntities() const;
+
+	UE::Editor::DataStorage::ICoreProvider* GetDataStorage() const { return DataStorage; }
+
+	/**
+	 * Returns the UEntityPrefab asset for each selected entity that is a prefab. Deduplicates if multiple selections map to the same asset
+	 * Plain entities and components are ignored.
+	 */
+	TArray<UEntityPrefab*> QuerySelectedPrefabAssets() const;
+
+	// These are public so that the context menu and viewport can trigger them
+	// If no client provided, use the actual focused client
+	// TODO: These, and the other command callbacks, might be best placed in some other file.
+	UE_API void FocusOnClickedPoint(FEditorViewportClient* TargetedClient, const FVector3d& Location);
+	UE_API void FocusOnSelection();
+	UE_API void FocusOnSelection(FEditorViewportClient* TargetedClient);
+	void ExpandWithParentsInOutliner(verse::entity* Entity);
+
+	/** FBaseAssetToolkit overrides */
+	UE_API virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
+	UE_API virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
+	UE_API virtual TSharedPtr<class FEditorViewportTabContent> CreateEditorViewportTabContent() const override;
+	UE_API virtual FText GetTabSuffix() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+
+	UE_API void OnComponentsEdited();
+
+	/** FEditorUndoClient Interface */
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
+
+	/* Get the name of the selection set entities in this prefab editor belong too */
+	FName GetTEDSSelectionSetName() const
+	{
+		return SelectionSetName;
+	}
+
+	/** @return true if InEntity is the root entity of the prefab being edited */
+	UE_API bool IsRootEntity(verse::entity* InEntity) const;
+
+	/** @returns The root entity of the prefab being edited. */
+	verse::entity* GetRootEntity() const { return RootEntity.Get(); }
+
+
+	UE_API UWorld* GetWorld() const;
+
+	UE_EXPERIMENTAL(5.8, "This function exists as a fallback while new gizmos are rolled out, and will be removed when they are no longer able to be toggled")
+	bool AreNewGizmosEnabled() const;
+
+	// Helper to iterate over all viewport client
+	void ForEachViewportClient(TFunction<void(FEntityPrefabEditorViewportClient&)> Action);
+
+protected:
+
+	// Since our viewport is not set to be realtime, we have to invalidate it whenever we change anything that causes a render to be needed.
+	UE_API void InvalidateViewport();
+
+	/** FBaseAssetToolkit overrides */
+	UE_API virtual void PostInitAssetEditor() override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args) override;
+	UE_API virtual void SetEditingObject(UObject* InObject) override;
+	UE_API virtual void CreateWidgets() override;
+	UE_API virtual void CreateEditorModeManager() override;
+	UE_API virtual void OnClose() override;
+	UE_API virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
+	UE_API virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) override;
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder /* = INDEX_NONE */) override;
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
+	/* Overrides the Ctrl+B action, browsing to any prefabs that are currently selected in the Outliner. By default, browses to the opened asset */
+	virtual void FindInContentBrowser_Execute() override;
+
+	/** Creates a required tab for prefab editing */
+	UE_API virtual TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args) override;
+	UE_API virtual TSharedRef<SDockTab> SpawnTab_Outliner(const FSpawnTabArgs& Args);
+	UE_API virtual TSharedRef<SDockTab> SpawnTab_PreviewSceneSettings(const FSpawnTabArgs& Args);
+	UE_API virtual TSharedRef<SDockTab> SpawnTab_ClassSettings(const FSpawnTabArgs& Args);
+
+private:
+	//~ FTickableEditorObject Begin
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	//~ FTickableEditorObject End
+
+	UObject* GetSubobjectEditorContextObject() const;
+	void OnSubobjectEditorSelectionChanged(const TArray<TSharedPtr<FSubobjectEditorTreeNode, ESPMode::ThreadSafe>>& Shareds);
+
+	void CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* OwningEntity);
+
+	// TEDS Selection related functionality
+	void SetupQueries();
+	void ShutdownQueries();
+	void ClearSelection();
+	bool SelectionContainsRootEntity() const;
+	void UpdateGizmoPivotLocation(TConstArrayView<TWeakObjectPtr<verse::entity>> EntitySelection, TConstArrayView<TWeakObjectPtr<verse::component>> ComponentSelection);
+
+	void CreateFilters(TArray<TSharedPtr<UE::Editor::DataStorage::FTedsFilter>>& OutArray);
+
+	// These handle updating the selection via TEv1 if TEDS is not enabled
+	void OnEditorModeManagerSelectionChanged(const UTypedElementSelectionSet* InSelectionSet);
+	void PreEditorModeManagerSelectionChanged(const UTypedElementSelectionSet* InSelectionSet);
+
+	// TODO: These action callbacks might be better placed in some other class (same goes for their registration)
+	bool CanDeleteSelectedEntities() const;
+	void DeleteSelectedEntities();
+	bool CanCopySelectedEntities() const;
+	void CopySelectedEntities();
+	bool CanCutSelectedEntities() const;
+	void CutSelectedEntities();
+	bool CanPasteCopiedEntities();
+	void PasteSelectedEntities();
+
+	bool CanRenameSelectedEntities() const;
+	void RenameSelectedEntities();
+
+	bool IsComponentSelectionValid() const;
+
+	void CreateHierarchyViewer();
+	void OnHierarchyViewerSelectionChanged(UE::Editor::DataStorage::RowHandle SelectedRow, ESelectInfo::Type SelectInfo);
+	void GetHierarchyViewerCustomMapping(const FName& HierarchyId, const UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::FMapKey& OutMapKey) const;
+	FText GetOutlinerStatusBarText() const;
+	void OnModelChanged();
+
+	void OnToggleShowFilteredParentHierarchy(bool bInShowParentRowsWhenFiltered) const;
+	void OnToggleExpandNewRows(bool bInExpandNewRows) const;
+
+	FText GetPrefabName() const;
+
+	FText GetPrefabSuperclassName() const;
+	void OpenSuperclassInPrefabEditor() const;
+	bool CanOpenSuperclassInPrefabEditor() const;
+
+	/** Returns the TEDS Verse Path row that represents the verse class generated by the
+	 *  opened prefab asset, or InvalidRowHandle if it cannot be resolved. */
+	UE::Editor::DataStorage::RowHandle GetVerseRowForOpenedPrefab() const;
+
+	/** Returns true iff Row carries FVersePathConstructorAccessColumn. False for
+	 *  InvalidRowHandle. Used to gate the Construct Access row's visibility. */
+	bool RowHasConstructorAccess(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Called when any package is saved. Used to refresh the Outliner if the prefab is auto-saved
+	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
+
+public:
+	UE_API bool CanDuplicateSelectedEntities() const;
+	UE_API void DuplicateSelectedEntities();
+
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
+
+	/** Additional Tab to select mesh/actor to add a 3D preview in the scene. */
+	static UE_API const FName OutlinerTabID;
+
+	/** Additional Tab to configure preview profile settings. */
+	static UE_API const FName PreviewSettingsTabID;
+
+	/** Additional Tab to display a small subset of the Verse Class Settings panel. */
+	static UE_API const FName ClassSettingsTabID;
+
+private:
+	/** Scene in which the 3D preview of the asset lives. */
+	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene;
+
+	// These might someday be stored somewhere else (perhaps the asset editor?)
+	TWeakObjectPtr<verse::entity> RootEntity = nullptr;
+	TWeakObjectPtr<AEntityProxyActor> RootProxyActor = nullptr;
+
+	/** Scene outliner of the prefab being edited */
+	TSharedPtr<ISceneOutliner> SceneOutliner;
+
+	/** TEDS based Hierarchy view of the prefab being edited that can be used in place of the Scene Outliner */
+	TSharedPtr<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> HierarchyViewer;
+
+	/** Subobject editor to show components on the entity. */
+	TSharedPtr<SSubobjectEditor> SubobjectEditor;
+
+	/** The name of the selection set this instance uses in TEDS */
+	FName SelectionSetName;
+
+	bool bNeedsRefresh = true;
+	bool bSelectionDirty = true;
+	bool bRebuildFilters = false;
+
+	/**
+	 * Selection is stored in TEDS as the source of truth. To get updated selection, use QuerySelectedEntities()
+	 * This cache is only here as a way to push the updated selection state to the scene proxies
+	 * in the case that an object was de-selected.
+	 * Do not use this for anything else
+	 */
+	TArray<TWeakObjectPtr<verse::entity>> PreviousFrameSelection;
+
+	/**
+	 * Similar to PreviousFrameSelection, this cache is only here as a way to push the updated selection state to the scene proxies
+	 * in the case that a component was de-selected. Do not use this for anything else
+	 */
+	TArray<TWeakObjectPtr<verse::component>> PreviousFrameComponentSelection;
+
+	FDelegateHandle OnActorSpawnedHandle;
+	FDelegateHandle OnActorDestroyedHandle;
+
+	TSharedPtr<EntityPrefabToolkitLocals::FPrefabEditorWorldNode> PrefabEditorWorldNode;
+
+	// Cached counts for the prefab editor, gets recalculated on ModelChanged
+	int32 OutlinerTotalItemCount, OutlinerEntityCount, OutlinerPrefabCount;
+	uint64 OutlinerVisibleCount, OutlinerSelectedCount;
+
+	TArray<UE::Editor::DataStorage::QueryHandle> QueryHandles;
+	UE::Editor::DataStorage::QueryHandle PrefabColumnQueryHandle;
+	UE::Editor::DataStorage::QueryHandle AlertColumnsQueryHandle;
+
+	UE::Editor::DataStorage::ICoreProvider* DataStorage;
+
+	/** Context row for the Editor Scope Tree system */
+	UE::Editor::DataStorage::RowHandle PrefabEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	/** Editor Scope Tree row that anchors the Details panel below the prefab editor scope.
+	 *  Pushed in SpawnTab_Details so property visibility checks see the correct editing scope. */
+	UE::Editor::DataStorage::RowHandle DetailsPanelScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	FDelegateHandle OnPackageSavedHandle;
+
+	bool bComponentSelectionValid = true;
+
+	/** Class Settings widgets. Captured at SpawnTab_ClassSettings so PostUndo / PostRedo can
+	 *  reach into them and re-read TEDS after the transaction annotation restores state.
+	 *  The combos' label text auto-refreshes through GetSelectionLabel each tick, but the
+	 *  SComboBox selected-item highlight only updates when SetSelectedItem is called, so the
+	 *  combos are captured so PostUndo can refresh the combo's selected-item highlight via
+	 *  RefreshFromStorage. The grants lists need a full rebuild after undo to reflect added
+	 *  or removed relations. */
+	TSharedPtr<SVerseAccessSpecifierCombo> ReadAccessCombo;
+	TSharedPtr<SVerseAccessSpecifierCombo> ConstructAccessCombo;
+	TSharedPtr<SVerseScopeGrantsList> ReadScopeGrants;
+	TSharedPtr<SVerseScopeGrantsList> ConstructScopeGrants;
+};
+
+#undef UE_API

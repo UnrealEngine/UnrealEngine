@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STreeView.h"
+
+struct FEntityPrefabTreeItem;
+class FVerseClassComboEntry;
+class SSearchBox;
+
+typedef TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntryPtr;
+
+typedef TSharedPtr<FEntityPrefabTreeItem> FEntityPrefabTreeItemPtr;
+
+/**
+ * Modal dialog for picking an entity or prefab class when creating a new Entity Prefab asset.
+ */
+class SEntityPrefabPickerDialog : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SEntityPrefabPickerDialog) {}
+		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	static bool PickEntityOrPrefab(UClass*& OutChosenClass, bool& bOutCreateEmpty);
+
+private:
+	FReply OnCreateEmptyPrefabClicked();
+	FReply OnCancelClicked();
+	FReply OnConfirmClicked();
+	EVisibility GetSelectButtonVisibility() const;
+
+	/** Builds the tree structure from the registry. */
+	void RebuildClassTree();
+
+	/** Filters tree children based on search text. */
+	void OnSearchTextChanged(const FText& InSearchText);
+	void ApplySearchFilter();
+
+	/** STreeView delegates */
+	TSharedRef<ITableRow> GenerateTreeRow(FEntityPrefabTreeItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+	void GetTreeChildren(FEntityPrefabTreeItemPtr Item, TArray<FEntityPrefabTreeItemPtr>& OutChildren);
+	void OnTreeSelectionChanged(FEntityPrefabTreeItemPtr Item, ESelectInfo::Type SelectInfo);
+	void OnTreeDoubleClick(FEntityPrefabTreeItemPtr Item);
+
+private:
+	TWeakPtr<SWindow> WeakParentWindow;
+
+	FVerseClassComboEntryPtr SelectedEntry;
+	UClass* ChosenClass = nullptr;
+	bool bCreateEmpty = false;
+	bool bPressedOk = false;
+
+	/** Root tree items: "Entity" and "Prefab" categories. */
+	TArray<FEntityPrefabTreeItemPtr> RootItems;
+	FEntityPrefabTreeItemPtr EntityCategory;
+	FEntityPrefabTreeItemPtr PrefabCategory;
+
+	TSharedPtr<STreeView<FEntityPrefabTreeItemPtr>> TreeView;
+	TSharedPtr<SSearchBox> SearchBox;
+	FString CurrentSearchString;
+
+};

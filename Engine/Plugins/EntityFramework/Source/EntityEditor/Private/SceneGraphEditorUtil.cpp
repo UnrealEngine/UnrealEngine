@@ -1,0 +1,1229 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SceneGraphEditorUtil.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "Assets/AssetTypes.h" // verse::mesh
+#include "Columns/EntityIdentificationColumns.h" // FEntityTag
+#include "Containers/VersePath.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "IVerseAccessSpecifierProvider.h"
+#include "VerseFields/VerseFieldsAPI.h"
+#include "VerseFields/VerseFieldsRelations.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/UnrealEdEngine.h"
+#include "Elements/Actor/ActorElementData.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
+#include "Elements/Columns/TypedElementOverrideColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Framework/TypedElementCommonActions.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Engine/Blueprint.h"
+#include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
+#include "Entity.h"
+#include "EntityProxyActor.h"
+#include "EntityPrefab.h"
+#include "EntityTypedElementSupport.h"
+#include "GameProjectGenerationModule.h"
+#include "LevelEditor.h" // FLevelEditorModule
+#include "LevelEditorSubsystem.h"
+#include "LevelEntity.h"
+#include "SceneGraphUtil.h"
+#include "MeshEntityComponent.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UnrealEdGlobals.h" //GUnrealEd
+#include "UObject/Linker.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "TransformEntityComponent.h"
+#include "UObject/OverriddenObjectsExternalHandler.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "UObject/OverriddenPropertySet.h"
+#include "VerseVM/VVMPersistence.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "ISceneOutliner.h"
+#include "UObject/OverrideOperations.h"
+#include "VerseVM/VVMNames.h"
+
+#define LOCTEXT_NAMESPACE "SceneGraphEditorUtil"
+
+namespace UE::SceneGraphEditorUtilLocals
+{
+	UBlueprint* GetEntityBlueprint(TNotNull<const verse::entity*> Entity)
+	{
+		if (!Entity->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			if (UClass* EntityClass = Entity->GetClass())
+			{
+				if (EntityClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+				{
+					return UBlueprint::GetBlueprintFromClass(EntityClass);
+				}
+			}
+		}
+		else if(UClass* EntitySuperClass = Entity->GetClass()->GetSuperClass())
+		{
+			if (EntitySuperClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+			{
+				return UBlueprint::GetBlueprintFromClass(EntitySuperClass);
+			}
+		}
+		
+		return nullptr;
+	}
+}
+
+FText UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(FName ClassFName, const UClass* OptionalClass)
+{
+	// Verse-compiled classes have "DisplayName" metadata set by the Solaris compiler (see SolarisClassGenerator.cpp) which preserves the original
+	// Verse identifier. GetFriendlyVerseClassName() respects that metadata, so it returns the correct name for Verse classes.
+	// For native C++ classes (e.g. prefabs) that lack this metadata, GetFriendlyVerseClassName() falls back to UClass::GetDisplayNameText() which
+	// prettifies names (underscores become spaces). In that case, use the raw class name instead to preserve Verse-style naming conventions.
+	if (OptionalClass && OptionalClass->HasMetaData(TEXT("DisplayName")))
+	{
+		FString MetaName = OptionalClass->GetMetaData(TEXT("DisplayName"));
+		if (!MetaName.IsEmpty())
+		{
+			return FText::FromString(MoveTemp(MetaName));
+		}
+	}
+
+	FString Name = ClassFName.ToString();
+	Name.RemoveFromEnd(TEXT("_C"));
+	return FText::FromString(MoveTemp(Name));
+}
+
+FText UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(const UClass* Class)
+{
+	return Class ? GetVerseClassDisplayNameText(Class->GetFName(), Class) : FText::GetEmpty();
+}
+
+verse::entity* UE::SceneGraphEditorUtil::GetEntityFromTEDSRowHandle(const UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle RowHandle)
+{
+	if (!Storage
+		// This checks for RowHandle validity as well
+		|| !Storage->HasColumns<FEntityTag>(RowHandle))
+	{
+		return nullptr;
+	}
+
+	const FTypedElementUObjectColumn* ObjectColumnValue = Storage->GetColumn<FTypedElementUObjectColumn>(RowHandle);
+	if (!ensureMsgf(ObjectColumnValue, TEXT("Row with FEntityTag did not have a FTypedElementUObjectColumn."))
+		|| !ensureMsgf(ObjectColumnValue->Object.IsValid(), TEXT("Row existed but had an invalid entity pointer.")))
+	{
+		return nullptr;
+	}
+
+	verse::entity* Entity = Cast<verse::entity>(ObjectColumnValue->Object.Get());
+	if (!ensureMsgf(Entity, TEXT("Row with FEntityTag was holding a non-entity UObject")))
+	{
+		return nullptr;
+	}
+
+	return Entity;
+}
+
+bool UE::SceneGraphEditorUtil::IsEntitySelectedInTEDS(TNotNull<const verse::entity*> Entity, const FName& SelectionSet)
+{
+	using namespace UE::Editor::DataStorage;
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const ICompatibilityProvider* DataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (!ensure(DataStorageCompatibility && DataStorage))
+	{
+		return false;
+	}
+
+	// Find the relevant row and see if it has the selection column.
+	RowHandle CorrespondingRow = DataStorageCompatibility->FindRowWithCompatibleObject(Entity);
+
+	if(CorrespondingRow == InvalidRowHandle)
+	{
+		return false;
+	}
+
+	if(FTypedElementSelectionColumn* SelectionColumn = DataStorage->GetColumn<FTypedElementSelectionColumn>(CorrespondingRow))
+	{
+		return SelectionColumn->SelectionSet == SelectionSet;
+	}
+	
+	return false;
+}
+
+verse::entity* UE::SceneGraphEditorUtil::CastToEntity(const UObject* Object)
+{
+	if ( Object )
+	{
+		using namespace UE::Editor::DataStorage;
+		if ( const ICompatibilityProvider* DataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName) )
+		{
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			const RowHandle Row = DataStorageCompatibility->FindRowWithCompatibleObject(Object);
+			return UE::SceneGraphEditorUtil::GetEntityFromTEDSRowHandle(Storage, Row);			
+		}
+		
+	}
+	return nullptr;
+}
+
+bool UE::SceneGraphEditorUtil::ForEachSelectedEntityInTEDS(TFunctionRef<void (TNotNull<verse::entity*> Entity, UE::Editor::DataStorage::RowHandle RowHandle)> Callback, const FName& SelectionSet)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return false;
+	}
+
+	static QueryHandle Query = InvalidQueryHandle;
+	if (Query == InvalidQueryHandle)
+	{
+		Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementUObjectColumn, FTypedElementSelectionColumn>()
+			.Where()
+			.All<FEntityTag>()
+			.Compile());
+	}
+
+	if (Query == InvalidQueryHandle)
+	{
+		return false;
+	}
+
+	FQueryResult QueryResult = DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding([&Callback, SelectionSet](const IDirectQueryContext& Context, const FTypedElementUObjectColumn* Objects, const FTypedElementSelectionColumn* SelectionColumns)
+		{
+			uint32 RowCount = Context.GetRowCount();
+			TConstArrayView<UE::Editor::DataStorage::RowHandle> RowHandles = Context.GetRowHandles();
+
+			for(uint32 RowIndex = 0; RowIndex < RowCount; ++RowIndex)
+			{
+				verse::entity* Entity = Cast<verse::entity>(Objects[RowIndex].Object);
+				if (ensure(Entity)) // Our query should only get selected core entity objects
+				{
+					if(SelectionColumns[RowIndex].SelectionSet == SelectionSet)
+					{
+						Callback(Entity, RowHandles[RowIndex]);
+					}
+				}
+			}
+		}));
+
+	return QueryResult.Completed == FQueryResult::ECompletion::Fully;
+}
+
+bool UE::SceneGraphEditorUtil::ForEachSelectedEntityInTEDS(TFunctionRef<void(TNotNull<verse::entity*> Entity)> Callback, const FName& SelectionSet)
+{
+	return ForEachSelectedEntityInTEDS(
+		[&Callback](TNotNull<verse::entity*> Entity, UE::Editor::DataStorage::RowHandle RowHandle) { Callback(Entity); }, 
+		SelectionSet);
+}
+
+bool UE::SceneGraphEditorUtil::IsSomeEntitySelectedInTEDS(const FName& SelectionSet)
+{
+	bool bIsEntitySelected = false;
+
+	// This should be optimized to only check if the query would have a result instead of running it (once the functionality is in TEDS)
+	ForEachSelectedEntityInTEDS([&bIsEntitySelected](TNotNull<verse::entity*> SelectedEntity)
+		{
+			bIsEntitySelected = true;
+		}, SelectionSet);
+
+	return bIsEntitySelected;
+}
+
+
+bool UE::SceneGraphEditorUtil::IsSomeNonEntitySelectedInTEDS(const FName& SelectionSet)
+{
+	bool bIsNonEntitySelected = false;
+	
+	// This should be optimized to only check if the query would have a result instead of running it (once the functionality is in TEDS)
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return false;
+	}
+
+	static QueryHandle Query = InvalidQueryHandle;
+	if (Query == InvalidQueryHandle)
+	{
+		Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementSelectionColumn>()
+			.Where()
+			.None<FEntityTag>()
+			.Compile());
+	}
+
+	if (Query == InvalidQueryHandle)
+	{
+		return false;
+	}
+
+	DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding([&bIsNonEntitySelected, &SelectionSet](const IDirectQueryContext& Context, const FTypedElementSelectionColumn* SelectionColumns)
+		{
+			for (const FTypedElementSelectionColumn& SelectionColumn : TConstArrayView<FTypedElementSelectionColumn>(SelectionColumns, Context.GetRowCount()))
+			{
+				if(SelectionColumn.SelectionSet == SelectionSet)
+				{
+					bIsNonEntitySelected = true;
+					break;
+				}
+			}
+		}));
+
+	return bIsNonEntitySelected;
+}
+
+bool UE::SceneGraphEditorUtil::IsSomeNonEntityOrComponentSelectedInTEDS(const FName& SelectionSet)
+{
+	bool bIsNonEntityNonComponentSelected = false;
+
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return false;
+	}
+
+	static QueryHandle Query = InvalidQueryHandle;
+	if (Query == InvalidQueryHandle)
+	{
+		Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementSelectionColumn>()
+			.Where()
+			.None<FEntityTag, FEntityComponentTag>()
+			.Compile());
+	}
+
+	if (Query == InvalidQueryHandle)
+	{
+		return false;
+	}
+
+	DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding([&bIsNonEntityNonComponentSelected, &SelectionSet](const IDirectQueryContext& Context, const FTypedElementSelectionColumn* SelectionColumns)
+	{
+		for (const FTypedElementSelectionColumn& SelectionColumn : TConstArrayView<FTypedElementSelectionColumn>(SelectionColumns, Context.GetRowCount()))
+		{
+			if (SelectionColumn.SelectionSet == SelectionSet)
+			{
+				bIsNonEntityNonComponentSelected = true;
+				break;
+			}
+		}
+	}));
+
+	return bIsNonEntityNonComponentSelected;
+}
+
+
+void UE::SceneGraphEditorUtil::CreatePrefabFromEntity_UIAction(TNotNull<verse::entity*> Entity, const FString* InitialPath)
+{
+	if (Entity->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (const UBlueprint* const BP = UBlueprint::GetBlueprintFromClass(Entity->GetClass()))
+		{
+			CreatePrefabSubclass(BP, InitialPath);
+			return;
+		}
+	}
+
+	CreatePrefabFromEntities_UIAction({Entity}, InitialPath);
+}
+
+void UE::SceneGraphEditorUtil::CreatePrefabFromEntities_UIAction(TArrayView<const TNotNull<verse::entity*>> Entities, const FString* InitialPath)
+{
+	if (!UE::SceneGraphUtil::CanGroupEntities(Entities))
+	{
+		return;
+	}
+
+	auto OnPrefabAdded = [Entities](const FString& ClassName, const FString& PackagePath, const FString& ModuleName)
+		{
+			if (!ClassName.IsEmpty() && !PackagePath.IsEmpty())
+			{
+				if (UPackage* Package = FindPackage(nullptr, *PackagePath))
+				{
+					if (UEntityPrefab* PrefabAsset = FindObjectFast<UEntityPrefab>(Package, *ClassName))
+					{
+						if (verse::entity* PrefabInstanceEntity = UE::SceneGraphUtil::CreatePrefabFromEntities(Entities, PrefabAsset))
+						{
+							UE::SceneGraphEditorUtil::AddEntityToSelection(PrefabInstanceEntity);
+
+							// Open the editor for the new blueprint
+							if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+							{
+								AssetEditorSubsystem->OpenEditorForAsset(PrefabAsset);
+							}
+						}
+					}
+				}
+			}
+		};
+
+	const FString DefaultClassPrefix(UE::SceneGraphUtil::DefaultClassPrefix);
+
+	// Remove common prefixes that might be present
+	FString DefaultClassName(Entities[0]->GetFName().GetPlainNameString());
+	DefaultClassName.RemoveFromStart(UE::SceneGraphUtil::DefaultClassPrefix);
+	DefaultClassName.RemoveFromStart(UE::SceneGraphUtil::DefaultGroupPrefix);
+
+	// Remove everything after the last underscore if we have a number (potentially a globally unique name in the form entity_efo8jhe355zy_1333050977)
+	if (Entities[0]->GetFName().GetNumber())
+	{
+		int32 LastUnderscoreIndex;
+		if (DefaultClassName.FindLastChar(TEXT('_'), LastUnderscoreIndex))
+		{
+			DefaultClassName.LeftInline(LastUnderscoreIndex);
+		}
+	}
+
+	FString InitialPathToUse = InitialPath ? *InitialPath : Entities[0]->GetWorld()->GetPackage()->GetName();
+	if (FPackageName::IsTempPackage(InitialPathToUse))
+	{
+		InitialPathToUse = TEXT("/Game");
+	}
+
+	FAddToProjectConfig DialogSettings;
+	DialogSettings
+		// Multiple entities would be grouped under a plain entity when creating prefab, so prefab ParentClass should be entity
+		// For single entity inherit prefab class from entity's Class
+		.ParentClass(Entities.Num() > 1 ? verse::entity::StaticClass() : Entities[0]->GetClass())
+		.InitialPath(InitialPathToUse)
+		.Modal()
+		.WindowTitle(LOCTEXT("CreateNewPrefab", "Create New Prefab"))
+		.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow())
+		.OnAddedToProject(FOnAddedToProject::CreateLambda(OnPrefabAdded))
+		.DefaultClassPrefix(DefaultClassPrefix)
+		.DefaultClassName(DefaultClassName)
+		.SyncContentBrowserToNewClass(false); // We don't want to open the CB to navigate to the new prefab
+	FGameProjectGenerationModule::Get().OpenAddBlueprintToProjectDialog(DialogSettings);
+}
+
+void UE::SceneGraphEditorUtil::CreatePrefabSubclass(const UBlueprint* Prefab, const FString* InitialPath)
+{
+	const verse::entity* const PrefabDefaultEntity = Prefab->GeneratedClass->GetDefaultObject<verse::entity>();
+	if (!ensure(PrefabDefaultEntity))
+	{
+		return;
+	}
+
+	const FString DefaultClassPrefix(UE::SceneGraphUtil::DefaultClassPrefix);
+
+	// Remove common prefixes that might be present
+	FString DefaultClassName(PrefabDefaultEntity->GetFName().GetPlainNameString());
+	DefaultClassName.RemoveFromStart(UE::SceneGraphUtil::DefaultClassPrefix);
+	DefaultClassName.RemoveFromStart(UE::SceneGraphUtil::DefaultGroupPrefix);
+
+	// Remove everything after the last underscore if we have a number (potentially a globally unique name in the form entity_efo8jhe355zy_1333050977)
+	if (PrefabDefaultEntity->GetFName().GetNumber())
+	{
+		int32 LastUnderscoreIndex;
+		if (DefaultClassName.FindLastChar(TEXT('_'), LastUnderscoreIndex))
+		{
+			DefaultClassName.LeftInline(LastUnderscoreIndex);
+		}
+	}
+
+	FString InitialPathToUse;
+	if (InitialPath)
+	{
+		InitialPathToUse = *InitialPath;
+	}
+	else if (PrefabDefaultEntity->GetWorld() && PrefabDefaultEntity->GetWorld()->GetPackage())
+	{
+		InitialPathToUse = PrefabDefaultEntity->GetWorld()->GetPackage()->GetName();
+	}
+
+	if (InitialPathToUse.IsEmpty() || FPackageName::IsTempPackage(InitialPathToUse))
+	{
+		InitialPathToUse = TEXT("/Game");
+	}
+
+	auto OnPrefabAdded = [](const FString& ClassName, const FString& PackagePath, const FString& ModuleName)
+		{
+			if (!ClassName.IsEmpty() && !PackagePath.IsEmpty())
+			{
+				if (UPackage* Package = FindPackage(nullptr, *PackagePath))
+				{
+					if (UBlueprint* NewPrefab = FindObjectFast<UBlueprint>(Package, *ClassName))
+					{
+						FKismetEditorUtilities::CompileBlueprint(NewPrefab, EBlueprintCompileOptions::SkipSave);
+					}
+				}
+			}
+		};
+
+	FAddToProjectConfig DialogSettings;
+	DialogSettings
+		.ParentClass(PrefabDefaultEntity->GetClass())
+		.InitialPath(InitialPathToUse)
+		.Modal()
+		.WindowTitle(LOCTEXT("CreateNewPrefab", "Create New Prefab"))
+		.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow())
+		.OnAddedToProject(FOnAddedToProject::CreateLambda(OnPrefabAdded))
+		.DefaultClassPrefix(DefaultClassPrefix)
+		.DefaultClassName(DefaultClassName)
+		.SyncContentBrowserToNewClass(false); // We don't want to open the CB to navigate to the new prefab
+
+	FGameProjectGenerationModule::Get().OpenAddBlueprintToProjectDialog(DialogSettings);
+}
+
+bool UE::SceneGraphEditorUtil::CanOpenPrefabEditor(TNotNull<const verse::entity*> Entity)
+{
+	return UE::SceneGraphEditorUtilLocals::GetEntityBlueprint(Entity) != nullptr;
+}
+	
+void UE::SceneGraphEditorUtil::OpenPrefabEditor(TNotNull<const verse::entity*> Entity)
+{
+	if (UBlueprint* Blueprint = UE::SceneGraphEditorUtilLocals::GetEntityBlueprint(Entity))
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+	}
+}
+
+bool UE::SceneGraphEditorUtil::HasPrefabOverride(TNotNull<const verse::entity*> Entity)
+{
+	using namespace UE::Editor::DataStorage;
+	const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const ICompatibilityProvider* DataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (!ensure(DataStorageCompatibility && DataStorage))
+	{
+		return false;
+	}
+
+	// Find the relevant row and see if it has the FObjectOverrideColumn.
+	UE::Editor::DataStorage::RowHandle CorrespondingRow = DataStorageCompatibility->FindRowWithCompatibleObject(Entity);
+	return CorrespondingRow != UE::Editor::DataStorage::InvalidRowHandle
+		&& DataStorage->HasColumns<FObjectOverrideColumn>(CorrespondingRow);
+}
+
+void UE::SceneGraphEditorUtil::PushPrefabOverrides(TNotNull<const verse::entity*> Entity)
+{
+	// NYI
+}
+
+void UE::SceneGraphEditorUtil::BrowseToPrefabAssets(TArray<TNotNull<verse::entity*>> InEntities)
+{
+	TArray<UObject*> AssetList;
+	for(TNotNull<verse::entity*> SelectedEntity: InEntities)
+	{
+		if (UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(SelectedEntity))
+		{
+			AssetList.Add(Prefab);
+		}
+	}
+
+	GEditor->SyncBrowserToObjects(AssetList);
+}
+
+bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse::entity*>> Entities, const FDeleteEntitiesActionOptions& Options)
+{
+	// The actor deletion function in the editor expects a selection set.
+	UTypedElementSelectionSet* SelectionSet = Options.SelectionSetToRemoveFrom;
+	if (!SelectionSet)
+	{
+		SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+	}
+
+	if (!Entities.Num())
+	{
+		UE_LOGF(LogSceneGraph, Warning, "Deletion expects at least one entity");
+		return false;
+	}
+
+	// Gather the TEv1 handles of the entities, for manipulating the selection. Also get the LevelEntity
+	//  while we're iterating through
+	TArray<FTypedElementHandle> EntityTypedElementHandles;
+	ALevelEntity* LevelEntity = nullptr;
+	for (TNotNull<verse::entity*> Entity : Entities)
+	{
+		if (LevelEntity == nullptr)
+		{
+			LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entity);
+		}
+		else if (!ensureMsgf(ALevelEntity::GetLevelEntityActor(Entity) == LevelEntity, TEXT("Deletion action currently expects all entities to have the same level entity.")))
+		{
+			return false;
+		}
+
+		if (FTypedElementHandle Handle = EntityTypedElementSupport::AcquireTypedElementHandle(Entity,
+			false)) // Don't create new if it doesn't exist
+		{
+			EntityTypedElementHandles.Add(Handle);
+		}
+	}
+	if (!ensureMsgf(LevelEntity, TEXT("Couldn't locate level entity for deletion action")))
+	{
+		return false;
+	}
+
+	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+	{
+		// In the legacy path, we perform the deletion through the proxy actors
+		TArray<AActor*> ProxyActors;
+		for (TNotNull<verse::entity*> Entity : Entities)
+		{
+			AEntityProxyActor* ProxyActor = LevelEntity->GetEntityProxyFromEntity(Entity);
+			if (ensureMsgf(ProxyActor, TEXT("Deletion is currently implemented through deletion of the proxy actors, and proxy actor could not be found.")))
+			{
+				ProxyActors.Add(ProxyActor);
+			}
+		}
+
+		UWorld* World = LevelEntity->GetWorld();
+		bool bSuccess = ProxyActors.Num() > 0
+			&& GUnrealEd->DeleteActors(ProxyActors, World, SelectionSet,
+				// Same settings as what seems to be used in the editor for actors
+				false, // bVerifyDeletionCanHappen
+				Options.bWarnAboutReferences, // bWarnAboutReferences
+				Options.bWarnAboutReferences); // bWarnAboutSoftReferences
+
+		if (bSuccess)
+		{
+			// It's important to update our entity selection, as the above actor paths won't know to do that.
+			// TODO: Ideally we would do this deselection before freeing the entity element handle, which happens
+			// as a side effect of the DeleteActors call above. But we can't do this earlier since we only need
+			// to do this if that call actually goes through with deletion, and it seems to be safe to request 
+			// handle destruction early as long as it's before the same tick.
+
+			// We use the same settings as actors do in UUnrealEdEngine::DeleteActors
+			const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+				.SetAllowHidden(true)
+				.SetAllowGroups(false)
+				.SetWarnIfLocked(false)
+				.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+
+			// This call will remove the elements from selection in TEDS as well.
+			SelectionSet->DeselectElements(EntityTypedElementHandles, SelectionOptions);
+		}
+		return bSuccess;
+	}
+
+	// If we got here, we're not using proxy actors
+	// TODO: Once we support entities holding pointers to each other, we'll likely need to support
+	//  bWarnAboutReferences here. See UUnrealEdEngine::DeleteActors.
+
+	// We use the same settings as actors do in UUnrealEdEngine::DeleteActors
+	const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+		.SetAllowHidden(true)
+		.SetAllowGroups(false)
+		.SetWarnIfLocked(false)
+		.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+
+	SelectionSet->DeselectElements(EntityTypedElementHandles, SelectionOptions);
+
+	for (TNotNull<verse::entity*> Entity : Entities)
+	{
+		LevelEntity->DestroyEntity(Entity, nullptr);
+	}
+
+	return true;
+}
+
+void UE::SceneGraphEditorUtil::AddEntityToSelection(TNotNull<const verse::entity*> Entity)
+{
+	if (UWorld* World = Entity->GetWorld())
+	{
+		TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entity);
+		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+		{
+			if (AEntityProxyActor* Proxy = LevelEntity->GetEntityProxyFromEntity(Entity))
+			{
+				GEditor->SelectActor(Proxy, true, true);
+			}
+		}
+	}
+}
+
+void UE::SceneGraphEditorUtil::RemoveEntityFromSelection(TNotNull<const verse::entity*> Entity)
+{
+	if (UWorld* World = Entity->GetWorld())
+	{
+		TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entity);
+		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+		{
+			if (AEntityProxyActor* Proxy = LevelEntity->GetEntityProxyFromEntity(Entity))
+			{
+				GEditor->SelectActor(Proxy, false, true);
+			}
+		}
+	}
+}
+
+TSharedPtr<IAssetReferenceFilter> UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity)
+{
+	if (GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		if (ULevel* Level = Entity->GetLevel())
+		{
+			if (!Level->IsPersistentLevel()) // Entity probably belongs to a prefab.
+			{
+				if (UWorld* World = Level->GetWorld())
+				{
+					AssetReferenceFilterContext.AddReferencingAsset(FAssetData(World));
+				}
+			}
+		}
+		if (AssetReferenceFilterContext.GetReferencingAssets().IsEmpty())
+		{
+			AssetReferenceFilterContext.AddReferencingAsset(FAssetData(Entity));
+		}
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
+}
+
+bool UE::SceneGraphEditorUtil::CanEditingScopeReadComponentClass(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow,
+	const UClass* ComponentClass)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// When AccessSpecifiers are not enforced show all components by default
+	static IConsoleVariable* EnforceAccessCVar = nullptr;
+	if (!EnforceAccessCVar)
+	{
+		EnforceAccessCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
+	}
+	if (!EnforceAccessCVar || !EnforceAccessCVar->GetBool())
+	{
+		return true;
+	}
+
+	if (!ensure(ComponentClass))
+	{
+		return true;
+	}
+
+	if (EditingScopeRow == InvalidRowHandle)
+	{
+		return true;
+	}
+
+	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+	const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow);
+	if (Provider == nullptr || EditingScope == nullptr)
+	{
+		return true;
+	}
+
+	if (!ensureMsgf(!EditingScope->EditingScopeVersePath.IsEmpty(), TEXT("FEditingVerseScope was published with an empty EditingScopeVersePath.")))
+	{
+		return true;
+	}
+
+	const UE::Core::FVersePath ComponentVersePath = ComponentClass->GetVersePath();
+	if (!ensureMsgf(ComponentVersePath.IsValid(), TEXT("ComponentClass %s has no Verse path!"), *ComponentClass->GetName()))
+	{
+		return true;
+	}
+
+	const RowHandle ScopeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(EditingScope->EditingScopeVersePath));
+	const RowHandle TargetRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(ComponentVersePath.ToString()));
+	if (ScopeRow == InvalidRowHandle || TargetRow == InvalidRowHandle)
+	{
+		return true;
+	}
+
+	return Provider->CanRead(Storage, ScopeRow, TargetRow) != EAccessResult::Hidden;
+}
+
+bool UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow,
+	UE::Editor::DataStorage::RowHandle ValueRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// When AccessSpecifiers are not enforced show all fields by default
+	static IConsoleVariable* EnforceAccessCVar = nullptr;
+	if (!EnforceAccessCVar)
+	{
+		EnforceAccessCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
+	}
+	if (!EnforceAccessCVar || !EnforceAccessCVar->GetBool())
+	{
+		return true;
+	}
+
+	if (!UE::EntityEditor::VerseFields::IsEnabled())
+	{
+		return true;
+	}
+
+	if (EditingScopeRow == InvalidRowHandle || ValueRow == InvalidRowHandle)
+	{
+		return true;
+	}
+
+	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+	if (Provider == nullptr)
+	{
+		return true;
+	}
+
+	// IVerseAccessSpecifierProvider::CanRead requires its scope arg to be a VersePath row
+	// (something living in the Verse path hierarchy so VersePathChildOf walks work). The
+	// caller hands us an editing-scope-data row, so resolve it via the FEditingVerseScope
+	// column + VersePath mapping domain. Mirrors CanEditingScopeReadComponentClass above.
+	const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow);
+	if (EditingScope == nullptr || EditingScope->EditingScopeVersePath.IsEmpty())
+	{
+		return true;
+	}
+	const RowHandle ScopeVersePathRow = Storage.LookupMappedRow(
+		VersePathMappingDomain, FMapKeyView(EditingScope->EditingScopeVersePath));
+	if (ScopeVersePathRow == InvalidRowHandle)
+	{
+		return true;
+	}
+
+	// VerseFieldValueOf schema: Subject = value holder, Object = Field row.
+	// At most one Field row per value.
+	const RelationTypeHandle FieldValueOf = Storage.FindRelationType(
+		UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
+	if (FieldValueOf == InvalidRelationTypeHandle)
+	{
+		return true;
+	}
+
+	RowHandle FieldRow = InvalidRowHandle;
+	Storage.ForEachRelationObject(FieldValueOf, ValueRow,
+		[&FieldRow](RowHandle FR)
+		{
+			FieldRow = FR;
+		});
+
+	if (FieldRow == InvalidRowHandle)
+	{
+		// Legacy / non-verse components have no Field row; nothing to enforce against.
+		return true;
+	}
+
+	return Provider->CanRead(Storage, ScopeVersePathRow, FieldRow) != EAccessResult::Hidden;
+}
+
+bool UE::SceneGraphEditorUtil::ValidateEntityDrop(const verse::entity* DropTargetEntity, const TConstArrayView<TWeakObjectPtr<verse::entity>>& DraggedEntities, FText* OutOptionalErrorMessage)
+{
+	if(!DropTargetEntity)
+	{
+		if(OutOptionalErrorMessage)
+		{
+			*OutOptionalErrorMessage = LOCTEXT("InvalidDropTarget", "This entity is invalid.");
+		}
+		return false;
+	}
+
+	return true;
+}
+
+verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FName SelectionSetName, bool bAvoidRoot)
+{
+	// If we were dealing with only linear hierarchies, we would go up the hierarchy to the first unselected prefab, and select that.
+	// This would mean that the user would select more fine-grained details as they click the same element multiple times. However,
+	// this approach breaks down when selecting sibling entities, as we usually don't want to go back to an "outer" level of prefab
+	// selection if we've already clicked multiple times to select our sibling beforehand.
+	// Instead, we consider the prefabs owners of the current entity to be implicitly selected, since presumably the user must
+	// have clicked them beforehand to select the sibling. From there, we do the same idea of going up the hierarchy to the first
+	// un(implicitly)selected prefab (or the current element, if the immediate owner prefab is already implicitly selected).
+	// TODO: Things are more complicated when we start thinking about shift+clicking- see UE-193380
+
+	using namespace UE::Editor::DataStorage;
+	if (!AreEditorDataStorageFeaturesEnabled())
+	{
+		// If TEDS isn't enabled, we're not going to bother trying to do the hierarchy thing, because we don't want to go
+		// through the old system of selection (via proxy actors) to figure out which owning prefab is selected. So just
+		// go ahead and select the original item.
+		return EntityIn;
+	}
+
+	TSet<TObjectPtr<verse::entity>> ImplicitlySelectedPrefabs;
+	ForEachSelectedEntityInTEDS([&ImplicitlySelectedPrefabs](TNotNull<verse::entity*> SelectedEntity)
+			{
+				ImplicitlySelectedPrefabs.Append(UE::SceneGraphUtil::GetOwningPrefabsUpHierarchy(SelectedEntity));
+			},
+		SelectionSetName);
+
+	verse::entity* EntityToSelect = EntityIn;
+	TArray<TObjectPtr<verse::entity>> PrefabsInHierarchy = UE::SceneGraphUtil::GetOwningPrefabsUpHierarchy(EntityIn);
+	if (bAvoidRoot && !PrefabsInHierarchy.IsEmpty())
+	{
+		PrefabsInHierarchy.Pop();
+	}
+	for (TObjectPtr<verse::entity> Prefab : PrefabsInHierarchy)
+	{
+		if (ImplicitlySelectedPrefabs.Contains(Prefab))
+		{
+			// The next prefab up our hierarchy is already implicitly selected, so don't go that far
+			break;
+		}
+		else
+		{
+			EntityToSelect = Prefab;
+		}
+	}
+
+	return EntityToSelect;
+}
+
+
+void UE::SceneGraphEditorUtil::SyncProxyActorTransform(verse::component* Component)
+{
+	if (!Component)
+	{
+		return;
+	}
+	verse::entity* Entity = Component->GetEntity();
+	if (!Entity)
+	{
+		return;
+	}
+	ALevelEntity* LevelEntity = ALevelEntity::GetLevelEntityActor(Entity);
+	AEntityProxyActor* ProxyActor = LevelEntity ? LevelEntity->GetEntityProxyFromEntity(Entity) : nullptr;
+	if (!ProxyActor)
+	{
+		return;
+	}
+	ProxyActor->UpdateTransformFromEntity(0.f);
+}
+
+
+bool UE::SceneGraphEditorUtil::ForEachSelectedComponentInTEDS(TFunctionRef<void(TNotNull<verse::component*> Component)> Callback, const FName& SelectionSet)
+{
+	return ForEachSelectedComponentInTEDS(
+		[&Callback](TNotNull<verse::component*> Component, UE::Editor::DataStorage::RowHandle RowHandle) { Callback(Component); },
+		SelectionSet);
+
+}
+
+bool UE::SceneGraphEditorUtil::ForEachSelectedComponentInTEDS(TFunctionRef<void(TNotNull<verse::component*> Component, UE::Editor::DataStorage::RowHandle RowHandle)> Callback, const FName& SelectionSet)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return false;
+	}
+
+	static QueryHandle Query = InvalidQueryHandle;
+	if (Query == InvalidQueryHandle)
+	{
+		Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementUObjectColumn, FTypedElementSelectionColumn>()
+			.Where()
+			.All<FEntityComponentTag>()
+			.Compile());
+	}
+
+	if (Query == InvalidQueryHandle)
+	{
+		return false;
+	}
+
+	const FQueryResult QueryResult = DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding([&Callback, SelectionSet](const IDirectQueryContext& Context, const FTypedElementUObjectColumn* Objects, const FTypedElementSelectionColumn* SelectionColumns)
+	{
+		const uint32 RowCount = Context.GetRowCount();
+		const TConstArrayView<const UE::Editor::DataStorage::RowHandle> RowHandles = Context.GetRowHandles();
+
+		for (uint32 RowIndex = 0; RowIndex < RowCount; ++RowIndex)
+		{
+			verse::component* const Component = Cast<verse::component>(Objects[RowIndex].Object);
+			if (ensure(Component)) // Our query should only get selected core entity component objects
+			{
+				if (SelectionColumns[RowIndex].SelectionSet == SelectionSet)
+				{
+					Callback(Component, RowHandles[RowIndex]);
+				}
+			}
+		}
+	}));
+
+	return QueryResult.Completed == FQueryResult::ECompletion::Fully;
+}
+
+void UE::SceneGraphEditorUtil::GetOverrideDescriptorsForProperty(TNonNullPtr<UObject> InInstance, TArrayView<const FPropertyVisitorInfo> InPropertyPath, EOverrideDescsOptions InOptions, TArray<FOverrideDesc>& OutOverridesDescs)
+{
+	check(InPropertyPath.Num() > 0);
+
+	// The leaf property is the last element in the path (e.g. the field inside a struct).
+	const FProperty* InProperty = InPropertyPath.Last().Property;
+
+	// Determine if this is a container holding instanced objects, so we can emit
+	// Add/Remove descriptors for individual elements. 
+	FArrayProperty* ArrayProperty = CastField<FArrayProperty>(const_cast<FProperty*>(InProperty));
+	FMapProperty* MapProperty = ArrayProperty ? nullptr : CastField<FMapProperty>(const_cast<FProperty*>(InProperty));
+	FObjectProperty* InnerObjectProperty = nullptr;
+	if (ArrayProperty)
+	{
+		InnerObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner);
+	}
+	else if (MapProperty)
+	{
+		InnerObjectProperty = CastField<FObjectProperty>(MapProperty->ValueProp);
+	}
+
+	// Convert the full property path to an FArchiveSerializedPropertyChain so that properties
+	// nested inside struct members are looked up correctly in the overridden property hierarchy.
+	const FArchiveSerializedPropertyChain Chain = FPropertyVisitorPath(InPropertyPath).ToSerializedPropertyChain();
+
+	// Returns the data pointer of the struct/object that directly owns the leaf property on Obj.
+	// For top-level properties (path length 1) this is the UObject itself. For struct-nested
+	// properties we resolve the parent path (all but the last element) to reach the struct instance.
+	// Called per-object in the archetype chain so each archetype gets its own resolved pointer.
+	auto GetContainerData = [&InPropertyPath](UObject* Obj) -> void*
+	{
+		if (InPropertyPath.Num() == 1)
+		{
+			return Obj;
+		}
+		return FPropertyVisitorPath(InPropertyPath.LeftChop(1)).GetPropertyDataPtr(Obj);
+	};
+
+	UObject* CurrentObject = InInstance;
+	while (CurrentObject)
+	{
+		if (const FOverriddenPropertySet* OverridenPropertySet = FOverridableManager::Get().GetOverriddenProperties(CurrentObject))
+		{
+			if (const FOverriddenPropertyNode* Node = OverridenPropertySet->GetOverriddenPropertyNode(&Chain))
+			{
+				OutOverridesDescs.Emplace(FOverrideDesc{CurrentObject, InProperty, Node->GetOperation(), nullptr});
+
+				if (InnerObjectProperty)
+				{
+					auto FindObject = [ArrayProperty, MapProperty, InnerObjectProperty, &GetContainerData](UObject* InOwner, FOverriddenPropertyNodeID FindNodeID) -> UObject*
+					{
+						void* ContainerData = GetContainerData(InOwner);
+						if (ArrayProperty)
+						{
+							FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(ContainerData));
+							for (int32 i = 0; i < ArrayHelper.Num(); ++i)
+							{
+								if (UObject* Item = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)))
+								{
+									if (FindNodeID == FOverriddenPropertyNodeID(Item))
+									{
+										return Item;
+									}
+								}
+							}
+						}
+						else if (MapProperty)
+						{
+							FScriptMapHelper MapHelper(MapProperty, MapProperty->ContainerPtrToValuePtr<void>(ContainerData));
+							const int32 InternalIndex = FindNodeID.ToMapInternalIndex(MapHelper);
+							if (MapHelper.IsValidIndex(InternalIndex))
+							{
+								return InnerObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(InternalIndex));
+							}
+						}
+						return nullptr;
+					};
+
+					for (const FOverriddenPropertyNode& SubNode : Node->GetSubPropertyNodes())
+					{
+						if (SubNode.GetOperation() == EOverriddenPropertyOperation::Add)
+						{
+							UObject* SubObject = FindObject(CurrentObject, SubNode.GetNodeID());
+							OutOverridesDescs.Emplace(FOverrideDesc{CurrentObject, InProperty, EOverriddenPropertyOperation::Add, SubObject});
+						}
+						else if (SubNode.GetOperation() == EOverriddenPropertyOperation::Remove)
+						{
+							UObject* SubObject = FindObject(CurrentObject->GetArchetype(), SubNode.GetNodeID());
+							OutOverridesDescs.Emplace(FOverrideDesc{CurrentObject, InProperty, EOverriddenPropertyOperation::Remove, SubObject});
+						}
+					}
+				}
+
+				if (EnumHasAnyFlags(InOptions, EOverrideDescsOptions::MostDerivedOnly) && !ArrayProperty && !MapProperty)
+				{
+					break;
+				}
+			}
+		}
+
+		CurrentObject = CurrentObject->GetArchetype();
+	}
+}
+
+void UE::SceneGraphEditorUtil::GetOverrideDescriptorsForObject(TNonNullPtr<UObject> InInstance, EOverrideDescsOptions InOptions, TArray<FOverrideDesc>& OutOverridesDescs)
+{
+	UObject* CurrentObjectOwner = InInstance;
+	TArray<TPair<int32, UObject*>> OwnerStack;
+
+	auto VisitFunc = [&OutOverridesDescs, InOptions, &OwnerStack, &CurrentObjectOwner](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+	{
+		// Unwind the owner stack as the path contracts
+		while (OwnerStack.Num() && Context.Path.Num() <= OwnerStack.Top().Key)
+		{
+			CurrentObjectOwner = OwnerStack.Pop().Value;
+		}
+
+		const FProperty* Property = Context.Path.Top().Property;
+
+		if (EnumHasAnyFlags(InOptions, EOverrideDescsOptions::EditablesOnly) && !Property->HasAnyPropertyFlags(CPF_Edit | CPF_InstancedReference | CPF_ContainsInstancedReference))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		// Pass the path relative to CurrentObjectOwner: chop the prefix that leads to this sub-object
+		// so that the chain matches the node IDs in CurrentObjectOwner's FOverriddenPropertySet.
+		// OwnerStack.Top().Key records the path depth when we entered the current sub-object,
+		// which is 0 for the root object (empty stack).
+		const int32 OwnerPathOffset = OwnerStack.IsEmpty() ? 0 : OwnerStack.Top().Key;
+		const TArrayView<const FPropertyVisitorInfo> OwnerRelativePath = TArrayView<const FPropertyVisitorInfo>(Context.Path.GetPath()).RightChop(OwnerPathOffset);
+		GetOverrideDescriptorsForProperty(CurrentObjectOwner, OwnerRelativePath, InOptions, OutOverridesDescs);
+
+		if (const FObjectProperty* ObjProp = CastField<FObjectProperty>(Property))
+		{
+			if (ObjProp->HasAnyPropertyFlags(CPF_InstancedReference) && EnumHasAnyFlags(InOptions, EOverrideDescsOptions::IncludeOwnedSubObjects))
+			{
+				if (UObject* SubObject = ObjProp->GetObjectPropertyValue(Context.Data.PropertyData))
+				{
+					OwnerStack.Push({ Context.Path.Num(), CurrentObjectOwner });
+					CurrentObjectOwner = SubObject;
+					return EPropertyVisitorControlFlow::StepInto;
+				}
+			}
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		return EPropertyVisitorControlFlow::StepInto;
+	};
+
+	InInstance->GetClass()->Visit(InInstance, VisitFunc);
+}
+
+void UE::SceneGraphEditorUtil::LogOverrides(TNonNullPtr<UObject> InObject, EOverrideDescsOptions InOptions)
+{
+	TArray<FOverrideDesc> Descs;
+	GetOverrideDescriptorsForObject(InObject, InOptions, Descs);
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSceneGraph, ELogVerbosity::Log);
+	
+	UE_LOGF(LogSceneGraph, Log, "=== Overrides for %ls ===", *InObject->GetFullName());
+
+	for (FOverrideDesc& Desc : Descs)
+	{
+		if (Desc.Operation == EOverriddenPropertyOperation::Modified || 
+			Desc.Operation == EOverriddenPropertyOperation::Replace)
+		{
+			UE_LOGF(LogSceneGraph, Log, "Property %ls (%ls) overridden (%ls) in object %ls", *::Verse::NameToShortName(Desc.Property->GetName()).Get(Desc.Property->GetName()), *Desc.Property->GetCPPType(nullptr, 0), *GetOverriddenOperationString(Desc.Operation), *Desc.Object->GetFullName());
+		}
+
+		if (Desc.Operation == EOverriddenPropertyOperation::Add)
+		{
+			UE_LOGF(LogSceneGraph, Log, "    => Added subobject %ls in object %ls",   *GetFullNameSafe(Desc.SubObject.Get()), *Desc.Object->GetFullName());
+		}
+		else if (Desc.Operation == EOverriddenPropertyOperation::Remove)
+		{
+			UE_LOGF(LogSceneGraph, Log, "    => Removed subobject %ls in object %ls", *GetFullNameSafe(Desc.SubObject.Get()), *Desc.Object->GetFullName());
+		}		
+	}
+	
+}
+
+EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::component*> Component)
+{
+	return FOverridableManager::Get().GetOverriddenState(Component, [](TNotNull<const FProperty*> Property)
+		{
+			return Property->HasAllPropertyFlags(CPF_Edit);
+		});
+}
+
+EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity)
+{
+	auto PropertyPredicate = [](TNotNull<const FProperty*> Property)
+		{
+			return Property->HasAllPropertyFlags(CPF_Edit) ||
+				Property->GetFName() == verse::entity::GetComponentsPropertyFName() ||
+				Property->GetFName() == verse::entity::GetOwnedEntitiesPropertyFName();
+		};
+	
+	// If this is an entity at the top of the hierarchy, i.e. parented to the level-entity, we want to ignore its transform_component changes.
+	verse::entity* ParentEntity = Entity->GetParentNative();
+	bool bIsRooted = ParentEntity && UE::SceneGraphUtil::IsTopRootEntityInWorld(ParentEntity);
+	verse::transform_component* SubObjectToIgnore = bIsRooted ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	
+	auto SubObjectPredicate = [SubObjectToIgnore](TNotNull<const UObject*> SubObject)
+		{
+			return SubObjectToIgnore != SubObject;
+		};
+	
+	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, bIsRooted, SubObjectPredicate);
+}
+
+bool UE::SceneGraphEditorUtil::ResetEntity(TNotNull<verse::entity*> Entity, bool bExcludeDescendants)
+{
+	FProperty* OwnedEntitiesProperty = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
+	FProperty* ComponentsProperty = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetComponentsPropertyFName());
+	FProperty* TransformProperty = verse::transform_component::StaticClass()->FindPropertyByName(::Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal")));
+	check(OwnedEntitiesProperty && ComponentsProperty && TransformProperty);
+	
+	TFunction<bool(TNotNull<const UObject*>)> ObjectPredicate;
+	if (bExcludeDescendants)
+	{
+		ObjectPredicate = [Entity](TNotNull<const UObject*> Object)
+			{
+				// Only include the root entity and its non-entity subobjects (components).
+				return Object == Entity || !Object->IsA<verse::entity>();
+			};
+	}
+	
+	const verse::transform_component* RootTransformComponent = Entity->GetComponentByType<verse::transform_component>();	
+	auto PropertyPredicate = [OwnedEntitiesProperty, ComponentsProperty, RootTransformComponent, TransformProperty](TNotNull<const UObject*> Object, TNotNull<const FProperty*> Property)
+		{
+			if (Object == RootTransformComponent && Property == TransformProperty)
+			{
+				return false; // Don't reset the transform of the root.
+			}
+			
+			if (Object->IsA<verse::entity>())
+			{
+				return Property == OwnedEntitiesProperty || Property == ComponentsProperty;
+			}
+			
+			return Property->HasAnyPropertyFlags(CPF_Edit);
+		};
+	
+	bool bResult = OverrideOperations::ResetObjectTree(Entity, ObjectPredicate, PropertyPredicate);
+	if (bResult)
+	{
+		if (ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Entity))
+		{
+			LevelEntityActor->SyncEntityProxies(); // Removed descendants are not notified, so trigger the sync manually.
+		}
+		
+		// Currently, we have to force a full refresh because of an issue in the outliner that happens when saving changes. See UE-193877.
+		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+		if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
+		{
+			for (const TWeakPtr<ISceneOutliner>& SceneOutlinerPtr : LevelEditor->GetAllSceneOutliners())
+			{
+				if (TSharedPtr<ISceneOutliner> SceneOutliner = SceneOutlinerPtr.Pin())
+				{
+					SceneOutliner->FullRefresh();
+				}
+			}
+		}
+	}
+	return bResult;
+}
+
+#undef LOCTEXT_NAMESPACE // SceneGraphEditorUtil

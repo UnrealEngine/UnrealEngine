@@ -1,0 +1,623 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "EntityStreamingSubsystem.h"
+#include "EntityContainerInterface.h"
+#include "Streaming/EntityStreamingStateMachine.h"
+#include "Streaming/EntityStreamingContainerSpatialIndex.h"
+#include "Streaming/EntityStreamingAssetUserData.h"
+#include "Streaming/Entity/EntityStreamingCellEntity.h"
+#include "Streaming/EntityStreamingCellInstance.h"
+#include "EntityStreamingLog.h"
+#include "Entity.h"
+#include "Engine/World.h"
+#include "Engine/Level.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/ScopeLock.h"
+#include "StreamingComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EntityStreamingSubsystem)
+
+#if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "HAL/FileManager.h"
+#include "LevelEditor.h"
+#include "LevelEditorViewport.h"
+#include "SLevelViewport.h"
+
+#include "Compiler/GraphCompiler.h"
+#include "Compiler/ProcDumpHText.h"
+#include "Compiler/ProcLHGrid.h"
+#include "Compiler/ProcMergeAssets.h"
+#endif // WITH_EDITOR
+
+#if UE_ENABLE_DEBUG_DRAWING
+#include "DrawDebugHelpers.h"
+#endif // UE_ENABLE_DEBUG_DRAWING
+
+namespace UE::EntityStreaming::Config
+{
+#if WITH_EDITOR
+	static bool bEntityStreamingEnable = true;
+	static FAutoConsoleVariableRef CVarEntityStreamingEnable(
+		TEXT("Entity.Streaming.Enable"),
+		bEntityStreamingEnable,
+		TEXT("Enable the entity streaming subsystem (on by default). When enabled, the subsystem only does work for worlds containing a verse::streaming_component."),
+		ECVF_Default);
+#endif // WITH_EDITOR
+};
+
+namespace UE::EntityStreaming
+{
+#if WITH_EDITOR
+	bool IsEntityStreamingEnabled()
+	{
+		return UE::EntityStreaming::Config::bEntityStreamingEnable;
+	}
+
+	bool IsEntityStreamingEnabledForWorld(TNotNull<const UWorld*> InWorld)
+	{
+		for (AActor* Actor : InWorld->PersistentLevel->Actors)
+		{
+			if (IsValid(Actor))
+			{
+				if (IEntityContainerInterface* EntityContainerInterface = Cast<IEntityContainerInterface>(Actor))
+				{
+					if (EntityContainerInterface->GetContainedEntity()->HasComponentOfType<verse::streaming_component>())
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+#endif // WITH_EDITOR
+};
+
+#if WITH_EDITOR
+TMap<FName, TWeakObjectPtr<UEntityStreamingSubsystem>> UEntityStreamingSubsystem::EditorInstances;
+#endif // WITH_EDITOR
+
+UEntityStreamingSubsystem::UEntityStreamingSubsystem(const FObjectInitializer& ObjectInitializer)
+	: NetMode(GetWorld() ? GetWorld()->GetNetMode() : ENetMode::NM_Standalone)
+{
+#if WITH_EDITOR
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet() && UE::EntityStreaming::IsEntityStreamingEnabled())
+	{
+		FWorldCookPackageSplitter::RegisterCookPackageSubSplitterFactory(
+			GetClass(),
+			{
+				.ShouldSplit =
+					[](TNotNull<const UWorld*> World) -> bool
+        			{
+						return UE::EntityStreaming::IsEntityStreamingEnabledForWorld(World);
+					},
+				.MakeInstance =
+					[](TNotNull<const UWorld*> World) -> FWorldCookPackageSplitter::ISubSplitter*
+        			{
+						TNotNull<UEntityStreamingSubsystem*> EntityStreamingSubsystem = World->GetSubsystemChecked<UEntityStreamingSubsystem>();
+						return EntityStreamingSubsystem->MakeCookPackageSplitter();
+					},
+				.ReleaseInstance = 
+					[](TNotNull<const UWorld*> World, TNotNull<FWorldCookPackageSplitter::ISubSplitter*> CookPackageSplitter)
+					{
+						TNotNull<UEntityStreamingSubsystem*> EntityStreamingSubsystem = World->GetSubsystemChecked<UEntityStreamingSubsystem>();
+						return EntityStreamingSubsystem->ReleaseCookPackageSplitter(CookPackageSplitter);
+					}
+			});
+	}
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+void UEntityStreamingSubsystem::BeginDestroy()
+{
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet() && UE::EntityStreaming::IsEntityStreamingEnabled())
+	{
+		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(GetClass());
+	}
+
+	Super::BeginDestroy();
+}
+#endif // WITH_EDITOR
+
+bool UEntityStreamingSubsystem::ShouldCreateSubsystem(UObject* InOuter) const
+{
+	if (Super::ShouldCreateSubsystem(InOuter))
+	{
+		UWorld* World = CastChecked<UWorld>(InOuter);
+		if (World->IsGameWorld() && !World->IsPlayInEditor())
+		{
+			return World->PersistentLevel->HasAssetUserData<UEntityStreamingAssetUserData>();
+		}
+#if WITH_EDITOR
+		return UE::EntityStreaming::IsEntityStreamingEnabled();
+#endif // WITH_EDITOR
+	}
+	return false;
+}
+
+bool UEntityStreamingSubsystem::DoesSupportWorldType(const EWorldType::Type InWorldType) const
+{
+	return InWorldType == EWorldType::Game || InWorldType == EWorldType::Editor || InWorldType == EWorldType::PIE || (IsRunningCookCommandlet() && InWorldType == EWorldType::Inactive);
+}
+
+void UEntityStreamingSubsystem::PostInitialize()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::PostInitialize);
+	Super::PostInitialize();
+	UWorld* World = GetWorld();
+
+#if WITH_EDITOR
+	EWorldType::Type WorldType = World->WorldType;
+	if (WorldType == EWorldType::Editor)
+	{
+		EditorInstanceName = World->GetFName();
+		EditorInstances.Add(EditorInstanceName, this);
+	}
+	else if (World->WorldType == EWorldType::Inactive)
+	{
+		check(IsRunningCookCommandlet());
+
+		if (UE::EntityStreaming::IsEntityStreamingEnabledForWorld(World))
+		{
+			FContainerInstance ContainerInstance = GenerateStreaming(EStreamingGenerationType::Cooking, World->PersistentLevel);
+
+			if (ContainerInstance.ContainerInterface)
+			{
+				EntityContainersStreamingData.Emplace(World->PersistentLevel) = MoveTemp(ContainerInstance);
+			}
+		}
+	}
+	else if (WorldType == EWorldType::PIE || WorldType == EWorldType::Game)
+	{
+		IEntityContainerInterface::OnAddEntitiesToScene.AddUObject(this, &UEntityStreamingSubsystem::OnAddEntitiesToScene);
+		IEntityContainerInterface::OnRemoveEntitiesFromScene.AddUObject(this, &UEntityStreamingSubsystem::OnRemoveEntitiesFromScene);
+
+		StreamingStateInterface = MakeUnique<FEntityStreamingStateMachine>(World->PersistentLevel);
+	}
+#else
+	IEntityContainerInterface::OnAddEntitiesToScene.AddUObject(this, &UEntityStreamingSubsystem::OnAddEntitiesToScene);
+	IEntityContainerInterface::OnRemoveEntitiesFromScene.AddUObject(this, &UEntityStreamingSubsystem::OnRemoveEntitiesFromScene);
+
+	StreamingStateInterface = MakeUnique<FEntityStreamingStateMachine>(World->PersistentLevel);
+#endif // WITH_EDITOR
+
+	// The server loads everything
+	if (NetMode != NM_Standalone && NetMode != NM_Client)
+	{
+		StreamContexts.Add(
+		{
+			.Location = FVector::ZeroVector,
+			.Rotation = FRotator::ZeroRotator,
+			.Velocity = FVector::ZeroVector,
+			.Radius = MAX_dbl,
+			.bInit = true
+		});
+	}
+}
+
+void UEntityStreamingSubsystem::Deinitialize()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::Deinitialize);
+
+	UpdateStreamingTask.Wait();
+
+	{
+		UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+		EntityContainersStreamingData.Empty();
+	}
+
+	IEntityContainerInterface::OnAddEntitiesToScene.RemoveAll(this);
+	IEntityContainerInterface::OnRemoveEntitiesFromScene.RemoveAll(this);
+
+	Super::Deinitialize();
+
+#if WITH_EDITOR
+	if (GetWorld()->WorldType == EWorldType::Editor)
+	{
+		verify(EditorInstances.FindAndRemoveChecked(EditorInstanceName) == this);
+	}
+#endif // WITH_EDITOR
+}
+
+void UEntityStreamingSubsystem::OnAddEntitiesToScene(TNotNull<IEntityContainerInterface*> InEntityContainer)
+{
+	UWorld* World = GetWorld();
+	const UObject* ContainerObject = InEntityContainer->GetContainerObject();
+	ULevel* ContainerLevel = ContainerObject->GetTypedOuter<ULevel>();
+	
+	if (World != ContainerLevel->GetWorld())
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	EWorldType::Type WorldType = World->WorldType;
+	check(WorldType == EWorldType::PIE || WorldType == EWorldType::Game);
+
+	if (InEntityContainer->GetContainedEntity()->HasComponentOfType<verse::streaming_component>())
+	{
+		EStreamingGenerationType StreamingGenerationType;
+
+		if (WorldType == EWorldType::PIE)
+		{
+			StreamingGenerationType = EStreamingGenerationType::PlayInEditor;
+		}
+		else
+		{
+			StreamingGenerationType = EStreamingGenerationType::EditorGame;
+		}
+
+		FContainerInstance ContainerInstance = GenerateStreaming(StreamingGenerationType, ContainerLevel);
+		
+		if (ContainerInstance.ContainerInterface)
+		{
+			verse::entity* Entity = InEntityContainer->GetContainedEntity();
+			ContainerInstance.ContainerInterface->Entities.Append(FEntityOwnedEntitiesAccess::Get(Entity));
+			FEntityOwnedEntitiesAccess::Get(Entity).Empty();
+		}
+
+		{
+			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+			check(!EntityContainersStreamingData.Contains(ContainerLevel));
+			EntityContainersStreamingData.Emplace(ContainerLevel) = MoveTemp(ContainerInstance);
+		}
+	}
+#else
+	if (UEntityStreamingAssetUserData* EntityStreamingAssetUserData = ContainerLevel->GetAssetUserData<UEntityStreamingAssetUserData>())
+	{
+		check(!EntityContainersStreamingData.Contains(ContainerLevel));
+
+		FContainerInstance ContainerInstance;
+		ContainerInstance.ContainerInterface = MakeUnique<FEntityStreamingContainerSpatialIndex>(EntityStreamingAssetUserData);
+		ContainerInstance.CellInterface = MakeUnique<FEntityStreamingCellEntity>(ContainerLevel);
+
+		{
+			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+			EntityContainersStreamingData.Emplace(ContainerLevel) = MoveTemp(ContainerInstance);
+		}
+	}
+#endif // WITH_EDITOR
+}
+
+void UEntityStreamingSubsystem::OnRemoveEntitiesFromScene(TNotNull<IEntityContainerInterface*> InEntityContainer)
+{
+	UWorld* World = GetWorld();
+	const UObject* ContainerObject = InEntityContainer->GetContainerObject();
+	ULevel* ContainerLevel = ContainerObject->GetTypedOuter<ULevel>();
+
+	if (World != ContainerLevel->GetWorld())
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	EWorldType::Type WorldType = World->WorldType;
+	check(WorldType == EWorldType::PIE || WorldType == EWorldType::Game);
+#endif // WITH_EDITOR
+
+	UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+	EntityContainersStreamingData.Remove(ContainerLevel);
+}
+
+TStatId UEntityStreamingSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UEntityStreamingSubsystem, STATGROUP_Tickables);
+}
+
+void UEntityStreamingSubsystem::Tick(float InDeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::Tick);
+
+	if (EntityContainersStreamingData.IsEmpty())
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+
+#if STATS
+	SCOPE_CYCLE_COUNTER_STATID(World->IsGameWorld() ? GET_STATID(STAT_ES_TickGameSubsystem) : GET_STATID(STAT_ES_TickEditorSubsystem));
+#endif //STATS
+
+	DeltaSeconds = InDeltaTime;
+
+	if (DeltaSeconds > 0.0)
+	{
+		if (NetMode == NM_Standalone || NetMode == NM_Client)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GatherStreamingContexts);
+
+			TArray<IEntityStreamingContainerInterface::FStreamContext> LocalStreamContexts = MoveTemp(StreamContexts);
+			StreamContexts.Reserve(LocalStreamContexts.Num());
+
+			for (FConstPlayerControllerIterator ControllerIt = GetWorld()->GetPlayerControllerIterator(); ControllerIt; ++ControllerIt)
+			{
+				if (APlayerController* PlayerActor = ControllerIt->Get())
+				{
+					FVector Location;
+					FRotator Rotation;
+					double Radius = 50000;
+					PlayerActor->GetActorEyesViewPoint(Location, Rotation);
+					check(Radius >= 0);
+
+					IEntityStreamingContainerInterface::FStreamContext* ExistingContext = nullptr;
+					if (int32* ExistingIndex = StreamContextSourceMap.Find(PlayerActor))
+					{
+						ExistingContext = &LocalStreamContexts[*ExistingIndex];
+					}
+
+					const int32 StreamContextIndex = StreamContexts.Add(
+					{
+						.Location = Location,
+						.Rotation = Rotation,
+						.Velocity = ExistingContext ? ((Location - ExistingContext->Location) / DeltaSeconds) : FVector::ZeroVector,
+						.Radius = Radius,
+						.bInit = true
+					});
+
+					StreamContextSourceMap.Add(PlayerActor, StreamContextIndex);
+
+#if UE_ENABLE_DEBUG_DRAWING
+					if (UE::EntityStreaming::Config::DebugDraw)
+					{
+						const IEntityStreamingContainerInterface::FStreamContext& StreamContext = StreamContexts[StreamContextIndex];
+						const FStaticSpatialIndex::FSphere LoadingSphere(StreamContext.Location, StreamContext.Radius);
+						DrawDebugSphere(GetWorld(), LoadingSphere.Center, LoadingSphere.Radius, 10, FColor::Silver);
+					}
+#endif // UE_ENABLE_DEBUG_DRAWING
+				}
+			}
+
+			// Cleanup invalid player controllers
+			for (TMap<TWeakObjectPtr<APlayerController>, int32>::TIterator It(StreamContextSourceMap); It; ++It)
+			{
+				if (!It->Key.IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (UE::EntityStreaming::Config::DebugDraw)
+	{
+		UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+		for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
+		{
+			EntityContainerStreamingDataEntry.Value.ContainerInterface->DebugDraw();
+		}
+	}
+#endif // UE_ENABLE_DEBUG_DRAWING
+}
+
+void UEntityStreamingSubsystem::OnUpdateStreamingState()
+{
+	if (DeltaSeconds <= 0.0)
+	{
+		return;
+	}
+
+	if (!StreamingStateInterface)
+	{
+		return;
+	}
+
+	StreamingStateInterface->UpdateStreamingState_GameThread(UpdateStreamingTaskFrame);
+
+	if (UpdateStreamingTask.IsCompleted())
+	{
+		IEntityStreamingContainerInterface::FUpdateStreamingStateContext Context = 
+		{
+			.NetMode = NetMode,
+			.DeltaSeconds = DeltaSeconds,
+			.StreamContexts = GetWorld()->bIsTearingDown ? TArrayView<IEntityStreamingContainerInterface::FStreamContext>() : StreamContexts
+		};
+
+		{
+			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+			for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
+			{
+				EntityContainerStreamingDataEntry.Value.ContainerInterface->UpdateStreaming(Context);
+			}
+		}
+
+		auto UpdateStreamingWork = [this]()
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GatherIntersectingCells);
+
+			TSet<FStreamingCellInstance*> UnloadedIntersectingSet;
+			TSet<FStreamingCellInstance*> InitializedNonIntersectingSet;
+
+			UpdateStreamingTaskFrame++;
+
+			{
+				UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+				for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
+				{
+					bool bShouldBeActive = EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive();
+
+					if (!bShouldBeActive)
+					{
+						IEntityStreamingContainerInterface::FSpatialDesc SpatialDesc;
+						EntityContainerStreamingDataEntry.Value.ContainerInterface->GetSpatialDesc(SpatialDesc);
+
+						for (const IEntityStreamingContainerInterface::FStreamContext& StreamContext : StreamContexts)
+						{
+							const FVector LocalLocation = SpatialDesc.LocalToWorld.InverseTransformPosition(StreamContext.Location);
+							if (FMath::SphereAABBIntersection(LocalLocation, FMath::Square(StreamContext.Radius), SpatialDesc.LocalBounds))
+							{
+								bShouldBeActive = true;
+								break;
+							}
+						}
+					}
+
+					if (bShouldBeActive)
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::OnUpdateStreamingState);
+						SCOPE_CYCLE_COUNTER(STAT_ES_UpdateStreamingState);
+
+						EntityContainerStreamingDataEntry.Value.ContainerInterface->GatherIntersectingCells(UpdateStreamingTaskFrame, UnloadedIntersectingSet, InitializedNonIntersectingSet);
+					}
+				}
+			}
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(SortIntersectingCells);
+
+				UnloadedIntersectingSet.Sort(
+					[](const FStreamingCellInstance& CellA, const FStreamingCellInstance& CellB)
+					{
+						return CellA.MinSortingPriority < CellB.MinSortingPriority;
+					});
+			}
+
+			StreamingStateInterface->UpdateStreamingState_TaskThread(UpdateStreamingTaskFrame, UnloadedIntersectingSet, InitializedNonIntersectingSet);
+		};
+
+		if (bIsFlushingStreaming)
+		{
+			UpdateStreamingWork();
+		}
+		else
+		{
+			UpdateStreamingTask = UE::Tasks::Launch(TEXT("UEntityStreamingSubsystem::OnUpdateStreamingState"), MoveTemp(UpdateStreamingWork));
+		}
+	}
+}
+
+void UEntityStreamingSubsystem::OnFlushStreaming()
+{
+	if (StreamingStateInterface.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::OnFlushStreaming);
+
+		TGuardValue<double> GuardDeltaSeconds(DeltaSeconds, MAX_dbl);
+		TGuardValue<bool> GuardIsFlushingStreaming(bIsFlushingStreaming, true);
+
+		StreamingStateInterface->SetIsFlushingStreaming_GameThread(true);
+
+		bool bWorkToDo = true;
+		do
+		{
+			Tick(MAX_flt);
+			OnUpdateStreamingState();
+			UpdateStreamingTask.Wait();
+			FlushAsyncLoading();
+
+			bWorkToDo = false;
+		
+			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+			for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
+			{
+				if (EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive())
+				{
+					bWorkToDo = true;
+					break;
+				}
+			}
+		}
+		while (bWorkToDo);
+
+		StreamingStateInterface->SetIsFlushingStreaming_GameThread(false);
+	}
+}
+
+void UEntityStreamingSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UEntityStreamingSubsystem* EntityStreamingSubsystem = CastChecked<UEntityStreamingSubsystem>(InThis);
+
+	UE::TScopeLock Lock(EntityStreamingSubsystem->EntityContainersStreamingDataLock);
+	for (TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityStreamingSubsystem->EntityContainersStreamingData)
+	{
+		EntityContainerStreamingDataEntry.Value.ContainerInterface->AddReferencedObjects(Collector);
+		EntityContainerStreamingDataEntry.Value.CellInterface->AddReferencedObjects(Collector);
+	}
+}
+
+#if WITH_EDITOR
+void UEntityStreamingSubsystem::OnPostWorldRenamed(UWorld* InWorld)
+{
+	if (InWorld == GetWorld())
+	{
+		verify(EditorInstances.FindAndRemoveChecked(EditorInstanceName) == this);
+		EditorInstanceName = InWorld->GetFName();
+		EditorInstances.Add(EditorInstanceName, this);
+	}
+}
+
+UEntityStreamingSubsystem::FContainerInstance UEntityStreamingSubsystem::GenerateStreaming(EStreamingGenerationType InType, ULevel* InLevel)
+{
+	FProcDumpHText ProcDumpNodeGraph(TEXT("NodeGraph"));
+	FProcLHGrid ProcLHGrid;
+	FProcMergeAssets ProcMergeAssets;
+	FProcDumpHText ProcDumpdNodeGraphOptimized(TEXT("NodeGraphOptimized"));
+
+	//@todo_es: the compiler should work on a single entity container, not a world/level
+	FGraphCompiler::FParams CompilerParams = 
+	{
+		.Type = InType,
+		.Processors = 
+		{
+			&ProcDumpNodeGraph,
+			&ProcLHGrid,
+			&ProcMergeAssets,
+			&ProcDumpdNodeGraphOptimized
+		},
+	};
+
+	UWorld* World = InLevel->GetTypedOuter<UWorld>();
+
+	if (InType == EStreamingGenerationType::PlayInEditor)
+	{
+		TWeakObjectPtr<UEntityStreamingSubsystem>* EditorInstancePtr = EditorInstances.Find(*UWorld::RemovePIEPrefix(World->GetName()));
+		World = EditorInstancePtr ? EditorInstancePtr->Get()->GetWorld() : World;
+	}
+
+	FTopLevelAssetPath WorldAssetPath(World);
+	FGraphCompiler GraphCompiler(WorldAssetPath, CompilerParams);
+
+	if (GraphCompiler.Compile())
+	{
+		FContainerInstance ContainerInstance;
+		ContainerInstance.CellInterface = MakeUnique<FEntityStreamingCellEntity>(InLevel);
+
+		UEntityStreamingAssetUserData* EntityStreamingAssetUserData = ContainerInstance.CellInterface->Link(GraphCompiler.GetIntermediateGraphTree(), InType);
+
+		ContainerInstance.ContainerInterface = MakeUnique<FEntityStreamingContainerSpatialIndex>(EntityStreamingAssetUserData);
+
+		if (InType == EStreamingGenerationType::PlayInEditor || InType == EStreamingGenerationType::EditorGame)
+		{
+			ContainerInstance.ContainerInterface->InitStreaming(InType);
+		}
+
+		return MoveTemp(ContainerInstance);
+	}
+
+	return FContainerInstance();
+}
+
+FWorldCookPackageSplitter::ISubSplitter* UEntityStreamingSubsystem::MakeCookPackageSplitter()
+{
+	UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+	if (FContainerInstance* StreamingInterface = EntityContainersStreamingData.Find(GetWorld()->PersistentLevel))
+	{
+		return StreamingInterface->CellInterface->MakeCookPackageSplitter();
+	}
+	return nullptr;
+}
+
+void UEntityStreamingSubsystem::ReleaseCookPackageSplitter(FWorldCookPackageSplitter::ISubSplitter* CookPackageSplitter)
+{
+	UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+	if (FContainerInstance* StreamingInterface = EntityContainersStreamingData.Find(GetWorld()->PersistentLevel))
+	{
+		StreamingInterface->CellInterface->ReleaseCookPackageSplitter(CookPackageSplitter);
+	}
+}
+#endif // WITH_EDITOR

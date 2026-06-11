@@ -1,0 +1,192 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Agent/VerseAgent.h"
+#include "Engine/World.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/OnlineReplStructs.h"
+#include "GameFramework/PlayerState.h"
+#include "GameFramework/Controller.h"
+#include "Net/UnrealNetwork.h"
+#include "SimulationEntity.h"
+#include "VerseEvent.h"
+#include "VerseSimulationSubsystem.h"
+#include "VerseVM/VVMRuntimeError.h"
+
+#include "Simulation.agent.gen.ipp"
+#include "Simulation.localizable_agent.gen.ipp"
+#include "Simulation.unique_net_id_internal.gen.h"
+#include "Simulation.unique_net_id_internal.gen.ipp"
+#include "Simulation.user.gen.ipp"
+
+#define LOCTEXT_NAMESPACE "Agent"
+
+DEFINE_LOG_CATEGORY(LogAgent);
+
+static bool bAgentIsRestrictedEntity{ true };
+static FAutoConsoleVariableRef CVarAgentIsRestrictedEntity{ TEXT("Entity.AgentIsRestrictedEntity"), bAgentIsRestrictedEntity, TEXT("True if agent is considered a restricted entity."), ECVF_Default };
+
+namespace verse
+{
+AGENT_IMPL()
+LOCALIZABLE_AGENT_IMPL()
+USER_IMPL()
+
+agent* agent::GetAgentForController(const UWorld* World, AController* InController)
+{
+	UVerseSimulationSubsystem* VerseSimulationSubsystem = UVerseSimulationSubsystem::GetFromWorld(World);
+
+	return VerseSimulationSubsystem ? Cast<agent>(VerseSimulationSubsystem->GetOrCreateAgentFromController(InController)) : nullptr;
+}
+
+agent* agent::GetAgentForNetId(const UWorld* World, const FUniqueNetIdRepl& UniqueId)
+{
+	UVerseSimulationSubsystem* VerseSimulationSubsystem = UVerseSimulationSubsystem::GetFromWorld(World);
+
+	return VerseSimulationSubsystem ? Cast<agent>(VerseSimulationSubsystem->GetOrCreateAgentFromUniqueNetId(UniqueId)) : nullptr;
+}
+
+AController* agent::GetController() const
+{
+	return Controller.Get();
+}
+
+void agent::SetController(AController* InController)
+{
+	Controller = InController;
+}
+
+void user::Initialize(const FUniqueNetIdRepl& NewUniqueId)
+{
+	ensureMsgf(NewUniqueId.IsValid(), TEXT("User has been assigned an invalid id. Invalid."));
+	ensureMsgf(!UniqueNetId.IsValid() || (UniqueNetId == NewUniqueId), TEXT("A user has had its ID reassigned. Invalid."));
+	UniqueNetId = NewUniqueId;
+}
+
+const FUniqueNetIdRepl& agent::GetNetId() const
+{
+	// Server: User is set in AssignAgentToUser; prefer it as the authoritative source.
+	if (User->IsSet())
+	{
+		return User->GetValue()->GetNetId();
+	}
+
+	// Client: User is not yet populated locally. Fall back to the replicated
+	// UniqueNetId field so callers can identify the agent immediately after replication.
+	return ReplicatedUniqueNetId;
+}
+
+void agent::SetUser(TNonNullPtr<verse::user> InUser, const FUniqueNetIdRepl& InUniqueNetId)
+{
+	if (!User->IsSet())
+	{
+		User.Init(TOptional<TNonNullPtr<verse::user>>{ InUser }, this);
+	}
+
+	ReplicatedUniqueNetId.Init(InUniqueNetId, this);
+}
+
+const FUniqueNetIdRepl& user::GetNetId() const
+{
+	return UniqueNetId;
+}
+
+void agent::OnRep_ReplicatedUniqueNetId()
+{
+	OnWorldOrNetIdChanged();
+}
+
+void agent::OnWorldOrNetIdChanged()
+{
+	if (!GetController() && GetWorld() && GetWorld()->GetNetMode()==NM_Client)
+	{
+		if (AGameStateBase* GameState = GetWorld()->GetGameState())
+		{
+			if (APlayerState* PlayerState = GameState->GetPlayerStateFromUniqueNetId(ReplicatedUniqueNetId))
+			{
+				SetController(PlayerState->GetOwningController());
+			}
+		}
+	}
+}
+
+void agent::RemoveFromParent()
+{
+	// If we're restricted and on the server, we cannot be removed from our parent except with RemoveFromParentNative.
+	// We do this to allow Replication mechanisms to freely add/remove entities, but prevent user code from doing so.
+	// TODO: Try to determine eligibility via entity state not implied calling context.
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
+	{
+		if (verse::CVarRestrictedEntityMoveIsRuntimeError.GetValueOnAnyThread())
+		{
+			RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, "agent subclasses cannot be removed from their parent from user verse code.");
+		}
+		else
+		{
+			UE_LOG(LogAgent, Warning, TEXT("agent subclasses cannot be removed from their parent from user verse code."));
+		}
+
+		return;
+	}
+
+	Super::RemoveFromParent();
+}
+
+void agent::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
+{
+	// Allow the operation through on clients so replication can rebuild the graph.
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
+	{
+		UE_LOG(LogAgent, Warning, TEXT("agent subclasses cannot add entities to itself from user verse code."));
+		return;
+	}
+
+	Super::AddEntities(NewChildEntities);
+}
+
+void agent::AddComponents(TArray<TNonNullPtr<component>> const& NewComponents)
+{
+	// Allow the operation through on clients so replication can rebuild the graph.
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
+	{
+		UE_LOG(LogAgent, Warning, TEXT("Cannot add components to an agent from user verse code."));
+		return;
+	}
+
+	Super::AddComponents(NewComponents);
+}
+
+void agent::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToRemove)
+{
+	// Allow the operation through on clients so replication can rebuild the graph.
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
+	{
+		UE_LOG(LogAgent, Warning, TEXT("Cannot remove components from an agent from user verse code."));
+		return;
+	}
+
+	Super::RemoveComponents(ComponentsToRemove);
+}
+
+bool agent::IsValidParent(TNonNullPtr<verse::entity> Entity) const
+{
+	// If we're not restricted or are on the client, allow it.
+	if (!bAgentIsRestrictedEntity || !GetWorld() || GetWorld()->IsNetMode(NM_Client))
+	{
+		return true;
+	}
+
+	// If we're not in a scene yet and are being placed under a sim entity, allow it.
+	return !IsInScene() && Entity->IsA<verse::simulation_entity>();
+}
+
+void agent::AddedToScene(TNotNull<UWorld*> InWorld)
+{
+	Super::AddedToScene(InWorld);
+
+	OnWorldOrNetIdChanged();
+}
+
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -1,0 +1,88 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Agent/VerseAgent.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "GameFramework/OnlineReplStructs.h"
+#include "Templates/Function.h"
+#include "UObject/ObjectPtr.h"
+
+#include "VerseSimulationSubsystem.generated.h"
+
+#define UE_API ENTITYSIMULATION_API
+
+class AController;
+class AGameModeBase;
+class APlayerController;
+class UPlayerHandle;
+class UVerseAgent;
+namespace verse
+{
+	class agent;
+	class player;
+}
+
+DECLARE_LOG_CATEGORY_EXTERN(LogVerseSimulationSubsystem, Log, All);
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnAgentSimulationStateChangeSignature, TNonNullPtr<verse::agent> /* Agent */);
+
+// The Verse Simulation Subsystem provides a centralized respository for persistent verse::player and verse::agent objects
+// There should be at most, a single object allocated for each unique player or controller present in the game. 
+// System is created for transient world types like EWorldType::Game, EWorldType::PIE - therefore torn down  
+// and recreated when these worlds are destroyed (e.g. server starting new game)
+UCLASS(MinimalAPI)
+class UVerseSimulationSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UE_API UVerseSimulationSubsystem* GetFromWorld(const UWorld* World);
+
+	UE_API verse::agent* GetOrCreateAgentFromController(AController* Controller);
+	UE_API verse::agent* GetOrCreateAgentFromUniqueNetId(const FUniqueNetIdRepl& UniqueId);
+
+	UE_API void AddAgentToSimulationEntity(TNonNullPtr<verse::agent> Agent);
+	UE_API void RemoveAgentFromSimulationEntity(TNonNullPtr<verse::agent> Agent);
+
+	UE_API void ForEachActivePlayer(TFunctionRef<void(verse::player*)> Callback) const;
+
+	//~UWorldSubsystem interface
+	UE_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	virtual void PostInitialize() override;
+	virtual void PreDeinitialize() override;
+	//~End of UWorldSubsystem interface
+
+	/** Called on Server right after an Agent is placed into a simulation entity. */
+	FOnAgentSimulationStateChangeSignature OnPostAgentJoinSimulation;
+
+	/** Called on Server right before an Agent is removed from a simulation entity. */
+	FOnAgentSimulationStateChangeSignature OnPreAgentLeaveSimulation;
+
+private:
+	UE_API void OnGameModePostLoginEvent(AGameModeBase*, APlayerController*);
+	UE_API void OnGameModeLogoutEvent(AGameModeBase*, AController*);
+
+	UE_API void AssignAgentToUser(TNonNullPtr<verse::agent> Agent, const FUniqueNetIdRepl& UniqueId);
+
+	UE_API verse::agent* CreateAgent(const TSubclassOf<UBaseEntity> AgentClass, AController* Controller);
+	UE_API verse::agent* TryFindAgentInRootSimulation(const FUniqueNetIdRepl& InNetId, const AController* InController) const;
+
+	// Note: We use UBaseEntity here because it is the first UE base class
+	// of agent that we can keep a UOBjectPtr to, keeping the agents alive.
+
+	UPROPERTY(Transient)
+	TMap<TWeakObjectPtr<AController>, TObjectPtr<UBaseEntity>> TrackedAgents;
+
+	UPROPERTY(Transient)
+	TMap<FUniqueNetIdRepl, TObjectPtr<UBaseEntity>> TrackedAgentsByID;
+
+	// Store all the users we've encountered so far. We are simulating user being stored in DSTM, so we can never release these objects.
+	UPROPERTY(Transient)
+	TMap<FUniqueNetIdRepl, TObjectPtr<UObject>> TrackedUsers;
+
+	FDelegateHandle OnGameModePostLoginEventHandle;
+	FDelegateHandle OnGameModeLogoutEventHandle;
+};
+
+#undef UE_API

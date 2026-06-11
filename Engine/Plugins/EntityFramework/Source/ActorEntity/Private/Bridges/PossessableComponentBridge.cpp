@@ -1,0 +1,93 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PossessableComponentBridge.h"
+
+#include "Agent/VerseAgent.h"
+#include "Entity.h"
+#include "EntityVerseEngineSubsystem.h"
+#include "GameFramework/Pawn.h"
+#include "PossessorComponent.h"
+#include "Utils/ContentScopeRepository.h"
+
+void FPossessableComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity)
+{
+	FActorEntityBridge::Initialize(InObject, InEntity);
+	Pawn = Cast<APawn>(InObject);
+	Entity = InEntity;
+
+	if (Pawn.IsValid())
+	{
+		verse::agent* Agent = verse::agent::GetAgentForController(Pawn->GetWorld(), Pawn->GetController());
+		if (Agent)
+		{
+			PossessableComponent = InEntity->GetOrCreateComponentByType<verse::possessable_component>();
+			verse::possessor_component* PossessorComponent = Agent->GetOrCreateComponentByType<verse::possessor_component>();
+			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Pawn.Get());
+			PossessorComponent->BeginPossess(verse::FExecutionContext::GetActiveContext(), PossessableComponent.Get());
+		}
+	}
+}
+
+void FPossessableComponentBridge::Bind()
+{
+	FActorEntityBridge::Bind();
+
+	if (ensure(Pawn.IsValid()) && PossessableComponent.IsValid())
+	{
+		UObjectHelper = NewObject<UPossessableComponentBridgeHelper>();
+		UObjectHelper->OnPawnControllerChange.BindSP(this, &FPossessableComponentBridge::HandlePawnControllerChanged);
+		Pawn->ReceiveControllerChangedDelegate.AddDynamic(UObjectHelper.Get(), &UPossessableComponentBridgeHelper::HandlePawnControllerChanged);
+	}
+}
+
+void FPossessableComponentBridge::UnBind()
+{
+	FActorEntityBridge::UnBind();
+
+	if (Pawn.IsValid() && UObjectHelper)
+	{
+		Pawn->ReceiveControllerChangedDelegate.RemoveAll(UObjectHelper);
+	}
+
+	UObjectHelper = nullptr;
+}
+
+void FPossessableComponentBridge::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(UObjectHelper);
+}
+
+void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, AController* OldController, AController* NewController)
+{
+	ensure(Pawn == OwnerPawn);
+	if (OwnerPawn && OldController && PossessableComponent.IsValid())
+	{
+		if (verse::agent* OldAgent = verse::agent::GetAgentForController(OwnerPawn->GetWorld(), OldController))
+		{
+			if (verse::possessor_component* PossessorComponent = OldAgent->GetComponentByType<verse::possessor_component>())
+			{
+				UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), OwnerPawn);
+				verse::FExecutionContext ActiveContext = verse::FExecutionContext::GetActiveContext();
+			
+				PossessorComponent->EndPossess(ActiveContext, PossessableComponent.Get());
+			}
+		}
+		PossessableComponent = nullptr;
+	}
+	if (OwnerPawn && NewController && Entity.IsValid())
+	{
+		if (verse::agent* NewAgent = verse::agent::GetAgentForController(OwnerPawn->GetWorld(), NewController))
+		{
+			ensure(PossessableComponent == nullptr);
+			PossessableComponent = Entity->GetOrCreateComponentByType<verse::possessable_component>();
+			verse::possessor_component* PossessorComponent = NewAgent->GetOrCreateComponentByType<verse::possessor_component>();
+			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), OwnerPawn);
+			PossessorComponent->BeginPossess(verse::FExecutionContext::GetActiveContext(), PossessableComponent.Get());
+		}
+	}
+}
+
+void UPossessableComponentBridgeHelper::HandlePawnControllerChanged(APawn* OwnerPawn, AController* OldController, AController* NewController)
+{
+	OnPawnControllerChange.ExecuteIfBound(OwnerPawn, OldController, NewController);
+}

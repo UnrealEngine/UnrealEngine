@@ -1,0 +1,392 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TedsVersePathRegistryFactory.h"
+
+#include "Algo/Reverse.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "Elements/Columns/TedsVersePathRegistryColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
+#include "IVerseAccessSpecifierProvider.h"
+#include "Modules/ModuleManager.h"
+#include "TedsVerseAccessProviderImpl.h"
+#include "TedsVersePathSyncImpl.h"
+#include "Verse/VersePathRegistry.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
+
+using namespace UE::Editor::DataStorage;
+using namespace UE::VersePathRegistry;
+
+UTedsVersePathRegistryFactory::UTedsVersePathRegistryFactory() = default;
+UTedsVersePathRegistryFactory::~UTedsVersePathRegistryFactory() = default;
+
+IVerseAccessSpecifierProvider& UTedsVersePathRegistryFactory::GetAccessProvider() const
+{
+	check(AccessProvider);
+	return *AccessProvider;
+}
+
+void UTedsVersePathRegistryFactory::PreRegister(ICoreProvider& InDataStorage)
+{
+	DataStorage = &InDataStorage;
+}
+
+void UTedsVersePathRegistryFactory::RegisterTables(ICoreProvider& InDataStorage, ICompatibilityProvider& /*Compat*/)
+{
+	VersePathTable = InDataStorage.RegisterTable<
+		FVersePathNameSegmentColumn,
+		FVersePathRegistryHandleColumn>(VersePathTableName);
+
+	const FTableRegistrationOptions DerivedFromBase{.SourceTable = VersePathTable};
+
+	// Each kind gets its own table; the per-kind schema tag is the row-level kind
+	// discriminator queries already use via HasColumns.
+	VersePathDomainTable = InDataStorage.RegisterTable<
+		FVersePathKindDomainTag>(VersePathDomainTableName, DerivedFromBase);
+
+	VersePathModuleTable = InDataStorage.RegisterTable<
+		FVersePathKindModuleTag,
+		FVersePathReadAccessColumn>(VersePathModuleTableName, DerivedFromBase);
+
+	VersePathClassTable = InDataStorage.RegisterTable<
+		FVersePathKindClassTag,
+		FVersePathReadAccessColumn,
+		FVersePathConstructorAccessColumn>(VersePathClassTableName, DerivedFromBase);
+
+	VersePathInterfaceTable = InDataStorage.RegisterTable<
+		FVersePathKindInterfaceTag,
+		FVersePathReadAccessColumn,
+		FVersePathConstructorAccessColumn>(VersePathInterfaceTableName, DerivedFromBase);
+
+	VersePathFunctionTable = InDataStorage.RegisterTable<
+		FVersePathKindFunctionTag,
+		FVersePathReadAccessColumn>(VersePathFunctionTableName, DerivedFromBase);
+
+	VersePathFieldTable = InDataStorage.RegisterTable<
+		FVersePathKindFieldTag,
+		FVersePathReadAccessColumn>(VersePathFieldTableName, DerivedFromBase);
+
+	VersePathAliasTable = InDataStorage.RegisterTable<
+		FVersePathKindAliasTag>(VersePathAliasTableName, DerivedFromBase);
+}
+
+void UTedsVersePathRegistryFactory::RegisterHierarchies(ICoreProvider& InDataStorage)
+{
+	using EDP = FTedsRelationRoleTraits::EDestructionPolicy;
+
+	VersePathChildOfRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathChildOfRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = true, .DestructionPolicy = EDP::Cascade},
+			.HierarchyMode = EHierarchyMode::WalkOnly,
+		},
+	});
+
+	VersePathSubClassRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathSubClassRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = true, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.HierarchyMode = EHierarchyMode::IntervalEncoded,
+			.IntervalGap = 1000,
+		},
+	});
+
+	VersePathImplementsRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathImplementsRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.HierarchyMode = EHierarchyMode::Disabled,
+		},
+	});
+
+	VersePathGrantsReadAccessRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathGrantsReadAccessRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.HierarchyMode = EHierarchyMode::Disabled,
+		},
+	});
+
+	VersePathGrantsWriteAccessRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathGrantsWriteAccessRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.HierarchyMode = EHierarchyMode::Disabled,
+		},
+	});
+
+	VersePathGrantsConstructionAccessRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathGrantsConstructionAccessRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.HierarchyMode = EHierarchyMode::Disabled,
+		},
+	});
+}
+
+void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
+{
+	Writer = MakePimpl<FWriterImpl>(FWriterImpl::FInit{
+		.VersePathTable = VersePathTable,
+		.VersePathDomainTable = VersePathDomainTable,
+		.VersePathModuleTable = VersePathModuleTable,
+		.VersePathClassTable = VersePathClassTable,
+		.VersePathInterfaceTable = VersePathInterfaceTable,
+		.VersePathFunctionTable = VersePathFunctionTable,
+		.VersePathFieldTable = VersePathFieldTable,
+		.VersePathAliasTable = VersePathAliasTable,
+		.VersePathChildOfRelation = VersePathChildOfRelation,
+		.VersePathSubClassRelation = VersePathSubClassRelation,
+		.VersePathImplementsRelation = VersePathImplementsRelation,
+		.VersePathGrantsReadAccessRelation = VersePathGrantsReadAccessRelation,
+		.VersePathGrantsWriteAccessRelation = VersePathGrantsWriteAccessRelation,
+		.VersePathGrantsConstructionAccessRelation = VersePathGrantsConstructionAccessRelation,
+	});
+
+	AccessProvider = MakePimpl<FAccessProviderImpl>(FAccessProviderImpl::FInit{
+		.VersePathChildOfRelation = VersePathChildOfRelation,
+		.VersePathSubClassRelation = VersePathSubClassRelation,
+		.VersePathImplementsRelation = VersePathImplementsRelation,
+		.VersePathGrantsReadAccessRelation = VersePathGrantsReadAccessRelation,
+		.VersePathGrantsWriteAccessRelation = VersePathGrantsWriteAccessRelation,
+		.VersePathGrantsConstructionAccessRelation = VersePathGrantsConstructionAccessRelation,
+	});
+
+	IModularFeatures::Get().RegisterModularFeature(VerseAccessSpecifierFeatureName, AccessProvider.Get());
+	
+	InitialSyncTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([this](float) -> bool
+			{
+				if (Writer && DataStorage)
+				{
+					Writer->PerformInitialSync(*DataStorage);
+					VprUpdatedHandle = FVersePathRegistry::Get().OnRegistryUpdated().AddLambda(
+						[this](const FRegistryEvents& Events)
+						{
+							if (Writer && DataStorage)
+							{
+								Writer->OnVprAppended(*DataStorage, Events);
+							}
+						});
+				}
+				return false; // One-shot.
+			})
+	);
+}
+
+void UTedsVersePathRegistryFactory::RegisterQueries(ICoreProvider& /*InDataStorage*/)
+{
+}
+
+void UTedsVersePathRegistryFactory::PreShutdown(ICoreProvider& /*InDataStorage*/)
+{
+	if (InitialSyncTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(InitialSyncTickerHandle);
+		InitialSyncTickerHandle.Reset();
+	}
+	if (VprUpdatedHandle.IsValid())
+	{
+		FVersePathRegistry::Get().OnRegistryUpdated().Remove(VprUpdatedHandle);
+		VprUpdatedHandle.Reset();
+	}
+	if (AccessProvider)
+	{
+		IModularFeatures::Get().UnregisterModularFeature(VerseAccessSpecifierFeatureName, AccessProvider.Get());
+	}
+	Writer.Reset();
+	AccessProvider.Reset();
+	DataStorage = nullptr;
+}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+DEFINE_LOG_CATEGORY_STATIC(LogTedsVersePathRegistry, Log, All);
+
+DEFINE_LOG_CATEGORY_STATIC(LogTedsVerseAccessProvider, Log, All);
+
+namespace
+{
+	// Format a single row's kind, tags, and access columns as a readable string.
+	FString FormatVersePathRowColumns(ICoreProvider& Storage, RowHandle Row)
+	{
+		const TCHAR* Kind = TEXT("Unknown");
+		if (Storage.HasColumns<FVersePathKindDomainTag>(Row))
+		{
+			Kind = TEXT("Domain");
+		}
+		else if (Storage.HasColumns<FVersePathKindModuleTag>(Row))
+		{
+			Kind = TEXT("Module");
+		}
+		else if (Storage.HasColumns<FVersePathKindClassTag>(Row))
+		{
+			Kind = TEXT("Class");
+		}
+		else if (Storage.HasColumns<FVersePathKindInterfaceTag>(Row))
+		{
+			Kind = TEXT("Interface");
+		}
+		else if (Storage.HasColumns<FVersePathKindFunctionTag>(Row))
+		{
+			Kind = TEXT("Function");
+		}
+		else if (Storage.HasColumns<FVersePathKindFieldTag>(Row))
+		{
+			Kind = TEXT("Field");
+		}
+		else if (Storage.HasColumns<FVersePathKindAliasTag>(Row))
+		{
+			Kind = TEXT("Alias");
+		}
+
+		FString Tags;
+		if (Storage.HasColumns<FVersePathIsVarTag>(Row))
+		{
+			Tags += TEXT(" var");
+		}
+		if (Storage.HasColumns<FVersePathIsAbstractTag>(Row))
+		{
+			Tags += TEXT(" abstract");
+		}
+		if (Storage.HasColumns<FVersePathAccessAuthoredTag>(Row))
+		{
+			Tags += TEXT(" authored");
+		}
+
+		FString Access;
+		if (const FVersePathReadAccessColumn* Col = Storage.GetColumn<FVersePathReadAccessColumn>(Row))
+		{
+			Access += FString::Printf(TEXT("  read=%-12s"), *LexToString(Col->ReadAccess));
+		}
+		if (const FVersePathWriteAccessColumn* Col = Storage.GetColumn<FVersePathWriteAccessColumn>(Row))
+		{
+			Access += FString::Printf(TEXT("  write=%-12s"), *LexToString(Col->WriteAccess));
+		}
+		if (const FVersePathConstructorAccessColumn* Col = Storage.GetColumn<FVersePathConstructorAccessColumn>(Row))
+		{
+			Access += FString::Printf(TEXT("  ctor=%-12s"), *LexToString(Col->ConstructorAccess));
+		}
+
+		return FString::Printf(TEXT("[%-9s]%s%s"), Kind, *Tags, *Access);
+	}
+
+	FAutoConsoleCommand GVersePathPrintPath(
+		TEXT("TVPR.PrintPath"),
+		TEXT("Usage: TVPR.PrintPath <VersePath>\n"
+			"  Prints the TEDS row for the given VersePath and each ancestor row, root first."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+			{
+				if (Args.IsEmpty())
+				{
+					UE_LOG(LogTedsVersePathRegistry, Warning,
+						TEXT("TVPR.PrintPath: expected 1 argument (VersePath)"));
+					return;
+				}
+
+				ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				if (!Storage)
+				{
+					UE_LOG(LogTedsVersePathRegistry, Warning,
+						TEXT("TVPR.PrintPath: TEDS storage not available"));
+					return;
+				}
+
+				const FString& Path = Args[0];
+				const RowHandle Row = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
+				if (Row == InvalidRowHandle)
+				{
+					UE_LOG(LogTedsVersePathRegistry, Log,
+						TEXT("TVPR.PrintPath: '%s' not found in TEDS Verse Path table"), *Path);
+					return;
+				}
+
+				const RelationTypeHandle VersePathChildOf = Storage->FindRelationType(VersePathChildOfRelationName);
+
+				TArray<RowHandle> Chain;
+				{
+					RowHandle Current = Storage->GetRelationObject(VersePathChildOf, Row);
+					for (int32 Guard = 0; Current != InvalidRowHandle && Guard < 64; ++Guard)
+					{
+						Chain.Add(Current);
+						Current = Storage->GetRelationObject(VersePathChildOf, Current);
+					}
+				}
+				Chain.Add(Row);
+				Algo::Reverse(Chain);
+
+				FString RunningPath;
+				UE_LOG(LogTedsVersePathRegistry, Log,
+					TEXT("TVPR.PrintPath '%s' (%d rows):"), *Path, Chain.Num());
+
+				for (RowHandle R : Chain)
+				{
+					const FVersePathNameSegmentColumn* Seg = Storage->GetColumn<FVersePathNameSegmentColumn>(R);
+					RunningPath += TEXT("/");
+					RunningPath += Seg ? Seg->NameSegment.ToString() : TEXT("?");
+
+					UE_LOG(LogTedsVersePathRegistry, Log, TEXT("  row=%-20llu  %-50s  %s"),
+						R, *RunningPath, *FormatVersePathRowColumns(*Storage, R));
+				}
+			})
+	);
+
+	FAutoConsoleCommand GVersePathCanRead(
+		TEXT("TVPR.CanRead"),
+		TEXT("Usage: TVPR.CanRead <ContextVersePath> <TargetVersePath>\n"
+			"  Prints whether the context path can read the target path."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+			{
+				if (Args.Num() < 2)
+				{
+					UE_LOG(LogTedsVerseAccessProvider, Warning,
+						TEXT("TVPR.CanRead: expected 2 arguments (ContextVersePath TargetVersePath)"));
+					return;
+				}
+
+				ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+				if (!Storage || !Provider)
+				{
+					UE_LOG(LogTedsVerseAccessProvider, Warning,
+						TEXT("TVPR.CanRead: TEDS storage or provider not available"));
+					return;
+				}
+
+				const RowHandle ScopeRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Args[0]));
+				const RowHandle TargetRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Args[1]));
+				const EAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
+				const TCHAR* ResultStr =
+					Result == EAccessResult::Full ? TEXT("Full") : Result == EAccessResult::Partial ? TEXT("Partial") : TEXT("Hidden");
+				UE_LOG(LogTedsVerseAccessProvider, Log, TEXT("TVPR.CanRead('%s', '%s') = %s"),
+					*Args[0], *Args[1], ResultStr);
+			})
+	);
+} // namespace
+
+#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+namespace UE::TedsVersePathRegistry::Private
+{
+	class FTedsVersePathRegistryModule : public IModuleInterface
+	{
+	public:
+		virtual void StartupModule() override
+		{
+		}
+
+		virtual void ShutdownModule() override
+		{
+		}
+	};
+}
+
+IMPLEMENT_MODULE(UE::TedsVersePathRegistry::Private::FTedsVersePathRegistryModule, TedsVersePathRegistry);

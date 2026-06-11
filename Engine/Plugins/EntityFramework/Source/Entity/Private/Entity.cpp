@@ -1,0 +1,4996 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Entity.h"
+
+#include "Algo/AnyOf.h"
+#include "Algo/Copy.h"
+#include "Assets/AssetTypes.h"
+#include "Bounded.h"
+#include "Component.h"
+#include "Containers/Queue.h"
+#include "ContentScopeComponent.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "EntityMassHelper.h"
+#include "EntityRegistryBase.h"
+#include "EntitySerializedDataAccess.h"
+#include "EntityTagFunctions.h"
+#include "EntityTypedElementSupport.h"
+#include "EntityVerseEngineSubsystem.h"
+#include "Misc/Paths.h"
+#include "ObjectTrace.h"
+#include "ReplicationEntityComponent.h"
+#include "SimulationEntity.h"
+#include "SpatialMath/Transform.h" // Needed by Entity.gen.ipp
+#include "UObject/FortniteSeasonBranchObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/LinkerLoad.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectThreadContext.h"
+#include "UObject/UObjectArchetypeHelper.h"
+#include "Utils/ContentScopeRepository.h"
+#include "VerseDiagnostic.h"
+#include "VersePredicts.h"
+#include "Engine/Blueprint.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "OverriddenObjectsExternalPackageHelpers.h"
+#include "VerseVM/VVMRuntimeError.h"
+
+#include "SceneGraph.base_entity.gen.ipp"
+#include "SceneGraph.entity.gen.ipp"
+#include "SceneGraph.origin.gen.h"
+#include "SceneGraph.scene_event.gen.ipp"
+#include "Entity.gen.ipp"
+
+#include "Iris/ReplicationSystem/ReplicationFragment.h"
+
+#if WITH_EDITOR && defined(WITH_TEDS_PREFAB_INTEGRATION)
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#endif
+
+#if WITH_EDITOR
+#include "Editor.h" // GEditor
+#include "Algo/RemoveIf.h"
+#include "Serialization/ArchiveUObject.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "EntityTedsRowDestroyStrategy.h"
+#include "TedsTypeInfoModule.h"
+#include "UObject/LinkerLoad.h"
+#include "UObject/UObjectIterator.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+#include "UObject/InstanceDataObjectUtils.h"
+#endif
+
+#if WITH_EDITOR
+#include "VerseFields/VerseFieldsAPI.h"
+#endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Entity)
+
+#define LOCTEXT_NAMESPACE "Entity"
+
+DEFINE_LOG_CATEGORY(LogEntity);
+
+#if WITH_EDITOR
+namespace UE::EntityConfig
+{
+	static bool bOneFilePerEntityEnabled = false;
+	static FAutoConsoleVariableRef CVarbOneFilePerEntityEnabled(
+		TEXT("Entity.OneFilePerEntityEnabled"), bOneFilePerEntityEnabled,
+		TEXT("Whether to enable one file per entity for newly created entities at the root of a level."),
+		ECVF_ReadOnly
+	);
+
+	static bool bOneFilePerEntityOnAllInstancesEnabled = false;
+	static FAutoConsoleVariableRef CVarbOneFilePerEntityOnAllInstancesEnabled(
+		TEXT("Entity.OneFilePerEntityOnAllInstancesEnabled"), bOneFilePerEntityOnAllInstancesEnabled,
+		TEXT("Whether to enable one file per entity for newly created entities on at any level of ownership in level entities."),
+		ECVF_ReadOnly
+	);
+
+	static bool bOneFilePerPrefabEntityEnabled = false;
+	static FAutoConsoleVariableRef CVarbOneFilePerPrefabEntityEnabled(
+		TEXT("Entity.OneFilePerPrefabEntityEnabled"), bOneFilePerPrefabEntityEnabled,
+		TEXT("Whether to enable one file per entity for newly created entities."),
+		ECVF_ReadOnly
+	);
+};
+#endif
+
+#if WITH_EDITOR
+namespace UE::Entity::TEDS::Private
+{
+	static constexpr EEntityTedsRowReinstanceDestroyStrategy DefaultEntityTedsRowDestroyStrategy =
+		EEntityTedsRowReinstanceDestroyStrategy::PostReinstancing;
+
+	// String literal kept in sync with EEntityTedsRowReinstanceDestroyStrategy::PostReinstancing.
+	// StaticEnum<> cannot run at static-init time, so the default is a literal; the
+	// runtime accessor below validates the cvar value against UEnum reflection.
+	static TAutoConsoleVariable<FString> CVarReinstancingRowRemovalStrategy(
+		TEXT("Entity.TEDS.EntityTedsRowReinstanceDestroyStrategy"),
+		TEXT("PostReinstancing"),
+		TEXT("Selects when TEDS compat rows for old verse-typed objects are removed during reinstancing. "
+		     "Valid values come from EEntityTedsRowReinstanceDestroyStrategy (PostReinstancing, OnTearDown). "
+		     "PostReinstancing (default): rows survive per-object TearDownForReInstantiation and are "
+		     "removed by the once-per-pass OnObjectsReInstantiated handler after relation retarget; "
+		     "required by TedsVerseEntityFields. OnTearDown: rows are removed inside per-object "
+		     "TearDownForReInstantiation; relation retarget cannot run, new rows rebuild via "
+		     "AddCompatibleObject paths."),
+		ECVF_ReadOnly);
+
+	EEntityTedsRowReinstanceDestroyStrategy EntityTedsRowDestroyStrategy()
+	{
+		const UEnum* Enum = StaticEnum<EEntityTedsRowReinstanceDestroyStrategy>();
+		if (Enum == nullptr)
+		{
+			return DefaultEntityTedsRowDestroyStrategy;
+		}
+
+		const FString Value = CVarReinstancingRowRemovalStrategy.GetValueOnAnyThread();
+		const int64 EnumValue = Enum->GetValueByNameString(Value);
+		if (EnumValue == INDEX_NONE)
+		{
+			return DefaultEntityTedsRowDestroyStrategy;
+		}
+		return static_cast<EEntityTedsRowReinstanceDestroyStrategy>(EnumValue);
+	}
+}
+#endif
+
+namespace verse
+{
+	TAutoConsoleVariable<bool> CVarRestrictedEntityMoveIsRuntimeError(TEXT("Entity.RestrictedEntityMoveIsRuntimeError"), false, TEXT("If true, moving a restricted entity causes a runtime error. Otherwise log a warning and silently skip."), ECVF_Default);
+}
+
+#if WITH_EDITOR
+
+class FEntityExternalObjectsOverrideHelper : public FExternalObjectsOverrideHelper
+{
+	public:
+
+	ENTITY_API FEntityExternalObjectsOverrideHelper(verse::entity* Outer);
+	ENTITY_API static void ImportExternalOverrides(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports);
+
+	static bool ShouldDelayOverridesLoadForEntity(verse::entity* Entity);
+
+	private:
+
+	virtual FString GetPackageName(UObject* Object) override;
+	virtual UObject* GetOuterForRemovePlaceholder(UObject* Object, UObject* ObjectOuteredIn) override;
+
+	friend verse::entity;
+	friend FEntityPropertyArrayExternalOverrideHandler;
+
+	static UObject* GetEmptyPackageDummyEntityOuter(verse::entity* Entity, const UObject* OuteredIn = nullptr);
+	static bool HasExternalOverrideOperation(const verse::entity* Entity);
+	
+	void LoadExternalEntities(FOverridableObjectArrayOverrides* ArrayOverrides, bool bDelayApply);
+	void PostLoadAndSubObjectInstanceFixUp();
+};
+
+FEntityExternalObjectsOverrideHelper::FEntityExternalObjectsOverrideHelper(verse::entity* Outer) 
+	: FExternalObjectsOverrideHelper(Outer, verse::entity::StaticClass(), verse::entity::GetOwnedEntitiesPropertyFName())
+{
+	// turned on by default (for deprecation) until we support multiple external overrides sources on entity
+	SetConsiderExternalsWithoutPropertyTagsAsAdded(true);
+}
+
+FString FEntityExternalObjectsOverrideHelper::GetPackageName(UObject* Object)
+{
+	return UE::EntityPackage::GetEntityPackageName(Cast<verse::entity>(Object)); 
+}
+
+UObject* FEntityExternalObjectsOverrideHelper::GetOuterForRemovePlaceholder(UObject* Object, UObject* ObjectOuteredIn)
+{
+	return GetEmptyPackageDummyEntityOuter(CastChecked<verse::entity>(Object), ObjectOuteredIn);
+}
+
+UObject* FEntityExternalObjectsOverrideHelper::GetEmptyPackageDummyEntityOuter(verse::entity* Entity, const UObject* OuteredIn)
+{
+	const UObject* EntityOuterToUse = (OuteredIn) ? OuteredIn : Entity->GetOuter();
+	UObject* DummyEntityOuter = Entity->GetLevel();
+
+	if (Entity->IsTemplate())
+	{
+		// We need to outer the dummy entity on the Prefab asset instead
+		DummyEntityOuter = UBlueprint::GetBlueprintFromClass(EntityOuterToUse->GetOutermostObject()->GetClass());
+	}
+	if (!DummyEntityOuter)
+	{
+		// Can happen when moving entities to the transient package to install a remove placeholder
+		DummyEntityOuter = GetTransientPackage();
+	}
+
+	return DummyEntityOuter;
+}
+
+void FEntityExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports)
+{
+	if (Linker.GetInstancingContext().HasTag(UE::EntityPackage::GetDontLoadExternalEntitiesTag()))
+	{
+		// This package is marked to not load external entities, so skip
+		return;
+	}
+
+	FExternalObjectsOverrideHelper::ImportExternalOverrides(Linker, Export, OutDynamicImports);
+}
+
+void FEntityExternalObjectsOverrideHelper::LoadExternalEntities(FOverridableObjectArrayOverrides* ArrayOverrides, bool bDelayApply)
+{
+	verse::entity* Entity = CastChecked<verse::entity>(Outer);
+
+	LoadExternalObjects(true);
+
+	if (!bDelayApply)
+	{
+		InitializeObjectArrayOverridesFromExternalAssets(ArrayOverrides, ExternalAssets, true);
+		ApplyTo(Entity->OwnedEntities, 
+		[Entity](UObject* ObjectToRemove, int32 RemoveAtIndex)
+		{
+			Entity->OwnedEntities.RemoveAt(RemoveAtIndex);
+		}, 
+		[Entity](UObject* ObjectToAdd)
+		{
+			Entity->OwnedEntities.Add(ObjectToAdd);
+		},
+		[Entity](UObject* Object, int32 ModifyAtIndex)
+		{
+			Entity->OwnedEntities[ModifyAtIndex] = Object;
+		});	
+	}	
+}
+
+void FEntityExternalObjectsOverrideHelper::PostLoadAndSubObjectInstanceFixUp()
+{
+	verse::entity* Entity = CastChecked<verse::entity>(Outer);
+	ensure(Entity->GetSaveOwnedEntitiesAsExternalFiles());
+
+	// Create external packages for entities that should have one (these are newly added entities in our base archetype) 
+	// they were not present when we externalized the entities so we do it again. Since this is done on load we do not 
+	// mark them dirty. 
+	FEntitySerializedDataAccess::ForEachOwnedEntity(Entity, [this](verse::entity* OwnedEntity) -> EIteration 
+	{
+		//can't do this operation if we still have archetype objects pending a replacement
+		ensure(OwnedEntity->GetOuter() == Outer);
+
+		if (!OwnedEntity->IsPackageExternal())
+		{
+			// All owned entities must be externally packaged fix it up if not up to date
+			CreateExternalObjectPackage(OwnedEntity, false);
+		}
+
+		return EIteration::Continue;
+	});
+
+	if (!HasExternalOverrideOperation(Entity))
+	{	
+		// Reset the flag to adjust the object flags & overrides
+		Entity->SetSaveOwnedEntitiesAsExternalFiles(Entity->GetSaveOwnedEntitiesAsExternalFiles());	
+	}
+}
+
+bool FEntityExternalObjectsOverrideHelper::ShouldDelayOverridesLoadForEntity(verse::entity* Entity)
+{
+	bool bDelayOverrides = !Entity->HasAnyFlags(RF_HasDynamicImports); // we delay if the entity doesn't have dynamic imports (support for initial levels saved with OFPE)
+	    
+	ensure(!bDelayOverrides || !Entity->IsTemplate()); // templates can't delay this load, but all external templates should have been created after this flag was added
+	    
+	return bDelayOverrides;
+}
+
+bool FEntityExternalObjectsOverrideHelper::HasExternalOverrideOperation(const verse::entity* Entity)
+{
+	if (const FOverriddenPropertySet* OverriddenSet = FOverridableManager::Get().GetOverriddenProperties(Entity))
+	{
+		FProperty* Property = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
+		FOverriddenPropertyNodeID OverriddenID(Property);
+
+		if (const FOverriddenPropertyNode* Node = OverriddenSet->GetOverriddenPropertyNode(OverriddenID))
+		{
+			for (const FOverriddenPropertyNode& OverriddenNode : Node->GetSubPropertyNodes())
+			{
+				if (OverriddenNode.GetNodeID() == FOverriddenPropertyNodeID())
+				{
+					if (OverriddenNode.GetOperation() == EOverriddenPropertyOperation::Externalized)
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+
+
+
+struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayExternalOverridesHandler
+{
+	bool SavesOwnedEntitiesAsExternal(UObject* Object)
+	{
+		if (FProperty* ConditionalSaveProperty = Object->GetClass()->FindPropertyByName(UBaseEntity::GetSaveOwnedEntitiesAsExternalFilesFName()))
+		{
+			bool bSaveEntitiesAsExternalFiles = false;
+			ConditionalSaveProperty->GetValue_InContainer(Object, &bSaveEntitiesAsExternalFiles);
+			return bSaveEntitiesAsExternalFiles;
+		}
+
+		return false;
+	}
+
+	virtual void NotifyAdd(UObject* Object, UObject* AddedObject)
+	{
+		// If parent is using external entities verify this is an external package
+		if (verse::entity* OwnerEntity = Cast<verse::entity>(Object))
+		{
+			// transient entities do not need to do anything here
+			if (AddedObject->HasAllFlags(RF_Transient))
+			{
+				return;
+			}
+
+			// setting the package external is done while renaming the added entity to outer it to the owner 
+			// so this should always be correct
+			check(AddedObject->IsPackageExternal() == OwnerEntity->GetSaveOwnedEntitiesAsExternalFiles());
+
+			verse::entity* AddedEntity = Cast<verse::entity>(AddedObject);
+			
+			// there might be pending external packages operations to apply here
+			// For example.when we move trees of entities with externals overrides 
+			// we remove the external packages when the top entity is removed but we 
+			// do not clear the flag to preserve intent, so we may need to recreate those
+			// external pacakges when it's added back
+			FForEachEntityHelper::ForEachEntityAndDescendants(AddedEntity, [](TNotNull<verse::entity*>(OwnedEntity))
+			{
+				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
+				{
+					FEntityExternalObjectsOverrideHelper Helper(OwnedEntity);
+					Helper.CreateExternalPackages(true);
+				}
+				return true;
+			}, true);
+
+		}		
+	}
+
+	virtual void NotifyRemove(UObject* Object, UObject* RemovedObject, UObject* RemovedObjectArchetype)
+	{
+		if (verse::entity* OwnerEntity = Cast<verse::entity>(Object))
+		{
+			verse::entity* RemovedEntity = Cast<verse::entity>(RemovedObject);
+			verse::entity* RemovedEntityArchetype = Cast<verse::entity>(RemovedObjectArchetype);
+
+			// transient entities do not need to do anything here
+			if (RemovedEntity->HasAllFlags(RF_Transient))
+			{
+				return;
+			}
+		
+			if (OwnerEntity->GetSaveOwnedEntitiesAsExternalFiles())
+			{
+				FEntityExternalObjectsOverrideHelper Helper(OwnerEntity);
+				Helper.HandleRemove(RemovedObject, RemovedObjectArchetype);
+			}
+
+			// since we're removing the entity all external owned entities need to be removed since there might 
+			// not be any other callback
+			FForEachEntityHelper::ForEachEntityAndDescendants(RemovedEntity, [](TNotNull<verse::entity*>(OwnedEntity))
+			{
+				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
+				{
+					FEntityExternalObjectsOverrideHelper Helper(OwnedEntity);
+					Helper.RemoveExternalPackages(true);
+				}
+
+				return true;
+			}, true);
+		}
+	}
+
+	virtual bool GetExternalOverrides(UObject* Object, FOverridableObjectArrayOverrides* Overrides) override
+	{
+		if (SavesOwnedEntitiesAsExternal(Object))
+		{
+			verse::entity* Entity = Cast<verse::entity>(Object);
+			if (!Entity && UE::IsInstanceDataObject(Object))
+			{
+				// we may eventually want to acquire the overrides without needing the associated instance for the IDO
+				// but right now that's how we do it
+				UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+				Entity = Cast<verse::entity>(const_cast<UObject*>(Repository.FindInstanceForDataObject(Object)));
+
+				if (Entity)
+				{
+					FEntityExternalObjectsOverrideHelper Helper(Entity);
+					Helper.InitializeObjectArrayOverridesFromObject(Overrides, Entity->GetClass()->FindPropertyByName(Helper.ExternalsPropertyName), Entity);
+				}
+
+				return true;
+			}
+
+			bool bDelayOverrides = FEntityExternalObjectsOverrideHelper::ShouldDelayOverridesLoadForEntity(Entity);
+			if (!bDelayOverrides)
+			{
+				FEntityExternalObjectsOverrideHelper Helper(Entity);
+				Helper.LoadExternalEntities(Overrides, false);
+			}
+			
+			return true;
+		}
+
+		return false;
+	}
+
+	virtual bool IsSavingExternal(UObject* Object) override
+	{
+		if (SavesOwnedEntitiesAsExternal(Object))
+		{
+			return true;
+		}
+
+		return false;
+	}
+};
+
+
+
+#endif //#if WITH_EDITOR
+
+namespace UE::Entity::Private
+{
+	/** Checks if Entity is derived from Archetype. */
+	static bool IsEntityDerivedFromArchetype(TNotNull<const verse::entity*> Archetype, TNotNull<const verse::entity*> Entity)
+	{
+		TNotNull<const verse::entity*> DefaultEntity = GetDefault<verse::entity>();
+				
+		const UObject* Current = Entity;
+		do
+		{
+			if (Archetype == Current)
+			{
+				return true;
+			}
+
+			// No need to check further than the default entity for entity archetypes.
+			if (Current == DefaultEntity)
+			{
+				break;
+			}
+			
+			Current = Current->GetArchetype();
+		}
+		while (Current);
+		return false;
+	}
+	
+	/** Checks if Entity or its descendants are derived from Archetype. */
+	static bool IsEntityHierarchyDerivedFromArchetype(TNotNull<const verse::entity*> Archetype, TNotNull<const verse::entity*> Entity)
+	{
+		bool bIsDerived = false;
+		FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [Archetype, &bIsDerived](TNotNull<const verse::entity*> Entity)
+		{
+			bIsDerived = IsEntityDerivedFromArchetype(Archetype, Entity);
+			return !bIsDerived;
+		});
+		return bIsDerived;
+	}
+
+#if WITH_EDITOR
+	/**
+	 * Iterates all live non-garbage UObjects (excluding CDOs and garbage-flagged objects)
+	 * and nulls any reference to an object in the destroyed set. Modify() is called on the
+	 * first match within each object so the undo buffer captures the full pre-destruction
+	 * state before any field is touched.
+	 *
+	 * Using TObjectIterator with explicit EInternalObjectFlags::Garbage exclusion (not
+	 * GetObjectsWithOuter) ensures cross-package references are cleared while avoiding
+	 * spurious undo mutations from the already-garbage destroyed objects themselves.
+	 */
+	class FArchiveClearDestroyedEntityRefs : public FArchiveUObject
+	{
+	public:
+		explicit FArchiveClearDestroyedEntityRefs(const TArray<UObject*>& InObjectsToDestroy)
+		{
+			ArIsObjectReferenceCollector = true;
+			ArIsModifyingWeakAndStrongReferences = true;
+			ArIgnoreArchetypeRef = true;
+			ArIgnoreOuterRef = true;
+
+			if (InObjectsToDestroy.IsEmpty())
+			{
+				return;
+			}
+
+			for (UObject* Obj : InObjectsToDestroy)
+			{
+				DestroyedObjects.Add(Obj);
+			}
+
+			for (TObjectIterator<UObject> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
+			{
+				CurrentObject = *It;
+				bCurrentObjectModified = false;
+				CurrentObject->Serialize(*this);
+			}
+		}
+
+	private:
+		virtual FArchive& operator<<(UObject*& Obj) override
+		{
+			if (Obj && DestroyedObjects.Contains(Obj))
+			{
+				if (!bCurrentObjectModified)
+				{
+					// Non-transactional objects don't participate in undo: nulling their
+					// references here would leave them dangling after an undo operation
+					// because Modify() is a no-op without RF_Transactional. Skip them and
+					// let the GC clear the reference when it next runs.
+					if (!CurrentObject->HasAnyFlags(RF_Transactional))
+					{
+						return *this;
+					}
+					// Capture pre-change state before nulling the first reference in this object.
+					CurrentObject->Modify(/*bAlwaysMarkDirty*/false);
+					bCurrentObjectModified = true;
+				}
+				Obj = nullptr;
+			}
+			return *this;
+		}
+
+		TSet<UObject*> DestroyedObjects;
+		UObject* CurrentObject = nullptr;
+		bool bCurrentObjectModified = false;
+	};
+#endif // WITH_EDITOR
+
+} // UE::Entity::Private
+
+namespace verse {
+
+	static bool bAccelerateSceneEventSend = true;
+	static FAutoConsoleVariableRef CVarbAccelerateSceneEventSend(
+		TEXT("Entity.AccelerateSceneEventSend"), bAccelerateSceneEventSend,
+		TEXT("Whether to use Entity Registry to accelerate Scene Event send functions."));
+
+/**
+ * Types of operations that could be requested on the entity that could affect its life cycle.
+ * Those operations rely on a queue when they are nested which gets flushed when leaving the highest scope.
+ */
+enum class EEntityOperationType : uint8
+{
+	AddEntity,
+	RemoveEntity,
+	AddComponent,
+	RemoveComponent,
+	Lambda,
+	Unset
+};
+
+/**
+ * Indicates the mode in which the operation must be executed.
+ * Default mode is 'Single' which implies that the action affects a single entity.
+ * In some cases we have multiple entities involved in the operation and we must rebuild a list
+ * before executing the operation to respect the order of actions.
+ */
+enum class EEntityOperationMode : uint8
+{
+	Single,
+	BatchInProgress,
+	BatchDone
+};
+
+static const TCHAR* LexToString(const EEntityOperationType EntityOperationType)
+{
+	switch (EntityOperationType)
+	{
+	case EEntityOperationType::AddEntity:			return TEXT("AddEntity");
+	case EEntityOperationType::RemoveEntity:		return TEXT("RemoveEntity");
+	case EEntityOperationType::AddComponent:		return TEXT("AddComponent");
+	case EEntityOperationType::RemoveComponent:		return TEXT("RemoveComponent");
+	case EEntityOperationType::Lambda:				return TEXT("Lambda");
+	default:
+		ensureMsgf(false, TEXT("Unhandled operation type: %d"), EnumToUnderlyingType(EntityOperationType));
+	}
+
+	return TEXT("Unhandled operation type");
+}
+
+/**
+ * Fetches the notifications required newly added entities, or components, based on the current entity notification status
+ * @param bOutShouldNotifyInitialize Output parameters set to 'true' of 'Initialize' should be notified, set to false otherwise
+ * @param bOutShouldNotifyAddedToScene Output parameters set to 'true' of 'AddedToScene' should be notified, set to false otherwise
+ * @param bOutShouldNotifyBeginSimulation Output parameters set to 'true' of 'BeginSimulation' should be notified, set to false otherwise
+ */
+static void GetRequiredNotifications(const EEntityNotificationState State, bool& bOutShouldNotifyInitialize, bool& bOutShouldNotifyAddedToScene, bool& bOutShouldNotifyBeginSimulation)
+{
+	bOutShouldNotifyBeginSimulation =
+		State == EEntityNotificationState::BeginningSimulation
+		|| State == EEntityNotificationState::BeganSimulation;
+
+	bOutShouldNotifyAddedToScene =
+		bOutShouldNotifyBeginSimulation
+		|| State == EEntityNotificationState::AddingToScene
+		|| State == EEntityNotificationState::AddedToScene
+		|| State == EEntityNotificationState::EndingSimulation
+		|| State == EEntityNotificationState::EndedSimulation;
+
+	bOutShouldNotifyInitialize =
+		bOutShouldNotifyAddedToScene
+		|| State == EEntityNotificationState::Initializing
+		|| State == EEntityNotificationState::Initialized
+		|| State == EEntityNotificationState::RemovingFromScene
+		|| State == EEntityNotificationState::RemovedFromScene;
+}
+
+/**
+ * Struct holding pending operations for a given entity
+ */
+struct FEntityPendingOperation
+{
+	explicit FEntityPendingOperation(TNotNull<UObject*> InObject, const EEntityOperationType InType, const EEntityOperationMode InMode = EEntityOperationMode::Single)
+		: Object(InObject)
+		, Type(InType)
+		, Mode(InMode)
+	{
+	}
+
+	explicit FEntityPendingOperation(const EEntityOperationType InType, const EEntityOperationMode InMode = EEntityOperationMode::Single)
+		: Type(InType)
+		, Mode(InMode)
+	{
+	}
+
+	explicit FEntityPendingOperation(TFunction<void(TNotNull<entity*> Entity)>&& InLambda, const EEntityOperationMode InMode = EEntityOperationMode::Single)
+		: Lambda(MoveTemp(InLambda))
+		, Type(EEntityOperationType::Lambda)
+		, Mode(InMode)
+	{
+	}
+
+	FEntityPendingOperation(FEntityPendingOperation&& Other)
+		: Lambda(MoveTemp(Other.Lambda))
+		, Object(Other.Object)
+		, Type(Other.Type)
+		, Mode(Other.Mode)
+	{
+	}
+
+	FEntityPendingOperation(const FEntityPendingOperation& Other) = default;
+	FEntityPendingOperation& operator=(const FEntityPendingOperation& Other) = delete;
+
+	bool operator ==(const FEntityPendingOperation& Other) const
+	{
+		return Object == Other.Object && Type == Other.Type;
+	}
+
+	TFunction<void(TNotNull<entity*> Entity)> Lambda;
+	UObject* Object = nullptr;
+	EEntityOperationType Type = EEntityOperationType::Unset;
+	EEntityOperationMode Mode = EEntityOperationMode::Single;
+};
+
+/**
+ * Struct holding nested operation count and all pending operations for a given entity
+ */
+struct FEntityOperationList
+{
+	TNotNull<entity*> Entity;
+	int8 OpenScopeCount = 0;
+	TArray<FEntityPendingOperation> PendingOperations;
+	void Queue(FEntityPendingOperation&& Operation)
+	{
+		UE_LOGF(LogEntity, Verbose, "Entity '%ls(0x%p)' --> Queuing '%ls'", *GetNameSafe(Entity), (entity*)Entity, LexToString(Operation.Type));
+		PendingOperations.Emplace(MoveTemp(Operation));
+	}
+};
+
+/**
+ * Struct holding operations for all entities
+ */
+struct FAllEntityOperationLists
+{
+	~FAllEntityOperationLists()
+	{
+		ensureMsgf(AllOperationLists.IsEmpty(), TEXT("Expecting the entity operation list to be emptied before destruction"));
+	}
+
+	FEntityOperationList& GetOrCreateOperationListForEntity(TNotNull<entity*> Entity)
+	{
+		FEntityOperationList* Operations = GetOperationListForEntity(Entity);
+		if (Operations == nullptr)
+		{
+			Operations = new FEntityOperationList{ Entity };
+			AllOperationLists.Add(Operations);
+		}
+
+		return *Operations;
+	}
+
+	FEntityOperationList* GetOperationListForEntity(TNotNull<const entity*> Entity) const
+	{
+		const TNotNull<FEntityOperationList*>* Operations = AllOperationLists.FindByPredicate([Entity](const FEntityOperationList* Existing)
+		{
+			return Existing->Entity == Entity;
+		});
+		return Operations ? (FEntityOperationList*)(*Operations) : nullptr;
+	}
+
+	bool RemoveOperationListForEntity(TNotNull<FEntityOperationList*> Operations)
+	{
+		return AllOperationLists.RemoveSingleSwap(Operations, EAllowShrinking::No) == 1;
+	}
+
+	TArray<TNotNull<FEntityOperationList*>> AllOperationLists;
+};
+thread_local FAllEntityOperationLists* GEntityOperationLists;
+
+/**
+ * Helper to queue a new operation for a given entity
+ * This should only be called when the entity already has pending operations
+ * (i.e., HasPendingOperations returns true) otherwise it will assert.
+ */
+void QueueOperationForEntity(entity* Entity, FEntityPendingOperation&& EntityPendingOperation)
+{
+	checkf(GEntityOperationLists != nullptr, TEXT("GPendingOperations must be assigned before calling QueueOperationForEntity"));
+	GEntityOperationLists->GetOrCreateOperationListForEntity(Entity).Queue(MoveTemp(EntityPendingOperation));
+}
+
+/**
+ * Helper to query if a given entity has a specific operation already queued.
+ */
+bool IsOperationPendingForEntity(const entity* Entity, FEntityPendingOperation&& Operation)
+{
+	if (GEntityOperationLists == nullptr)
+	{
+		return false;
+	}
+
+	const FEntityOperationList* ExistingOperations = GEntityOperationLists->GetOperationListForEntity(Entity);
+	return ExistingOperations ? ExistingOperations->PendingOperations.Contains(Operation) : false;
+}
+
+/**
+ * Helper to execute a functor on all pending operations a given entity.
+ */
+bool ForEachEntityOperation(const entity* Entity, TFunctionRef<bool(const FEntityPendingOperation&)> Functor)
+{
+	if (GEntityOperationLists == nullptr)
+	{
+		return false;
+	}
+
+	for (TNotNull<const FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
+	{
+		if (Operations->Entity == Entity)
+		{
+			for (const FEntityPendingOperation& Operation : Operations->PendingOperations)
+			{
+				if (!Functor(Operation))
+				{
+					return false;
+				}
+			}
+			break;
+		}
+	}
+	return true;
+}
+
+/**
+ * Helper to execute a functor on all pending operations a given entity. Iterates back to front.
+ */
+template<typename VisitorType>
+bool ForEachEntityOperationReverse(const entity* Entity, VisitorType&& Visitor)
+{
+	if (GEntityOperationLists == nullptr)
+	{
+		return false;
+	}
+
+	for (TNotNull<const FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
+	{
+		if (Operations->Entity == Entity)
+		{
+			for (auto It = Operations->PendingOperations.rbegin(); It != Operations->PendingOperations.rend(); ++It)
+			{
+				if (!Visitor(*It))
+				{
+					return false;
+				}
+			}
+			break;
+		}
+	}
+	return true;
+}
+
+/**
+ * Helper to execute a functor on the operation list of a given entity if it has one.
+ * @note: When passing a null EntityToProcess to flush all remaining operations, it is expected that no other scopes are open.
+ * 		  We verify this by checking the OpenScopeCount on the FEntityOperationList of each of the remaining entities.
+ */
+void ProcessEntityPendingOperations(const entity* EntityToProcess, TFunctionRef<void(TNotNull<entity*>, const FEntityPendingOperation&, TArray<TNotNull<entity*>>& BatchedEntities)> Functor)
+{
+	checkf(GEntityOperationLists != nullptr, TEXT("Expecting the pointer to the pending operations to be valid when calling this method"));
+
+	// null EntityToProcess means to flush all pending operations
+	if (!EntityToProcess)
+	{
+		for (TNotNull<FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
+		{
+			checkf(Operations->OpenScopeCount == 0, TEXT("All scopes should be closed before flushing the remaining operations"));
+
+			// Make sure nobody else messes around with the operation list
+			Operations->OpenScopeCount++;
+
+			TArray<TNotNull<entity*>> BatchedEntities;
+			// Using iterator as the list of pending operation might continue to grow when processing pending commands
+			for (TArray<FEntityPendingOperation>::TIterator Itr(Operations->PendingOperations); Itr; ++Itr)
+			{
+				Functor(Operations->Entity, *Itr, BatchedEntities);
+			}
+
+			checkf(Operations->OpenScopeCount == 1, TEXT("Something wrong in the processing of pending operations"));
+			delete Operations;
+		}
+		GEntityOperationLists->AllOperationLists.Empty();
+		return;
+	}
+
+	for (TNotNull<FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
+	{
+		if (Operations->Entity == EntityToProcess)
+		{
+			// Decrement reference scope count after processing to prevent scoped operations created to try to flush
+			if (Operations->OpenScopeCount > 1)
+			{
+				Operations->OpenScopeCount--;
+				break;
+			}
+
+			TArray<TNotNull<entity*>> BatchedEntities;
+			// Making a snapshot of the pending operations array, so that if there are new operations made on the processing entity,
+			// they will be done at a later time when the flush all happens. If we try to process them immediately, we might end up into an
+			// infinite loop as now we might have now sub-entities preventing us to execute an operation immediately.
+			TArray<FEntityPendingOperation> PendingOperationsToProcess(MoveTemp(Operations->PendingOperations));
+			for (TArray<FEntityPendingOperation>::TIterator Itr(PendingOperationsToProcess); Itr; ++Itr)
+			{
+				Functor(Operations->Entity, *Itr, BatchedEntities);
+			}
+
+			if (Operations->PendingOperations.IsEmpty())
+			{
+				// Let's cleanup the pending list for this entity
+				verifyf(GEntityOperationLists->RemoveOperationListForEntity(Operations), TEXT("Expecting the removal to always succeed"));
+				delete Operations;
+			}
+			else
+			{
+				// If we get here it is because new operations were queued up and that is because some sub-entity scope was not closed yet.
+				// They will be flushed when all scope are closed, but we need to decrement the open scope count to tell this scope is now closed.
+				Operations->OpenScopeCount--;
+			}
+			break;
+		}
+	}
+}
+
+/** 
+ * Scope around an entity operation that sets then notification state to <state>ing when it starts and to
+ * <state>ed when it completes. It also handles the processing of pending operations that might be queued in the process.
+ * Usage:
+ *		FScopedEntityOperation ScopedOperation(*this, EEntityNotificationState::Initializing, EEntityNotificationState::Initialized);
+ */
+struct FScopedEntityOperation
+{
+	FScopedEntityOperation() = delete;
+
+	/** Handle notifications done on the entity, like BeginningSimulation */
+	explicit FScopedEntityOperation(TNotNull<entity*> Entity, const EEntityNotificationState ScopeBeginState, const EEntityNotificationState ScopeEndState)
+		: Entity(Entity)
+		, ScopeEndState(ScopeEndState)
+		, PreviousNotificationState(Entity->NotificationState)
+		, NotificationStateForReentranceToRestore(Entity->NotificationStateForReentrance)
+	{
+		OldGPendingOperations = GEntityOperationLists;
+		GEntityOperationLists = GEntityOperationLists ? GEntityOperationLists : &PendingOperations;
+		Indent = GEntityOperationLists->GetOrCreateOperationListForEntity(Entity).OpenScopeCount++;
+
+		UE_LOGF(LogEntity, Verbose, "Entity '%ls(0x%p)' -->%*ls%ls", *Entity->GetName(), static_cast<entity*>(Entity), Indent*NumSpacesPerIndent, TEXT(" "),
+			Entity->NotificationState == ScopeBeginState
+			? *FString::Printf(TEXT("BeginOp: %s"), *UEnum::GetValueAsString(Entity->NotificationState))
+			: *FString::Printf(TEXT("BeginOp: %s -> %s"), *UEnum::GetValueAsString(Entity->NotificationState), *UEnum::GetValueAsString(ScopeBeginState)));
+
+		Entity->NotificationState = ScopeBeginState;
+	}
+
+	/** Handle actions done on the entity, like RemovingEntity */
+	explicit FScopedEntityOperation(TNotNull<entity*> Entity, const EEntityNotificationState ActionState)
+		: FScopedEntityOperation(Entity, ActionState, Entity->NotificationState)
+	{
+		// The NotificationStateForReentrance is only use when performing actions.
+		// Actions are not really making the NotificationState progress to a new one,
+		// but while performing them we need to know what the state was before.
+		// This is also important for re-entrance, we only want to capture it when we open the first scope, 
+		// otherwise we should just use what was already set.
+		if (Entity->NotificationStateForReentrance == EEntityNotificationState::Unset)
+		{
+			Entity->NotificationStateForReentrance = PreviousNotificationState;
+		}
+	}
+
+	~FScopedEntityOperation()
+	{
+		UE_LOGF(LogEntity, Verbose, "Entity '%ls(0x%p)' -->%*ls%ls",
+			*Entity->GetName(), static_cast<entity*>(Entity), Indent*NumSpacesPerIndent, TEXT(" "), Entity->NotificationState == ScopeEndState
+			? *FString::Printf(TEXT("EndOp: %s"), *UEnum::GetValueAsString(Entity->NotificationState))
+			: *FString::Printf(TEXT("EndOp: %s -> %s"), *UEnum::GetValueAsString(Entity->NotificationState), *UEnum::GetValueAsString(ScopeEndState)));
+
+		Entity->NotificationState = ScopeEndState;
+		checkf(Entity->NotificationStateForReentrance != EEntityNotificationState::Unset || NotificationStateForReentranceToRestore == EEntityNotificationState::Unset, TEXT("Something worng in the restore logic of the notification state"));
+		Entity->NotificationStateForReentrance = NotificationStateForReentranceToRestore;
+		Entity->ProcessPendingOperations(Entity);
+
+		// The last scope should flush all operations if they were done on entities that didn't have an opened scope
+		if (OldGPendingOperations == nullptr && !PendingOperations.AllOperationLists.IsEmpty())
+		{
+			entity::ProcessPendingOperations(nullptr);
+		}
+
+		GEntityOperationLists = OldGPendingOperations;
+	}
+
+	FAllEntityOperationLists PendingOperations;
+	TNotNull<entity*> Entity;
+	FAllEntityOperationLists* OldGPendingOperations = nullptr;
+	EEntityNotificationState ScopeEndState;
+	static constexpr uint8 NumSpacesPerIndent = 3;
+	uint8 Indent = 0;
+	EEntityNotificationState PreviousNotificationState = EEntityNotificationState::Unset;
+	EEntityNotificationState NotificationStateForReentranceToRestore = EEntityNotificationState::Unset;
+};
+
+
+/*************************
+* entity
+**************************/
+
+ENTITY_IMPL();
+
+#if WITH_EDITOR
+void verse::entity::OnObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
+{
+	// TedsVerseEntityFields: collect Verse-typed pairs to retarget in one batch.
+	// This plugin has no EntityFramework dependency, so the Verse filter is done here
+	// on the caller side. The bulk call below registers compat rows for all newly
+	// reinstanced objects, then delegates relation retargeting to the plugin.
+	TMap<UObject*, UObject*> VersePairsForRetarget;
+	VersePairsForRetarget.Reserve(OldToNewInstanceMap.Num());
+
+	for (TPair<UObject*, UObject*> Pair : OldToNewInstanceMap)
+	{
+		UObject* NewObject = Pair.Value;
+		UObject* OldObject = Pair.Key;
+
+		// skip over objects that got trashed
+		if (NewObject && NewObject->HasAnyFlags(RF_MirroredGarbage))
+		{
+			continue;
+		}
+
+		// Checking both Old and New covers nullability (Old destroyed, or New null).
+		if ((OldObject && (Cast<verse::entity>(OldObject) || Cast<verse::component>(OldObject)))
+			|| (NewObject && (Cast<verse::entity>(NewObject) || Cast<verse::component>(NewObject))))
+		{
+			VersePairsForRetarget.Add(OldObject, NewObject);
+		}
+
+		if (verse::entity* Entity = Cast<verse::entity>(NewObject))
+		{
+			if (Entity->GetSaveOwnedEntitiesAsExternalFiles())
+			{
+				// Validate the modified op got carried along
+				ensureAlwaysMsgf(FEntityExternalObjectsOverrideHelper::HasExternalOverrideOperation(Entity), TEXT("entity %s has a missing Externalize override operation in it's override set"), *Entity->GetFullName());
+
+				// Transfer all UOverrideRemovePlaceholder from the old outer to the new outer, since they're merely outered to the object
+				// they're removing an object into they won't be carried along during reinstantiation
+				
+				// Accumulate in an array since we can't modify the object tables while iterating 
+				TArray<UOverrideRemovePlaceholder*> PlaceHoldersToRename;
+				ForEachObjectWithOuter(OldObject, [&PlaceHoldersToRename](UObject* Inner)
+				{
+					if (UOverrideRemovePlaceholder* PlaceHolder = Cast<UOverrideRemovePlaceholder>(Inner))
+					{
+						PlaceHoldersToRename.Add(PlaceHolder);
+					}
+				});
+
+				for (UOverrideRemovePlaceholder* PlaceHolder : PlaceHoldersToRename)
+				{ 
+					// Reinstantiation will mark those as garbage and wipe RF_StandAlone since they appear unused, undo that
+					PlaceHolder->SetFlags(RF_Standalone); 
+					PlaceHolder->ClearGarbage();
+					// Place the object under the new outer
+					PlaceHolder->Rename(nullptr, Entity, REN_DoNotDirty|REN_DontCreateRedirectors);
+				}
+
+				// Newly added entities in the prefab will not be externally packaged in their instances
+				// that externalize their owned entities, fix this here 
+				FEntityExternalObjectsOverrideHelper Helper(Entity);
+				FEntitySerializedDataAccess::ForEachOwnedEntity(Entity, [Entity, &Helper](verse::entity* OwnedEntity) -> EIteration 
+				{
+					if (!OwnedEntity->IsPackageExternal())
+					{
+						// All owned entities must be externally packaged fix it up if not up to date
+						Helper.CreateExternalObjectPackage(OwnedEntity, false);
+					}
+					return EIteration::Continue;
+				});
+
+			}
+		}
+	}
+	
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		if (UE::Entity::TEDS::Private::EntityTedsRowDestroyStrategy() == EEntityTedsRowReinstanceDestroyStrategy::PostReinstancing)
+		{
+			// AddCompatibleObject is idempotent; this call and the one in Initialize() can race
+			// non-deterministically. Both are needed: CDOs may skip Initialize() entirely when
+			// not under a simulation_entity.
+			for (TPair<UObject*, UObject*> Pair : VersePairsForRetarget)
+			{
+				UObject* NewObject = Pair.Value;
+				if (NewObject)
+				{
+					DataStorageCompatibility->AddCompatibleObject(NewObject);
+				}
+			}
+			
+			if (UE::EntityEditor::VerseFields::IsEnabled())
+			{
+				UE::EntityEditor::VerseFields::OnObjectsReinstancedForVerseRows(VersePairsForRetarget);
+			}
+		}
+		
+		// PostReinstancing: remove old rows here (single deterministic removal point via the global OnObjectsReinstanced delegate).
+		if (UE::Entity::TEDS::Private::EntityTedsRowDestroyStrategy() == EEntityTedsRowReinstanceDestroyStrategy::PostReinstancing)
+		{
+			using namespace UE::Editor::DataStorage;
+
+			for (const TPair<UObject*, UObject*>& Pair : OldToNewInstanceMap)
+			{
+				UObject* OldObject = Pair.Key;
+				if (OldObject == nullptr)
+				{
+					continue;
+				}
+
+				if (verse::entity* OldEntity = Cast<verse::entity>(OldObject))
+				{
+					// Mirror entity::TearDownForReInstantiation's placeholder cleanup so the
+					// row state stays consistent regardless of which strategy fires.
+					DataStorageCompatibility->RemoveCompatibleObject(OldObject);
+				
+					FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(OldEntity, [DataStorageCompatibility](UObject* Object, const UClass*)
+					{
+						DataStorageCompatibility->RemoveCompatibleObject(Object);
+					});
+				}
+				if (verse::component* OldComponent = Cast<verse::component>(OldObject))
+				{
+					DataStorageCompatibility->RemoveCompatibleObject(OldComponent);
+				}
+			}
+		}
+	}
+}
+
+FDelegateHandle entity::ObjectsReInstantiatedHandle;
+FEntityPropertyArrayExternalOverrideHandler* entity::Handler = nullptr;
+
+void entity::RegisterClassHandlers()
+{
+	static FEntityPropertyArrayExternalOverrideHandler StaticHandler;
+	check(Handler == nullptr);
+	Handler = &StaticHandler;
+	FPropertyArrayExternalObjectHandler::Get().RegisterHandler(UBaseEntity::StaticClass(), GetOwnedEntitiesPropertyFName(), Handler);
+
+	ObjectsReInstantiatedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddStatic(&OnObjectsReInstantiated);
+}
+
+void entity::UnregisterClassHandlers()
+{
+	FPropertyArrayExternalObjectHandler::Get().UnregisterHandler(Handler);
+	Handler = nullptr;
+	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReInstantiatedHandle);
+}
+
+#endif
+
+entity::entity()
+{
+#if WITH_EDITOR
+	// For now, we don't allow entities with the RF_Public flag, unless we're loading entities saved before this change, in such case the flag will be cleared for the entity and all subobjects in entity::Serialize.
+	// This isn't fatal per-se, but it's important to keep consistency and reduce the package export tables.
+	ensureMsgf(!HasAnyFlags(RF_Public) || HasAnyFlags(RF_NeedLoad | RF_WasLoaded | RF_ClassDefaultObject | RF_DefaultSubObject | RF_ArchetypeObject), TEXT("Creating public entity \"%s\": entities should not be public"), *GetName());
+#endif // WITH_EDITOR
+
+	FOverridableManager::Get().Enable(this);
+}
+
+bool entity::IsRootEntity() const
+{
+	return false;
+}
+
+entity* entity::GetRootEntity()
+{
+	const entity* ConstThis = this;
+	return const_cast<entity*>(ConstThis->GetRootEntity());
+}
+
+const entity* entity::GetRootEntity() const
+{
+	const entity* CurrentEntity = this;
+	while (CurrentEntity && !CurrentEntity->IsRootEntity())
+	{
+		CurrentEntity = CurrentEntity->GetParentNative();
+	}
+	return CurrentEntity;
+}
+
+TOptional<TNonNullPtr<entity>> entity::GetParent()
+{
+	entity* ParentEntity = GetParentNative();
+	return ParentEntity ? TOptional<TNonNullPtr<entity>>(ParentEntity) : NullOpt;
+}
+
+void entity::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
+{
+	TArray<const TNotNull<entity*>> ValidatedNewChildEntities;
+	ValidatedNewChildEntities.Reserve(NewChildEntities.Num());
+
+	for (const TNonNullPtr<entity>& NewChild : NewChildEntities)
+	{
+		if (!NewChild.IsInitialized())
+		{
+			UE_LOGF(LogEntity, Error, "%s: '%ls(0x%p)' is attempting to add an uninitialized entity ptr. Will be skipped.'", __FUNCTION__, *GetName(), this);
+			continue;
+		}
+
+		if (!NewChild->IsValidParent(this))
+		{
+			if (verse::CVarRestrictedEntityMoveIsRuntimeError.GetValueOnAnyThread())
+			{
+				RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, TEXT("%hs: '%s(0x%p)' is attempting to add the entity %s(0x%p) that is restricted and cannot be moved.'"), __FUNCTION__, *GetName(), this, *NewChild->GetName(), NewChild.Get());
+			}
+			else
+			{
+				UE_LOG(LogEntity, Warning, TEXT("%hs: '%s(0x%p)' is attempting to add the entity %s(0x%p) that is restricted and cannot be moved. Will be skipped.'"), __FUNCTION__, *GetName(), this, *NewChild->GetName(), NewChild.Get());
+			}
+
+			continue;
+		}
+
+		ValidatedNewChildEntities.Add(NewChild);
+	}
+
+	if (ValidatedNewChildEntities.Num())
+	{
+		AddEntitiesNative(ValidatedNewChildEntities);
+	}
+}
+
+void entity::RemoveFromParent()
+{
+	RemoveFromParentInternal();
+}
+
+bool entity::RemoveFromParentNative()
+{
+	return RemoveFromParentInternal() != entity::EOperationResult::Failed;
+}
+
+entity::EOperationResult entity::RemoveFromParentInternal()
+{
+	if (entity* CurrentParent = GetParentNative())
+	{
+		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+		return CurrentParent->RemoveEntityInternal(this);
+	}
+
+	return EOperationResult::Failed;
+}
+
+TArray<TNonNullPtr<entity>> entity::GetEntities() const
+{
+	TArray<TNonNullPtr<entity>> Results;
+	GetEntities(Results);
+	return Results;
+}
+
+void entity::GetEntities(TArray<TNonNullPtr<entity>>& Results, EEntityIterationFlags Flags) const
+{
+	const bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
+	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
+
+	Results.Reserve(FEntitySerializedDataAccess::GetNumOwnedEntities(this));
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&Results, bSkipValidCheck](entity* Entity)
+	{
+		if (!bSkipValidCheck || IsValid(Entity))
+		{
+			Results.Emplace(Entity);
+		}
+		return EIteration::Continue;
+	}
+	, bSkipValidCheck);
+
+	if (bIncludePending)
+	{
+		// Look for all pending operations that could affect the results
+		ForEachEntityOperation(this, [&Results](const FEntityPendingOperation& Operation)
+		{
+			switch (Operation.Type)
+			{
+			case EEntityOperationType::AddEntity:
+				if (entity* PendingEntity = CastChecked<entity>(Operation.Object))
+				{
+					Results.Emplace(PendingEntity);
+				}
+				break;
+			case EEntityOperationType::RemoveEntity:
+				if (entity* PendingEntity = CastChecked<entity>(Operation.Object))
+				{
+					Results.Remove(PendingEntity);
+				}
+				break;
+			default:
+				break;
+			}
+			// Keep iterating to next pending operation
+			return true;
+		});
+	}
+}
+
+int32 entity::GetEntityNum() const
+{
+	return FEntitySerializedDataAccess::GetNumOwnedEntities(this);
+}
+
+bool entity::ContainsEntity(TNotNull<const entity*> Entity) const
+{
+	return FEntitySerializedDataAccess::ContainsOwnedEntity(this, NotNullGet(Entity));
+}
+
+TOptional<TNonNullPtr<component>> entity::GetComponent(verse::castable_subtype<component> ComponentType)
+{
+	component* FoundComponent = GetComponentByType(ComponentType.AsUEClassChecked());
+	if (!FoundComponent)
+	{
+		return NullOpt;
+	}
+
+	return TNonNullPtr{FoundComponent};
+}
+
+TArray<TNonNullPtr<component>> entity::GetComponents() const
+{
+	TArray<TNonNullPtr<component>> Results;
+	GetComponents(Results);
+	return Results;
+}
+
+void entity::GetComponents(TArray<TNonNullPtr<component>>& Results, EEntityIterationFlags Flags) const
+{
+	bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
+	if (!bSkipValidCheck)
+	{
+		// NULL/invalid entries are removed in entity::Initialize() - but this method might be called beforehand
+		bSkipValidCheck = NotificationState == EEntityNotificationState::Created;
+	}
+	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
+
+	Results.Reserve(FEntitySerializedDataAccess::GetNumComponents(this));
+	FEntitySerializedDataAccess::ForEachComponent(this, [&Results, bSkipValidCheck](component* Component)
+	{
+		if (!bSkipValidCheck || IsValid(Component))
+		{
+			Results.Emplace(Component);
+		}
+		return EIteration::Continue;
+	}, bSkipValidCheck);
+
+	if (bIncludePending)
+	{
+		// Look for all pending operations that could affect the results
+		ForEachEntityOperation(this, [&Results](const FEntityPendingOperation& Operation)
+		{
+			switch (Operation.Type)
+			{
+			case EEntityOperationType::AddComponent:
+			{
+				component* PendingComp = CastChecked<component>(Operation.Object);
+				Results.Emplace(PendingComp);
+			}
+			break;
+			case EEntityOperationType::RemoveComponent:
+			{
+				component* PendingComp = CastChecked<component>(Operation.Object);
+				Results.Remove(PendingComp);
+			}
+			break;
+			default:
+				break;
+			}
+
+			// Keep iterating to next pending operation
+			return true;
+		});
+	}
+}
+
+int32 entity::GetComponentNum() const
+{
+	return FEntitySerializedDataAccess::GetNumComponents(this);
+}
+
+bool entity::ContainsComponent(TNotNull<const component*> Component) const
+{
+	return FEntitySerializedDataAccess::ContainsComponent(this, NotNullGet(Component));
+}
+
+void entity::AddComponents(TArray<TNonNullPtr<verse::component>> const& NewComponents)
+{
+	TArray<TNotNull<component*>> NewComponentsArray;
+	NewComponentsArray.Reserve(NewComponents.Num());
+	for (TNonNullPtr<component> NewComponent : NewComponents)
+	{
+		NewComponentsArray.Emplace(NewComponent);
+	}
+	AddComponentsNative(NewComponentsArray);
+}
+
+void entity::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToRemove)
+{
+	TArray<TNotNull<component*>> ComponentsArray;
+	ComponentsArray.Reserve(ComponentsToRemove.Num());
+	for (TNonNullPtr<component> ComponentToRemove : ComponentsToRemove)
+	{
+		ComponentsArray.Emplace(ComponentToRemove);
+	}
+	RemoveComponentsInternal(ComponentsArray);
+}
+
+bool entity::RemoveComponentsNative(TArrayView<const TNotNull<component*>> ComponentsToRemove)
+{
+	return RemoveComponentsInternal(ComponentsToRemove) != verse::entity::EOperationResult::Failed;
+}
+
+void entity::BeginDestroy()
+{
+#if WITH_EDITOR
+	using namespace UE::Editor::DataStorage;
+	ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (DataStorageCompatibility)
+	{
+		DataStorageCompatibility->RemoveCompatibleObject(this);
+
+		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object, const UClass*)
+		{
+			DataStorageCompatibility->RemoveCompatibleObject(Object);
+		});
+	}
+
+	// Note that this can't be done in the destructor because in the case of editor shutdown,
+	// UTypedElementRegistry might end up completing its destruction before our entity. BeginDestroy, 
+	// however, will be called before any objects in that garbage pass get fully destroyed.
+	UE::EntityTypedElementSupport::DestroyTypedElementHandleForEntity(this);
+#endif // WITH_EDITOR
+
+	// Safety net: free the Mass aggregator state if the entity is destroyed without going through Uninitialize.
+	UE::SceneGraphAPI::Mass::ResetMassState(this);
+
+	Super::BeginDestroy();
+}
+
+void entity::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteSeasonBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		FEntitySerializedDataAccess::CleanOwnedComponents(this);
+		FEntitySerializedDataAccess::CleanOwnedEntities(this);
+
+#if WITH_EDITOR
+		// Clear the RF_Public on load.
+		if (!IsTemplate())
+		{
+			const bool bIsFixingPublicEntityComponentsAndSubobjects = (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::FixPublicEntityComponentsAndSubobjects);
+
+			TArray<UObject*> SubObjectStack({ this });
+			while (!SubObjectStack.IsEmpty())
+			{
+				UObject* SubObject = SubObjectStack.Pop();
+
+				if (SubObject->HasAnyFlags(RF_Public))
+				{
+					SubObject->ClearFlags(RF_Public);
+					UE_LOGF(LogEntity, Verbose, "Clearing public flag on '%ls' (reason: %ls).", *SubObject->GetPathName(GetOuter()), bIsFixingPublicEntityComponentsAndSubobjects ? TEXT("deprecation") : TEXT("invalid"));
+				}
+
+				ForEachObjectWithOuter(SubObject, [&SubObjectStack](UObject* Object)
+				{
+					if (!Cast<entity>(Object))
+					{
+						SubObjectStack.Push(Object);
+					}
+				}, EGetObjectsFlags::None);
+			}
+		}	
+#endif // WITH_EDITOR
+	}
+
+	if (Ar.IsSaving())
+	{
+	#if WITH_EDITOR		
+		if (bSaveOwnedEntitiesAsExternalFiles)
+		{
+			// validate we have the externalize override op (objects in the transient packages are pretty trashed)
+			ensureAlwaysMsgf(FEntityExternalObjectsOverrideHelper::HasExternalOverrideOperation(this) || GetPackage() == GetTransientPackage(), TEXT("entity %s has a missing Externalize override operation in it's override set"), *GetFullName());
+		}
+	#endif // WITH_EDITOR
+	}
+}
+
+void entity::PostLoad()
+{
+	Super::PostLoad();
+#if WITH_EDITOR	
+	// RF_HasDynamicImports triggers the importing of external entities during loading, much earlier than this. Only take the legacy path based on bSaveOwnedEntitiesAsExternalFiles if RF_HasDynamicImports is not present.
+	if (!HasAnyFlags(RF_HasDynamicImports))
+	{
+	    if (!IsTemplate())
+	    {
+		    // In PIE, PostLoad gets called but we already properly duplicated entities, so no need to do this (no linker in PIE).
+		    if (FLinkerLoad* OuterLinker = GetLinker(); OuterLinker && !OuterLinker->GetInstancingContext().HasTag(UE::EntityPackage::GetDontLoadExternalEntitiesTag()))
+		    {
+			    const bool IsLoadingPreSceneGraphExternalOwnedEntities = OuterLinker->CustomVer(FFortniteSeasonBranchObjectVersion::GUID) < FFortniteSeasonBranchObjectVersion::SceneGraphExternalOwnedEntities;
+			    			    
+			    if  ((GetSaveOwnedEntitiesAsExternalFiles() && FEntityExternalObjectsOverrideHelper::ShouldDelayOverridesLoadForEntity(this))	// Load external entities if we saved them this way and are still using the legacy load path (only Adds on root entities supported)
+				     || (IsRootEntity() && IsLoadingPreSceneGraphExternalOwnedEntities))	// Load external entities if loading legacy maps saved before was bSaveOwnedEntitiesAsExternalFiles was introduced (only Adds on root entities supported)
+			    {
+				    FOverridableObjectArrayOverrides Overrides;
+				    FEntityExternalObjectsOverrideHelper Helper(this);
+				    Helper.LoadExternalEntities(&Overrides, true);
+			    }
+		    }
+	    }
+	
+		if (bSaveOwnedEntitiesAsExternalFiles)
+		{
+			// Upgrade this entity to the dynamic import mechanism for its next load, if it is saved.
+			// Must be sure to do this AFTER the above block of code which loads using the old path, through LoadPackageAsync
+			SetFlags(RF_HasDynamicImports);
+		}
+	}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR || DO_CHECK
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [this](entity* Entity)
+	{
+#if WITH_EDITOR
+		Entity->ConditionalPostLoad();
+#endif // WITH_EDITOR
+#if DO_CHECK
+		Entity->ValidateParent(this);
+#endif // DO_CHECK
+		return EIteration::Continue;
+	});
+#endif // WITH_EDITOR || DO_CHECK
+
+	// NULL/invalid entries will be removed later on in entity::Initialize() - this allows them through here.
+	constexpr bool bSkipValidCheck = true;
+
+	/** Needed to fix up component backpointers to this entity as there might some data where it was not saved. */
+	FEntitySerializedDataAccess::ForEachComponent(this, [this](component* Component)
+	{
+		if (Component)
+		{
+			// Always setting it here, as we might have old saved prefab that will have this ptr set because they are inheriting from the CDO,
+			// which that code will have set it for them, but it was never saved on its instances.
+			Component->InitializeEntityPropertyInternal(this);
+		}
+		return EIteration::Continue;
+	},
+	bSkipValidCheck);
+}
+
+void entity::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
+{
+	Super::PostLoadSubobjects(OuterInstanceGraph);
+
+#if WITH_EDITOR
+	if (IsPackageExternal() && !IsTemplate())
+	{
+		if (FLinkerLoad* OuterLinker = GetLinker(); OuterLinker && !OuterLinker->GetInstancingContext().HasTag(UE::EntityPackage::GetDontLoadExternalEntitiesTag()))
+		{
+			entity* ParentEntity = CastChecked<entity>(GetOuter());
+
+			// must check the linker version on the parent entity since externals might have been saved with a newer version but it's not them when enable this behavior
+			const bool IsLoadingPreSceneGraphExternalOwnedEntities = ParentEntity->GetLinker()->CustomVer(FFortniteSeasonBranchObjectVersion::GUID) < FFortniteSeasonBranchObjectVersion::SceneGraphExternalOwnedEntities;
+
+			if ((ParentEntity->GetSaveOwnedEntitiesAsExternalFiles() && FEntityExternalObjectsOverrideHelper::ShouldDelayOverridesLoadForEntity(ParentEntity))  //Delay loaded entities are always adds due to it being the only behavior supported in that mode (either load triggered from PostLoad or loading of externals through RF_HasDynamicImports before full override support)
+				|| (ParentEntity->IsRootEntity() && IsLoadingPreSceneGraphExternalOwnedEntities))	// Load external entities if loading  
+			{
+				UE::SceneGraphAPI::AddEntity(ParentEntity, this);
+			}
+		}
+	}
+
+	// Apply externalization to owned entities that are new (if they we're added in our archetype we never got the chance to externalize them)
+	if (GetSaveOwnedEntitiesAsExternalFiles())
+	{
+		bool bHadDynamicImportsFlag = HasAnyFlags(RF_HasDynamicImports);
+		FEntityExternalObjectsOverrideHelper Helper(this);
+		Helper.PostLoadAndSubObjectInstanceFixUp();
+
+		// Maintain RF_HasDynamicImports in the same state so entity::PostLoad can do it's deprecation
+		if (!bHadDynamicImportsFlag)
+		{
+			ClearFlags(RF_HasDynamicImports);
+		}
+	}
+
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [this](entity* Entity)
+	{
+		Entity->ConditionalPostLoadSubobjects();
+		return EIteration::Continue;
+	});
+#endif // WITH_EDITOR
+}
+
+bool entity::IsAsset() const
+{
+	if (IsPackageExternal())
+	{
+		if (IsRunningCookCommandlet())
+		{
+			// During cooking, entities will be moved either into the map or streaming packages.
+			return false;
+		}
+		else if (HasAllFlags(RF_Transient | RF_Standalone))
+		{
+			// Return true for deleted entity placeholders to show up as deleted in save dialogs.
+			return true;
+		}
+		else if (!IsValidChecked(this))
+		{
+			// Return true even even if not valid, in order to show up as deleted in save dialogs.
+			return true;
+		}
+		else if (!HasAnyFlags(RF_Transient) && !GetClass()->HasAnyClassFlags(CLASS_Optional))
+		{
+			UPackage* ObjectPackage = GetExternalPackage();
+			return !ObjectPackage->HasAnyFlags(RF_Transient) && !ObjectPackage->HasAnyPackageFlags(PKG_PlayInEditor);
+		}
+	}
+
+	return Super::IsAsset();
+}
+
+/**
+ *	When an external entity changes name or outer, we need to create a new corresponding package, and potentially create a dummy object in the 
+ *  old package if we didn't ask to create a redirector.
+  */
+bool entity::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
+{
+	const bool bRenameTest = !!(Flags & REN_Test);
+	const UObject* OldOuter = GetOuter();
+	const bool bChangingOuter = NewOuter && (NewOuter != OldOuter);
+
+	// Do not check template as they get moved to transient packages during reinstantiation
+	if (bChangingOuter && !IsTemplate() && NewOuter != GetTransientPackage())
+	{
+		if (!NewOuter->IsA<entity>() && !NewOuter->IsA<UPackage>())
+		{
+			checkf(bRenameTest, TEXT("Expecting the new outer %s(0x%p) to be an entity or a package"), *GetNameSafe(NewOuter), NewOuter);
+			return false;
+		}
+
+		if (const entity* OldParent = Cast<entity>(OldOuter))
+		{
+			if (FEntitySerializedDataAccess::ContainsOwnedEntity(OldParent, this))
+			{
+				checkf(bRenameTest, TEXT("Upon rename, Entity %s(0x%p) should not be in the list of entities of %s(0x%p)"),*GetNameSafe(this), this, *GetNameSafe(OldParent), OldParent);
+				return false;
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	const FName OldName = GetFName();
+	const bool bShouldDirty = !(Flags & REN_DoNotDirty);
+	const bool bChangingName = NewName && FName(NewName) != OldName;
+	const bool bCreateRedirector = !(Flags & REN_DontCreateRedirectors);
+	const bool bIsValid = IsValidChecked(this);
+	const bool bWasAsset = IsAsset();
+#endif	
+
+	const bool bResult = Super::Rename(NewName, NewOuter, Flags);
+
+#if WITH_EDITOR
+	if (!bRenameTest && !GIsReinstancing && (bChangingName || bChangingOuter))
+	{
+		Modify(bShouldDirty);
+
+		// Only create an external package for the renamed entity if:
+		//	- the entity is valid (it will be invalid if deleted).
+		//  - the entity is not being reinstantiated.
+		//	- the entity is outered to an entity with owned entities saved as external.
+		const entity* ParentEntity = Cast<entity>(GetOuter());
+		const bool bCreateExternalPackage = bIsValid && ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles();
+
+		bool bPackageChanged = false;
+
+		if (UPackage* ExternalPackage = GetExternalPackage())
+		{
+			// Reset linker exports on the external package
+			ResetLinkerExports(ExternalPackage);
+
+			if (!bCreateRedirector 
+				&& !ExternalPackage->HasAllPackagesFlags(PKG_NewlyCreated) ) // newly created packages aren't on disk, so there's no need to create the dummy entity in them, they'll just get GCed 
+			{
+				// Create a dummy entity in the old package for deleted entities so it gets properly deleted on save
+				UObject* DummyEntityOuter = FEntityExternalObjectsOverrideHelper::GetEmptyPackageDummyEntityOuter(this, OldOuter);
+				NewObject<verse::entity>(DummyEntityOuter, OldName, RF_Standalone | RF_Transactional | RF_Transient, nullptr, false, nullptr, ExternalPackage);
+			}
+
+			// Detach from the external package
+			SetExternalPackage(nullptr);
+
+			bPackageChanged = true;
+		}
+
+		if (bCreateExternalPackage)
+		{
+			UPackage* EntityPackage = UE::EntityPackage::CreateEntityPackage(this);
+			SetExternalPackage(EntityPackage);
+
+			bPackageChanged = true;
+		}
+
+		if (bPackageChanged)
+		{
+			if (IsAsset() && !bWasAsset)
+			{
+				FAssetRegistryModule::AssetCreated(this);
+			}
+			MarkPackageDirty();
+		}
+
+		if (bChangingName)
+		{
+			// This will move handle external inner packages that need to be renamed to match the new name of their outer
+			FEntityExternalObjectsOverrideHelper Helper(this);
+			Helper.HandleRename(this);
+		}
+	}
+#endif
+
+	return bResult;
+}
+
+bool entity::IsSupportedForNetworking() const
+{
+	return true;
+}
+
+#if	WITH_EDITOR
+void entity::PreRenameFromRoot(const FWorldRenameFromRootContext& RenameContext)
+{
+}
+
+void entity::PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext)
+{
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [](entity* Entity)
+	{
+		if (Entity->IsPackageExternal())
+		{
+			UPackage* EntityPackage = UE::EntityPackage::CreateEntityPackage(Entity);
+			Entity->SetExternalPackage(EntityPackage);
+		}
+		return EIteration::Continue;
+	});
+}
+#endif
+
+void entity::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
+{
+#if WITH_EDITOR
+	if (ObjectSaveContext.IsCooking())
+	{
+		if (verse::entity* Prefab = Cast<verse::entity>(GetArchetype()))
+		{
+			// only invoke for the CDO so that the CDO trickles it down 
+			if (Prefab->HasAllFlags(RF_ClassDefaultObject) && Prefab->GetClass() != StaticClass())
+			{
+				Prefab->PreSaveFromRoot(ObjectSaveContext);
+			}
+		}
+
+		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext](entity* Entity)
+		{
+			Entity->PreSaveFromRoot(ObjectSaveContext);
+			Entity->DetachExternalPackage();
+			return EIteration::Continue;
+		});
+	}
+#endif
+}
+
+void entity::PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext)
+{
+#if WITH_EDITOR
+	if (ObjectSaveContext.IsCooking())
+	{
+		if (verse::entity* Prefab = Cast<verse::entity>(GetArchetype()))
+		{
+			// only invoke for the CDO so that the CDO trickles it down 
+			if (Prefab->HasAllFlags(RF_ClassDefaultObject) && Prefab->GetClass() != StaticClass())
+			{
+				Prefab->PostSaveFromRoot(ObjectSaveContext);
+			}
+		}
+
+		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext](entity* Entity)
+		{
+			Entity->PostSaveFromRoot(ObjectSaveContext);
+			Entity->ReattachExternalPackage();
+			return EIteration::Continue;
+		});
+	}
+#endif
+}
+
+UWorld* entity::GetWorld() const
+{
+	return World.Get();
+}
+
+ULevel* entity::GetLevel() const
+{
+	const entity* Current = this;
+
+	// Special case for archetype objects that were added to a level (e.g. in the prefab editor).
+	// CDOs do not change their outer when reparenting, so we need to find the first non-archetype entity for this query.
+	while (Current->HasAnyFlags(RF_ArchetypeObject))
+	{
+		Current = Current->GetParentNative();
+		if (!Current)
+		{
+			// Must be a CDO that is not in a level.
+			return nullptr;
+		}
+	}
+	
+	if (const entity* Root = Current->GetRootEntity())
+	{
+		if (ULevel* Level = Root->GetTypedOuter<ULevel>())
+		{
+			return Level;
+		}
+	}
+
+	// We require all entities in a level to have a root entity, so this entity must not be in a level.
+	return nullptr;
+}
+
+void entity::Initialize(entity* InParent)
+{
+#if WITH_EDITOR
+	using namespace UE::Editor::DataStorage;
+#endif // WITH_EDITOR
+
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	checkf(NotificationState == EEntityNotificationState::Created || 
+		NotificationState == EEntityNotificationState::Uninitialized || 
+		NotificationState == EEntityNotificationState::ReInstantiated, TEXT("Entity is in an unexpected state (%s) to call this method. Name=(%s), Owner=(%s)"), *UEnum::GetValueAsString(NotificationState), *GetFullName(), *GetFullNameSafe(InParent));
+#if WITH_EDITOR
+	
+	ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	
+	RowHandle ExistingRow = InvalidRowHandle;
+	if (DataStorageCompatibility != nullptr && DataStorageInterface != nullptr)
+	{
+		ExistingRow = DataStorageCompatibility->FindRowWithCompatibleObject(this);
+		if (DataStorageInterface->IsRowAvailable(ExistingRow))
+		{
+			// We currently register entities in TEDS on Initialize() but don't unregister them on Uninitialize(). This means that any entity
+			// that is uninitialized and initialized again does not give TEDS any notification. This flow happens in a few places and can lead
+			// to data changes in the entity, so we manually add the sync tag to make sure the TEDS processors that sync entity data are run.
+			DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(ExistingRow);
+		}
+		else
+		{
+			ExistingRow = DataStorageCompatibility->AddCompatibleObject(this);
+		}
+		
+		if (UE::IsInstanceDataObjectSupportEnabled())
+		{
+			// Register placeholder-typed objects (these will be components/owned entities for which we were not able to resolve their type at load/re-instancing time).
+			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility, DataStorageInterface, &ExistingRow](UObject* Object, const UClass* ForBaseType)
+			{
+				// Ensure that the placeholder type is added to TEDS type info.
+				// Placeholder types are created when loading and not necessarily followed by a call to FTedsTypeInfoModule::RefreshTypeInfo()
+				if (UE::Editor::DataStorage::TypeInfo::FTedsTypeInfoModule* TypeInfoModule = UE::Editor::DataStorage::TypeInfo::FTedsTypeInfoModule::Get())
+				{
+					TypeInfoModule->AddTypeInfo(Object->GetClass());
+				}
+				
+				RowHandle PlaceholderObjectRow = DataStorageCompatibility->FindRowWithCompatibleObject(Object);
+				if (!DataStorageInterface->IsRowAvailable(PlaceholderObjectRow))
+				{
+					PlaceholderObjectRow = DataStorageCompatibility->AddCompatibleObject(Object);
+					DataStorageInterface->AddColumn<FTableRowParentColumn>(PlaceholderObjectRow, { .Parent = ExistingRow });
+					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTag>(PlaceholderObjectRow);
+					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTypeInfoColumn>(PlaceholderObjectRow, { .InferredBaseType = ForBaseType });
+				}
+			});
+		}
+		
+	}
+#endif // WITH_EDITOR
+
+	// Associate with parent
+	SetParentInternal(InParent);
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// There seems to be entities that are not resaved during cook so we need to do this even none editor builds
+
+	// Removing invalid components and the one of the same type
+	FEntitySerializedDataAccess::RemoveComponentByPredicate(this, [this](component* Component)
+	{
+		if (!IsValid(Component) || Component->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is invalid", 
+				*GetNameSafe(this), this, 
+				*GetNameSafe(Component), Component);
+			return true;
+		}
+
+		const TSubclassOf<component> Type = Component->GetClass();
+		TSubclassOf<component> ComponentKeyType = component::GetComponentKeyType(Type);
+		auto SecondComponentTypePredicate = [this, Type, ComponentKeyType, Component](const component* SecondComponent)
+		{
+			if (IsValid(SecondComponent) &&
+				Component != SecondComponent && 
+				!SecondComponent->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists) && // Skipping invalid classes
+				SecondComponent->GetComponentKeyType() == ComponentKeyType)
+			{
+				UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is the same type as %ls(0x%p)", 
+					*GetNameSafe(this), this, 
+					*GetNameSafe(Component), Component,
+					*GetNameSafe(SecondComponent), SecondComponent);
+				return true;
+			}
+			return false;
+		};
+		return FEntitySerializedDataAccess::FindComponentByPredicate(this, SecondComponentTypePredicate) != nullptr;
+	}, /*bSkipValidCheck =*/ true);
+
+	// This is used as a safety against UE-202028, force delete of a prefab creates null entries in the array of entities
+	FEntitySerializedDataAccess::RemoveOwnedEntityByPredicate(this, [this](entity* Entity)
+	{
+		return !IsValid(Entity) || Entity->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);
+	}, /*bSkipValidCheck =*/ true);
+
+	// There seems to be entities that are not resaved during cook so we need to do this even none editor builds
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	{
+		FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::Initializing, EEntityNotificationState::Initialized);
+
+		FEntitySerializedDataAccess::ForEachComponent(this, [this](component* Component)
+		{
+			Component->NotifyInitialized(this);
+			return EIteration::Continue;
+		});
+
+
+		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [this](entity* Entity)
+		{
+			Entity->Initialize(this);
+			return EIteration::Continue;
+		});
+	}
+
+#if WITH_EDITOR
+	// If we had a state stored from previous uninitialization, it is no longer relevant now that
+	// we are initialized again.
+	SetRestoreParent(Parent.Get());
+#endif // WITH_EDITOR
+}
+
+void entity::Uninitialize()
+{
+	// This object was reinstantiated, nothing to do here
+	if (NotificationState == EEntityNotificationState::ReInstantiated)
+	{
+		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' skipped (ReInstantiated)", __FUNCTION__, *GetName(), this);
+		return;
+	}
+	
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	checkf(NotificationState == EEntityNotificationState::EndedSimulation || NotificationState == EEntityNotificationState::RemovedFromScene || NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::Uninitializing, EEntityNotificationState::Uninitialized);
+
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [](entity* Entity)
+	{
+		Entity->Uninitialize();
+		return EIteration::Continue;
+	});
+
+	content_scope_component* ContentScopeComponent = nullptr;
+
+	FEntitySerializedDataAccess::ForEachComponent(this, [&ContentScopeComponent](component* Component)
+	{
+		if (!ContentScopeComponent && Component->IsA<content_scope_component>())
+		{
+			ContentScopeComponent = CastChecked<content_scope_component>(Component);
+		}
+
+		Component->NotifyUninitializing();
+		return EIteration::Continue;
+	});
+
+	// Free this entity's Mass aggregator state once all components have been uninitialized.
+	UE::SceneGraphAPI::Mass::ResetMassState(this);
+
+	if (ContentScopeComponent)
+	{
+		ContentScopeComponent->TerminateContentScope();
+	}
+
+	if (IsRootEntity())
+	{
+		UContentScopeRepository* ContentScopeRepository = UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository();
+		ContentScopeRepository->Unregister(this);
+	}
+
+#if WITH_EDITOR
+	// Clear this reference so we don't keep our parent alive after being removed.
+	// During the Pre/PostEditChange scope the entity is de-initialized, so this would clear the property,
+	// but PreEditChange resets it after the de-initialization is finished, so we can safely clear it here.
+	SetRestoreParent(nullptr);
+#endif // WITH_EDITOR
+}
+
+entity* entity::GetParentInternal() const
+{
+#if WITH_EDITOR
+	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	{
+		checkf(!Parent.IsValid() || Parent.Get() == GetOuter() // Parent should be unset or equal to Outer.
+			|| HasAnyFlags(RF_ClassDefaultObject) // Ignore the check for CDOs, since they may be temporarily added to worlds for editing.
+			|| (HasAnyFlags(RF_ArchetypeObject) && GIsReinstancing), // Ignore the check during reinstantiation, as the outer gets changed to transient package.
+			TEXT("Expecting the parent in editor:%s(0x%p) to always match the outer:%s(0x%p)"),
+				*GetNameSafe(Parent.Get()), Parent.Get(),
+				*GetNameSafe(GetOuter()), GetOuter());
+		
+		if (entity* CachedParent = Parent.Get())
+		{
+			return CachedParent;
+		}
+	}
+#else // WITH_EDITOR
+	{
+		// Not enabling this ensure because we intentionally test in unittest this case and it is expecting to return null.
+		ensureMsgf(!HasAnyFlags(RF_ClassDefaultObject), TEXT("We should never need the parent of a CDO at run time"));
+	}
+#endif // WITH_EDITOR
+
+	entity* OuterEntity = Cast<entity>(GetOuter());
+	if (IsInitialized() || GetLifetimeState() == EEntityNotificationState::Initializing)
+	{
+		return OuterEntity;
+	}
+
+	if (IsValid(OuterEntity) && FEntitySerializedDataAccess::ContainsOwnedEntity(OuterEntity, this))
+	{
+		// If the entity is not initialized, make sure it is still contained in the outer entity
+		return OuterEntity;
+	}
+	return nullptr;
+}
+
+void entity::SetParentInternal(entity* InParent)
+{
+#if WITH_EDITOR
+	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	{
+		checkf(!Parent.IsValid() || Parent == InParent || InParent == nullptr, TEXT("The entity seems to be already associated with an other entity"));
+		Parent = InParent;
+
+		// Do not change the outer of a CDO
+		if (HasAnyFlags(RF_ClassDefaultObject))
+		{
+			return;
+		}
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		checkf(!HasAnyFlags(RF_ClassDefaultObject), TEXT("We should never have to change the parent of a CDO at run time"));
+	}
+
+	// Only change the outer when the specified parent is not null
+	if (InParent != nullptr && GetOuter() != InParent)
+	{
+		// Flag this entity as reparented since it needs to be considered a new replicated object.
+		if (replication_component* RepComp = GetComponentByType<replication_component>())
+		{
+			UE::Net::FEntityNetAccess::SetEntityReparented(RepComp);
+		}
+
+		// This should be moved to generic UObject::Rename when safe
+		FObjectArchetypeHelper::InvalidateArchetypeCache(this);
+
+		// Change the outer of this entity
+		Rename(nullptr, InParent, REN_DontCreateRedirectors);
+
+		// We need to clear the RF_WasLoaded flag so this Entity and all it's subobjects are not longer considered StableObjects via IsNameStableForNetworking
+		ClearFlags(RF_WasLoaded);
+		UE_LOGF(LogNetEntity, Verbose, "%s Clearing RF_WasLoaded from %ls and it's subobjects.", __FUNCTION__, *GetNameSafe(this));
+		TArray<UObject*> SubObjects;
+		GetObjectsWithOuter(this, SubObjects, EGetObjectsFlags::IncludeNestedObjects);
+		for (UObject* SubObject : SubObjects)
+		{
+			UE_LOGF(LogNetEntity, VeryVerbose, "%s Clearing RF_WasLoaded from %ls::%ls", __FUNCTION__, *GetNameSafe(this), *GetNameSafe(SubObject));
+			SubObject->ClearFlags(RF_WasLoaded);
+
+			// Every children entity also needs to know it was reparented
+			if (replication_component* ChildRepComp = Cast<replication_component>(SubObject))
+			{
+				UE::Net::FEntityNetAccess::SetEntityReparented(ChildRepComp);
+			}
+		}
+	}
+}
+
+void entity::ValidateParent(TNotNull<entity*> InParent) const
+{
+#if WITH_EDITOR
+	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	{
+		checkf(!Parent.IsValid() || Parent == InParent, TEXT("Entity %s(0x%p)(%s) is expecting the parent to be %s(0x%p)(%s) but was %s(0x%p)(%s)"),
+			*GetNameSafe(this), this, *LexToString(GetFlags()),
+			*GetNameSafe(InParent), NotNullGet(InParent), *LexToString(InParent->GetFlags()),
+			*GetNameSafe(Parent.Get()), Parent.Get(), *LexToString(Parent.Get() ? Parent.Get()->GetFlags() : EObjectFlags::RF_NoFlags));
+		if (HasAnyFlags(RF_ClassDefaultObject))
+		{
+			// CDO do not use their outer as parent.
+			return;
+		}
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		checkf(!HasAnyFlags(RF_ClassDefaultObject), TEXT("We should never validate the parent of a CDO in non editor builds"));
+	}
+
+	checkf(GetOuter() == InParent, TEXT("Entity %s(0x%p)(%s) is expecting the parent to be %s(0x%p)(%s) but its outer was %s(0x%p)(%s)"),
+		*GetNameSafe(this), this, *LexToString(GetFlags()),
+		*GetNameSafe(InParent), NotNullGet(InParent), *LexToString(InParent->GetFlags()),
+		*GetNameSafe(GetOuter()), GetOuter(), *LexToString(GetOuter() ? GetOuter()->GetFlags() : EObjectFlags::RF_NoFlags));
+
+	checkf(FEntitySerializedDataAccess::ContainsOwnedEntity(InParent, this),  
+		TEXT("Expecting the entity %s(0x%p)(%s) to be contained in the parent entity %s(0x%p)(%s)"),
+		*GetNameSafe(this), this, *LexToString(GetFlags()),
+		*GetNameSafe(InParent), NotNullGet(InParent), *LexToString(InParent->GetFlags()));
+}
+
+void entity::AddedToScene(TNotNull<UWorld*> InWorld)
+{
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	checkf(NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingToScene, EEntityNotificationState::AddedToScene);
+
+	checkf(!World.IsValid() || World == InWorld, TEXT("Expecting the world to not be set or to be the same"));
+	World = InWorld;
+
+	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(InWorld))
+	{
+		EntityRegistry->Register(this);
+	}
+
+	// Create this entity's Mass representation (if any contributions were accumulated during init) before
+	// notifying components, so their OnAddedToSceneInternal live-mutations observe a valid Mass entity handle.
+	UE::SceneGraphAPI::Mass::EnsureMassEntityCreated(this);
+
+	FEntitySerializedDataAccess::ForEachComponent(this, [InWorld](component* Component)
+	{
+		// The component might have been removed by the other component
+		Component->NotifyAddedToScene(InWorld);
+		return EIteration::Continue;
+	});
+
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [InWorld](entity* Entity)
+	{
+		Entity->AddedToScene(InWorld);
+		return EIteration::Continue;
+	});
+}
+
+void entity::RemovingFromScene(TNotNull<UWorld*> InWorld)
+{
+	// This object was reinstantiated, nothing to do here
+	if (NotificationState == EEntityNotificationState::ReInstantiated)
+	{
+		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' skipped (ReInstantiated)", __FUNCTION__, *GetName(), this);
+		return;
+	}
+
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	checkf(NotificationState == EEntityNotificationState::EndedSimulation || NotificationState == EEntityNotificationState::AddedToScene, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingFromScene, EEntityNotificationState::RemovedFromScene);
+
+	checkf(World == InWorld, TEXT("Removing from a world that was not previously the one added to"));
+
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [InWorld](entity* Entity)
+	{
+		Entity->RemovingFromScene(InWorld);
+		return EIteration::Continue;
+	});
+
+	FEntitySerializedDataAccess::ForEachComponent(this, [InWorld](component* Component)
+	{
+		Component->NotifyRemovingFromScene(InWorld);
+		return EIteration::Continue;
+	});
+
+	// Destroy this entity's Mass representation after components have been notified, so their
+	// OnRemovingFromSceneInternal live-mutations still observe a valid Mass entity handle.
+	UE::SceneGraphAPI::Mass::DestroyMassEntity(this);
+
+	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(InWorld))
+	{
+		EntityRegistry->Unregister(this);
+	}
+
+	World = nullptr;
+}
+
+void entity::BeginSimulation()
+{
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+	TRACE_OBJECT_LIFETIME_BEGIN(this);
+	checkf(!HasAnyFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects), TEXT("Entity has an unexpected load flag (0x%08x) to call this method"), GetFlags());
+
+	checkf(NotificationState == EEntityNotificationState::AddedToScene || NotificationState == EEntityNotificationState::EndedSimulation, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::BeginningSimulation, EEntityNotificationState::BeganSimulation);
+
+	// Make sure to start replication first so all replication API calls will be accepted
+	if (replication_component* ReplicationComponent = GetComponentByType<replication_component>())
+	{
+		UE::Net::FEntityNetAccess::PreBeginSimulation(ReplicationComponent);
+	}
+
+	FEntitySerializedDataAccess::ForEachComponent(this, [](component* Component)
+	{
+		Component->NotifyBeginSimulation();
+		return EIteration::Continue;
+	});
+
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [](entity* Entity)
+	{
+		Entity->BeginSimulation();
+		return EIteration::Continue;
+	});
+}
+
+void entity::EndSimulation()
+{
+	// This object was reinstantiated, nothing to do here
+	if (NotificationState == EEntityNotificationState::ReInstantiated)
+	{
+		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' skipped (ReInstantiated)", __FUNCTION__, *GetName(), this);
+		return;
+	}
+
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	checkf(NotificationState == EEntityNotificationState::BeganSimulation, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::EndingSimulation, EEntityNotificationState::EndedSimulation);
+
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [](entity* Entity)
+	{
+		Entity->EndSimulation();
+		return EIteration::Continue;
+	});
+
+	// Cache the replication component when found
+	replication_component* ReplicationComponent = nullptr;
+
+	FEntitySerializedDataAccess::ForEachComponent(this, [&ReplicationComponent](component* Component)
+	{
+		if (!ReplicationComponent && Component->IsA<replication_component>())
+		{
+			ReplicationComponent = CastChecked<replication_component>(Component);
+		}
+		
+		Component->NotifyEndSimulation();
+		return EIteration::Continue;
+	});
+
+	// Stop replication last so components can trigger last-minute RPCs in their EndSimulation
+	if (ReplicationComponent)
+	{
+		UE::Net::FEntityNetAccess::PostEndSimulation(ReplicationComponent);
+	}
+
+	TRACE_OBJECT_LIFETIME_END(this);
+}
+
+#if WITH_EDITOR
+void entity::NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects)
+{
+	if (!ensureMsgf(!HasAnyFlags(RF_MirroredGarbage), TEXT("Entity is already destroyed; NotifyEditorDestroy should not be called twice on the same entity")))
+	{
+		return;
+	}
+
+	Modify(/*bAlwaysMarkDirty*/false);
+
+	// Everything marked as garbage must be added to the array so EditorDestroy can null all live references to them.
+	OutDestroyedObjects.Add(this);
+	MarkAsGarbage();
+
+	if (FString Name = GetName();
+		!Name.StartsWith(TEXT("TRASH_")))
+	{
+		Rename(*MakeUniqueObjectName(GetOuter(), GetClass(), *FString::Printf(TEXT("TRASH_%s"), *Name)).ToString(), nullptr, REN_DontCreateRedirectors);
+	}
+
+	constexpr bool bSkipValidCheck = WITH_EDITOR;
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&OutDestroyedObjects](entity* Entity)
+	{
+		Entity->NotifyEditorDestroy(OutDestroyedObjects);
+		return EIteration::Continue;
+	}, bSkipValidCheck);
+
+	FEntitySerializedDataAccess::ForEachComponent(this, [&OutDestroyedObjects](component* Component)
+	{
+		Component->NotifyEditorDestroy(OutDestroyedObjects);
+		return EIteration::Continue;
+	}, bSkipValidCheck);
+}
+
+void entity::EditorDestroy()
+{
+	const bool bShouldDirtyMapPackage = !HasAllFlags(RF_Transient) && !IsPackageExternal();
+	const bool bMapPackageWasDirty = GetOutermostObject()->GetPackage()->IsDirty();
+
+	// Destroy the entire hierarchy in one pass, collecting every object marked as
+	// garbage along the way. No separate pre-collection traversal needed.
+	TArray<UObject*> ObjectsToDestroy;
+	NotifyEditorDestroy(ObjectsToDestroy);
+
+	// Null out references to the destroyed objects from all live non-garbage UObjects.
+	// Uses TObjectIterator so cross-package references are also cleared.
+	// Modify() is called on each referencing object before any field is modified so that
+	// the undo buffer captures the pre-destruction state.
+	UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
+
+	if (!bShouldDirtyMapPackage && !bMapPackageWasDirty)
+	{
+		GetOutermostObject()->GetPackage()->ClearDirtyFlag();
+	}
+}
+#endif // WITH_EDITOR
+
+bool entity::IsInitialized() const
+{
+	const EEntityNotificationState LifetimeState = GetLifetimeState();
+	return LifetimeState >= EEntityNotificationState::Initializing && LifetimeState <= EEntityNotificationState::Uninitializing;
+}
+
+bool entity::IsInScene() const
+{
+	const EEntityNotificationState LifetimeState = GetLifetimeState();
+	return (LifetimeState >= EEntityNotificationState::AddingToScene && LifetimeState <= EEntityNotificationState::RemovingFromScene);
+}
+
+bool entity::IsSimulating() const
+{
+	const EEntityNotificationState LifetimeState = GetLifetimeState();
+	return (LifetimeState >= EEntityNotificationState::BeginningSimulation && LifetimeState <= EEntityNotificationState::EndingSimulation);
+}
+
+bool entity::IsAddingComponent() const
+{
+	return NotificationState == EEntityNotificationState::AddingComponent;
+}
+
+bool entity::IsRemovingComponent() const
+{
+	return NotificationState == EEntityNotificationState::RemovingComponent;
+}
+
+bool entity::IsInValidState() const
+{
+	return NotificationState >= EEntityNotificationState::FirstValidState && NotificationState <= EEntityNotificationState::LastValidState;
+}
+
+#if WITH_EDITOR
+void entity::TearDownForReInstantiation(TNotNull<const UWorld*> InWorld)
+{
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	if (NotificationState == EEntityNotificationState::TearedDown)
+	{
+		return;
+	}
+
+	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(InWorld))
+	{
+		EntityRegistry->Unregister(this);
+	}
+
+	NotificationState = EEntityNotificationState::TearingDown;
+
+	// During reinstancing the UObject backing this entity is being swapped. This callback
+	// fires inside HandleObjectsReplaced, which can be invoked many times in the middle of
+	// registering themselves with TEDS Compatibility
+	// row is removed here, or deferred to a once-per-pass post-reinstancing handler, is
+	// gated by Entity.TEDS.EntityTedsRowDestroyOnTeardown.
+	if (UE::Entity::TEDS::Private::EntityTedsRowDestroyStrategy() == EEntityTedsRowReinstanceDestroyStrategy::OnTearDown)
+	{
+		using namespace UE::Editor::DataStorage;
+		ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+
+		if (DataStorageCompatibility)
+		{
+			DataStorageCompatibility->RemoveCompatibleObject(this);
+
+			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object, const UClass*)
+			{
+				DataStorageCompatibility->RemoveCompatibleObject(Object);
+			});
+		}
+	}
+
+	NotificationState = EEntityNotificationState::TearedDown;
+}
+#endif // WITH_EDITOR
+
+void entity::ProcessPendingOperations(const entity* Entity)
+{
+	ProcessEntityPendingOperations(Entity, [](TNotNull<entity*> EntityToProcess, const FEntityPendingOperation& Operation, TArray<TNotNull<entity*>>& BatchedEntities)
+	{
+		UE_LOGF(LogEntity, Verbose, "Entity '%ls(0x%p)' --> Processing pending '%ls'", *GetNameSafe(EntityToProcess), static_cast<entity*>(EntityToProcess), LexToString(Operation.Type));
+		switch (Operation.Type)
+		{
+		case EEntityOperationType::AddEntity:
+		{
+			checkf(IsValid(Operation.Object), TEXT("Expecting a valid object here"));
+			TNotNull<entity*> EntityToAdd = CastChecked<entity>(Operation.Object);
+			checkf(IsValid(EntityToAdd), TEXT("Expecting a valid entity at this point"));
+
+			// Intentionally not calling AddEntitiesInternal since phases are already propagated,
+			// the only missing part was to add to the parent owned entities list.
+			checkf(!FEntitySerializedDataAccess::ContainsOwnedEntity(EntityToProcess, EntityToAdd), TEXT("Entity already exist in the list of entities"));
+			FEntitySerializedDataAccess::AddOwnedEntity(EntityToProcess, EntityToAdd);
+			break;
+		}
+		case EEntityOperationType::RemoveEntity:
+		{
+			checkf(IsValid(Operation.Object), TEXT("Expecting a valid object here"));
+			TNotNull<entity*> EntityToRemove = CastChecked<entity>(Operation.Object);
+
+			if (Operation.Mode == EEntityOperationMode::Single)
+			{
+				EntityToProcess->RemoveEntityInternal(EntityToRemove);
+			}
+			else // EEntityOperationMode::BatchInProgress, EEntityOperationMode::BatchDone
+			{
+				BatchedEntities.Emplace(EntityToRemove);
+				if (Operation.Mode == EEntityOperationMode::BatchDone)
+				{
+					EntityToProcess->RemoveEntitiesInternal(BatchedEntities);
+					BatchedEntities.Reset();
+				}
+			}
+			break;
+		}
+		case EEntityOperationType::AddComponent:
+		{
+			checkf(IsValid(Operation.Object), TEXT("Expecting a valid object here"));
+			TNotNull<component*> ComponentToAdd = CastChecked<component>(Operation.Object);
+			checkf(IsValid(ComponentToAdd), TEXT("Expecting a valid component at this point"));
+
+			// Intentionally not calling AddComponentsInternal since phases are already propagated,
+			// the only missing part was to add to the parent owned components list.
+			UClass* Type = ComponentToAdd->GetClass();
+			const verse::component* ExistingComponent = FEntitySerializedDataAccess::FindComponentByPredicate(EntityToProcess, [Type](TNotNull<const component*> Component) { return Component->IsA(Type); });
+			checkf(ExistingComponent == nullptr, TEXT("Component '%s' already exists '(0x%p)' on entity '%s(0x%p)'"), *Type->GetName(), ExistingComponent, *EntityToProcess->GetName(), NotNullGet(EntityToProcess));
+
+			FEntitySerializedDataAccess::AddComponent(EntityToProcess, ComponentToAdd);
+			break;
+		}
+		case EEntityOperationType::RemoveComponent:
+			checkf(IsValid(Operation.Object), TEXT("Expecting a valid object here"));
+			EntityToProcess->RemoveComponentInternal(CastChecked<component>(Operation.Object));
+			break;
+		case EEntityOperationType::Lambda:
+			Operation.Lambda(EntityToProcess);
+			break;
+		default:
+			break;
+		}
+	});
+}
+
+bool entity::IsProcessingOperation() const
+{
+	return NotificationState == EEntityNotificationState::Initializing ||
+			NotificationState == EEntityNotificationState::AddingToScene ||
+			NotificationState == EEntityNotificationState::BeginningSimulation ||
+			NotificationState == EEntityNotificationState::EndingSimulation ||
+			NotificationState == EEntityNotificationState::RemovingFromScene ||
+			NotificationState == EEntityNotificationState::Uninitializing ||
+			NotificationState == EEntityNotificationState::AddingEntity ||
+			NotificationState == EEntityNotificationState::AddingComponent ||
+			NotificationState == EEntityNotificationState::RemovingEntity ||
+			NotificationState == EEntityNotificationState::RemovingComponent ||
+			NotificationState == EEntityNotificationState::SyncingComponent;
+}
+
+void entity::RunOrPendOperation(TFunction<void(TNotNull<entity*> Entity, const bool bRanImmediately)>&& Lambda)
+{
+	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
+
+	if (IsProcessingOperation())
+	{
+		QueueOperationForEntity(this, FEntityPendingOperation([Lambda](entity* Entity) { Lambda(Entity, false);} ));
+		return;
+	}
+
+	Lambda(this, true);
+}
+
+bool entity::SendDown(TInterfaceInstance<verse::scene_event> SceneEvent)
+{
+	return SendDownNative(SceneEvent, /*bOriginIsExternalSim*/ false);
+}
+
+bool entity::SendDownNative(TInterfaceInstance<verse::scene_event> SceneEvent, const bool bOriginIsExternalSim)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::SendDown)
+
+	if (bAccelerateSceneEventSend)
+	{
+		if (const UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(GetWorld()))
+		{
+			return EntityRegistry->SendDown(this, SceneEvent, bOriginIsExternalSim);
+		}
+	}
+
+	// Slow Path: Every entity and component could override, we must visit all of them.
+	return UEntityRegistryBase::SendDown_Impl(this, SceneEvent,
+		[](TNonNullPtr<verse::entity>) { return true; },
+		[](TNonNullPtr<verse::component>) { return true; }, bOriginIsExternalSim);
+}
+
+bool entity::SendUp(TInterfaceInstance<verse::scene_event> SceneEvent)
+{
+	return SendUpNative(SceneEvent, /*bOriginIsExternalSim*/ false);
+}
+
+bool entity::SendUpNative(TInterfaceInstance<verse::scene_event> SceneEvent, const bool bOriginIsExternalSim)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::SendUp)
+
+	if (bAccelerateSceneEventSend)
+	{
+		if (const UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(GetWorld()))
+		{
+			return EntityRegistry->SendUp(this, SceneEvent, bOriginIsExternalSim);
+		}
+	}
+
+	// Slow Path: Every entity and component could override, we must visit all of them.
+	return UEntityRegistryBase::SendUp_Impl(this, SceneEvent,
+		[](TNonNullPtr<verse::entity>) { return true; },
+		[](TNonNullPtr<verse::component>) { return true; }, bOriginIsExternalSim);
+}
+
+
+entity* entity::CreateEntityNative(const TSubclassOf<entity> EntityType, FName Name)
+{
+	if(Name != NAME_None)
+	{
+		if (StaticFindObjectFast(nullptr, this, Name))
+		{
+			UE_LOGF(LogEntity, Error, "A subobject with name '%ls' already exists with '%ls(0x%p)' as outer. Creating an entity with the same name is not a valid operation.",
+				*Name.ToString(), *GetName(), this);
+			return nullptr;
+		}
+	}
+	
+	entity* Entity = NewObject<entity>(this, *EntityType, Name, RF_Transactional | GetMaskedFlags(RF_Public | RF_ArchetypeObject));
+	checkf(Entity, TEXT("Expecting the entity to be created"));
+
+	verifyf(AddEntityInternal(Entity), TEXT("Expecting the entity to always be added"));
+	return Entity;
+}
+
+bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal);
+
+	bool bResult = true;
+	if (Entities.IsEmpty())
+	{
+		return bResult;
+	}
+
+	TArray<TNotNull<entity*>> ValidatedEntities;
+	ValidatedEntities.Reserve(Entities.Num());
+	TArray<TNotNull<entity*>> PendingMoveEntities;
+
+	bool bShouldMarkPackageDirty = false;
+	UPackage* ThisPackage = GetPackage();
+
+	for (TNotNull<entity*> Entity : Entities)
+	{
+#if !UE_ENABLE_NOTNULL_WRAPPER
+		checkf(Entity != nullptr, TEXT("%hs: '%s(0x%p)' attempting to add a null entity"), __FUNCTION__, *GetName(), this);
+#endif // !UE_ENABLE_NOTNULL_WRAPPER
+
+		switch (UE::SceneGraphAPI::CanAddEntity(this, Entity))
+		{
+		case UE::SceneGraphAPI::EAddEntityResult::Ok:
+			break;
+		case UE::SceneGraphAPI::EAddEntityResult::SameEntity:
+			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (attempting to add entity to itself)", __FUNCTION__, *GetName(), this);
+			bResult = false;
+			continue;
+		case UE::SceneGraphAPI::EAddEntityResult::RecursiveHierarchy:
+			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (circular ownership detected, cannot add entity '%ls(0x%p)' as a child when it is already one of its parent)",
+				__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+			bResult = false;
+			continue;
+		case UE::SceneGraphAPI::EAddEntityResult::RecursiveInheritance:
+			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (circular inheritance detected, cannot add entity '%ls(0x%p)' as a child when it is already derived from it)",
+				__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+			bResult = false;
+			continue;
+		default:
+			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (cannot add entity'%ls(0x%p)')", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+			bResult = false;
+			continue;
+		}
+
+		if (FEntitySerializedDataAccess::ContainsOwnedEntity(this, Entity) ||
+			IsOperationPendingForEntity(this, FEntityPendingOperation(Entity, EEntityOperationType::AddEntity)) )
+		{
+			// It is ok if the parent is not set if we are not Initialized yet (this can happen during reinstantiation)
+			if (!IsInitialized() && !Entity->GetParentNative())
+			{
+				UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' setting parent to '%ls(0x%p)'", __FUNCTION__, *Entity->GetName(), static_cast<entity*>(Entity), *GetName(), this);
+				Entity->SetParentInternal(this);
+			}
+			else
+			{
+				checkf(Entity->GetParentNative() == this, TEXT("Make sure if the parent is set to this entity"));
+			}
+
+			UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' adding '%ls(0x%p)' skipped (already owned)", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+			bResult = false;
+			continue;
+		}
+
+		// Note that we cannot only check Entity->RemoveFromParentNative() == false here because if the Entity has no parent the call to RemoveFromParentNative will return false.
+		entity* CurrentParent = Entity->GetParentNative();
+		if (CurrentParent != nullptr && CurrentParent != this)
+		{
+			const EOperationResult Result = Entity->RemoveFromParentInternal();
+			if (Result == EOperationResult::Failed)
+			{
+				bResult = false;
+				UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' while adding '%ls(0x%p)' it failed being removed from its previous parent '%ls(0x%p).", 
+					__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity), *Entity->GetParentNative()->GetName(), Entity->GetParentNative());
+				continue;
+			}
+			else if (Result == EOperationResult::Queued)
+			{
+				UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' pending move '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+				PendingMoveEntities.Push(Entity);
+				continue;
+			}
+			else if (entity* OtherParent = Entity->GetParentNative())
+			{
+				bResult = false;
+				UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' while adding '%ls(0x%p)' it was removed from its parent, but re-added to '%ls(0x%p) possibly during deinitialization.",
+					__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity), *OtherParent->GetName(), OtherParent);
+				continue;
+			}
+		}
+
+		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' adding '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+		Entity->SetParentInternal(this);
+
+#if WITH_EDITOR
+		// ensure consistency of settings
+		ensureMsgf(!GetWorld() || GetWorld()->IsGameWorld() || GetSaveOwnedEntitiesAsExternalFiles() == !!Entity->GetExternalPackage() || Entity->HasAllFlags(RF_Transient), TEXT("Adding sub entity %s with inconsistent external packaging to %s"), *Entity->GetFullName(), *GetFullName());
+#endif
+
+		ValidatedEntities.Push(Entity);
+
+		bShouldMarkPackageDirty |= !Entity->HasAllFlags(RF_Transient) && Entity->GetPackage() == ThisPackage;
+	}
+
+	// Handle pending moves here.
+	for (entity* Entity : PendingMoveEntities)
+	{
+		// Need to queue the operation on the parent because it needs to happen after the entity is removed from it.
+		QueueOperationForEntity(Entity->GetParentNative(), 
+			FEntityPendingOperation([NewParent=this, EntityToAdd=Entity](TNotNull<entity*>)
+			{
+				NewParent->AddEntityInternal(EntityToAdd);
+			}));
+	}
+
+	if (ValidatedEntities.IsEmpty())
+	{
+		bResult = false;
+		return bResult;
+	}
+
+	// Note that the entities/components are added synchronously or to the pending operations, but
+	// in both cases we call the required notifications immediately.
+	// This approach is different from RemoveEntities/RemoveComponents where the whole operation can be queued,
+	// so we might need to reconsider to unify.
+	Modify(bShouldMarkPackageDirty);
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		Entity->Modify(bShouldMarkPackageDirty);
+	}
+	
+	// Need to call before opening a scope which will change the NotificationState.
+	const bool bShouldQueueAdd = IsProcessingOperation();
+
+	// Calling lifetime methods can result in reentrant calls, so we open a scoped operation.
+	// This scope creation will also set up NotificationStateForReentrance
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingEntity);
+
+	bool bShouldNotifyInitialize = false;
+	bool bShouldNotifyAddedToScene = false;
+	bool bShouldNotifyBeginSimulation = false;
+	GetRequiredNotifications(NotificationStateForReentrance, bShouldNotifyInitialize, bShouldNotifyAddedToScene, bShouldNotifyBeginSimulation);
+
+	// No need to test 'bShouldNotifyAddedToScene' and 'bShouldNotifyBeginSimulation' since 'bShouldNotifyInitialize' already covers that case
+	const bool bCanAdd = bShouldNotifyInitialize || bShouldQueueAdd || NotificationStateForReentrance == EEntityNotificationState::Created || NotificationStateForReentrance == EEntityNotificationState::Uninitialized;
+	if (!bCanAdd)
+	{
+		checkf(false, TEXT("The entity isn't in a state that allow adding entities"));
+		return false;
+	}
+	
+	// Add all entities as owned children
+	auto AddEntity = [this](entity* Entity, const bool bPendingAdd)
+	{
+		if (bPendingAdd)
+		{
+			QueueOperationForEntity(this, FEntityPendingOperation(Entity, EEntityOperationType::AddEntity));
+		}
+		else
+		{
+			FEntitySerializedDataAccess::AddOwnedEntity(this, Entity);
+		}
+
+		Entity->SetParentInternal(this);
+
+		// Make sure that the entity has the same weak world pointer as its parent. Dynamic entities don't have a world before this point.
+		Entity->World = World;
+
+		// Adding an entity to a template object, makes it an archetype.
+		if (IsTemplate())
+		{
+			Entity->SetFlags(RF_Public | RF_ArchetypeObject);
+			ForEachObjectWithOuter(Entity, [](UObject* SubObject)
+			{
+				SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
+			});
+		}
+	};
+
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		AddEntity(Entity, bShouldQueueAdd);
+	}
+
+	if (bShouldNotifyInitialize)
+	{
+		// Move all entities to the 'initialized' state
+		for (TNotNull<entity*> Entity : ValidatedEntities)
+		{
+			Entity->Initialize(this);
+		}
+	}
+
+	if (bShouldNotifyAddedToScene)
+	{
+		// Move all entities to the 'added to scene' state
+		for (TNotNull<entity*> Entity : ValidatedEntities)
+		{
+			Entity->AddedToScene(GetWorldChecked());
+		}
+	}
+
+	if (bShouldNotifyBeginSimulation)
+	{
+		// Move all entities to the 'simulating' state
+		for (TNotNull<entity*> Entity : ValidatedEntities)
+		{
+			Entity->BeginSimulation();
+		}
+	}
+
+	return bResult;
+}
+
+bool entity::AddEntitiesNative(TArrayView<const TNotNull<entity*>> NewChildEntities)
+{
+	return AddEntitiesInternal(NewChildEntities);
+}
+
+bool entity::RemoveEntitiesNative(TArrayView<const TNotNull<entity*>> ChildEntities)
+{
+	return RemoveEntitiesInternal(ChildEntities) == EOperationResult::Succeeded;
+}
+
+entity::EOperationResult entity::RemoveEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal);
+
+	EOperationResult Result = EOperationResult::Succeeded;
+	if (Entities.IsEmpty())
+	{
+		return Result;
+	}
+
+	auto PendOperation = [this, Entities, &Result]()->EOperationResult
+	{
+		TArray<TNotNull<entity*>> EntitiesToQueue;
+		EntitiesToQueue.Reserve(Entities.Num());
+		for (TNotNull<entity*> Entity : Entities)
+		{
+			if (FEntitySerializedDataAccess::ContainsOwnedEntity(this, Entity)
+					|| IsOperationPendingForEntity(this, FEntityPendingOperation(Entity, EEntityOperationType::AddEntity)))
+			{
+				EntitiesToQueue.Emplace(Entity);
+			}
+			else
+			{
+				// Mark operation as failed but keep removing other entities
+				Result = EOperationResult::Failed;
+			}
+		}
+
+		if (!EntitiesToQueue.IsEmpty())
+		{
+			if (Result != EOperationResult::Failed)
+			{
+				Result = EOperationResult::Queued;
+			}
+			
+			for (TNotNull<entity*> Entity : EntitiesToQueue)
+			{
+				const EEntityOperationMode Mode = (Entity != EntitiesToQueue.Last()) ? EEntityOperationMode::BatchInProgress : EEntityOperationMode::BatchDone;
+				QueueOperationForEntity(this, FEntityPendingOperation(Entity, EEntityOperationType::RemoveEntity, Mode));
+			}
+		}
+		return Result;
+	};
+
+	// Check to see if this operation needs to be pending
+	if (IsProcessingOperation())
+	{
+		return PendOperation();
+	}
+
+	bool bShouldMarkPackageDirty = false;
+	UPackage* ThisPackage = GetPackage();
+
+	TArray<TNotNull<entity*>> ValidatedEntities;
+	ValidatedEntities.Reserve(Entities.Num());
+	for (TNotNull<entity*> Entity : Entities)
+	{
+		if (!FEntitySerializedDataAccess::ContainsOwnedEntity(this, Entity))
+		{
+			continue;
+		}
+
+		// Check any descendent if they have pending operations
+		bool bHasPendingOperation = false;
+		FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&bHasPendingOperation](TNotNull<entity*> Descendant)
+		{
+			if (Descendant->IsProcessingOperation())
+			{
+				bHasPendingOperation = true;
+				return false;
+			}
+			return true;
+		});
+
+		if (bHasPendingOperation)
+		{
+			return PendOperation();
+		}
+
+		ValidatedEntities.Push(Entity);
+		bShouldMarkPackageDirty |= !Entity->HasAllFlags(RF_Transient) && Entity->GetPackage() == ThisPackage;
+	}
+
+	if (ValidatedEntities.IsEmpty())
+	{
+		Result = EOperationResult::Failed;
+		return Result;
+	}
+
+	Modify(bShouldMarkPackageDirty);
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		Entity->Modify(bShouldMarkPackageDirty);
+	}
+	
+	// Calling lifetime methods can result in reentrant calls, so we open a scoped operation.
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingEntity);
+
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		if (Entity->NotificationState == EEntityNotificationState::BeganSimulation)
+		{
+			Entity->EndSimulation();
+		}
+	}
+
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		if (Entity->NotificationState == EEntityNotificationState::AddedToScene
+			|| Entity->NotificationState == EEntityNotificationState::EndedSimulation)
+		{
+			Entity->RemovingFromScene(GetWorldChecked());
+		}
+	}
+
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		if (Entity->NotificationState == EEntityNotificationState::Initialized
+			|| Entity->NotificationState == EEntityNotificationState::RemovedFromScene)
+		{
+			Entity->Uninitialize();
+		}
+	}
+
+	for (TNotNull<entity*> Entity : ValidatedEntities)
+	{
+		if (Entity->NotificationState == EEntityNotificationState::Created || 
+			Entity->NotificationState == EEntityNotificationState::Uninitialized || 
+			Entity->NotificationState == EEntityNotificationState::ReInstantiated ||
+			Entity->NotificationState == EEntityNotificationState::TearedDown)
+		{
+			FEntitySerializedDataAccess::RemoveOwnedEntity(this, Entity);
+
+			// An entity that was Created but not initialized yet might also have its parent set. Make sure to clear it.
+			Entity->SetParentInternal(nullptr);
+		}
+		else
+		{
+			Result = EOperationResult::Failed;
+		}
+	}
+
+	return Result;
+}
+
+component* entity::CreateComponentNative(TSubclassOf<component> Type)
+{
+	component* Component = UE::SceneGraphAPI::ConstructComponent(this, Type);
+	if (Component)
+	{
+		AddComponentsNative({ Component });
+	}
+	return Component;
+}
+
+bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewComponents)
+{
+	// All components that are valid to be added will be added. Other components are rejected.
+	TArray<TNotNull<component*>> ValidComponentsToAdd;
+	ValidComponentsToAdd.Reserve(NewComponents.Num());
+	for (TNotNull<component*> NewComponent : NewComponents)
+	{
+		// Check if the component is in a state to be added
+		if (NewComponent->NotificationState != EEntityNotificationState::Created && NewComponent->NotificationState != EEntityNotificationState::Uninitialized)
+		{
+			// Check if the component is in a state to be added
+			UE_LOGF(LogEntity, Error, "The component(%ls) is not in a state to be added to the entity(%ls)", *NewComponent->GetName(), *GetName());
+		}
+		// For now, we only support one component per type or derived type
+		else if (HasComponentOfType(NewComponent->GetComponentKeyType()))
+		{
+			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on this entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
+		}
+		else if (ComponentArrayHasComponentOfType(ValidComponentsToAdd, NewComponent->GetComponentKeyType()))
+		{
+			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on NewComponents array passed to entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
+		}
+		else
+		{
+			ValidComponentsToAdd.Emplace(NewComponent);
+		}
+	}
+	AddComponentsInternal(ValidComponentsToAdd);
+
+	return ValidComponentsToAdd.Num() == NewComponents.Num();
+}
+
+void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewComponents)
+{
+
+	// Note that the entities/components are added synchronously or to the pending operations, but
+	// in both cases we call the required notifications immediately.
+	// This is currently required to make sure calls to Get/CreateComponent during Initialize, AddedToScene and BeginSimulation 
+	// phases returns created component that has achieved the corresponding phase.
+	// This approach is different from RemoveEntities/RemoveComponents where the whole operation can be queued,
+	// so we might need to reconsider to unify.
+	bool bShouldMarkDirty = false;
+	for (TNotNull<component*> NewComponent : NewComponents)
+	{
+		checkf(IsValid(NewComponent), TEXT("Expecting valid components"));
+
+		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' adding '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *NewComponent->GetName(), static_cast<component*>(NewComponent));
+
+		if (IsProcessingOperation())
+		{
+			QueueOperationForEntity(this, FEntityPendingOperation(NewComponent, EEntityOperationType::AddComponent));
+		}
+		else
+		{
+			switch (NotificationState)
+			{
+			case EEntityNotificationState::Created:
+			case EEntityNotificationState::Initialized:
+			case EEntityNotificationState::AddedToScene:
+			case EEntityNotificationState::BeganSimulation:
+			case EEntityNotificationState::EndedSimulation:
+			case EEntityNotificationState::RemovedFromScene:
+			case EEntityNotificationState::Uninitialized:
+				checkf(!HasComponentOfType(NewComponent->GetComponentKeyType()), TEXT("Component '%s' already exists '(0x%p)' on entity '%s(0x%p)'"), *(NewComponent->GetComponentKeyType()->GetName()), NotNullGet(NewComponent), *GetName(), this);
+				FEntitySerializedDataAccess::AddComponent(this, NewComponent);
+				break;
+			default:
+				checkf(false, TEXT("The entity isn't in a state that allow creating entities"));
+				return;
+			}
+		}
+
+		NewComponent->InitializeEntityPropertyInternal(this);
+
+		// Only take ownership if the outer is not already the current entity
+		if (NewComponent->GetOuter() != this)
+		{
+			NewComponent->Rename(nullptr, this, REN_DontCreateRedirectors); // @todo do we need to create or not redirector here?
+		}
+
+		if (IsTemplate())
+		{
+			NewComponent->SetFlags(RF_Public | RF_ArchetypeObject);
+			ForEachObjectWithOuter(NewComponent, [](UObject* SubObject)
+			{
+				SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
+			});
+		}
+
+		if (!NewComponent->HasAnyFlags(RF_Transient))
+		{
+			bShouldMarkDirty = true;
+		}
+	}
+
+	if (bShouldMarkDirty)
+	{
+		Modify();
+	}
+
+	// Calling lifetime methods can result in reentrant calls, so we open a scoped operation.
+	// This scope creation will also set up NotificationStateForReentrance
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingComponent);
+
+	bool bShouldNotifyInitialize = false;
+	bool bShouldNotifyAddedToScene = false;
+	bool bShouldNotifyBeginSimulation = false;
+	GetRequiredNotifications(NotificationStateForReentrance, bShouldNotifyInitialize, bShouldNotifyAddedToScene, bShouldNotifyBeginSimulation);
+
+	// When initializing dependent components we only init ones after our starting index. This way if we're
+	// recursing through AddComponent calls we only initialize the new dependencies, not components being added
+	// up the callstack. If we didn't do this, then recursively adding a component in one call might mistakenly
+	// init other components in the NewComponents queue further up the callstack.
+	const int NewlyAddedComponentStartIndex = GetComponents().Num();
+	const int NewlyAddedEntityStartIndex = GetEntities().Num();
+
+	if (bShouldNotifyInitialize)
+	{
+		// This will limit the newly added components created while notifying the to Initialized 
+		// and the rest of the notification for the newly added will also be handled in the next phase
+		NotificationStateForReentrance = EEntityNotificationState::Initializing;
+		for (TNotNull<component*> NewComponent : NewComponents)
+		{
+			NewComponent->NotifyInitialized(this);
+		}
+	}
+
+	if (bShouldNotifyAddedToScene)
+	{
+		// This will limit the newly added component to AddedToScene 
+		// and the rest of the notification for the newly added components will also be handled in the next phase
+		NotificationStateForReentrance = EEntityNotificationState::AddingToScene;
+		TNotNull<UWorld*> WorldRef = GetWorldChecked();
+		for (TNotNull<component*> NewComponent : NewComponents)
+		{
+			NewComponent->NotifyAddedToScene(WorldRef);
+		}
+
+		// Entities and components could have been added as a result of the previous NotifyInitialized
+		// We now pull them through the AddedToScene phase in lockstep with the other newly 
+		// added components.
+		TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+		for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
+		{
+			component* Component = CurrentComponents[I];
+			if (Component->NotificationState < EEntityNotificationState::AddingToScene)
+			{
+				Component->NotifyAddedToScene(WorldRef);
+			}
+		}
+
+		TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+		for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
+		{
+			entity* AddedEntity = CurrentEntities[I];
+			if (AddedEntity->NotificationState < EEntityNotificationState::AddingToScene)
+			{
+				AddedEntity->AddedToScene(WorldRef);
+			}
+		}
+	}
+
+	if (bShouldNotifyBeginSimulation)
+	{
+		// This will limit the newly added component to BeganSimulation 
+		NotificationStateForReentrance = EEntityNotificationState::BeginningSimulation;
+
+		const TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+
+		// Check for a replication_component and make sure to call PreBeginSimulation on it
+		{
+			bool bRepCompFound = false;
+
+			for (TNotNull<component*> NewComponent : NewComponents)
+			{
+				if (NewComponent->IsA<replication_component>())
+				{
+					UE::Net::FEntityNetAccess::PreBeginSimulation(CastChecked<replication_component>(NewComponent));
+					bRepCompFound = true;
+					break;
+				}
+			}
+
+			// Look at the newly added components too
+			for (int32 NewCompIndex = NewlyAddedComponentStartIndex; !bRepCompFound && NewCompIndex < CurrentComponents.Num(); NewCompIndex++)
+			{
+				component* Component = CurrentComponents[NewCompIndex];
+				if (Component->IsA<replication_component>() && Component->NotificationState < EEntityNotificationState::BeginningSimulation)
+				{
+					UE::Net::FEntityNetAccess::PreBeginSimulation(CastChecked<replication_component>(Component));
+					bRepCompFound = true;
+				}
+			}
+		}
+
+		// Now call BeginSimulation on the new components
+		for (TNotNull<component*> NewComponent : NewComponents)
+		{
+			NewComponent->NotifyBeginSimulation();
+		}
+
+		// Entities and components could have been added as a result of the previous NotifyInitialized
+		// or NotifyAddedToScene calls. We now pull them through the BeginSimulation phase
+		// in lockstep with the other newly added components.
+		for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
+		{
+			component* Component = CurrentComponents[I];
+			if (Component->NotificationState < EEntityNotificationState::BeginningSimulation)
+			{
+				Component->NotifyBeginSimulation();
+			}
+		}
+
+		TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+		for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
+		{
+			entity* AddedEntity = CurrentEntities[I];
+			if (AddedEntity->NotificationState < EEntityNotificationState::BeginningSimulation)
+			{
+				AddedEntity->BeginSimulation();
+			}
+		}
+	}
+}
+
+entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotNull<component*>> ComponentsToRemove)
+{
+	EOperationResult Result = EOperationResult::Succeeded;
+	if (ComponentsToRemove.IsEmpty())
+	{
+		return Result;
+	}
+
+	// Check to see if this operation needs to be pending
+	if (IsProcessingOperation())
+	{
+		TArray<TNotNull<component*>> ComponentsToQueue;
+		ComponentsToQueue.Reserve(ComponentsToRemove.Num());
+		for (TNotNull<component*> Component : ComponentsToRemove)
+		{
+			if (FEntitySerializedDataAccess::ContainsComponent(this, Component)
+					|| IsOperationPendingForEntity(this, FEntityPendingOperation(Component, EEntityOperationType::AddComponent)))
+			{
+				ComponentsToQueue.Add(Component);
+			}
+			else
+			{
+				// Mark operation as failed but keep removing other components
+				Result = EOperationResult::Failed;
+			}
+		}
+
+		if (!ComponentsToQueue.IsEmpty())
+		{
+			if (Result != EOperationResult::Failed)
+			{
+				Result = EOperationResult::Queued;
+			}
+			
+			for (TNotNull<component*> Component : ComponentsToQueue)
+			{
+				const EEntityOperationMode Mode = (Component != ComponentsToQueue.Last()) ? EEntityOperationMode::BatchInProgress : EEntityOperationMode::BatchDone;
+				QueueOperationForEntity(this, FEntityPendingOperation(Component, EEntityOperationType::RemoveComponent, Mode));
+			}
+		}
+		return Result;
+	}
+
+	TArray<TNotNull<component*>> ValidatedComponents;
+	ValidatedComponents.Reserve(ComponentsToRemove.Num());
+	for (TNotNull<component*> Component : ComponentsToRemove)
+	{
+		if (FEntitySerializedDataAccess::ContainsComponent(this, Component))
+		{
+			ValidatedComponents.Push(Component);
+		}
+	}
+
+	if (ValidatedComponents.IsEmpty())
+	{
+		Result = EOperationResult::Failed;
+		return Result;
+	}
+
+	Modify();
+
+	// Calling lifetime can result in reentrant calls, so we open a scoped operation.
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingComponent);
+
+	// End Simulation
+	{
+		// Cache the replication component
+		replication_component* ReplicationComponent = nullptr;
+
+		// Trigger EndSimulation on every component
+		for (TNotNull<component*> Component : ValidatedComponents)
+		{
+			if (Component->NotificationState == EEntityNotificationState::BeganSimulation)
+			{
+				Component->NotifyEndSimulation();
+
+				if (Component->IsA<replication_component>())
+				{
+					ReplicationComponent = CastChecked<replication_component>(Component);
+				}
+			}
+		}
+
+		// Finally stop replication here
+		if (ReplicationComponent)
+		{
+			UE::Net::FEntityNetAccess::PostEndSimulation(ReplicationComponent);
+		}
+	}
+	
+
+	for (TNotNull<component*> Component : ValidatedComponents)
+	{
+		if (Component->NotificationState == EEntityNotificationState::AddedToScene
+			|| Component->NotificationState == EEntityNotificationState::EndedSimulation)
+		{
+			Component->NotifyRemovingFromScene(GetWorldChecked());
+		}
+	}
+
+	for (TNotNull<component*> Component : ValidatedComponents)
+	{
+		if (Component->NotificationState == EEntityNotificationState::Initialized
+			|| Component->NotificationState == EEntityNotificationState::RemovedFromScene)
+		{
+			Component->NotifyUninitializing();
+		}
+	}
+
+	for (TNotNull<component*> Component : ValidatedComponents)
+	{
+#if WITH_EDITOR
+		if (UE::EntityEditor::VerseFields::IsEnabled())
+		{
+			// Retire the Field row whose value-side child is this component. Must run before
+			// the data-side RemoveComponent so the row mapping is still resolvable.
+			if (UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName))
+			{
+				if (UE::Editor::DataStorage::ICompatibilityProvider* Compat = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICompatibilityProvider>(UE::Editor::DataStorage::CompatibilityFeatureName))
+				{
+				const UE::Editor::DataStorage::RowHandle ComponentRow = Compat->FindRowWithCompatibleObject(Component);
+				if (Storage->IsRowAssigned(ComponentRow))
+				{
+					UE::EntityEditor::VerseFields::SeverVerseFieldValueOfRelations(*Storage, ComponentRow);
+				}
+				}
+			}
+		}
+#endif // WITH_EDITOR
+		FEntitySerializedDataAccess::RemoveComponent(this, Component);
+	}
+
+	return Result;
+}
+
+bool entity::RemoveComponentInternal(const TSubclassOf<component> ComponentType)
+{
+	if (component* CompToRemove = GetComponentByType(ComponentType))
+	{
+		return RemoveComponentInternal(CompToRemove);
+	}
+
+	return false;
+}
+
+component* entity::GetComponentByType(const TSubclassOf<component> Type)
+{
+	return ((const entity*)this)->GetComponentByType(Type);
+}
+
+component* entity::GetComponentByType(const TSubclassOf<component> Type) const
+{
+	TOptional<component*> Result;
+	ForEachEntityOperationReverse(this, [Type, &Result](const FEntityPendingOperation& Operation)
+		{
+			if (Operation.Object && Operation.Object->IsA(Type))
+			{
+				if (Operation.Type == EEntityOperationType::RemoveComponent)
+				{
+					Result = nullptr;
+				}
+				else if (Operation.Type == EEntityOperationType::AddComponent)
+				{
+					Result = CastChecked<component>(Operation.Object);
+				}
+			}
+			return !Result.IsSet();
+		});
+
+	if (Result)
+	{
+		return *Result;
+	}
+
+	return FEntitySerializedDataAccess::FindComponentByPredicate(this, [Type](TNotNull<const component*> Component) { return Component->IsA(Type); });
+}
+
+void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync)
+{
+	// Calling lifetime can result in reentrant calls, so we open a scoped operation.
+	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::SyncingComponent);
+
+	bool bShouldNotifyInitialize = false;
+	bool bShouldNotifyAddedToScene = false;
+	bool bShouldNotifyBeginSimulation = false;
+	GetRequiredNotifications(NotificationStateForReentrance, bShouldNotifyInitialize, bShouldNotifyAddedToScene, bShouldNotifyBeginSimulation);
+
+	const int NewlyAddedComponentStartIndex = GetComponents().Num();
+	const int NewlyAddedEntityStartIndex = GetEntities().Num();
+
+	switch (ComponentToSync->NotificationState)
+	{
+	case EEntityNotificationState::Created:
+	case EEntityNotificationState::ReInstantiated:
+		// Initialize component now so it'll be initializer for the caller
+		if (bShouldNotifyInitialize)
+		{
+			// This will limit the newly added components created while notifying the to Initialized 
+			// and the rest of the notification for the newly added will also be handled in the next phase
+			NotificationStateForReentrance = EEntityNotificationState::Initializing;
+
+			ComponentToSync->NotifyInitialized(this);
+		}
+		[[fallthrough]];
+	case EEntityNotificationState::Initialized:
+		if (bShouldNotifyAddedToScene)
+		{
+			TNotNull<UWorld*> WorldRef = GetWorldChecked();
+
+			// This will limit the newly added component to AddedToScene 
+			// and the rest of the notification for the newly added components will also be handled in the next phase
+			NotificationStateForReentrance = EEntityNotificationState::AddingToScene;
+	
+			ComponentToSync->NotifyAddedToScene(GetWorldChecked());
+	
+			// Entities and components could have been added as a result of the previous NotifyInitialized
+			// We now pull them through the AddedToScene phase in lockstep with the other newly 
+			// added components.
+			TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+			for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
+			{
+				component* CurrentComponent = CurrentComponents[I];
+				if (CurrentComponent->NotificationState < EEntityNotificationState::AddingToScene)
+				{
+					CurrentComponent->NotifyAddedToScene(WorldRef);
+				}
+			}
+
+			TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+			for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
+			{
+				entity* AddedEntity = CurrentEntities[I];
+				if (AddedEntity->NotificationState < EEntityNotificationState::AddingToScene)
+				{
+					AddedEntity->AddedToScene(WorldRef);
+				}
+			}
+		}
+		[[fallthrough]];
+	case EEntityNotificationState::AddedToScene:
+		if (bShouldNotifyBeginSimulation)
+		{
+			// This will limit the newly added component to BeganSimulation 
+			NotificationStateForReentrance = EEntityNotificationState::BeginningSimulation;
+	
+			ComponentToSync->NotifyBeginSimulation();
+	
+			// Entities and components could have been added as a result of the previous NotifyInitialized
+			// or NotifyAddedToScene calls. We now pull them through the BeginSimulation phase
+			// in lockstep with the other newly added components.
+			TArray<TNonNullPtr<component>> CurrentComponents = GetComponents();
+			for (int I = NewlyAddedComponentStartIndex; I < CurrentComponents.Num(); I++)
+			{
+				component* CurrentComponent = CurrentComponents[I];
+				if (CurrentComponent->NotificationState < EEntityNotificationState::BeginningSimulation)
+				{
+					CurrentComponent->NotifyBeginSimulation();
+				}
+			}
+
+			TArray<TNonNullPtr<entity>> CurrentEntities = GetEntities();
+			for (int I = NewlyAddedEntityStartIndex; I < CurrentEntities.Num(); I++)
+			{
+				entity* AddedEntity = CurrentEntities[I];
+				if (AddedEntity->NotificationState < EEntityNotificationState::BeginningSimulation)
+				{
+					AddedEntity->BeginSimulation();
+				}
+			}
+		}
+		break;
+	default:
+		// Nothing to do
+		break;
+	}
+}
+
+component* entity::GetOrCreateComponentByType(TSubclassOf<component> Type)
+{
+	if (component* Component = GetComponentByType(component::GetComponentKeyType(Type)))
+	{
+		if (Component->IsA(Type))
+		{
+			// Ensure component matches the init phase of the requesting call
+			SyncComponentNotificationState(Component);
+			return Component;
+		}
+		else
+		{
+			// We have a component of the base type key, but not the exact type we're looking for.
+			// We cannot create the requested component since it would violate the one
+			// component of a type rule.
+			return nullptr;
+		}
+	}
+	else
+	{
+		// CreateComponent will initialize the component state
+		return CreateComponentNative(Type);
+	}
+}
+
+bool entity::HasComponentOfType(TSubclassOf<component> Type) const
+{
+	return GetComponentByType(Type) != nullptr;
+}
+
+bool entity::ComponentArrayHasComponentOfType(TArrayView<const TNotNull<component*>> TestComponents, TSubclassOf<component> Type) const
+{
+	for (TNotNull<component*> Component : TestComponents)
+	{
+		if (Component->IsA(Type))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+#if WITH_EDITOR
+
+void entity::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	// Verify consistency of bSaveOwnedEntitiesAsExternalFiles and RF_HasDynamicImports
+	const bool bDynamicImportsConsistent = (HasAnyFlags(RF_HasDynamicImports) == bSaveOwnedEntitiesAsExternalFiles);
+	if (!bDynamicImportsConsistent)
+	{
+		ensureMsgf(true,
+			TEXT("About to save Entity \"%s\" which had inconsistent RF_HasDynamicImports (%s) and bSaveOwnedEntitiesAsExternalFiles (%s)"),
+			*GetName(),
+			HasAnyFlags(RF_HasDynamicImports) ? TEXT("True") : TEXT("False"),
+			bSaveOwnedEntitiesAsExternalFiles ? TEXT("True") : TEXT("False"));
+
+		bSaveOwnedEntitiesAsExternalFiles = HasAnyFlags(RF_HasDynamicImports);
+	}
+}
+
+void entity::PreEditChange(FEditPropertyChain& PropertyChainAboutToChange)
+{
+	Super::PreEditChange(PropertyChainAboutToChange);
+
+	// Nothing special to do with garbaged objects
+	if (!IsValidChecked(this))
+	{
+		return;
+	}
+
+	// Handle the last entity that gets notified in the chain
+	if (!PropertyChainAboutToChange.GetActiveNode() ||
+		!PropertyChainAboutToChange.GetActiveNode()->GetPrevNode() ||
+		!PropertyChainAboutToChange.GetActiveNode()->GetPrevNode()->GetValue() ||
+		!PropertyChainAboutToChange.GetActiveNode()->GetPrevNode()->GetValue()->GetOwner<UClass>() ||
+		!PropertyChainAboutToChange.GetActiveNode()->GetPrevNode()->GetValue()->GetOwner<UClass>()->IsChildOf(StaticClass()))
+	{
+		// Any modification to the array of Entities does not need the parent to be removed from the scene
+		if (PropertyChainAboutToChange.GetActiveNode() && !PropertyChainAboutToChange.GetActiveNode()->GetNextNode())
+		{
+			FProperty* ChangedProperty = PropertyChainAboutToChange.GetActiveNode()->GetValue();
+			if (ChangedProperty == StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName()))
+			{
+				return;
+			}
+		}
+
+		OnPreEditChange();
+	}
+}
+
+void entity::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	// Nothing special to do with garbaged objects
+	if (!IsValidChecked(this))
+	{
+		return;
+	}
+
+	// Handle the last entity that gets notified in the chain
+	if (!PropertyChangedEvent.PropertyChain.GetActiveNode() ||
+		!PropertyChangedEvent.PropertyChain.GetActiveNode()->GetPrevNode() ||
+		!PropertyChangedEvent.PropertyChain.GetActiveNode()->GetPrevNode()->GetValue() ||
+		!PropertyChangedEvent.PropertyChain.GetActiveNode()->GetPrevNode()->GetValue()->GetOwner<UClass>() ||
+		!PropertyChangedEvent.PropertyChain.GetActiveNode()->GetPrevNode()->GetValue()->GetOwner<UClass>()->IsChildOf(StaticClass()) )
+	{
+		// Any modification to the array of Entities does not need the parent to be removed from the scene
+		if (PropertyChangedEvent.PropertyChain.GetActiveNode() && !PropertyChangedEvent.PropertyChain.GetActiveNode()->GetNextNode())
+		{
+			FProperty* ChangedProperty = PropertyChangedEvent.PropertyChain.GetActiveNode()->GetValue();
+			if (ChangedProperty == StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName()))
+			{
+				return;
+			}
+		}
+
+		OnPostEditChange();
+	}
+}
+
+bool entity::IsCapturingAsRootObjectForTransaction() const
+{
+	return true;
+}
+
+void entity::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	OnPreEditChange();
+}
+
+void entity::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	OnPostEditChange();
+}
+
+void entity::OnPreEditChange()
+{
+	entity* ParentPtr = Parent.Get();
+
+	const bool bShouldRemoveForReadd =
+		// Don't need to readd entities that are deleted(not valid)
+		IsValidChecked(this) &&
+		// The parent is also valid
+		IsValid(ParentPtr) &&
+		// We are not in the middle of another chain
+		!bSuppressReAdds;
+
+	UE_LOGF(LogEntity, Verbose, "%s: %ls(0x%p) parent:%ls:(0x%p) Removing:%ls", __FUNCTION__, *GetNameSafe(this), this, *GetNameSafe(ParentPtr), ParentPtr, bShouldRemoveForReadd ? TEXT("true") : TEXT("false"))
+	if (bShouldRemoveForReadd)
+	{
+		Parent->RemoveEntityInternal(this);
+		SetRestoreParent(ParentPtr);  // Removing the entity de-initializes it, clearing RestoreParent, so we have to reset it after.
+	}
+}
+
+void entity::OnPostEditChange()
+{
+	entity* RestoreParentPtr = GetRestoreParent();
+	const bool bShouldReAddEntity =
+		// If the parent not valid
+		!Parent.IsValid() && 
+		// Don't need to readd entities that are deleted(not valid)
+		IsValidChecked(this) &&
+		// Only need to initialize if we came from a state that saw it as a possibility
+		IsValid(RestoreParentPtr) &&
+		// And not in another chain
+		!bSuppressReAdds;
+
+	UE_LOGF(LogEntity, Verbose, "%s: %ls(0x%p) parent:%ls:(0x%p) ReAdd:%ls", __FUNCTION__, *GetNameSafe(this), this, *GetNameSafe(RestoreParentPtr), RestoreParentPtr, bShouldReAddEntity? TEXT("true") : TEXT("false"))
+	if (bShouldReAddEntity)
+	{
+		// Suppress chains where field edits during the add chain can trigger further removals and re-adds.
+		bSuppressReAdds = true;
+
+		// TODO: This block is a hack to work around UE-199168, where undoing the deletion of a component to the CDO
+		// mistakenly adds a dead version of the component to entities in the world. It can be removed once that bug
+		// is fixed at the source. Note that the workaround assumes that we don't edit other entities in the hierarchy
+		// at the same time (valid for the delete component case), otherwise we'd need to check the whole hierarchy here
+		// or move this outside of the bShouldReinitialize block.
+#if WITH_EDITOR
+		FEntitySerializedDataAccess::RemoveComponentByPredicate(this, [this](component* Component)
+		{
+			return !Component || !IsValid(Component);
+		}, /*bSkipValidCheck =*/ true);
+
+		// This is used as a safety against UE-202028, force delete of a prefab creates null entries in the array of entities
+		FEntitySerializedDataAccess::RemoveOwnedEntityByPredicate(this, [this](entity* Entity)
+		{
+			return !Entity || !IsValid(Entity);
+		}, /*bSkipValidCheck =*/ true);
+#endif // WITH_EDITOR
+
+		// Make sure the entity is not already in the restore parent because of the undo operation.
+		// By removing it from here we force it to go through the lifetime operation,
+		// otherwise they will be skipped.
+		FEntitySerializedDataAccess::RemoveOwnedEntityByPredicate(RestoreParentPtr, [this](entity* Entity)
+		{
+			return this == Entity;
+		});
+		Parent = RestoreParentPtr;
+		RestoreParentPtr->AddEntityInternal(this);
+		bSuppressReAdds = false;
+	}
+}
+
+
+void entity::InjectDynamicImportsFor(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports)
+{
+	FEntityExternalObjectsOverrideHelper::ImportExternalOverrides(Linker, Export, OutDynamicImports);
+}
+
+void entity::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+	if (IsAsset())
+	{	
+		if (verse::entity* Outer = Cast<verse::entity>(GetOuter()))
+		{
+			FEntityExternalObjectsOverrideHelper Helper(Outer);
+			Helper.GetAssetRegistryTags(this, Context);
+		}
+	}	
+}
+
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+/**
+ * Entities store a reflected parent reference ("RestoreParent") that is used for
+ * 1. Restoring its parent after the Pre/PostEditChange de-initialization scope.
+ * 2. Restoring its parent after a transaction, e.g. undoing the deletion of the entity. Thus, the property is transactional.
+ * When opening a Prefab in the Prefab Editor, the CDO entity will be added to a temporary world. This would assign the level entity to "RestoreParent".
+ * If the Prefab Editor is now closed or reopened and an undo transaction is executed, the CDO entity would try to re-attach itself to the old level
+ * entity. Instead, we want the CDO to re-attach itself to nothing or to the level entity of the currently opened Prefab Editor.
+ *
+ * To solve this issue, CDOs do not use the transactional "RestoreParent" property but a non-transactional annotation to cache and restore their parent instead.
+ */
+struct FClassDefaultRestoreParentCache
+{
+	bool IsDefault() const { return Parent == nullptr; }
+	TObjectPtr<UObject> Parent;
+};
+static FUObjectAnnotationSparse<FClassDefaultRestoreParentCache, true> ClassDefaultRestoreParentAnnotations;
+
+entity* entity::GetRestoreParent() const
+{
+	UObject* Object = HasAnyFlags(RF_ClassDefaultObject) ? ClassDefaultRestoreParentAnnotations.GetAnnotation(this).Parent : RestoreParent;
+	return CastChecked<entity>(Object, ECastCheckedType::NullAllowed);
+}
+
+void entity::SetRestoreParent(entity* InRestoreParent)
+{
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		ClassDefaultRestoreParentAnnotations.AddAnnotation(this, { InRestoreParent });
+	}
+	else
+	{
+		RestoreParent = InRestoreParent;
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
+FVerseTagKey entity::AddTag(TNonNullPtr<tag> Tag)
+{
+	return EntityTagFunctions::AddTag(this, Tag);
+}
+
+void entity::AddTag(TNonNullPtr<tag> Tag, FVerseTagKey& KeyOut)
+{
+	KeyOut = EntityTagFunctions::AddTag(this, Tag);
+}
+
+TOptional<EVerseTrue> entity::RemoveTag(const FVerseTagKey& Key)
+{
+	return EntityTagFunctions::RemoveTag(this, Key);
+}
+
+TOptional<EVerseTrue> entity::RemoveAllTags(castable_subtype<tag> tag_type)
+{
+	return EntityTagFunctions::RemoveAllTags(this, tag_type);
+}
+
+TOptional<EVerseTrue> entity::RemoveAllTagsExcept(castable_subtype<tag> tag_type)
+{
+	return EntityTagFunctions::RemoveAllTagsExcept(this, tag_type);
+}
+
+TOptional<EVerseTrue> entity::RemoveAllTagsExcept(TArray<castable_subtype<tag>> const& tag_types)
+{
+	return EntityTagFunctions::RemoveAllTagsExcept(this, tag_types);
+}
+
+TOptional<EVerseTrue> entity::ContainsTag(castable_subtype<tag> tag_type) const
+{
+	return EntityTagFunctions::ContainsTag(this, tag_type);
+}
+
+TOptional<EVerseTrue> entity::ContainsAllTags(TArray<castable_subtype<tag>> const& tag_types) const
+{
+	return EntityTagFunctions::ContainsAllTags(this, tag_types);
+}
+
+TOptional<EVerseTrue> entity::ContainsAnyTag(TArray<castable_subtype<tag>> const& tag_types) const
+{
+	return EntityTagFunctions::ContainsAnyTag(this, tag_types);
+}
+
+TNonNullPtr<diagnostic> entity::GetDiagnostic()
+{
+	return diagnostic::New(FStringToVerseString(GetFullNameSafe(this)));
+}
+
+bool entity::IsValidParent(TNonNullPtr<verse::entity> Entity) const
+{
+	return true;
+}
+
+void entity::CollectReferencedAssets(TSet<FTopLevelAssetPath>& OutReferencedAssets, const uint8 ReferenceFlags) const
+{
+	TArray<TNonNullPtr<const verse::entity>> Entities{ this };
+	int32 EntityIndex = 0;
+
+	do
+	{
+		const verse::entity* CurrentEntity = Entities[EntityIndex];
+		FForEachEntityComponentHelper::ForEachComponent(CurrentEntity, [&OutReferencedAssets, ReferenceFlags](TNotNull<const verse::component*> Component)
+		{
+			verse::Assets::CollectReferencedAssets(Component, OutReferencedAssets, static_cast<verse::Assets::EReferencedAssetsFlags>(ReferenceFlags));
+			return true;
+		});
+
+		FForEachEntityHelper::ForEachEntity(CurrentEntity, [&Entities](const verse::entity* OwnedEntity)
+		{
+			Entities.Add(OwnedEntity);
+			return true;
+		});
+	}
+	while (Entities.IsValidIndex(++EntityIndex));
+}
+
+namespace SceneGraph
+{
+
+// 'operator_U_2e * _U' is the mangler for every native extension method it seems
+/**
+ * Gets the assets that can be loaded on the server of every component on the entity and all of its children entities and loads any that are not in memory.
+ */
+FVerseResult operator_U_2ePreload_U(TVerseCall<bool> Call, TNonNullPtr<class verse::entity> Entity)
+{
+	verse::Assets::EReferencedAssetsFlags Flags = verse::Assets::EReferencedAssetsFlags::SkipClientOnly;
+
+	UE::SceneGraphAPI::FEntityLoadAsyncDelegate FinishedLoadingCallback = UE::SceneGraphAPI::FEntityLoadAsyncDelegate::CreateLambda([Call](const verse::entity* Entity, const EAsyncLoadingResult::Type InResult)
+	{
+		Call.Return(verse::FExecutionContext::GetActiveContext(), InResult == EAsyncLoadingResult::Succeeded);
+	});
+
+	if (!UE::SceneGraphAPI::PreloadEntityNative(Entity, Flags, FinishedLoadingCallback))
+	{
+		return Call.Return(verse::FExecutionContext::GetActiveContext(), true);
+	}
+
+	return Call.Suspend(verse::FExecutionContext::GetActiveContext());
+}
+
+} // SceneGraph
+
+} // verse
+
+/*************************
+* FForEachEntityComponentHelper
+**************************/
+
+#if WITH_EDITORONLY_DATA
+void UBaseEntity::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Because we add the CDOs directly into a prefab editor world, some transient values are set. 
+	// But when creating an object, we are copying all the transient values from the CDO to the instance and 
+	// that creates problems with the following values. So make sure they reset.
+	RestoreParent = nullptr;
+	RestoreParentForPaste.Reset();
+
+	// By default, don't store owned entities as external files
+	bSaveOwnedEntitiesAsExternalFiles = false;
+}
+
+void UBaseEntity::SetSaveOwnedEntitiesAsExternalFiles(bool bInSaveOwnedEntitiesAsExternalFiles)
+{
+	// Set both the boolean flag bSaveOwnedEntitiesAsExternalFiles which is mainly used for pre-RF_HasDynamicImports loading paths.
+	// RF_HasDynamicImports will eventually fully replace the flag if it proves to fix reinstanciation issues, asserts, etc. linked to loading external entities dynamically through virtual methods.
+	bSaveOwnedEntitiesAsExternalFiles = bInSaveOwnedEntitiesAsExternalFiles;
+	if (bInSaveOwnedEntitiesAsExternalFiles)
+	{
+		SetFlags(RF_HasDynamicImports);
+	}
+	else
+	{
+		ClearFlags(RF_HasDynamicImports);
+	}
+
+	// Manually flag the overrides for this object
+	if (FOverriddenPropertySet* OverriddenSet = FOverridableManager::Get().GetOverriddenProperties(this))
+	{
+		// Look the override node associated with the property
+		FProperty* Property = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
+		FOverriddenPropertyNodeID OverriddenID(Property);
+		OverriddenSet->SetExternalizedOverriddenProperty(OverriddenID, bInSaveOwnedEntitiesAsExternalFiles);
+	}
+}
+#endif //WITH_EDITORONLY_DATA
+
+/*******************************
+* FForEachEntityComponentHelper
+********************************/
+
+template<typename FunctorType>
+static void ForEachComponentInternalImpl(TNotNull<verse::entity*> Entity, FunctorType&& Functor, EEntityIterationFlags Flags)
+{
+	const bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
+	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
+
+	if (bIncludePending)
+	{
+		// Relying on GetComponents to consider pending operations
+		TArray<TNonNullPtr<verse::component>> Components;
+		Entity->GetComponents(Components, Flags);
+
+		for (verse::component* Component : Components)
+		{
+			if (bSkipValidCheck || ensureMsgf(IsValid(Component), TEXT("Expecting all components to be valid pointers")))
+			{
+				if (!Functor(Component))
+				{
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		FEntitySerializedDataAccess::ForEachComponent(Entity, [&Functor, bSkipValidCheck](verse::component* Component)
+		{
+			if ((bSkipValidCheck || Component) && !Functor(Component))
+			{
+				return EIteration::Break;
+			}
+			return EIteration::Continue;
+		}
+		, bSkipValidCheck);
+	}
+}
+
+#if UE_ENABLE_NOTNULL_WRAPPER
+template<typename FunctorType>
+static void ForEachComponentInternalChecked(TNotNull<verse::entity*> Entity, FunctorType&& Functor, EEntityIterationFlags Flags)
+{
+	checkf(!(Flags & EEntityIterationFlags::SkipValidCheck),
+		TEXT("FForEachEntityComponentHelper::ForEachComponent() should not use TNotNull as the functor argument type with EEntityIterationFlags::SkipValidCheck"));
+	ForEachComponentInternalImpl(Entity, Forward<FunctorType>(Functor), Flags);
+}
+
+void FForEachEntityComponentHelper::ForEachComponentInternal(TNotNull<verse::entity*> Entity, TFunctionRef<bool(TNotNull<verse::component*>)> Functor, EEntityIterationFlags Flags)
+{
+	ForEachComponentInternalChecked(Entity, Functor, Flags);
+}
+
+void FForEachEntityComponentHelper::ForEachComponentInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<bool(TNotNull<const verse::component*>)> Functor, EEntityIterationFlags Flags)
+{
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(Entity));
+	ForEachComponentInternalChecked(VisitEntity, Functor, Flags);
+}
+#endif
+
+void FForEachEntityComponentHelper::ForEachComponentInternal(TNotNull<verse::entity*> Entity, TFunctionRef<bool(verse::component*)> Functor, EEntityIterationFlags Flags)
+{
+	ForEachComponentInternalImpl(Entity, Functor, Flags);
+}
+
+void FForEachEntityComponentHelper::ForEachComponentInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<bool(const verse::component*)> Functor, EEntityIterationFlags Flags)
+{
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(Entity));
+	ForEachComponentInternalImpl(VisitEntity, Functor, Flags);
+}
+
+/*************************
+* FForEachEntityHelper
+**************************/
+
+template<typename FunctorType>
+static void ForEachEntityInternalImpl(TNotNull<verse::entity*> Entity, FunctorType&& Functor, EEntityIterationFlags Flags)
+{
+	const bool bSkipValidCheck = !!(Flags & EEntityIterationFlags::SkipValidCheck);
+	const bool bIncludePending = !!(Flags & EEntityIterationFlags::IncludePending);
+
+	if (bIncludePending)
+	{
+		// Relying on GetEntities to consider pending operations
+		TArray<TNonNullPtr<verse::entity>> OwnedEntities;
+		Entity->GetEntities(OwnedEntities, Flags);
+
+		for (UObject* OwnedEntityPtr : OwnedEntities)
+		{
+			verse::entity* OwnedEntity = CastChecked<verse::entity>(OwnedEntityPtr, ECastCheckedType::NullAllowed);
+			if (bSkipValidCheck || ensureMsgf(IsValid(OwnedEntity), TEXT("Expecting all owned entities to be valid pointers")))
+			{
+				if (!Functor(OwnedEntity))
+				{
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		FEntitySerializedDataAccess::ForEachOwnedEntity(Entity, [&Functor](verse::entity* OwnedEntity)
+		{
+			if (!Functor(OwnedEntity))
+			{
+				return EIteration::Break;
+			}
+			return EIteration::Continue;
+		}
+		, bSkipValidCheck);
+	}
+}
+
+#if UE_ENABLE_NOTNULL_WRAPPER
+template<typename FunctorType>
+static void ForEachEntityInternalChecked(TNotNull<verse::entity*> Entity, FunctorType&& Functor, EEntityIterationFlags Flags)
+{
+	checkf(!(Flags & EEntityIterationFlags::SkipValidCheck),
+		TEXT("FForEachEntityHelper::ForEachEntity() should not use TNotNull as the functor argument type with EEntityIterationFlags::SkipValidCheck"));
+	ForEachEntityInternalImpl(Entity, Forward<FunctorType>(Functor), Flags);
+}
+
+void FForEachEntityHelper::ForEachEntityInternal(TNotNull<verse::entity*> Entity, TFunctionRef<bool(TNotNull<verse::entity*>)> Functor, EEntityIterationFlags Flags)
+{
+	ForEachEntityInternalChecked(Entity, Functor, Flags);
+}
+
+void FForEachEntityHelper::ForEachEntityInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<bool(TNotNull<const verse::entity*>)> Functor, EEntityIterationFlags Flags)
+{
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(Entity));
+	ForEachEntityInternalChecked(VisitEntity, Functor, Flags);
+}
+#endif
+
+void FForEachEntityHelper::ForEachEntityInternal(TNotNull<verse::entity*> Entity, TFunctionRef<bool(verse::entity*)> Functor, EEntityIterationFlags Flags)
+{
+	ForEachEntityInternalImpl(Entity, Functor, Flags);
+}
+
+void FForEachEntityHelper::ForEachEntityInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<bool(const verse::entity*)> Functor, EEntityIterationFlags Flags)
+{
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(Entity));
+	ForEachEntityInternalImpl(VisitEntity, Functor, Flags);
+}
+
+void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<verse::entity*> Entity, TFunctionRef<EControlFlow(TNotNull<verse::entity*> Entity)> Functor)
+{
+	auto VisitEntity = [Functor](TNotNull<verse::entity*> VisitedEntity, auto VisitDescendant) -> EControlFlow
+	{
+		EControlFlow RetValue = EControlFlow::StepOver;
+		ForEachEntityInternalImpl(VisitedEntity, [&Functor, &RetValue, VisitDescendant](TNotNull<verse::entity*> Descendant)
+		{
+			RetValue = Functor(Descendant);
+			switch(RetValue)
+			{
+				case EControlFlow::Stop:
+					return false;
+				case EControlFlow::StepOut:
+					RetValue = EControlFlow::StepOver;
+					return false;
+				case EControlFlow::StepInto:
+					if (VisitDescendant(Descendant, VisitDescendant) == EControlFlow::Stop)
+					{
+						RetValue = EControlFlow::Stop;
+						return false;
+					}
+					// Continue to next descendant
+					RetValue = EControlFlow::StepOver;
+					return true;
+				case EControlFlow::StepOver:
+					// Continue to next descendant
+					return true;
+				default:
+					checkf(false, TEXT("Unhandled control flow"));
+					return true;
+			}
+		}
+		, EEntityIterationFlags::IncludePending);
+		return RetValue;
+	};
+	VisitEntity(Entity, VisitEntity);
+}
+
+void FForEachEntityHelper::VisitDescendantsInternal(TNotNull<const verse::entity*> Entity, TFunctionRef<EControlFlow(TNotNull<const verse::entity*> Entity)> Functor)
+{
+	// Defer to the non-const overload
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(Entity));
+	VisitDescendantsInternal(VisitEntity, [&Functor](TNotNull<verse::entity*> VisitedEntity)
+	{
+		return Functor(VisitedEntity);
+	});
+
+}
+
+void FForEachEntityHelper::ForEachEntityAndDescendantsInternal(TNotNull<verse::entity*> StartEntity,
+	TFunctionRef<bool /*bShouldContinue*/(TNotNull<verse::entity*> Entity)> Functor,
+	bool bIncludeStartingEntity)
+{
+	if (bIncludeStartingEntity)
+	{
+		if (!Functor(StartEntity))
+		{
+			return;
+		}
+	}
+	VisitDescendantsInternal(StartEntity, [&Functor](TNotNull<verse::entity*> VisitedEntity)
+	{
+		return !Functor(VisitedEntity) ? EControlFlow::Stop : EControlFlow::StepInto;
+	});
+}
+
+void FForEachEntityHelper::ForEachEntityAndDescendantsInternal(TNotNull<const verse::entity*> StartEntity,
+	TFunctionRef<bool /*bShouldContinue*/(TNotNull<const verse::entity*> Entity)> Functor,
+	bool bIncludeStartingEntity)
+{
+	// Defer to the non-const overload
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(StartEntity));
+	ForEachEntityAndDescendantsInternal(VisitEntity, [&Functor](TNotNull<verse::entity*> VisitedEntity)
+	{
+		return Functor(VisitedEntity);
+	}, bIncludeStartingEntity);
+}
+
+void FForEachEntityHelper::ForEachAncestorEntityInternal(TNotNull<const verse::entity*> StartEntity,
+	TFunctionRef<bool /*bShouldContinue*/(TNotNull<verse::entity*> Entity)> Functor)
+{
+	verse::entity* ParentEntity = StartEntity->GetParentNative();
+	while (ParentEntity != nullptr)
+	{
+		const bool Continue = Functor(ParentEntity);
+		if (Continue == false)
+		{
+			return;
+		}
+		checkf(ParentEntity != ParentEntity->GetParentNative(), TEXT("Entity is not allowed to have itself as a parent."));
+		ParentEntity = ParentEntity->GetParentNative();
+	}
+}
+
+void FForEachEntityHelper::ForEachAncestorEntityInternal(TNotNull<const verse::entity*> StartEntity,
+	TFunctionRef<bool /*bShouldContinue*/(TNotNull<const verse::entity*> Entity)> Functor)
+{
+	// Defer to the non-const overload
+	TNotNull<verse::entity*> VisitEntity = const_cast<verse::entity*>(static_cast<const verse::entity*>(StartEntity));
+	ForEachAncestorEntityInternal(VisitEntity, [&Functor](TNotNull<verse::entity*> VisitedEntity)
+		{
+			return Functor(VisitedEntity);
+		});
+}
+
+bool FForEachEntityHelper::IsAncestor(TNotNull<const verse::entity*> Entity, TNotNull<const verse::entity*> Ancestor)
+{
+	bool Result = false;
+	ForEachAncestorEntity(Entity, [&Result, Ancestor](TNotNull<const verse::entity*> Other)
+		{
+			Result = Other == Ancestor;
+			return !Result;
+		});
+	return Result;
+}
+
+void FForEachEntityHelper::CopyOwnedEntitiesToArray(TNotNull<const verse::entity*> Entity, TArray<TObjectPtr<verse::entity>>& OutArray, bool bSkipValidCheck)
+{
+	FEntitySerializedDataAccess::CopyOwnedEntitiesToArray(Entity, OutArray, bSkipValidCheck);
+}
+
+/*************************
+* SceneGraphAPI
+**************************/
+
+static TMap<TNotNull<UWorld*>, uint32> GBatchOperationCounter;
+
+void UE::SceneGraphAPI::BeginBatchOperation(TNotNull<UWorld*> InWorld)
+{
+	uint32& WorldCounter = GBatchOperationCounter.FindOrAdd(InWorld, 0);
+	check(WorldCounter != MAX_uint32);
+
+	WorldCounter++;
+}
+
+void UE::SceneGraphAPI::EndBatchOperation(TNotNull<UWorld*> InWorld)
+{
+	uint32& WorldCounter = GBatchOperationCounter[InWorld];
+	check(WorldCounter > 0);
+
+	if (!--WorldCounter)
+	{
+#if WITH_EDITOR
+		if (!FUObjectThreadContext::Get().IsRoutingPostLoad)
+		{
+			// Keep WorldCounter to 1 because the following call will also push batch operation scopes during actor proxies recreation.
+			WorldCounter = 1;
+			NotifyLevelEntityOfEntityChange(InWorld);
+			check(WorldCounter == 1);
+		}
+
+		if (GEditor)
+		{
+			GEditor->RedrawLevelEditingViewports(false);
+		}
+#endif // WITH_EDITOR
+
+		GBatchOperationCounter.Remove(InWorld);
+	}
+}
+
+UE::SceneGraphAPI::FBatchOperationScope::FBatchOperationScope(TNotNull<UWorld*> InWorld)
+	: World(InWorld)
+{
+	BeginBatchOperation(World);
+}
+
+UE::SceneGraphAPI::FBatchOperationScope::FBatchOperationScope(TNotNull<verse::entity*> InEntity)
+{
+	if (const ULevel* Level = InEntity->GetLevel())
+	{
+		if (World = Level->GetTypedOuter<UWorld>(); World)
+		{
+			BeginBatchOperation(World);
+		}
+	}
+}
+
+UE::SceneGraphAPI::FBatchOperationScope::~FBatchOperationScope()
+{
+	if (World)
+	{
+		EndBatchOperation(World);
+	}
+}
+
+#if WITH_EDITOR
+
+TUniqueFunction<void(TNotNull<UWorld*>)> verse::entity::NotifyLevelEntityOfEntityChange_Connector;
+
+void UE::SceneGraphAPI::NotifyLevelEntityOfEntityChange(TNotNull<UWorld*> InWorld)
+{
+	const TUniqueFunction<void(TNotNull<UWorld*>)>& UpdateFunction = verse::entity::GetNotifyLevelEntityChangeConnector();
+	if (ensure(UpdateFunction))
+	{
+		if (!InWorld->bIsTearingDown)
+		{
+			UpdateFunction(InWorld);
+		}
+	}
+}
+
+bool UE::SceneGraphAPI::GetReferencedEntities(TNotNull<const verse::entity*> InEntity, TArray<TNotNull<const verse::entity*>>& OutReferencedEntities)
+{
+	static FName NAME_OwnedEntities(verse::entity::GetOwnedEntitiesPropertyFName());
+	TSet<TNotNull<const verse::entity*>> UniqueReferencedEntities;
+
+	verse::entity* RootObject = const_cast<verse::entity*>(NotNullGet(InEntity));
+	TSet<UObject*> VisitedObjects { RootObject };
+
+	RootObject->GetClass()->Visit(RootObject, [&UniqueReferencedEntities, &VisitedObjects, &RootObject, &InEntity](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+	{
+		const FPropertyVisitorPath& Path = Context.Path;
+		const FPropertyVisitorData& Data = Context.Data;
+		const FProperty* Property = Path.Top().Property;
+
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			if (ObjectProperty->HasAnyPropertyFlags(CPF_Transient | CPF_EditorOnly))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			
+			if (ObjectProperty->GetFName() == NAME_OwnedEntities)
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			
+			if (UObject* PropertyObject = ObjectProperty->GetObjectPropertyValue(Data.PropertyData))
+			{
+				bool bWasAlreadyInSet;
+				VisitedObjects.Add(PropertyObject, &bWasAlreadyInSet);
+
+				if (bWasAlreadyInSet)
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+
+				if (PropertyObject->HasAnyFlags(RF_Transient) || PropertyObject->IsEditorOnly())
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+
+				verse::entity* Entity = Cast<verse::entity>(PropertyObject);
+
+				if (!Entity)
+				{
+					Entity = PropertyObject->GetTypedOuter<verse::entity>();
+				}
+
+				if (Entity && Entity != InEntity)
+				{
+					UniqueReferencedEntities.Add(Entity);
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+
+				if (!PropertyObject->IsIn(RootObject))
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+			}
+		}
+
+		return EPropertyVisitorControlFlow::StepInto;
+	}, FPropertyVisitorContext::EScope::ObjectRefs);
+	
+	if (UniqueReferencedEntities.Num())
+	{
+		OutReferencedEntities = UniqueReferencedEntities.Array();
+		return true;
+	}
+
+	return false;
+}
+#endif // WITH_EDITOR
+
+TNotNull<verse::entity*> UE::SceneGraphAPI::ConstructEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> EntityClass, FName NamePrefix)
+{
+	const FName NewEntityName = MakeUniversallyUniqueObjectName(Entity, NamePrefix.IsNone() ? EntityClass->GetFName() : NamePrefix);
+	verse::entity* NewEntity = NewObject<verse::entity>(Entity, NotNullGet(EntityClass), NewEntityName, RF_Transactional | Entity->GetMaskedFlags(RF_Public | RF_ArchetypeObject));
+	return NewEntity;
+}
+
+TNotNull<verse::entity*> UE::SceneGraphAPI::CreateEntity(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::entity>& EntityType)
+{
+	const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
+	verse::entity* NewEntity = ConstructEntity(Entity, EntityClass);
+
+#if WITH_EDITOR
+	if (Entity->GetSaveOwnedEntitiesAsExternalFiles())
+	{
+		FEntityExternalObjectsOverrideHelper Helper(Entity);
+		Helper.CreateExternalObjectPackage(NewEntity, true);
+	}
+#endif
+	
+	verifyf(AddEntity(Entity, NewEntity), TEXT("Expecting the entity to be always be added"));
+
+	return NewEntity;
+}
+
+bool UE::SceneGraphAPI::AddEntity(TNotNull<verse::entity*> Entity, TNotNull<verse::entity*> EntityToAdd)
+{
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(Entity))
+	{
+		UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(Entity);
+
+		FArrayProperty* OwnedEntitiesArrayProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName()));
+		FScriptArrayHelper ArrayHelper(OwnedEntitiesArrayProperty, OwnedEntitiesArrayProperty->ContainerPtrToValuePtr<uint8>(Entity));
+
+		FEditPropertyChain Chain;
+		Chain.AddTail(OwnedEntitiesArrayProperty);
+
+		const bool bShouldNotDirtyEntity = !Entity->HasAllFlags(RF_Transient) && (EntityToAdd->HasAllFlags(RF_Transient) || EntityToAdd->IsPackageExternal());
+		const bool bEntityPackageWasDirty = Entity->GetPackage()->IsDirty();
+
+		Entity->PreEditChange(Chain);
+
+		if (bShouldNotDirtyEntity && !bEntityPackageWasDirty)
+		{
+			Entity->GetPackage()->ClearDirtyFlag();
+		}
+
+		if (Entity->AddEntitiesNative({EntityToAdd}))
+		{
+			FPropertyChangedEvent Event(OwnedEntitiesArrayProperty);
+			TMap<FPropertyChangeEventContainerKey, int32> ArrayIndex;
+			ArrayIndex.Add(OwnedEntitiesArrayProperty, ArrayHelper.Num() - 1); // Assuming we are adding it to the end, might want to revisit this later
+			Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndex, 1));
+			Event.ChangeType = EPropertyChangeType::ArrayAdd;
+			Event.ObjectIteratorIndex = 0;
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			Entity->PostEditChangeChainProperty(ChangedChainEvent);
+
+			return true;
+		}
+
+		return false;
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		return Entity->AddEntitiesNative({EntityToAdd});
+	}
+}
+
+bool UE::SceneGraphAPI::RemoveOwnedEntity(TNotNull<verse::entity*> Entity, TNotNull<verse::entity*> EntityToRemove)
+{
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(Entity))
+	{
+		FArrayProperty* OwnedEntitiesArrayProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName()));
+		FScriptArrayHelper ArrayHelper(OwnedEntitiesArrayProperty, OwnedEntitiesArrayProperty->ContainerPtrToValuePtr<uint8>(Entity));
+		FObjectProperty* InnerObjectProperty = CastFieldChecked<FObjectProperty>(OwnedEntitiesArrayProperty->Inner);
+
+		int32 Index = INDEX_NONE;
+		for (int i = 0; i < ArrayHelper.Num(); ++i)
+		{
+			const UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i));
+			if (CurrentObject == EntityToRemove)
+			{
+				Index = i;
+				break;
+			}
+		}
+		if (Index != INDEX_NONE)
+		{
+			UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(Entity);
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(OwnedEntitiesArrayProperty);
+
+			const bool bShouldDirtyMapPackage = !Entity->HasAllFlags(RF_Transient) && !EntityToRemove->HasAllFlags(RF_Transient) && !EntityToRemove->IsPackageExternal();
+			const bool bMapPackageWasDirty = Entity->GetOutermostObject()->GetPackage()->IsDirty();
+
+			Entity->PreEditChange(Chain);
+
+			if (!bShouldDirtyMapPackage && !bMapPackageWasDirty)
+			{
+				Entity->GetOutermostObject()->GetPackage()->SetDirtyFlag(false);
+			}
+
+			verifyf(EntityToRemove->RemoveFromParentNative(), TEXT("Expecting the entity to be removed!"));
+
+			FPropertyChangedEvent Event(OwnedEntitiesArrayProperty);
+			TMap<FPropertyChangeEventContainerKey, int32> ArrayIndex;
+			ArrayIndex.Add(OwnedEntitiesArrayProperty, Index);
+			Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndex, 1));
+			Event.ChangeType = EPropertyChangeType::ArrayRemove;
+			Event.ObjectIteratorIndex = 0;
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			Entity->PostEditChangeChainProperty(ChangedChainEvent);
+
+			// Retire the Field row that EntityToRemove was the value of. Synchronous and idempotent
+			// Relations CleanUp deferred to the next Mass tick.
+			if (UE::EntityEditor::VerseFields::IsEnabled())
+			{
+				if (UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName))
+				{
+					if (UE::Editor::DataStorage::ICompatibilityProvider* Compat = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICompatibilityProvider>(UE::Editor::DataStorage::CompatibilityFeatureName))
+					{
+					const UE::Editor::DataStorage::RowHandle EntityRow = Compat->FindRowWithCompatibleObject(EntityToRemove);
+					if (Storage->IsRowAssigned(EntityRow))
+					{
+						UE::EntityEditor::VerseFields::SeverVerseFieldValueOfRelations(*Storage, EntityRow);
+					}
+					}
+				}
+			}
+
+			return true;
+		}
+
+		return false;
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		return EntityToRemove->RemoveFromParentNative();
+	}
+}
+
+verse::component* UE::SceneGraphAPI::ConstructComponent(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)
+{
+	// For now we only support one component per type or derived type
+	if (Entity->HasComponentOfType(verse::component::GetComponentKeyType(ComponentType)))
+	{
+		UE_LOGF(LogEntity, Log, "The component of that type(%ls) already exist on this entity(%ls)", *ComponentType.Get()->GetName(), *Entity->GetName());
+		return nullptr;
+	}
+
+	verse::component* NewComponent = NewObject<verse::component>(Entity, ComponentType.Get(), NAME_None, RF_Transactional | Entity->GetMaskedFlags(RF_Public | RF_ArchetypeObject));
+	checkf(NewComponent, TEXT("Expecting the component to be created"));
+
+	// Important to initialize entity as the user might call API on the component that will make use of the Entity.
+	// It is also done in the AddComponent as a fallback, but should really be done upon construction.
+	// There just not easy way that I know of to force that initialization with UObject ATM.
+	NewComponent->Entity.Init(TNonNullPtr<verse::entity>(Entity), NewComponent);
+
+	return NewComponent;
+}
+
+verse::component* UE::SceneGraphAPI::CreateComponent(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)
+{
+	// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
+
+	if (verse::component* NewComponent = ConstructComponent(Entity, ComponentType))
+	{
+		if (AddComponent(Entity, NewComponent))
+		{
+			return NewComponent;
+		}
+	}
+
+	return nullptr;
+}
+
+verse::component* UE::SceneGraphAPI::GetOrCreateComponentByType(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)
+{
+	// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
+	if (verse::component* Component = Entity->GetComponentByType(verse::component::GetComponentKeyType(ComponentType)))
+	{
+		if (Component->IsA(ComponentType))
+		{
+			// Ensure component matches the init phase of the requesting call
+			Entity->SyncComponentNotificationState(Component);
+			return Component;
+		}
+		else
+		{
+			// We have a component of the base type key, but not the exact type we're looking for.
+			// We cannot create the requested component since it would violate the one
+			// component of a type rule.
+			return nullptr;
+		}
+	}
+	else
+	{
+		Component = CreateComponent(Entity, ComponentType);
+		checkf(Component, TEXT("There should not be any reason for that component to not be created!"));
+		return Component;
+	}
+}
+
+verse::component* UE::SceneGraphAPI::GetOrCreateTransientComponentByType(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)
+{
+	if (verse::component* Component = Entity->GetComponentByType(verse::component::GetComponentKeyType(ComponentType)))
+	{
+		if (Component->IsA(ComponentType))
+		{
+			// Ensure component matches the init phase of the requesting call
+			Entity->SyncComponentNotificationState(Component);
+			return Component;
+		}
+		else
+		{
+			// We have a component of the base type key, but not the exact type we're looking for.
+			// We cannot create the requested component since it would violate the one
+			// component of a type rule.
+			return nullptr;
+		}
+	}
+	else
+	{
+		verse::component* NewComponent = NewObject<verse::component>(Entity, ComponentType.Get(), NAME_None, RF_Transient);
+
+		// Calling AddComponentsNative directly here so that we do not record in the overridable manager this transient component.
+		if (Entity->AddComponentsNative({NewComponent}))
+		{
+			return NewComponent;
+		}
+	}
+
+	return nullptr;
+}
+
+bool UE::SceneGraphAPI::AddComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToAdd)
+{
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(Entity))
+	{
+		if (Entity->HasComponentOfType(ComponentToAdd->GetComponentKeyType()))
+		{
+			return false;
+		}
+
+		UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(Entity);
+
+		FArrayProperty* ComponentsProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetComponentsPropertyFName()));
+
+		Entity->RunOrPendOperation([ComponentsProperty](TNotNull<verse::entity*> Entity, const bool bRanImmediately)
+		{
+			FEditPropertyChain Chain;
+			Chain.AddTail(ComponentsProperty);
+			bRanImmediately ? Entity->PreEditChange(Chain) : Entity->UBaseEntity::PreEditChange(Chain);
+		});
+
+		verifyf(Entity->AddComponentsNative({ComponentToAdd}), TEXT("Expecting the component to be added here."));
+
+		Entity->RunOrPendOperation([ComponentsProperty, ComponentToAdd](TNotNull<verse::entity*> Entity, const bool bRanImmediately)
+		{
+			FScriptArrayHelper ArrayHelper(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<uint8>(Entity));
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(ComponentsProperty);
+			FPropertyChangedEvent Event(ComponentsProperty);
+			TMap<FPropertyChangeEventContainerKey, int32> ArrayIndex;
+
+			// Find the new component in the array, more than one could have been added
+			const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(ComponentsProperty->Inner);
+			int32 Index = INDEX_NONE;
+			for (int32 i = ArrayHelper.Num()-1; i >= 0 ; --i)
+			{
+				if (InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)) == ComponentToAdd)
+				{
+					Index = i;
+					break;
+				}
+			}
+			checkf(Index != INDEX_NONE, TEXT("Unable to find the new component in the array, expecting the component to be added by this point"))
+
+			ArrayIndex.Add(ComponentsProperty, Index);
+			Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndex, 1));
+			Event.ChangeType = EPropertyChangeType::ArrayAdd;
+			Event.ObjectIteratorIndex = 0;
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			bRanImmediately ? Entity->PostEditChangeChainProperty(ChangedChainEvent) : Entity->UBaseEntity::PostEditChangeChainProperty(ChangedChainEvent);
+		});
+
+		return true;
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		return Entity->AddComponentsNative({ComponentToAdd});
+	}
+}
+
+bool UE::SceneGraphAPI::RemoveComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToRemove)
+{
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(Entity))
+	{
+		FArrayProperty* ComponentsProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetComponentsPropertyFName()));
+		FObjectProperty* InnerObjectProperty = CastFieldChecked<FObjectProperty>(ComponentsProperty->Inner);
+		FScriptArrayHelper ArrayHelper(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<uint8>(Entity));
+
+		int32 Index = INDEX_NONE;
+		for (int i = 0; i < ArrayHelper.Num(); ++i)
+		{
+			const UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i));
+			if (CurrentObject == ComponentToRemove)
+			{
+				Index = i;
+				break;
+			}
+		}
+		if (Index != INDEX_NONE)
+		{
+			UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(Entity);
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(ComponentsProperty);
+			Entity->PreEditChange(Chain);
+
+			verifyf(Entity->RemoveComponent(ComponentToRemove), TEXT("Expecting the component to be removed"));
+
+			FPropertyChangedEvent Event(ComponentsProperty);
+			TMap<FPropertyChangeEventContainerKey, int32> ArrayIndex;
+			ArrayIndex.Add(ComponentsProperty, Index);
+			Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndex, 1));
+			Event.ChangeType = EPropertyChangeType::ArrayRemove;
+			Event.ObjectIteratorIndex = 0;
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			Entity->PostEditChangeChainProperty(ChangedChainEvent);
+
+			return true;
+		}
+		return false;
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		return Entity->RemoveComponent(ComponentToRemove);
+	}
+}
+
+bool UE::SceneGraphAPI::DestroyComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToDestroy)
+{
+	// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
+	bool bRemoved = RemoveComponent(Entity, ComponentToDestroy);
+
+#if WITH_EDITOR
+	if (bRemoved && SceneGraphUtil::IsAuthoringEntityData(Entity))
+	{
+		TArray<UObject*> ObjectsToDestroy;
+		FComponentEditorAccess::NotifyEditorDestroy(ComponentToDestroy, ObjectsToDestroy);
+		UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
+	}
+#endif // WITH_EDITOR
+
+	return bRemoved;
+}
+
+namespace UE::SceneGraphAPI
+{
+	
+EAddEntityResult CanAddEntity(TNotNull<const verse::entity*> Parent, TNotNull<const verse::entity*> Child)
+{
+	if (Parent == Child->GetParentNative())
+	{
+		return EAddEntityResult::Ok;
+	}
+	
+	if (Parent == Child)
+	{
+		return EAddEntityResult::SameEntity;
+	}
+
+	// Detect if this will create circular ownership. For non-CDOs we check the outer chain, for CDOs we check the parent chain. 
+	// This is because the outer hierarchy is equivalent to the parent hierarchy for all entities except CDOs.
+	if (Parent->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (FForEachEntityHelper::IsAncestor(Parent, Child))
+		{
+			return EAddEntityResult::RecursiveHierarchy;
+		}
+	}
+	else
+	{
+		if (Parent->IsInOuter(Child))
+		{
+			return EAddEntityResult::RecursiveHierarchy;
+		}
+	}
+
+	// Check the default entity first, so that we can be sure that the GetArchetype calls below return a valid entity, so we don't need to cast.
+	TNotNull<const verse::entity*> DefaultEntity = GetDefault<verse::entity>();
+	if (Parent == DefaultEntity || Child == DefaultEntity)
+	{
+		return EAddEntityResult::RecursiveInheritance;
+	}
+
+	// Check that the >>parent's archetype is not derived from the child<<.
+	TNotNull<const verse::entity*> ParentArchetype = CastChecked<verse::entity>(Parent->GetArchetype());
+	if (UE::Entity::Private::IsEntityHierarchyDerivedFromArchetype(Child, ParentArchetype))
+	{
+		return EAddEntityResult::RecursiveInheritance;
+	}
+
+	// Check that the >>child's archetype is not derived from the parent<<.
+	TNotNull<const verse::entity*> ChildArchetype = CastChecked<verse::entity>(Child->GetArchetype());
+	if (UE::Entity::Private::IsEntityHierarchyDerivedFromArchetype(Parent, ChildArchetype))
+	{
+		return EAddEntityResult::RecursiveInheritance;
+	}
+
+	return EAddEntityResult::Ok;
+}
+
+EAddEntityResult CanCreateEntity(TNotNull<const verse::entity*> Parent, TNotNull<TSubclassOf<verse::entity>> ChildClass)
+{
+	if (ChildClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return EAddEntityResult::AbstractChildClass;
+	}
+
+	TNotNull<const verse::entity*> ChildArchetype = GetDefault<verse::entity>(*ChildClass);
+	if (UE::Entity::Private::IsEntityHierarchyDerivedFromArchetype(Parent, ChildArchetype))
+	{
+		return EAddEntityResult::RecursiveInheritance;
+	}
+
+	return EAddEntityResult::Ok;
+}
+
+EAddEntityResult CanCreateEntity(TNotNull<TSubclassOf<verse::entity>> ParentClass, TNotNull<const verse::entity*> Child)
+{
+	if (ParentClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return EAddEntityResult::AbstractParentClass;
+	}
+	
+	TNotNull<const verse::entity*> ParentArchetype = GetDefault<verse::entity>(*ParentClass);
+	if (UE::Entity::Private::IsEntityHierarchyDerivedFromArchetype(Child, ParentArchetype))
+	{
+		return EAddEntityResult::RecursiveInheritance;
+	}
+
+	return EAddEntityResult::Ok;
+}
+
+EAddEntityResult CanCreateEntities(TNotNull<TSubclassOf<verse::entity>> ParentClass, TNotNull<TSubclassOf<verse::entity>> ChildClass)
+{
+	if (ParentClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return EAddEntityResult::AbstractParentClass;
+	}
+	
+	if (ChildClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return EAddEntityResult::AbstractChildClass;
+	}
+
+	return EAddEntityResult::Ok;
+}
+
+bool PreloadEntityNative(TNotNull<const verse::entity*> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, FEntityLoadAsyncDelegate FinishedLoadingCallback)
+{
+	// Don't filter out already loaded assets during unit tests to allow testing the async loading code path.
+#if WITH_AUTOMATION_WORKER
+	if (!GIsAutomationTesting)
+	{
+		AssetFlags |= verse::Assets::EReferencedAssetsFlags::SkipLoaded;
+	}
+#else
+	AssetFlags |= verse::Assets::EReferencedAssetsFlags::SkipLoaded;
+#endif
+
+	TWeakObjectPtr<const verse::entity> WeakEntity = Entity;
+	FLoadAssetAsyncDelegate LoadAssetAsyncCallback = FLoadAssetAsyncDelegate::CreateLambda([WeakEntity, FinishedLoadingCallback](const FTopLevelAssetPath& InAssetPath, UObject* InObject, const EAsyncLoadingResult::Type InResult)
+	{
+		const verse::entity* EntityPtr = WeakEntity.Get();
+		FinishedLoadingCallback.ExecuteIfBound(EntityPtr, InResult);
+	});
+
+	// If this is called on the same entity twice, we still allow it to 'load' the assets so it can suspend and return at the correct time
+	TSet<FTopLevelAssetPath> AssetsToPreload;
+	Entity->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(AssetFlags));
+
+	return verse::Assets::PreloadAssets(AssetsToPreload, LoadAssetAsyncCallback);
+}
+}
+
+#if WITH_EDITOR
+
+void UE::SceneGraphAPI::DestroyEntityPlaceholder(TNotNull<verse::entity*> ParentEntity, UObject* EntityPlaceholder)
+{
+	if (SceneGraphUtil::IsAuthoringEntityData(ParentEntity))
+	{
+		FArrayProperty* OwnedEntitiesArrayProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName()));
+		FScriptArrayHelper ArrayHelper(OwnedEntitiesArrayProperty, OwnedEntitiesArrayProperty->ContainerPtrToValuePtr<uint8>(ParentEntity));
+		FObjectProperty* InnerObjectProperty = CastFieldChecked<FObjectProperty>(OwnedEntitiesArrayProperty->Inner);
+
+		int32 Index = INDEX_NONE;
+		for (int i = 0; i < ArrayHelper.Num(); ++i)
+		{
+			const UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i));
+			if (CurrentObject == EntityPlaceholder)
+			{
+				Index = i;
+				break;
+			}
+		}
+		if (Index != INDEX_NONE)
+		{
+			UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(ParentEntity);;
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(OwnedEntitiesArrayProperty);
+			ParentEntity->PreEditChange(Chain);
+
+			// We can't call RemoveFromParentNative on the entity because our placeholder Entity doesn't derive from verse::entity
+			FEntitySerializedDataAccess::RemoveOwnedPlaceholderEntity(ParentEntity, EntityPlaceholder);
+
+			FPropertyChangedEvent Event(OwnedEntitiesArrayProperty);
+			TMap<FPropertyChangeEventContainerKey, int32> ArrayIndex;
+			ArrayIndex.Add(OwnedEntitiesArrayProperty, Index);
+			Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndex, 1));
+			Event.ChangeType = EPropertyChangeType::ArrayRemove;
+			Event.ObjectIteratorIndex = 0;
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			ParentEntity->PostEditChangeChainProperty(ChangedChainEvent);
+
+			// Unregister the entity from TEDS
+			using namespace UE::Editor::DataStorage;
+			if (ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+			{
+				DataStorageCompatibility->RemoveCompatibleObject(EntityPlaceholder);
+			}			
+		}
+	}
+}
+
+void UE::SceneGraphAPI::DestroyComponentPlaceholder(TNotNull<verse::entity*> ParentEntity, UObject* ComponentPlaceholder)
+{
+	if (SceneGraphUtil::IsAuthoringEntityData(ParentEntity))
+	{
+		FArrayProperty* ComponentsProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetComponentsPropertyFName()));
+		FObjectProperty* InnerObjectProperty = CastFieldChecked<FObjectProperty>(ComponentsProperty->Inner);
+		FScriptArrayHelper ArrayHelper(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<uint8>(ParentEntity));
+
+		int32 Index = INDEX_NONE;
+		for (int i = 0; i < ArrayHelper.Num(); ++i)
+		{
+			const UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i));
+			if (CurrentObject == ComponentPlaceholder)
+			{
+				Index = i;
+				break;
+			}
+		}
+
+		if (Index != INDEX_NONE)
+		{
+			UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(ParentEntity);
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(ComponentsProperty);
+			ParentEntity->PreEditChange(Chain);
+
+			ParentEntity->Modify();
+
+			// We can't call RemoveComponent/RemoveComponents on the entity because our placeholder Component doesn't derive from verse::component
+			// There's also potentially deferred logic in RemoveComponents that we don't really need in this case because our component is not a verse::component
+			// and it's therefore not possible to have a reentrant call coming from one of the callbacks on the component. 
+			FEntitySerializedDataAccess::RemovePlaceholderComponent(ParentEntity, ComponentPlaceholder);
+			//
+
+			FPropertyChangedEvent Event(ComponentsProperty);
+			TMap<FPropertyChangeEventContainerKey, int32> ArrayIndex;
+			ArrayIndex.Add(ComponentsProperty, Index);
+			Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndex, 1));
+			Event.ChangeType = EPropertyChangeType::ArrayRemove;
+			Event.ObjectIteratorIndex = 0;
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			ParentEntity->PostEditChangeChainProperty(ChangedChainEvent);
+			
+			// Unregister the component from TEDS
+			using namespace UE::Editor::DataStorage;
+			if (ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+			{
+				DataStorageCompatibility->RemoveCompatibleObject(ComponentPlaceholder);
+			}			
+		}
+	}
+}
+
+bool UE::EntityPackage::IsOneFilePerEntityEnabled()
+{
+	return UE::EntityConfig::bOneFilePerEntityEnabled;
+}
+
+bool UE::EntityPackage::IsOneFilePerEntityEnabledOnAllInstances()
+{	
+	return UE::EntityConfig::bOneFilePerEntityOnAllInstancesEnabled && IsOneFilePerEntityEnabled();
+}
+
+bool UE::EntityPackage::IsOneFilePerPrefabEntityEnabled()
+{
+	return UE::EntityConfig::bOneFilePerPrefabEntityEnabled && IsOneFilePerEntityEnabled();
+}
+
+
+FString UE::EntityPackage::GetEntityPackageName(FName PackageName, FName EntityName)
+{
+	const FString OuterPackageName = PackageName.ToString();
+	const FString EntityPackageName = FPaths::Combine(OuterPackageName, EntityName.ToString());
+	return EntityPackageName;
+}
+
+FString UE::EntityPackage::GetEntityPackageName(TNotNull<const verse::entity*> Entity)
+{
+	const verse::entity* TopLevelEntity = NotNullGet(Entity);
+	while (TopLevelEntity && TopLevelEntity->GetOuter()->IsA<verse::entity>())
+	{
+		TopLevelEntity = (const verse::entity*)TopLevelEntity->GetOuter();
+	}
+	const FString RootPackageName = Entity->GetOutermostObject()->GetPackage()->GetName();
+	const FString TopLevelPath = Entity->GetPathName(TopLevelEntity);
+	if (Entity != TopLevelEntity)
+	{
+		return RootPackageName / TopLevelPath.Replace(TEXT("."), TEXT("/"));
+	}
+	else
+	{
+		return RootPackageName;	// Sometimes we get the path the top entity directly so there's no path to add (LevelEntity/PrefabCDO) 
+	}
+}
+
+UPackage* UE::EntityPackage::CreateEntityPackage(const FString& EntityPackageName, bool bForTemplate)
+{
+	// Create the entity package
+	UPackage* EntityPackage = CreatePackage(*EntityPackageName);
+
+	if (ensureMsgf(EntityPackage, TEXT("CreatePackage returned null")))
+	{
+		if (EntityPackage->HasAnyFlags(RF_MirroredGarbage))
+		{
+			// It's possible we're reusing an empty package marked for garbage, so we clear the garbage flags to avoid unsavable packages
+			EntityPackage->ClearGarbage();
+		}
+
+		bool bPackageIsEmpty = true;
+		// ensure pacakge is empty
+		ForEachObjectWithPackage(EntityPackage, [&EntityPackageName, &bPackageIsEmpty](UObject* InObject)
+		{
+			UE_LOG(LogEntity, Error, TEXT("Newly created Entity package: %s already contains object %s, should have been empty"), *EntityPackageName, *InObject->GetFullName());
+			bPackageIsEmpty = false;
+			return true;
+		}, EGetObjectsFlags::None);
+
+		ensureAlwaysMsgf(bPackageIsEmpty, TEXT("Newly created Entity package: %s already contains objects but it should have been empty"), *EntityPackageName);
+		
+		EntityPackage->SetPackageFlags(PKG_EditorOnly | (bForTemplate ? 0 : PKG_ContainsMapData) | PKG_NewlyCreated);
+		EntityPackage->MarkPackageDirty();
+	}
+
+	return EntityPackage;
+}
+
+UPackage* UE::EntityPackage::CreateEntityPackage(TNotNull<const verse::entity*> Entity)
+{
+	const FString EntityPackageName = GetEntityPackageName(Entity);
+	return CreateEntityPackage(EntityPackageName, Entity->IsTemplate());
+}
+
+FName UE::EntityPackage::GetDontLoadExternalEntitiesTag()
+{
+	static FName NAME_DontLoadExternalEntitiesTag(TEXT("DontLoadExternalEntitiesTag"));
+	return NAME_DontLoadExternalEntitiesTag;
+}
+#endif
+
+#if WITH_EDITOR
+namespace UE::EntityOverrideHelpers
+{
+	void CreateExternalObjectPackage(TNonNullPtr<verse::entity> ParentEntity, TNonNullPtr<verse::entity> Entity, bool bCanDirty)
+	{
+		FEntityExternalObjectsOverrideHelper Helper(ParentEntity);
+		Helper.CreateExternalObjectPackage(Entity, bCanDirty);
+	}
+
+	void CreateExternalPackages(TNonNullPtr<verse::entity> Entity, bool bCanDirty)
+	{
+		FEntityExternalObjectsOverrideHelper Helper(Entity);
+		Helper.CreateExternalPackages(bCanDirty);
+	}
+
+	void RemoveExternalPackages(TNonNullPtr<verse::entity> Entity, bool bCanDirty)
+	{
+		FEntityExternalObjectsOverrideHelper Helper(Entity);
+		Helper.RemoveExternalPackages(bCanDirty);
+	}
+}
+#endif //#if WITH_EDITOR
+
+
+#undef LOCTEXT_NAMESPACE

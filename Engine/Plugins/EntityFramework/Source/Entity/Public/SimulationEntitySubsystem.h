@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Subsystems/WorldSubsystem.h"
+#include "UObject/ObjectPtr.h"
+
+#include "SimulationEntitySubsystem.generated.h"
+
+#define UE_API ENTITY_API
+
+class ASimulationEntity;
+
+// Owns the world's ASimulationEntity actor: spawns one in PostInitialize and caches a pointer to it.
+UCLASS(MinimalAPI)
+class USimulationEntitySubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	ASimulationEntity* GetSimulationEntityActor() const { return SimulationEntityActor; }
+
+	//~UWorldSubsystem interface
+	UE_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	UE_API virtual void PostInitialize() override;
+	//~End of UWorldSubsystem interface
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<ASimulationEntity> SimulationEntityActor;
+};
+
+#undef UE_API

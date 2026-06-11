@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/Handles.h"
+#include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+#include "UObject/ObjectMacros.h"
+
+#include "PrefabRemovedItemsFactory.generated.h"
+
+// Factory that tracks things explicitly removed on a prefab instance so the UI can surface them as ghost rows.
+// Covers both removed components (shown in the outliner/subobject editor) and removed child entities (shown in the outliner)
+UCLASS()
+class UPrefabRemovedItemsFactory : public UEditorDataStorageFactory
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+
+private:
+	/** Delta observers that add/remove ghost rows when a component is deleted from or restored on a prefab instance. */
+	void SetupQueries_RemovedComponentObservers(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
+	/** Delta observers that add/remove ghost rows when an entity is deleted from or restored on a prefab instance. */
+	void SetupQueries_RemovedEntityObservers(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
+	/** Lifecycle queries: reconciles ghosts on prefab init and cleans up orphans when a parent dies. */
+	void SetupQueries_PrefabInitReconcile(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
+	/** Per-tick processor that re-syncs each ghost row's world column from its parent prefab instance. */
+	void SetupQueries_SyncGhostWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	
+	/** Table storing one row per explicitly-removed component on a prefab instance. */
+	UE::Editor::DataStorage::TableHandle PrefabRemovedComponentsTable;
+
+	/** Table storing one ghost row per entity removed from a prefab instance's archetype. */
+	UE::Editor::DataStorage::TableHandle PrefabRemovedEntitiesTable;
+
+	/** Read-only subquery on FPrefabColumn. Used inside observer callbacks to safely read the
+	 *  column from any row (parent entity, or the entity being removed). */
+	UE::Editor::DataStorage::QueryHandle PrefabColumnReadOnlyQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+};

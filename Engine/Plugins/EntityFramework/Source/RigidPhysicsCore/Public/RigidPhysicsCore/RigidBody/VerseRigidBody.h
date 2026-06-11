@@ -1,0 +1,156 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Component.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "RigidPhysicsCore/Collision/CollisionChannel.h"
+#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
+#include "RigidPhysicsCore/Scene/EntityComponentChaosData.h"
+#include "Templates/SharedPointer.h"
+
+#define UE_API RIGIDPHYSICSCORE_API
+
+class UCollisionProfileAsset;
+class UWorld;
+class IPhysicsBodyInstanceOwner;
+
+namespace Chaos
+{
+	class FShapeInstanceProxy;
+	struct FCollisionEventData;
+}
+
+namespace verse
+{
+	class FVerseRigidBody;
+}
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVerseRigidBodyCollisionCallback, verse::FVerseRigidBody* /*RigidBody*/, const Chaos::FCollisionEventData& /*CollisionEventData*/);
+
+namespace verse
+{
+	class FVerseRigidBody : public TSharedFromThis<FVerseRigidBody>
+	{
+		friend class FVersePhysicsScene;
+
+	public:
+		UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+		// TODO: should take verse collision_volumes, not body setup
+		UE_API static FVerseRigidBodySharedPtr Make(TNotNull<component*> InOwner, UBodySetup* BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner);
+
+		UE_API ~FVerseRigidBody();
+
+		// Whether the body is currently active in the simulation
+		UE_API bool IsInScene() const;
+
+		UE_API FVersePhysicsScene* GetPhysicsScene() const;
+
+		// Move the body and reset physics at the new location
+		UE_API void SetTransform(const FTransform3d& InTransform);
+
+		// Move the body without changing any non-transform related state (e.g., velocity is unchanged)
+		UE_API void UpdateTransform(const FTransform3d& InTransform);
+
+		UE_API bool IsSleeping() const;
+
+		UE_API bool GetIsDynamic() const;
+		UE_API void SetIsDynamic(bool bInIsDynamic);
+		UE_API void SetIsCollidable(bool bInEnabled);
+		UE_API void SetIsQueryable(bool bInEnabled);
+		UE_API void SetIsStrictlyStatic(bool bInStrictlyStatic);
+		UE_API void SetCollisionProfile(ECollisionChannel InChannel, const FCollisionResponseContainer& InResponses);
+		UE_API double GetMassInKg() const;
+		UE_API void SetMassInKg(const double NewValue);
+		UE_API FVector GetGlobalMassTranslation() const;
+		UE_API void SetGlobalMassTranslation(const FVector NewValue);
+		UE_API FVector GetLocalMassTranslation() const;
+		UE_API void SetLocalMassTranslation(const FVector NewValue);
+		UE_API FVector GetInertia() const;
+		UE_API void SetInertia(const FVector NewValue);
+		UE_API FQuat GetRotationOfMass() const;
+		UE_API void SetRotationOfMass(const FQuat NewValue);
+		UE_API FVector GetGlobalTranslation() const;
+		UE_API void SetGlobalTranslation(const FVector NewValue);
+		UE_API FQuat GetGlobalRotation() const;
+		UE_API void SetGlobalRotation(const FQuat NewValue);
+		UE_API FVector GetLinearVelocity() const;
+		UE_API void SetLinearVelocity(const FVector NewValue);
+		UE_API FVector GetAngularVelocity() const;
+		UE_API void SetAngularVelocity(const FVector NewValue);
+		UE_API void SetGravityGroupIndex(const int64 NewValue);
+		UE_API void SetMaxAngularVelocityInRadians(const double NewValue);
+		UE_API void AddLinearImpulse(const FVector& LinearImpulseVector);
+		UE_API void AddAngularImpulse(const FVector& AngularImpulseVector);
+
+		UE_API FPhysicsActorHandle GetPhysicsActor();
+		UE_API TObjectPtr<const UBodySetup> GetBodySetup() const;
+
+		FBodyInstance& GetBodyInstance()
+		{
+			checkf(SharedBodyInstance.IsValid(), TEXT("Should always be set at construction"));
+			return *SharedBodyInstance.Get();
+		}
+
+		const FBodyInstance& GetBodyInstance() const
+		{
+			checkf(SharedBodyInstance.IsValid(), TEXT("Should always be set at construction"));
+			return *SharedBodyInstance.Get();
+		}
+
+		UE_API ECollisionEnabled::Type GetCollisionEnabled() const;
+
+		UE_API ECollisionChannel GetCollisionChannel() const;
+
+		UE_API const FCollisionResponseContainer& GetCollisionResponseToChannels() const;
+
+
+		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor);
+
+		component* GetOwner() const { return Owner; }
+
+		UE_API TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;
+
+		UE_API IPhysicsProxyBase* GetPhysicsProxy() const;
+
+		UE_API void OnPostPhysicsTick();
+
+		UE_API void OnCollision(const Chaos::FCollisionEventData& CollisionEventData);
+
+		UE_API FDelegateHandle AddOnCollisionCallback(const TFunction<void(FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData&)>& InOnCollisionCallback);
+
+		// Called by collision-callback handlers that ended their dispatch with non-empty
+		// prior-contact tracking state. Ensures the scene re-dispatches this body next frame
+		// so the handler can emit exit events even if the body has no current-frame collisions.
+		UE_API void NotifyHadContactThisFrame();
+
+		UE_API void SetPhysicalMaterialOverride(UPhysicalMaterial* InPhysicalMaterialOverride);
+
+	private:
+		UE_API FVerseRigidBody(TNotNull<component*> InOwner, UBodySetup* InBodySetup, IPhysicsBodyInstanceOwner* InBodyInstanceOwner);
+
+		void AddToScene(FVersePhysicsScene* InPhysicsScene, const FTransform3d& InTransform);
+		void RemoveFromScene();
+		void UpdateBodyInstance();
+		void InitBodyInstance();
+		void TermBodyInstance();
+
+		TObjectPtr<component> Owner;
+		FVersePhysicsScene* PhysicsScene;
+
+		TSharedPtr<FBodyInstance> SharedBodyInstance;
+		FTransform3d BodyTransform;
+		TObjectPtr<UBodySetup> BodySetup;
+		IPhysicsBodyInstanceOwner* BodyInstanceOwner;
+		TSharedPtr<FEntityComponentChaosData> ChaosUserData;
+
+		FOnVerseRigidBodyCollisionCallback OnCollisionCallback;
+
+		bool bInPostPhysicsTick = false;
+		bool bStrictlyStatic = false;
+	};
+}
+
+#undef UE_API

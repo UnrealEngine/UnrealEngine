@@ -1,0 +1,193 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/CommonTypes.h"
+#include "DataStorage/Handles.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "UObject/FieldPath.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
+#include "Verse/VersePathRegistry.h"
+
+#include "TedsVersePathRegistryColumns.generated.h"
+
+class FProperty;
+
+//
+// Kind tags: mutually exclusive, exactly one is present per row.
+//
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Domain", Hidden))
+struct FVersePathKindDomainTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Module", Hidden))
+struct FVersePathKindModuleTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Class", Hidden))
+struct FVersePathKindClassTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Interface", Hidden))
+struct FVersePathKindInterfaceTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Function", Hidden))
+struct FVersePathKindFunctionTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Field", Hidden))
+struct FVersePathKindFieldTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path kind: Alias", Hidden))
+struct FVersePathKindAliasTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Reserved tag for Verse path rows whose kind has not yet been determined. Not
+ * stamped by any live code path today; kept for future writers that create stub
+ * rows ahead of VPR sync. When VPR sync delivers authoritative path data, the
+ * sync swaps this tag for the real kind tag (Module/Class/Interface/Domain/Alias/Field).
+ */
+USTRUCT(meta = (DisplayName = "Verse path kind: Undetermined", Hidden))
+struct FVersePathKindUndeterminedTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+//
+// Flag tags: present only when the corresponding flag is set.
+//
+
+USTRUCT(meta = (DisplayName = "Verse path: field is mutable (var)", Hidden))
+struct FVersePathIsVarTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Verse path: type is abstract", Hidden))
+struct FVersePathIsAbstractTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// Present on rows whose declarer marked the symbol final. Applies to classes (cannot be subclassed)
+// and to data fields (cannot be overridden in derived classes).
+USTRUCT(meta = (DisplayName = "Verse path: symbol is final", Hidden))
+struct FVersePathIsFinalTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// Stamped on Domain rows (FVersePathKindDomainTag) whose name matches the hardcoded
+// EpicInternal list: Verse.org, UnrealEngine.com, Fortnite.com. Mirrors the list in
+// Solaris SemanticProgram.cpp. Any scope under one of these domains is granted
+// EpicInternal access to EpicInternal-scoped targets.
+USTRUCT(meta = (DisplayName = "Verse path: EpicInternal domain", Hidden))
+struct FVersePathEpicInternalTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+//
+// Data columns
+//
+
+USTRUCT(meta = (DisplayName = "Verse Path Name Segment"))
+struct FVersePathNameSegmentColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable, Sortable))
+	FName NameSegment;
+};
+
+USTRUCT(meta = (DisplayName = "Verse Path Read Access"))
+struct FVersePathReadAccessColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EVerseAccessLevel ReadAccess = EVerseAccessLevel::Public;
+};
+
+// Only present on rows that also have FVersePathIsVarTag.
+USTRUCT(meta = (DisplayName = "Verse Path Write Access"))
+struct FVersePathWriteAccessColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EVerseAccessLevel WriteAccess = EVerseAccessLevel::Public;
+};
+
+// Only present on rows that also have FVersePathKindClassTag.
+USTRUCT(meta = (DisplayName = "Verse Path Constructor Access"))
+struct FVersePathConstructorAccessColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public;
+};
+
+// When present, the sync code skips overwriting access columns on this row.
+USTRUCT(meta = (DisplayName = "Verse Path Access Authored Override", Hidden))
+struct FVersePathAccessAuthoredTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// FProperty overlay -- present on FVersePathKindFieldTag rows that correspond to a UProperty
+// on a UVerseClass. TFieldPath survives class reinstancing.
+USTRUCT(meta = (DisplayName = "Verse Path Property", Hidden))
+struct FVersePathPropertyColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TFieldPath<FProperty> Property;
+};
+
+// Originating FPathHandle from the VersePathRegistry. Mirrors the two uint32 fields
+// of UE::VersePathRegistry::FPathHandle (which is UE_INTERNAL and not USTRUCT-reflectable).
+// Present on rows whose source is the VPR (initial sync, OnRegistryUpdated events, and
+// writer-interface registrations whose path is also resolvable via FindPath). Synthetic
+// stub rows (domain roots created by parent-derivation) do not have this column.
+USTRUCT(meta = (DisplayName = "Verse Path Registry Handle"))
+struct FVersePathRegistryHandleColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable))
+	uint32 Index = 0;
+
+	UPROPERTY()
+	uint32 Generation = 0;
+};
+
+// True for any row that represents a Verse class or interface. Both kinds carry the
+// matching FVersePathKind*Tag via their per-kind table's schema.
+inline bool IsVerseClassOrInterfaceRow(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle Row)
+{
+	return Storage.HasColumns<FVersePathKindClassTag>(Row)
+		|| Storage.HasColumns<FVersePathKindInterfaceTag>(Row);
+}

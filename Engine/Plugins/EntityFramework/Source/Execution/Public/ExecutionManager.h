@@ -1,0 +1,440 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/ChunkedArray.h"
+#include "Delegates/Delegate.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/Object.h"
+#include "ExecutionSubsystem.h"
+#include "UpdateConnector.h"
+
+#define UE_API EXECUTION_API
+
+EXECUTION_API DECLARE_LOG_CATEGORY_EXTERN(LogExecutionManager, Log, All);
+
+#define UE_EXECUTION_NODES_NAMES	1
+
+class FExecutionManager;
+struct FExecutionSubGraph;
+
+template <class T>
+class TUpdateDependencies
+{
+public:
+	void Clear()
+	{
+		RunBefore.Empty();
+		RunAfter.Empty();
+		Signalables.Empty();
+	}
+
+	TSet<T> RunBefore;
+	TSet<T> RunAfter;
+	TSet<T> Signalables;
+};
+
+using FUpdateDependencies			= TUpdateDependencies<FUpdateConnectorWeak>;
+using TExecuteFn					= TFunction<void(float)>;
+using TUObjectExecuteFn				= TMemFunPtrType<false, UObject, void(float)>::Type;
+using FResolvedUpdateDependencies	= TUpdateDependencies<FUpdateNodeBase*>;
+
+#pragma region ExecutionManagerNodeTypes
+struct FUpdateNodeBase
+{
+	enum NodeType : uint8
+	{
+		Sync,
+		Function,
+		Object,
+		Continuation,
+		Invalid
+	};
+
+	bool							bRunonGameThread:1 = true;
+	bool							bSignalable:1 = false;		// marked signalable by the system user
+	bool							bIsSignalable:1 = false;		// marked or became Signalable by virtue of being in a signalable chain
+	bool							bPendingFinishRegister:1 = false;
+	NodeType						Type = Invalid;
+
+	uint32							AllocIndex = INDEX_NONE;
+	uint32							Index = INDEX_NONE;
+	uint32							SubGraphIndex = 0;
+	FExecutionSubGraph* SubGraph = nullptr;
+	FResolvedUpdateDependencies		Dependencies;
+	UE_API virtual ~FUpdateNodeBase();
+	virtual void Run(float DT) = 0;
+	UE_API virtual void ModifiedDependencies(FExecutionManager* Owner);	
+	virtual void DisableUpdate(const FUpdateConnector& Connector) = 0;
+
+	bool IsValid() { return Type != Invalid && Index != INDEX_NONE; }
+
+#if UE_EXECUTION_NODES_NAMES
+	FString							NodeName;
+	const FString&					GetName() const { return NodeName; }
+#else	
+	UE_API const FString& GetName() const;
+#endif
+
+	template<typename T>
+	void ForAllOutgoing(T&& Function);
+
+	template<typename T>
+	void ForAll(T&& Function);
+};
+
+struct FNodeUpdateInterval
+{
+	float Interval = 0.0f;
+	float UpdateIntervalRemainder = 0.0f;
+	float SkippedUpdateTime = 0.0f;
+
+	UE_API void Set(float InInterval);
+	UE_API float UpdateInterval(float DeltaSeconds);
+};
+
+struct FUpdateObjectInfo
+{
+	TWeakObjectPtr<UObject>		Object;
+	FNodeUpdateInterval			Interval;
+	bool						UpdateDisabled = false;
+};
+
+struct FUObjectUpdateNode : public FUpdateNodeBase
+{	
+	uint8 						MaxThreadWidth = 1;
+	TUObjectExecuteFn 			Function;
+	TArray<FUpdateObjectInfo> 	Objects;
+	uint64	         			HashSeed = 0;
+	uint64	         			Hash;
+
+	UE_API void UpdateHash();
+	UE_API virtual void Run(float DT) override;
+	UE_API virtual void ModifiedDependencies(FExecutionManager* Owner) override;
+	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;
+};
+
+struct FUpdateSyncNode : public FUpdateNodeBase
+{
+	// UE-TODO!!! Decide whether we use FName or FString
+	FName Name;
+
+	UE_API virtual void Run(float DT) override;
+	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;
+};
+
+// Single call to the function per node
+struct FUpdateNode : public FUpdateNodeBase
+{
+	TExecuteFn		 		Function;
+	FNodeUpdateInterval		Interval;
+	bool					UpdateDisabled = false;
+
+	UE_API virtual void Run(float DT) override;
+	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;	
+};
+
+//@todo-ec This kind of node exists to stop the execution of the UpdateGraph so that we can pass 
+// control around, either for tests or for initial integration where the FExecutionManager will 
+// not be coordinating the whole engine
+// Ideally these would be choke points with clear interops with Unreal
+struct FContinuationNode : FUpdateNodeBase
+{
+	// UE-TODO!!! Decide whether we use FName or FString
+	FName Name;
+
+	UE_API virtual void Run(float DT) override;
+	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;
+};
+
+#pragma endregion
+
+#pragma region  HelperTemplates
+template <typename T>
+class TChunkedPool : public TChunkedArray<T>
+{
+	TArray<uint32>		FreeObjectIndices;
+	using Base = TChunkedArray<T>;
+	using ChunkType = typename TChunkedArray<T>::FChunk;
+
+	public:
+
+	T& Allocate()
+	{
+		// Check for free elements for reuse
+		if (FreeObjectIndices.Num())
+		{
+			const uint32 ElementIndex = FreeObjectIndices.Pop();
+			check(ElementIndex != INDEX_NONE);
+			T& Result = (*this)[ElementIndex];
+			Result.AllocIndex = ElementIndex;
+			return Result;
+		}
+
+		// Get a new Index
+		const uint32 ElementIndex = (*this).Add(1);
+		check(ElementIndex != INDEX_NONE);
+		T& Result = (*this)[ElementIndex];
+		Result.AllocIndex = ElementIndex;
+		return Result;
+	}
+
+	void Release(T& InElement)
+	{
+		const uint32 Index = InElement.AllocIndex;
+		check(Index != INDEX_NONE);
+		(*this)[Index] = T();
+		FreeObjectIndices.Add(Index);
+	}
+};
+
+class FIndexPool
+{
+	uint32								CurrentIndex = 0;
+	TArray<uint32>						FreeIndices;
+
+	public:
+
+		uint32	GetMaxIndex() 
+		{ 
+			return CurrentIndex; 
+		}
+
+		uint32	AcquireIndex()
+		{	
+			if (FreeIndices.Num())
+			{
+				uint32 Index = FreeIndices.Pop();
+				return Index;
+			}
+
+			uint32 Index = CurrentIndex;
+			CurrentIndex++;
+			return Index;
+		}
+
+		void ReleaseIndex(uint32 InIndexToRelease)
+		{
+			FreeIndices.Add(InIndexToRelease);
+		}
+
+};
+
+#pragma endregion
+
+class FExecutionManager final
+{
+public:
+
+	// Registration & Unregistration
+
+	/**
+	 * Creates and adds a sync node in the update manager
+	 * 
+	 * Sync nodes have no callbacks, but can be signalable (must be signaled manually) and can 
+	 * be used as dependencies. 
+	 * 
+	 * @param Name The name of the node for debugging purposes
+	 * @param Signalable Indicates this node (and nodes exclusively conditionnal on this node) are must be signaled manually
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which this node should be signaled (when signalable), setting an interval is invalid on non signalable nodes.
+	 * 
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies/*, float Interval = 0.0f*/);
+
+	//@todo-ec :  implement if we feel having the ability to hook tick functions directly is a useful thing
+	//FUpdateConnector RegisterTickFunction(FTickFunction Tick, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
+
+	/**
+	 * Creates and adds a function node in the update manager. 
+	 *
+	 * Function nodes are invoked depending on their dependencies and their interval. 
+	 *
+	 * @param Function The function to call
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which the function will be called. 
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
+	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName name, TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
+
+	/**
+	 * Creates and adds an object delegate node in the update manager.
+	 *
+	 * Object nodes are invoked depending on their dependencies and their interval, but have batching/multithreading behaviors that 
+	 * differentiate them from function nodes. All registrations which only differ by their object are merged together in a single node
+	 * in the graph and are managed as a single unit. The invocation of the update is then batched and can go (occur on multiple threads)
+	 * wide depending on the specific desired behavior. 
+	 * 
+	 * Due to this merging behavior, Object updates can't be modified by RunAfter/RunBefore post registration. 
+	 * @todo-ec Note: this behavior is still tentative, could be supported by making the connector use a handle to the node and support 
+	 * merging/unmerging of nodes at the handle level, the cost of this is mostly incurred at the memory level. 
+	 *  
+	 *
+	 * @param Object The object on which to invoke the function
+	 * @param Function the delegate to invoke
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which the function will be called.
+	 * @param MaxThreadWidth The maximum number of threads who can concurrently invoke this function on a list of objects. 
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	template <typename UserClass>
+	[[nodiscard]] FUpdateConnector RegisterObject(UserClass* Object,
+		typename TMemFunPtrType<false, typename TEnableIf<TIsDerivedFrom<UserClass, UObject>::IsDerived, UserClass>::Type, void(float)>::Type Function,
+		const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1)
+	{
+		return RegisterObjectFunction(Object, (TUObjectExecuteFn)Function, Dependencies, Interval, MaxThreadWidth);
+	}
+	
+	/** Non-templated version of above to handle implementation */
+	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1);
+
+	/**
+	 * Creates and adds a continuation node.
+	 * 
+	 * @todo-ec: Internal to the integration of the update manager in UE to allow external stop/start points. 
+	 * 
+	 */
+	[[nodiscard]] UE_API FUpdateConnector RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies);
+
+	/**
+	 * Unregisters an update, it'll not be called anymore and all dependents are disconnected from it. 
+	 *	 
+	 * @param Connector The connector that was returned from a registration. 
+	 */
+	UE_API void Unregister(FUpdateConnector& Connector);
+
+
+	// Order modifications & signals
+
+	/**
+	 * Modifies an update node so that it'll run after a specified node.
+	 *
+	 * @param Node The connector that'll be modified 
+	 * @param RunAfter The connector that node will run after
+	 */
+	UE_API void RunAfter(FUpdateConnector& Node, FUpdateConnector& RunAfter);
+
+	/**
+	 * Modifies an update node so that it'll run before a specified node.
+	 *
+	 * @param Node The connector that'll be modified
+	 * @param RunBefore The connector that node will run before
+	 */
+	UE_API void RunBefore(FUpdateConnector& Node, FUpdateConnector& RunBefore);
+
+	/**
+	 * Indicates that a manually scheduled/signaled update node is to be updated in the next execution. 
+	 *
+	 * @param Connector The node that is to be signaled. 	 
+	 */
+	UE_API void Signal(FUpdateConnector& Connector);
+
+	/**
+	 * Queries the execution manager for the signaled state of a node. 
+	 *
+	 * @param Connector The node that is to be signaled. 	 
+	 */
+	UE_API bool IsSignaled(FUpdateConnector& Connector) const;
+
+	/**
+	 * Triggers an execution run of the execution manager. If necessary the update node graphs will be
+	 * rebuilt to allow for correct execution of the update nodes.
+	 * 
+	 * @param DT delta time of the current frame
+	 * @return true if it successfully executed all nodes in the graphs and no suspension, if false will need to call Continue to finish execution
+	 */
+	UE_API bool Execute(float DT = 0.0f);
+
+	/**
+	 * Continue any suspended execution
+	 * @param FromConnector Expected connector to resume execution
+	 * @param DT delta time of the current frame
+	 * @return true if it successfully executed all nodes in the graphs and no suspension, if false will need to call Continue again to finish execution
+	 */
+	UE_API bool Continue(FUpdateConnectorRef FromConnector, float DT = 0.0f);
+
+	/**
+	 * Determines if the execution graph can be continued from a specific connector. 
+	 * 
+	 * @param FromConnector Expected connector to resume execution
+	 * @return true if the graph can be successfully continued from this connector, false otherwise
+	 */
+	UE_API bool CanBeContinued(FUpdateConnectorRef FromConnector);
+
+	/**
+	 * Determines if continuing the execution graph from a specific connector would have executed
+	 * any updates or just ran to the end of the graph/continuation. 
+	 * 
+	 * @param FromConnector Expected connector to resume execution
+	 * @return true if continuation wouldn't have executed anything, false otherwise
+	 */
+	UE_API bool ContinuationIsEmpty(FUpdateConnectorRef FromConnector);
+
+	UE_API FExecutionManager();
+	UE_API ~FExecutionManager(); // = default in the cpp - needed because FExecutionSubGraph is incomplete here.
+
+	static FExecutionManager& Get()
+	{
+		return UExecutionSubsystem::Get()->GetManager();
+	}
+
+	static FExecutionManager* TryGet()
+	{
+		UExecutionSubsystem* ExecutionSystem = UExecutionSubsystem::Get();
+		return IsValid(ExecutionSystem) ? ExecutionSystem->TryGetManager() : nullptr;
+	}
+
+private:
+
+	UE_API void LogNode(FUpdateNodeBase* Node, bool bLogDependencies = false, const TCHAR* Desc = nullptr, ELogVerbosity::Type Verbosity = ELogVerbosity::Log);
+	UE_API void ConditionalValidate();
+	UE_API void ValidateGraph();
+	
+	template<typename T>
+	void ForAllNodes(T&& Functor);
+	
+	friend struct FUObjectUpdateNode;
+	UE_API void ObjectUpdateNodeModified(FUObjectUpdateNode& Node);
+	UE_API void ResolveDependencies(const FUpdateDependencies& Dependencies, FResolvedUpdateDependencies& Resolved, FUpdateNodeBase& ForNode, bool bAllowExternalChanges = true);
+	UE_API void ReOrderNodes();
+	UE_API void ReOrderNodesAndBreakCycles();
+	UE_API void AssignSubGraphs();
+	UE_API void DumpGraphs();
+	UE_API void ExecutePendingOperations();
+	UE_API bool RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT);
+	UE_API void Signal(TNotNull<FUpdateNodeBase*> UpdateNode);
+	UE_API bool IsSignaled(FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const;
+
+
+	// SubGraphs owns the heap-allocated FExecutionSubGraph instances; SignaledGraphs and
+	// NonSignalableGraphs are non-owning aliases (the same graph appears in both).
+	TArray<TUniquePtr<FExecutionSubGraph>> SubGraphs;
+	TArray<FExecutionSubGraph*> SignaledGraphs;
+	TArray<FExecutionSubGraph*> NonSignalableGraphs;
+
+	// pending signals
+	TArray<FUpdateConnectorWeak> SignaledConnectors;
+
+	bool bIsExecuting;
+	TArray<TFunction<void()>> PendingOperations;
+
+	TMap<uint64, FUObjectUpdateNode*> ObjectUpdateNodes;
+	bool bNeedReorder;
+	bool bAllowContinuationReorders;
+	
+	FIndexPool IndexPool;
+		
+	TChunkedPool<FUObjectUpdateNode> UObjectUpdateNodes;	
+	TChunkedPool<FUpdateNode> UpdateNodes;	
+	TChunkedPool<FUpdateSyncNode> SyncNodes;	
+	TChunkedPool<FContinuationNode> ContinuationNodes;
+
+};
+
+#undef UE_API

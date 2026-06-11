@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "SceneGraph.has_dynamics.gen.h"
+#include "SceneGraph.has_dynamics_impl.gen.h"
+
+#define UE_API COMPONENT_API
+
+namespace verse
+{
+	class replication_component;
+	class mesh_part;
+
+	class has_dynamics_impl : public UObject
+	{
+		HAS_DYNAMICS_IMPL_DEF();
+
+	protected:
+
+		// called when the owning mesh component is initialized
+		friend class mesh_part;
+		void UE_API OnInitializedInternal(TNonNullPtr<verse::mesh_part> InOwner);
+		void UE_API OnBeginSimulationInternal();
+
+		// Boilerplate to have in order to make replication work
+		bool UE_API IsSupportedForNetworking() const override;
+
+	public:
+
+		// Verse API
+		bool UE_API GetDynamicImpl() const;
+		void UE_API SetDynamicImpl(bool In);
+		void UE_API ApplyLinearImpulseImpl(::FVVector3 const& LinearImpulse);
+		void UE_API ApplyAngularImpulseImpl(::FVVector3 const& AngularImpulse);
+		void UE_API GetLinearVelocityImpl(::FVVector3&) const;
+		void UE_API SetLinearVelocityImpl(::FVVector3 const& LinearVelocity);
+		void UE_API GetAngularVelocityImpl(::FVVector3&) const;
+		void UE_API SetAngularVelocityImpl(::FVVector3 const& AngularVelocity);
+		void UE_API ApplyForceImpl(::FVVector3 const& Force);
+		void UE_API ApplyTorqueImpl(::FVVector3 const& Torque);
+		double UE_API GetMassImpl() const;
+
+		TObjectPtr<mesh_part> GetOwner();
+		const TObjectPtr<mesh_part> GetOwner() const;
+
+	private:
+
+		UPROPERTY()
+		TObjectPtr<verse::mesh_part> Owner;
+
+		bool bPendingDynamicRep = false;
+
+		// Internal replicated data
+		verse::TPtr<bool> IsDynamicInternal;
+		void UE_API OnRep_IsDynamicInternal();
+	};
+}
+
+#undef UE_API

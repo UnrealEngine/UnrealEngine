@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/Handles.h"
+#include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+
+#include "VerseFieldsFactory.generated.h"
+
+/**
+ * Factory that registers the FieldTable, dynamic-field column/tag types, and the
+ * relations used by the VerseFields system.
+ */
+UCLASS()
+class UVerseEntityFieldsFactory final : public UEditorDataStorageFactory
+{
+	GENERATED_BODY()
+
+public:
+	virtual ~UVerseEntityFieldsFactory() override = default;
+
+	//~ Begin UEditorDataStorageFactory interface
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	//~ End UEditorDataStorageFactory interface
+
+	// Public so VerseFieldsInternal accessor functions can read them via FindFactory<>.
+	// This header is module-private so the exposure is bounded.
+	UE::Editor::DataStorage::RelationTypeHandle VerseFieldOfRelationHandle      = UE::Editor::DataStorage::InvalidRelationTypeHandle;
+	UE::Editor::DataStorage::RelationTypeHandle VerseFieldValueOfRelationHandle = UE::Editor::DataStorage::InvalidRelationTypeHandle;
+
+private:
+	UE::Editor::DataStorage::TableHandle FieldTable = UE::Editor::DataStorage::InvalidTableHandle;
+};

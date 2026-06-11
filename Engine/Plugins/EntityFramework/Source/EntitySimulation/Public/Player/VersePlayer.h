@@ -1,0 +1,50 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Agent/VerseAgent.h"
+#include "GameFramework/OnlineReplStructs.h"
+
+#include "Simulation.player.gen.h"
+
+#define UE_API ENTITYSIMULATION_API
+
+class APlayerController;
+class UWorld;
+
+namespace verse {
+
+class player : public agent
+{
+	PLAYER_DEF()
+
+public:
+	UE_API APlayerController* GetPlayerController() const;
+
+	UE_API virtual bool IsValidWeakMapKey() const override;
+
+	UE_API TOptional<EVerseTrue> IsActive();
+
+	UE_API void SetActive(bool);
+
+	static UE_API player* GetPlayerForController(const UWorld* World, APlayerController* InPlayerController);
+	
+	static UE_API player* GetPlayerForNetId(const UWorld* World, const FUniqueNetIdRepl& UniqueId);
+
+private:
+
+	// `true` if the `player` is between `OnGameModePostLoginEvent` and
+	// `OnGameModeLogoutEvent` events.  Initialized to `true` under the
+	// assumption `player`s are only initially created that map to a logged-in
+	// `AController`.
+	// TODO
+	// If a player rejoins, currently they will receive a new `player` value,
+	// and so a later `OnGameModePostLoginEvent` will not update the existing
+	// `player` (leaving them invalid).  This has appropriate semantics, but
+	// better would be to use the same `player` on rejoin.
+	bool bActive = true;
+};
+
+}
+
+#undef UE_API

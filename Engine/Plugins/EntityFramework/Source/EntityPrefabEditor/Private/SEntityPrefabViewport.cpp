@@ -1,0 +1,515 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SEntityPrefabViewport.h"
+
+#include "DataStorage/Features.h"
+#include "DragAndDrop/Widgets/ViewportDropHandler.h"
+#include "EditorViewportCommands.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Entity.h" // Needed for the compatibility provider.
+#include "EntityPrefabEditorViewportClient.h"
+#include "EntityPrefabToolkit.h"
+#include "EntityPrefabViewportLayout.h"
+#include "Framework/Application/SlateApplication.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "AdvancedPreviewSceneMenus.h"
+#include "PreviewProfileController.h"
+#include "ToolMenus.h"
+#include "Viewports.h"
+
+#define LOCTEXT_NAMESPACE "EntityPrefabViewport"
+
+namespace UE::Editor::EntityPrefabViewport_Private
+{
+	
+static DataStorage::RowHandle GetDragAndDropTarget(const FEditorViewportClient& ViewportClient)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (!Compatibility)
+	{
+		return InvalidRowHandle;
+	}
+
+	// Get the opened entity prefab root.
+	if (TSharedPtr<const FEntityPrefabToolkit> Toolkit = static_cast<const FEntityPrefabEditorViewportClient&>(ViewportClient).GetToolkit())
+	{
+		if (const verse::entity* RootEntity = Toolkit->GetRootEntity())
+		{
+			return Compatibility->FindRowWithCompatibleObjectExplicit(RootEntity);
+		}
+	}
+
+	return InvalidRowHandle;
+}
+	
+}
+
+void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs)
+{
+	PreviewScene = InArgs._PreviewScene;
+	AssetEditorToolkitPtr = InArgs._AssetEditorToolkit;
+
+	SAssetEditorViewport::Construct(SAssetEditorViewport::FArguments(), InViewportConstructionArgs);
+
+	if (InViewportConstructionArgs.ParentLayout)
+	{
+		ParentLayout = StaticCastSharedPtr<FEntityPrefabViewportLayout>(InViewportConstructionArgs.ParentLayout);
+	}
+
+	// The viewport client needs to have a pointer to the widget for some operations, but
+	// it is created before this widget, so we set it now.
+	if (ViewportClient)
+	{
+		ViewportClient->SetViewportWidget(SharedThis(this));
+		DropHandler = MakeUnique<UE::Editor::FViewportDropHandler>(ViewportClient.ToSharedRef(), UE::Editor::EntityPrefabViewport_Private::GetDragAndDropTarget);
+	
+		if (InViewportConstructionArgs.ViewportType == LVT_Perspective)
+		{
+			ViewportClient->bUsingOrbitCamera = true;
+		}
+	}
+}
+
+SEntityPrefabViewport::SEntityPrefabViewport()
+{
+}
+
+SEntityPrefabViewport::~SEntityPrefabViewport()
+{
+}
+
+void SEntityPrefabViewport::BindCommands()
+{
+	SAssetEditorViewport::BindCommands();
+
+	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
+
+	CommandList->MapAction(
+		Commands.ViewportConfig_ToggleMaximize,
+		FExecuteAction::CreateSP(this, &SEntityPrefabViewport::OnToggleMaximizeMode),
+		FCanExecuteAction::CreateSP(this, &SEntityPrefabViewport::CanToggleMaximizeMode));
+}
+
+TSharedRef<FEditorViewportClient> SEntityPrefabViewport::MakeEditorViewportClient()
+{
+	TSharedRef<FEntityPrefabEditorViewportClient> PrefabEditorClientClient = MakeShared<FEntityPrefabEditorViewportClient>(
+		AssetEditorToolkitPtr.Pin().ToSharedRef(),
+		PreviewScene,
+		SharedThis(this));
+
+	// Define initial camera position
+	PrefabEditorClientClient->SetViewLocation(EditorViewportDefs::DefaultPerspectiveViewLocation);
+	PrefabEditorClientClient->SetViewRotation(EditorViewportDefs::DefaultPerspectiveViewRotation);
+
+	ViewportClient = PrefabEditorClientClient;
+	return PrefabEditorClientClient;
+}
+
+TSharedPtr<SWidget> SEntityPrefabViewport::BuildViewportToolbar()
+{
+	// Register the viewport toolbar if another viewport hasn't already (it's shared).
+	const FName ViewportToolbarName = "EntityPrefabEditor.ViewportToolbar";
+
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+	{
+		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
+			ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+		);
+
+		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+
+		// Add the left-aligned part of the viewport toolbar.
+		{
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
+		}
+
+		// Add the right-aligned part of the viewport toolbar.
+		{
+			FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+
+			// Add the "Camera" submenu.
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
+
+			// Add the "View Modes" sub menu.
+			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+
+			RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+
+			// Add Preview Scene Submenu
+			{
+				const FName PreviewSceneMenuName = "EntityPrefabEditor.ViewportToolbar.AssetViewerProfile";
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(PreviewSceneMenuName);
+				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(PreviewSceneMenuName);
+			}
+
+			// Add multi viewport submenu
+			{
+				// The viewport sizing entries should _always_ be the last section.
+				// Doing otherwise breaks the customized behavior of the overflow menu.
+				FToolMenuSection& SizingSection = ViewportToolbarMenu->AddSection("ViewportSizing");
+				SizingSection.Alignment = EToolMenuSectionAlign::Last;
+				SizingSection.AddEntry(CreateViewportSizingSubmenu());
+			}
+		}
+	}
+
+	FToolMenuContext ViewportToolbarContext;
+	{
+		ViewportToolbarContext.AppendCommandList(PreviewScene->GetCommandList());
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
+
+		// Add the UnrealEd viewport toolbar context.
+		{
+			UUnrealEdViewportToolbarContext* const ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+
+			ContextObject->AssetEditorToolkit = AssetEditorToolkitPtr;
+			ContextObject->PreviewSettingsTabId = FEntityPrefabToolkit::PreviewSettingsTabID;
+
+			ViewportToolbarContext.AddObject(ContextObject);
+		}
+	}
+
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
+}
+
+void SEntityPrefabViewport::OnFocusViewportToSelection()
+{
+	if (TSharedPtr<FEntityPrefabToolkit> AssetEditorToolkit = AssetEditorToolkitPtr.Pin())
+	{
+		AssetEditorToolkit->FocusOnSelection(GetViewportClient().Get());
+	}
+}
+
+TSharedPtr<IPreviewProfileController> SEntityPrefabViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
+}
+
+void SEntityPrefabViewport::OnToggleMaximizeMode()
+{
+	if (TSharedPtr<FEntityPrefabViewportLayout> Layout = ParentLayout.Pin())
+	{
+		if (Layout->IsMaximizeSupported() && !Layout->IsTransitioning())
+		{
+			const bool bWantMaximize = !Layout->IsViewportMaximized(ConfigKey);
+			Layout->RequestMaximizeViewport(ConfigKey, bWantMaximize, false, true);
+		}
+	}
+}
+
+bool SEntityPrefabViewport::CanToggleMaximizeMode() const
+{
+	if (TSharedPtr<FEntityPrefabViewportLayout> Layout = ParentLayout.Pin())
+	{
+		return Layout->IsMaximizeSupported() && !Layout->IsTransitioning();
+	}
+
+	return false;
+}
+
+bool SEntityPrefabViewport::IsMaximized() const
+{
+	if (TSharedPtr<FEntityPrefabViewportLayout> Layout = ParentLayout.Pin())
+	{
+		return Layout->IsViewportMaximized(ConfigKey);
+	}
+
+	return false;
+}
+
+FToolMenuEntry SEntityPrefabViewport::CreateViewportSizingSubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"ViewportSizing",
+		LOCTEXT("ViewportSizingLabel", "..."),
+		LOCTEXT("ViewportSizingTooltip", "Viewport-sizing settings"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu) -> void
+			{
+				UUnrealEdViewportToolbarContext* const Context = Submenu->FindContext<UUnrealEdViewportToolbarContext>();
+				if (!Context)
+				{
+					return;
+				}
+
+				const TSharedPtr<SEditorViewport> EditorViewport = Context->Viewport.Pin();
+				if (!EditorViewport.IsValid())
+				{
+					return;
+				}
+
+				TSharedPtr<FUICommandList> CommandList = EditorViewport->GetCommandList();
+				if (!CommandList.IsValid())
+				{
+					return;
+				}
+
+				FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
+
+				// Disable searching in this menu because it only contains visual representations of
+				// viewport layouts without any searchable text.
+				Submenu->bSearchable = false;
+
+				// One pane section
+				{
+					FToolMenuSection& Section =
+						Submenu->AddSection("EntityPrefabViewportOnePaneConfigs", LOCTEXT("OnePaneConfigHeader", "One Pane"));
+
+					FSlimHorizontalToolBarBuilder OnePaneButton(CommandList, FMultiBoxCustomization::None);
+					OnePaneButton.SetLabelVisibility(EVisibility::Collapsed);
+					OnePaneButton.SetStyle(&FAppStyle::Get(), "ViewportLayoutToolbar");
+
+					OnePaneButton.AddToolBarButton(Commands.ViewportConfig_OnePane);
+
+					Section.AddEntry(FToolMenuEntry::InitWidget(
+						"EntityPrefabViewportOnePaneConfigs",
+						// clang-format off
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							OnePaneButton.MakeWidget()
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1)
+						[
+							SNullWidget::NullWidget
+						],
+						// clang-format on
+						FText::GetEmpty(),
+						true
+					));
+				}
+
+				// Two Panes Section
+				{
+					FToolMenuSection& Section =
+						Submenu->AddSection("EntityPrefabViewportTwoPaneConfigs", LOCTEXT("TwoPaneConfigHeader", "Two Panes"));
+					FSlimHorizontalToolBarBuilder TwoPaneButtons(CommandList, FMultiBoxCustomization::None);
+					TwoPaneButtons.SetLabelVisibility(EVisibility::Collapsed);
+					TwoPaneButtons.SetStyle(&FAppStyle::Get(), "ViewportLayoutToolbar");
+
+					TwoPaneButtons.AddToolBarButton(Commands.ViewportConfig_TwoPanesH, NAME_None, FText());
+					TwoPaneButtons.AddToolBarButton(Commands.ViewportConfig_TwoPanesV, NAME_None, FText());
+
+					Section.AddEntry(FToolMenuEntry::InitWidget(
+						"EntityPrefabViewportTwoPaneConfigs",
+						// clang-format off
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							TwoPaneButtons.MakeWidget()
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1)
+						[
+							SNullWidget::NullWidget
+						],
+						// clang-format on
+						FText::GetEmpty(),
+						true
+					));
+				}
+
+				// Three Panes Section
+				{
+					FToolMenuSection& Section =
+						Submenu->AddSection("EntityPrefabViewportThreePaneConfigs", LOCTEXT("ThreePaneConfigHeader", "Two Panes"));
+					FSlimHorizontalToolBarBuilder ThreePaneButtons(CommandList, FMultiBoxCustomization::None);
+					ThreePaneButtons.SetLabelVisibility(EVisibility::Collapsed);
+					ThreePaneButtons.SetStyle(&FAppStyle::Get(), "ViewportLayoutToolbar");
+
+					ThreePaneButtons.AddToolBarButton(Commands.ViewportConfig_ThreePanesLeft, NAME_None, FText());
+					ThreePaneButtons.AddToolBarButton(Commands.ViewportConfig_ThreePanesRight, NAME_None, FText());
+					ThreePaneButtons.AddToolBarButton(Commands.ViewportConfig_ThreePanesTop, NAME_None, FText());
+					ThreePaneButtons.AddToolBarButton(Commands.ViewportConfig_ThreePanesBottom, NAME_None, FText());
+
+					Section.AddEntry(FToolMenuEntry::InitWidget(
+						"EntityPrefabViewportThreePaneConfigs",
+						// clang-format off
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							ThreePaneButtons.MakeWidget()
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1)
+						[
+							SNullWidget::NullWidget
+						],
+						// clang-format on
+						FText::GetEmpty(),
+						true
+					));
+				}
+
+				// Four Panes Section
+				{
+					FToolMenuSection& Section =
+						Submenu->AddSection("EntityPrefabViewportFourPaneConfigs", LOCTEXT("PaneConfigHeader", "Two Panes"));
+					FSlimHorizontalToolBarBuilder FourPaneButtons(CommandList, FMultiBoxCustomization::None);
+					FourPaneButtons.SetLabelVisibility(EVisibility::Collapsed);
+					FourPaneButtons.SetStyle(&FAppStyle::Get(), "ViewportLayoutToolbar");
+
+					FourPaneButtons.AddToolBarButton(Commands.ViewportConfig_FourPanes2x2, NAME_None, FText());
+					FourPaneButtons.AddToolBarButton(Commands.ViewportConfig_FourPanesLeft, NAME_None, FText());
+					FourPaneButtons.AddToolBarButton(Commands.ViewportConfig_FourPanesRight, NAME_None, FText());
+					FourPaneButtons.AddToolBarButton(Commands.ViewportConfig_FourPanesTop, NAME_None, FText());
+					FourPaneButtons.AddToolBarButton(Commands.ViewportConfig_FourPanesBottom, NAME_None, FText());
+
+					Section.AddEntry(FToolMenuEntry::InitWidget(
+						"EntityPrefabViewportFourPaneConfigs",
+						// clang-format off
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							FourPaneButtons.MakeWidget()
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1)
+						[
+							SNullWidget::NullWidget
+						],
+						// clang-format on
+						FText::GetEmpty(),
+						true
+					));
+				}
+
+				// Maximize/Restore section
+				{
+					FToolMenuSection& MaximizeSection = Submenu->FindOrAddSection("MaximizeSection");
+					MaximizeSection.AddSeparator("MaximizeSeparator");
+
+					MaximizeSection.AddDynamicEntry(
+						"MaximizeRestoreDynamicEntry",
+						FNewToolMenuSectionDelegate::CreateLambda(
+							[](FToolMenuSection& InnerSection) -> void
+							{
+								UUnrealEdViewportToolbarContext* const ViewportContext =
+									InnerSection.FindContext<UUnrealEdViewportToolbarContext>();
+								if (!ViewportContext)
+								{
+									return;
+								}
+
+								TWeakPtr<SEditorViewport> WeakViewport = ViewportContext->Viewport;
+								FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
+
+								const TAttribute<FText> Label = TAttribute<FText>::CreateLambda(
+									[WeakViewport]() -> FText
+									{
+										if (TSharedPtr<SEntityPrefabViewport> VP = StaticCastSharedPtr<SEntityPrefabViewport>(WeakViewport.Pin()))
+										{
+											if (!VP->IsMaximized())
+											{
+												return LOCTEXT("MaximizeLabel", "Maximize Viewport");
+											}
+										}
+										return LOCTEXT("RestoreLabel", "Restore All Viewports");
+									});
+
+								const TAttribute<FSlateIcon> Icon = TAttribute<FSlateIcon>::CreateLambda(
+									[WeakViewport]() -> FSlateIcon
+									{
+										if (TSharedPtr<SEntityPrefabViewport> VP = StaticCastSharedPtr<SEntityPrefabViewport>(WeakViewport.Pin()))
+										{
+											if (!VP->IsMaximized())
+											{
+												return FSlateIcon(
+													FAppStyle::GetAppStyleSetName(),
+													"EditorViewportToolBar.Maximize.Normal");
+											}
+										}
+										return FSlateIcon(
+											FAppStyle::GetAppStyleSetName(),
+											"EditorViewportToolBar.Maximize.Checked");
+									});
+
+								FToolMenuEntry& Entry = InnerSection.AddMenuEntry(
+									Commands.ViewportConfig_ToggleMaximize,
+									Label,
+									LOCTEXT("MaximizeRestoreTooltip", "Toggles maximize/restore for this viewport"),
+									Icon);
+								Entry.SetShowInToolbarTopLevel(true);
+								Entry.ToolBarData.ResizeParams.AllowClipping = false;
+								Entry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
+							}));
+				}
+			})
+	);
+
+	Entry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.AllowClipping = false;
+
+	return Entry;
+}
+
+TSharedRef<SEditorViewport> SEntityPrefabViewport::GetViewportWidget()
+{
+	return SharedThis(this);
+}
+
+TSharedPtr<FExtender> SEntityPrefabViewport::GetExtenders() const
+{
+	TSharedPtr<FExtender> Result(MakeShareable(new FExtender));
+	return Result;
+}
+
+void SEntityPrefabViewport::OnFloatingButtonClicked()
+{
+}
+
+void SEntityPrefabViewport::OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
+{
+	DropHandler && DropHandler->OnDragEnter(Geometry, DragDropEvent);
+}
+
+FReply SEntityPrefabViewport::OnDragOver(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
+{
+	return DropHandler ? DropHandler->OnDragOver(Geometry, DragDropEvent) : FReply::Unhandled();
+}
+
+void SEntityPrefabViewport::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	DropHandler && DropHandler->OnDragLeave(DragDropEvent);
+}
+
+FReply SEntityPrefabViewport::OnDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
+{
+	return DropHandler ? DropHandler->OnDrop(Geometry, DragDropEvent) : FReply::Unhandled();
+}
+
+void SEntityPrefabViewport::SetKeyboardFocusToThisViewport()
+{
+	if (ensure(ViewportWidget.IsValid()))
+	{
+		// Set keyboard focus directly
+		FSlateApplication::Get().SetKeyboardFocus(ViewportWidget.ToSharedRef());
+	}
+}
+
+FReply SEntityPrefabViewport::ProcessCommandBindings(const FKeyEvent& InKeyEvent)
+{
+	if( CommandList->ProcessCommandBindings( InKeyEvent ) )
+	{
+		ViewportClient->Invalidate();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+
+#undef LOCTEXT_NAMESPACE

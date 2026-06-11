@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class EntityPrefabEditor : ModuleRules
+	{
+		public EntityPrefabEditor(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PublicIncludePaths.AddRange(
+			new string[] {
+			}
+			);
+
+			PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"AdvancedPreviewScene",
+				"Component",  // EntityFramework/Component
+				"Core",
+				"CoreUObject",
+				"EditorFramework",
+				"Engine",
+				"Entity",
+				"EntityEditor",
+				"EntityLevel",
+				"InputCore",
+				"Kismet",
+				"PropertyEditor",
+				"Slate",
+				"SlateCore",
+				"SourceControl",
+				"TedsOutliner",
+				"TedsTypeInfo",
+				"ToolWidgets",
+				"TypedElementRuntime",
+				"UnrealEd",
+				"VerseNative",
+				"WidgetRegistration",
+				"EditorInteractiveToolsFramework",
+			}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"ApplicationCore",
+				"AssetDefinition",
+				"AssetRegistry",
+				"SolarisEditor",
+				"AssetTools",
+				"Component",
+				"ContentBrowser",
+				"DataValidation",
+				"EditorSubsystem",
+				"EpicGamesTemporary",
+				"LevelEditor",
+				"MassCore",
+				"MassEntity",
+				"RenderCore",
+				"RigidPhysicsCore",
+				"SceneOutliner",
+				"SubobjectDataInterface",
+				"SubobjectEditor",
+				"TedsAlerts",
+				"TedsEditorCompatibility",
+				"TedsOperations",
+				"TedsQueryStack",
+				"TedsTableViewer",
+				"TedsVersePathRegistry",
+				"TedsVerseEntityFields",
+				"ToolMenus",
+				"TypedElementFramework",
+				"Verse",
+			"VerseTags",
+			}
+			);
+		}
+
+	}
+}

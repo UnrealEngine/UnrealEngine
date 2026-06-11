@@ -1,0 +1,1251 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TransformEntityComponent.h"
+#include "Entity.h"
+#include "EntityVerseEngineSubsystem.h"
+#include "ExecutionManager.h"
+#include "MassEngineTypes.h"
+#include "MassCommonFragments.h"
+#include "EntityMassHelper.h"
+#include "MassEntityView.h"
+#include "Net/UnrealNetwork.h"
+#include "ReplicationEntityComponent.h"
+#include "SceneGraphNetAPI.h"
+#include "SimulationEntity.h"
+#include "Utils/ContentScopeRepository.h"
+#include "VerseVM/VVMNames.h"
+
+#include "Entity.gen.h"
+#include "SceneGraph.transform_component.gen.ipp"
+#include "SceneGraph.origin.gen.ipp"
+
+ETransformElements GetChangedTransformElements(const FTransform& Transform1, const FTransform& Transform2)
+{
+	ETransformElements TransformDeltaComponents = ETransformElements::None;
+	if (!Transform1.TranslationEquals(Transform2))
+	{
+		TransformDeltaComponents |= ETransformElements::Translation;
+	}
+
+	if (!Transform1.RotationEquals(Transform2))
+	{
+		TransformDeltaComponents |= ETransformElements::Rotation;
+	}
+
+	if (!Transform1.Scale3DEquals(Transform2))
+	{
+		TransformDeltaComponents |= ETransformElements::Scale;
+	}
+
+	return TransformDeltaComponents;
+}
+
+namespace UE::TransformUtils
+{
+	static bool bIsRemovingTransform = false;
+
+	static const FName LocalTransformPropertyName = TEXT("__verse_0x272F15E7_LocalTransformInternal");
+	static uint16 LocalTransformRepIndex = UINT16_MAX;
+}
+
+namespace verse 
+{
+
+// ----------------------------------------------------------------
+// transform_component
+// ----------------------------------------------------------------
+TRANSFORM_COMPONENT_IMPL()
+
+void transform_component::GetLifetimeReplicatedProps( TArray<FLifetimeProperty>& OutLifetimeProps ) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	// Set the local transform as a custom condition property so it can be disabled on-demand
+	{
+		UClass* MyClass = StaticClass();
+		FProperty* LocalTransformProperty = GetReplicatedProperty(MyClass, StaticClass(), UE::TransformUtils::LocalTransformPropertyName);
+		if (ensure(LocalTransformProperty))
+		{
+			RegisterReplicatedLifetimeProperty(LocalTransformProperty, OutLifetimeProps, FDoRepLifetimeParams { .Condition = COND_Custom });
+
+			UE::TransformUtils::LocalTransformRepIndex = LocalTransformProperty->RepIndex;
+		}
+	}
+}
+
+void transform_component::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (!IsEngineExitRequested())
+	{
+		// Deregister as it is lazy created
+		UnregisterTransformChangedConnector();
+	}
+}
+
+void transform_component::OnInitializedInternal()
+{
+	Super::OnInitializedInternal();
+
+	InitializeTransformDependency();
+
+	UE::SceneGraphAPI::Mass::AddInitializationFragment(GetEntityChecked(), FInstancedStruct::Make(FTransformFragment(GetGlobalFTransform())));
+	UE::SceneGraphAPI::Mass::AddInitializationSignal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
+}
+
+void transform_component::OnUninitializingInternal()
+{
+	UninitializeTransformDependency();
+
+	UnregisterTransformChangedConnector();
+
+	Super::OnUninitializingInternal();
+}
+
+FTransform transform_component::GetGlobalFTransform() const
+{
+	return VerseSpatialMath::GetFTransform(GetGlobalTransform());
+}
+
+FVTransform transform_component::GetGlobalTransform() const
+{
+	// If the dependent transform was changed before calling this,
+	// need to update our dependent transform before changing ours
+	if (ensureMsgf(IsInGameThread(), TEXT("Consider using GetGlobalFTransformDirect on other threads")))
+	{
+		for (FUpdateConnectorWeak Dependent : LastDependentTransformUpdateConnectors)
+		{
+			if (FExecutionManager::Get().IsSignaled(Dependent))
+			{
+				const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
+				break;
+			}
+		}
+	}
+
+	return GlobalTransformInternal.Get();
+}
+
+void transform_component::GetGlobalTransform(Eaccessor, FVTransform& OutGlobalTransform) const
+{
+	OutGlobalTransform = GetGlobalTransform();
+}
+
+FVTransform transform_component::GetLocalTransform() const
+{
+	// If the dependent transform was changed before calling this,
+	// need to update our dependent transform before changing ours
+	if (ensureMsgf(IsInGameThread(), TEXT("Consider using GetLocalFTransformDirect on other threads")))
+	{
+		for (FUpdateConnectorWeak Dependent : LastDependentTransformUpdateConnectors)
+		{
+			if (FExecutionManager::Get().IsSignaled(Dependent))
+			{
+				const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
+				break;
+			}
+		}
+	}
+
+	return LocalTransformInternal.Get();
+}
+
+void transform_component::GetLocalTransform(Eaccessor, FVTransform& OutLocalTransform) const
+{
+	OutLocalTransform = GetLocalTransform();
+}
+
+FTransform transform_component::GetLocalFTransform() const
+{
+	return VerseSpatialMath::GetFTransform(GetLocalTransform());
+}
+
+FTransform transform_component::GetLocalFTransformDirect() const
+{
+	return VerseSpatialMath::GetFTransform(LocalTransformInternal.Get());
+}
+
+void transform_component::SetOrigin(Eaccessor, TOptional<TInterfaceInstance<origin>> const& NewOrigin)
+{
+	if (NewOrigin.IsSet())
+	{
+		SetOriginInternal(NewOrigin.GetValue());
+	}
+	else
+	{
+		ResetOrigin();
+	}
+}
+
+void transform_component::SetOrigin(TInterfaceInstance<origin> NewOrigin)
+{
+	// We are not preventing circular dependencies anymore, we just let the user do it and
+	// let execution manager output an error about the circular dependency
+	SetOriginInternal(NewOrigin);
+}
+
+bool transform_component::DoesOriginHaveCircularDependency(TInterfaceInstance<origin> NewOrigin) const
+{
+	// Check if new target in the new origin doesn't point back to this entity to avoid circular dependencies.
+	if (const entity_origin* NewEntityOrigin = Cast<const entity_origin>(NewOrigin.GetObject().Get()))
+	{
+		// Check if the transform hierarchy for the new target entity includes this entity.
+		if (IsOriginForEntity(NewEntityOrigin->GetEntityNative(), EIncludeParents::Yes))
+		{
+			return true;
+		}
+		// Check if this entity is in the transform hierarchy of the new origin.
+		if (const transform_component* NewOriginTransform = GetNearestTransformComponent(NewEntityOrigin->GetEntityNative()))
+		{
+			if (NewOriginTransform->IsOriginForEntity(GetEntity(), EIncludeParents::Yes))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetOriginInternal);
+
+	Modify(/*bAlwaysMarkDirty*/false);
+
+	
+	const bool bIsEntitySet = Entity.Get().IsInitialized();
+	ensureMsgf(bIsEntitySet, TEXT("Expecting the entity to be set at this point"));
+
+	// Stop replicating the previous origin when initialized
+	if (bIsEntitySet && IsInitialized() && OriginInternal.Get().IsSet())
+	{
+		UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
+	}
+
+	TInterfaceInstance<origin> NewReplicatedOrigin = NewOrigin;
+
+	// To add replicated data, we need to own the object.
+	UObject* InterfaceObject = NewOrigin.GetObject();
+	checkf(IsValid(InterfaceObject), TEXT("Expecting to always have a valid object"))
+
+	// @todo: Need a new API method from network to know if this object is already network referable.
+	// Right now, let's just assume it is not.
+	if (!InterfaceObject->IsIn(Entity))
+	{
+		NewReplicatedOrigin = StaticDuplicateObject(InterfaceObject, this);
+	}
+
+	if (bIsEntitySet && IsInitialized())
+	{
+		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, NewReplicatedOrigin.GetObject());
+	}
+
+	OriginInternal.Set(NewReplicatedOrigin, this);
+
+	ReevaluateOriginAndUpdateTransform();
+}
+
+TOptional<TInterfaceInstance<origin>> transform_component::GetOrigin() const
+{
+	return OriginInternal.Get();
+}
+
+const entity* transform_component::GetOriginParentEntity(const entity* Child)
+{
+	if (const transform_component* ChildTransform = Child->GetComponentByType<transform_component>())
+	{
+		if (const TOptional<TInterfaceInstance<origin>> ChildOrigin = ChildTransform->GetOrigin(); ChildOrigin.IsSet())
+		{
+			const entity_origin* ChildEntityOrigin = Cast<const entity_origin>(ChildOrigin.GetValue().GetObject().Get());
+			return ChildEntityOrigin ? ChildEntityOrigin->GetEntityNative() : nullptr;
+		}
+	}
+	return Child->GetParentNative();
+}
+
+const transform_component* transform_component::GetNearestTransformComponent(const entity* Target)
+{
+	while (Target)
+	{
+		if (const transform_component* Transform = Target->GetComponentByType<transform_component>())
+		{
+			return Transform;
+		}
+		Target = Target->GetParentNative();
+	}
+	return nullptr;
+}
+
+void transform_component::ResetOrigin()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::ResetOrigin);
+
+	if (OriginInternal.Get().IsSet())
+	{
+		if (IsInitialized())
+		{
+			UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
+		}
+		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
+		ReevaluateOriginAndUpdateTransform();
+	}
+}
+
+bool transform_component::IsOriginForEntity(const entity* Target, EIncludeParents IncludeParents) const
+{
+	const entity* OwningEntity = GetEntity();
+	
+	if (OwningEntity == Target)
+	{
+		return true;
+	}
+	if (const transform_component* TargetTransform = Target->GetComponentByType<transform_component>())
+	{
+		if (const TOptional<TInterfaceInstance<origin>> TargetOrigin = TargetTransform->GetOrigin(); TargetOrigin.IsSet())
+		{
+			const verse::entity_origin* TargetEntityOrigin = Cast<const entity_origin>(TargetOrigin.GetValue().GetObject().Get());
+			if (TargetEntityOrigin && TargetEntityOrigin->GetEntityNative() == OwningEntity)
+			{
+				return true;
+			}
+		}
+	}
+
+	if (IncludeParents == EIncludeParents::Yes)
+	{
+		const verse::entity* Parent = GetOriginParentEntity(Target);
+		while (Parent)
+		{
+			if (Parent == OwningEntity)
+			{
+				return true;
+			}
+			Parent = GetOriginParentEntity(Parent);
+		}
+	}
+
+	return false;
+}
+
+const FUpdateConnector& transform_component::GetTransformChangedConnector() const
+{
+	RegisterTransformChangedConnector();
+	return TransformChangedConnector;
+}
+
+void transform_component::OnTransformUpdated()
+{
+	if (TransformChangedConnector.IsConnected())
+	{
+		FExecutionManager::Get().Signal(TransformChangedConnector);
+	}
+
+	if (IsInScene())
+	{
+		// @todo: revisit this to see if we should use a command to push the updated fragment value
+		// or use translation processors to handle SceneGraph <-> Mass
+		const FMassEntityView EntityView = UE::SceneGraphAPI::Mass::GetEntityView(GetEntityChecked());
+		if (EntityView.IsValid())
+		{
+			if (FTransformFragment* Fragment = EntityView.GetFragmentDataPtr<FTransformFragment>())
+			{
+				Fragment->SetTransform(GetGlobalFTransform());
+				UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
+			}
+		}
+	}
+}
+
+void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetGlobalFTransform);
+
+	if (!GetGlobalFTransform().Equals(NewGlobalTransform))
+	{
+		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
+
+		LocalTransformInternal.Set( VerseSpatialMath::CreateFromFTransform(NewGlobalTransform.GetRelativeTransform(LastDependentTransform)), this);
+
+		OnTransformUpdated();
+	}
+}
+
+void transform_component::SetGlobalFTransformDirect(const FTransform& NewGlobalTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetGlobalFTransformDirect);
+
+	if (!GetGlobalFTransform().Equals(NewGlobalTransform))
+	{
+		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
+	
+		OnTransformUpdated();
+	}
+}
+
+FTransform transform_component::GetGlobalFTransformDirect() const
+{
+	return VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get());
+}
+
+void transform_component::SetGlobalTransform(FVTransform const& NewGlobalTransform)
+{
+	SetGlobalFTransform(VerseSpatialMath::GetFTransform(NewGlobalTransform));
+}
+
+void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetLocalFTransform);
+
+	if (!GetLocalFTransform().Equals(NewLocalTransform))
+	{
+		Modify(/*bAlwaysMarkDirty*/false);
+		
+		LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
+
+		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform * LastDependentTransform), this);
+
+		OnTransformUpdated();
+	}
+}
+
+void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform)
+{
+	SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
+}
+
+void transform_component::OnRep_LocalTransformInternal()
+{
+	if (OriginInternal.Get().IsSet())
+	{
+		// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
+		FTransform NewDependentTransform;
+		GetDependentInformation(NewDependentTransform);
+		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform), this);
+	}
+	
+	if (IsInitialized())
+	{
+		// If the dependent transform component didn't change, call UpdateTransforms here
+		// otherwise wait for the OnRep_Origin
+		FTransform NewDependentTransform;
+		const TArray<FUpdateConnectorWeak> NewDependentTransformUpdateConnector = GetDependentInformation(NewDependentTransform);
+		if (NewDependentTransformUpdateConnector == LastDependentTransformUpdateConnectors)
+		{
+			ReevaluateOriginAndUpdateTransform();
+		}
+	}
+}
+
+void transform_component::OnRep_OriginInternal()
+{
+	// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
+	FTransform NewDependentTransform;
+	GetDependentInformation(NewDependentTransform);
+	GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform), this);
+
+	if (IsInitialized())
+	{
+		ReevaluateOriginAndUpdateTransform(EOriginChangedTransformBehavior::ForceOnTransformUpdate);
+	}
+}
+
+void transform_component::GetReplicatedCustomConditionState(FCustomPropertyConditionState& OutActiveState) const
+{
+	if (UE::TransformUtils::LocalTransformRepIndex != UINT16_MAX)
+	{
+		OutActiveState.SetActiveState(UE::TransformUtils::LocalTransformRepIndex, !bDisableTransformReplication);
+	}
+}
+
+void transform_component::DisableTransformReplication()
+{
+	if (!bDisableTransformReplication)
+	{
+		bDisableTransformReplication = true;
+
+		SetLocalTransformRepCondition(false);
+	}
+}
+
+void transform_component::EnableTransformReplication()
+{
+	if (bDisableTransformReplication)
+	{
+		bDisableTransformReplication = false;
+
+		SetLocalTransformRepCondition(true);
+	}
+}
+
+void transform_component::SetLocalTransformRepCondition(bool bAllowReplication)
+{
+	if (IsSimulating().IsSet() && UE::TransformUtils::LocalTransformRepIndex != UINT16_MAX)
+	{
+		if (replication_component* RepComp = Entity->GetComponentByType<replication_component>())
+		{
+			if (RepComp->IsReplicationEnabled())
+			{
+				UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(this, UE::TransformUtils::LocalTransformRepIndex, bAllowReplication);
+			}
+		}
+	}
+}
+
+void transform_component::InitializeTransformDependency()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::InitializeTransformDepdency);
+
+	if (OriginInternal.Get().IsSet())
+	{
+		if (IsInitialized())
+		{
+			UObject* InterfaceObject = OriginInternal.Get().GetValue().GetObject();
+			ensureMsgf(InterfaceObject->IsIn(Entity), TEXT("Expecting the origin object to be owned by the entity when done through the editor"));
+
+			UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, InterfaceObject);
+		}
+	}
+
+	ReevaluateOriginAndUpdateTransform();
+
+	// If this transform component was added while the entity was already in the scene graph,
+	// We need to make sure any descendant transform component knows about this new transform component
+	if (Entity->IsAddingComponent())
+	{
+		FForEachEntityHelper::VisitDescendants(Entity, [](TNotNull<entity*> Descendant)
+		{
+			if (transform_component* ChildTransformComponent = Descendant->GetComponentByType<transform_component>())
+			{
+				ChildTransformComponent->ReevaluateOriginAndUpdateTransform();
+				return FForEachEntityHelper::EControlFlow::StepOver;
+			}
+			return FForEachEntityHelper::EControlFlow::StepInto;
+		});
+	}
+
+#if WITH_EDITOR
+	// This event was removed because of performance issues in shipping, but it was necessary in editor.
+	// We only need it in the case this entity is an origin, this is the way the dependents will receive
+	// the newest updated transform once the component is initialized correctly
+	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	{
+		OnTransformUpdated();
+	}
+#endif // WITH_EDITOR
+
+}
+
+void transform_component::UninitializeTransformDependency()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::UninitializeTransformDependency);
+
+	if (UpdateTransformsConnector.IsConnected())
+	{
+		FExecutionManager::Get().Unregister(UpdateTransformsConnector);
+	}
+
+	if (OriginInternal.Get().IsSet())
+	{
+		if (IsInitialized())
+		{
+			UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
+		}
+	}
+
+	// If this transform component was removed while the entity stays in the scene graph,
+	// We need to make sure any descendant transform component knows about the fact it is now gone
+	if (Entity->IsRemovingComponent())
+	{
+#if DO_ENSURE
+		ensureMsgf(!UE::TransformUtils::bIsRemovingTransform, TEXT("This logic is not reentrant."));
+		TGuardValue Guard(UE::TransformUtils::bIsRemovingTransform, true);
+#endif // DO_ENSURE
+
+		FForEachEntityHelper::VisitDescendants(Entity, [](TNotNull<entity*> Descendant)
+		{
+			if (transform_component* ChildTransformComponent = Descendant->GetComponentByType<transform_component>())
+			{
+				ChildTransformComponent->ReevaluateOriginAndUpdateTransform();
+				return FForEachEntityHelper::EControlFlow::StepOver;
+			}
+			return FForEachEntityHelper::EControlFlow::StepInto;
+		});
+	}
+}
+
+void transform_component::UpdateTransforms(float)
+{
+	ReevaluateOriginAndUpdateTransform();
+}
+
+void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTransformBehavior OriginChangedTransformBehavior)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::ReevaluateOriginAndUpdateTransform);
+
+	if (!IsInitialized())
+	{
+		UE_LOG(LogEntity, Verbose, TEXT("Component is not initialized. Skipping Reevaluate Origin and Update Transform, as it sets some important properties that should only be on initialized entities. .  %s(0x%p)"), *GetName(), this);
+		return;
+	}
+
+	if (bReevaluatingTransform)
+	{
+		UE_LOGF(LogEntity, Verbose, "Circular dependency detected. %ls(0x%p)", *GetName(), this);
+		return;
+	}
+
+	const bool bOldReevaluatingTransform = bReevaluatingTransform;
+	bReevaluatingTransform = true;
+	ON_SCOPE_EXIT
+	{
+		bReevaluatingTransform = bOldReevaluatingTransform;
+	};
+
+	uint32 NewDependentTag;
+	FTransform NewDependentTransform;
+	TArray<FUpdateConnectorWeak> NewDependentTransformUpdateConnectors = GetDependentInformation(NewDependentTransform, &NewDependentTag);
+
+	bool bPreserveGlobal = false;
+
+	if (!UpdateTransformsConnector.IsConnected() ||
+		 NewDependentTransformUpdateConnectors != LastDependentTransformUpdateConnectors)
+	{
+		if (UpdateTransformsConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(UpdateTransformsConnector);
+		}
+
+		if (NewDependentTransformUpdateConnectors.Num())
+		{
+			FUpdateDependencies GlobalTransformDeps;
+			for (FUpdateConnectorWeak DependentConnector : NewDependentTransformUpdateConnectors)
+			{
+				GlobalTransformDeps.RunAfter.Add(DependentConnector);
+			}
+			if (TransformChangedConnector.IsConnected())
+			{
+				GlobalTransformDeps.RunBefore.Add(TransformChangedConnector);
+			}
+			UpdateTransformsConnector = FExecutionManager::Get().RegisterObject(this, &transform_component::UpdateTransforms, GlobalTransformDeps);
+		}
+	
+		// Adding a new entity to a world results in PreserveGlobal=false. Removing and re-adding that entity would result in PreserveGlobal=true
+		// because the LastDependentTags are set at this point. This is to keep entities in-place during reparenting. If the intention is to
+		// actually remove the entity from the scene and add to another scene, this becomes an inconsistency:
+		// 1. Add Entity A to Scene 1 -> Preserve local
+		// 2. Remove Entity A from Scene 1
+		// 3. Add Entity A to Scene 2 -> Preserve global
+		// So far this only happens to CDOs (EntityPrefab editor), so as a band-aid we never allow PreserveGlobal=true for them. The user should never
+		// reparent them anyway. See UE-282495 for reference.
+		const bool IsEntityClassDefaultObject = Entity.Get().IsInitialized() && Entity->HasAnyFlags(RF_ClassDefaultObject);
+
+		bPreserveGlobal = !IsEntityClassDefaultObject &&
+						OriginChangedTransformBehavior != EOriginChangedTransformBehavior::PreserveLocalTransform && 
+						bLastDependentTagSet &&
+						LastDependentTag != NewDependentTag;
+	}
+
+	const bool bForceOnTransformUpdate = OriginChangedTransformBehavior == EOriginChangedTransformBehavior::ForceOnTransformUpdate;
+
+	if (bPreserveGlobal)
+	{
+		FTransform NewLocalTransform = VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).GetRelativeTransform(NewDependentTransform);
+		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()).Equals(NewLocalTransform))
+		{
+			LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
+			OnTransformUpdated();
+		}
+	}
+	else
+	{
+		FTransform NewGlobalTransform = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform;
+		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).Equals(NewGlobalTransform))
+		{
+			GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
+			OnTransformUpdated();
+		}
+	}
+
+	LastDependentTransform = NewDependentTransform;
+	LastDependentTransformUpdateConnectors = NewDependentTransformUpdateConnectors;
+	LastDependentTag = NewDependentTag;
+	bLastDependentTagSet = true;
+}
+
+TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTransform& OutDependentTransform, uint32* OutDependentTag) const
+{
+	TArray<FUpdateConnectorWeak> Dependents;
+	OutDependentTransform = FTransform::Identity;
+	if (OutDependentTag)
+	{
+		*OutDependentTag = 0;
+	}
+
+	auto GetDependantHash = [](const UObject* Object, const uint32 Hash) -> uint32
+	{
+		uint32 Result = Hash;
+		while (Object)
+		{
+			Result = HashCombineFast(Result, GetTypeHash(Object->GetFName()));
+			Object = Object->GetOuter();
+		}
+		return Result;
+	};
+
+	if (OriginInternal.Get().IsSet())
+	{
+		if (entity_origin* OriginEntity = Cast<entity_origin>(OriginInternal.Get().GetValue().GetObject().Get()))
+		{
+			uint32 DependentSourceHash = 0x1084e8a8;
+			entity* DependentEntity = OriginEntity->GetEntityNative();
+			const transform_component* DependentTransComp = DependentEntity ? UE::SceneGraphAPI::GetRelevantTransformComponent(DependentEntity) : nullptr;
+			ON_SCOPE_EXIT
+			{
+				if (OutDependentTag)
+				{
+					*OutDependentTag = GetDependantHash(OriginEntity, DependentSourceHash);
+				}
+			};
+
+			const bool bHasValidDependant = DependentEntity && DependentTransComp;
+			if (bHasValidDependant)
+			{
+				Dependents.Add(DependentTransComp->GetTransformChangedConnector());
+				if (DependentEntity->IsInitialized())
+				{
+					OutDependentTransform = DependentTransComp->GetGlobalFTransform();
+					OriginEntity->SetEntityOriginFTransform(OutDependentTransform);
+					return Dependents;
+				}
+			}
+
+			Dependents.Add(OriginEntity->GetOriginChangedConnector());
+
+#if WITH_EDITOR
+			if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+			{
+				// We need in editor to have a different tag when the origin is not setup correctly (does not have valid dependant) so that 
+				// when it gets setup, this entity will keep its global transform.
+				// This is not a concern in the non editor case, because the only time we would not have that dependent information is 
+				// because the dependent is not replicated and this is handled by replicating the transform in the entity_origin separately.
+				if (!bHasValidDependant)
+				{
+					DependentSourceHash++;
+				}
+				OutDependentTransform = DependentEntity ? UE::SceneGraphAPI::GetGlobalFTransform(DependentEntity) : FTransform::Identity;
+			}
+			else
+#endif // WITH_EDITOR
+			{
+				// If we get here is because the entity is not replicated, so use the replicated transform in the entity origin
+				OutDependentTransform = OriginEntity->GetEntityOriginFTransform();
+			}
+
+			return Dependents;
+		}
+
+		if (actor_origin* OriginActor = Cast<actor_origin>(OriginInternal.Get().GetValue().GetObject().Get()))
+		{
+			if (const AActor* DependentActor = OriginActor->GetActorNative())
+			{
+				if (OutDependentTag)
+				{
+					uint32 DependentSourceHash = 0x831b430e;
+					if (socket_origin* OriginSocket = Cast<socket_origin>(OriginActor))
+					{
+						DependentSourceHash = GetTypeHash(OriginSocket->GetFName());
+					}
+					*OutDependentTag = GetDependantHash(DependentActor, DependentSourceHash);
+				}
+				OutDependentTransform = OriginActor->GetTransformNative();
+			}
+			else
+			{
+				UE_LOGF(LogEntity, Warning, "Actor origin not set yet. %ls(0x%p)", *GetName(), this);
+			}
+			
+			Dependents.Add(OriginActor->GetTransformChangedConnector());
+			return Dependents;
+		}
+
+		// Handle derived origin type which can't be resolved within the Entity module
+		if (const FUpdateConnector* RegisteredConnector = FOriginConnectorRegistry::TryGetConnector(OriginInternal.Get().GetValue().GetObject().Get()))
+		{
+			if (OutDependentTag)
+			{
+				// Seed is supplied per-type at FOriginConnectorRegistry::Register() time so that
+				// swapping between two registered origin types produces a distinct dependent tag.
+				UObject* RegisteredOriginObject = OriginInternal.Get().GetValue().GetObject().Get();
+				const uint32 DependentSourceHash = FOriginConnectorRegistry::GetDependentTagSeed(RegisteredOriginObject);
+				*OutDependentTag = GetDependantHash(RegisteredOriginObject, DependentSourceHash);
+			}
+
+			Dependents.Add(*RegisteredConnector);
+
+			FVTransform Transform;
+			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
+			OriginInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
+			OutDependentTransform = VerseSpatialMath::GetFTransform(Transform);
+			return Dependents;
+		}
+
+		UE_LOGF(LogEntity, Warning, "Not fully implemented, only origins that are entities are supporting live dependency update! %ls(0x%p)", *GetName(), this);
+
+		// @todo output a warning that we only support entity/actor dependencies for now
+		FVTransform Transform;
+		UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
+		OriginInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
+		OutDependentTransform = VerseSpatialMath::GetFTransform(Transform);
+		return Dependents;
+	}
+
+	if (entity* Parent = Entity->GetParentNative())
+	{
+		if (const transform_component* OutDependentTransComp = UE::SceneGraphAPI::GetRelevantTransformComponent(Parent))
+		{
+			OutDependentTransform = OutDependentTransComp->GetGlobalFTransform();
+			if (OutDependentTag)
+			{
+				*OutDependentTag = GetDependantHash(OutDependentTransComp, 0);
+			}
+			Dependents.Add(OutDependentTransComp->GetTransformChangedConnector());
+			return Dependents;
+		}
+	}
+
+	return Dependents;
+}
+
+FTransform transform_component::GetDependentTransform() const
+{
+	FTransform DependentTransform;
+	GetDependentInformation(DependentTransform);
+	return DependentTransform;
+}
+
+
+void transform_component::RegisterTransformChangedConnector() const
+{
+	if (!TransformChangedConnector.IsConnected())
+	{
+		if (ensureMsgf(!HasAnyFlags(RF_BeginDestroyed), TEXT("Creating a connector on the transform component after it was destroyed is not allowed")))
+		{
+			UE_LOGF(LogEntity, VeryVerbose, "Register the transform changed connector for component %ls(0x%p) ", *GetName(), this);
+			FUpdateDependencies TransformChangedConnectorDeps;
+			if (UpdateTransformsConnector.IsConnected())
+			{
+				TransformChangedConnectorDeps.RunAfter.Add(UpdateTransformsConnector);
+			}
+			TransformChangedConnector = FExecutionManager::Get().RegisterSyncNode(TEXT("TransformChanged"), /*bSignalable*/true, TransformChangedConnectorDeps);
+		}
+		else
+		{
+			UE_LOGF(LogEntity, VeryVerbose, "Trying to register the transform changed connector for component %ls(0x%p) when destroyed", *GetName(), this);
+		}
+	}
+}
+
+void transform_component::UnregisterTransformChangedConnector()
+{
+	if (TransformChangedConnector.IsConnected())
+	{
+		if (FExecutionManager* ExecutionManager = FExecutionManager::TryGet())
+		{
+			UE_LOGF(LogEntity, VeryVerbose, "Unregister the transform changed connector for component %ls(0x%p)", *GetName(), this);
+			ExecutionManager->Unregister(TransformChangedConnector);
+		}
+		else
+		{
+			UE_LOGF(LogEntity, VeryVerbose, "Unable to unregister the transform changed connector for component %ls(0x%p)", *GetName(), this);
+		}
+	}
+}
+
+#if WITH_EDITOR
+void transform_component::OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld)
+{
+	UninitializeTransformDependency();
+	
+	UnregisterTransformChangedConnector();
+
+	Super::OnTearDownForReInstantiation(InWorld);
+}
+#endif // WITH_EDITOR
+
+
+void SceneGraph::operator_U_2eGetGlobalTransform_U(TNonNullPtr<entity> Entity, FVTransform& OutGlobalTransform)
+{
+	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetGlobalFTransform(Entity));
+}
+
+void SceneGraph::operator_U_2eGetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform& OutLocalTransform)
+{
+	OutLocalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetLocalFTransform(Entity));
+}
+
+TOptional<TInterfaceInstance<origin> > SceneGraph::operator_U_2eGetOrigin_U(TNonNullPtr<entity> Entity)
+{
+	return UE::SceneGraphAPI::GetTransformOrigin(Entity);
+}
+
+void SceneGraph::operator_U_2eSetGlobalTransform_U(TNonNullPtr<entity> Entity, FVTransform const &NewGlobalTransform)
+{
+	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
+}
+
+void SceneGraph::operator_U_2eSetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform const & NewLocalTransform)
+{
+	UE::SceneGraphAPI::SetLocalFTransform(Entity, VerseSpatialMath::GetFTransform(NewLocalTransform));
+}
+
+void SceneGraph::operator_U_2eSetOrigin_U(TNonNullPtr<entity> Entity, TInterfaceInstance<origin> NewOrigin)
+{
+	UE::SceneGraphAPI::SetTransformOrigin(Entity, NewOrigin);
+}
+
+void SceneGraph::operator_U_2eResetOrigin_U(TNonNullPtr<entity> Entity)
+{
+	UE::SceneGraphAPI::ResetTransformOrigin(Entity);
+}
+
+} // verse
+
+
+// SceneGraphAPI
+
+FTransform UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*> Entity)
+{
+	if (const verse::transform_component* TransComp = GetRelevantTransformComponent(Entity))
+	{
+		return TransComp->GetGlobalFTransform();
+	}
+	return FTransform::Identity;
+}
+
+void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform, const ETransformElements TransformedElements /*= ETransformElements::All*/)
+{
+	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
+	{
+		SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements);
+	}
+	else if (verse::entity* Parent = Entity->GetParentNative())
+	{
+		FTransform LocalTransform = NewGlobalTransform.GetRelativeTransform(GetGlobalFTransform(Parent));
+		AddTransformComponent(Entity, &LocalTransform);
+	}
+	else
+	{
+		AddTransformComponent(Entity, &NewGlobalTransform);
+	}
+}
+
+FTransform UE::SceneGraphAPI::GetLocalFTransform(TNotNull<const verse::entity*> Entity)
+{
+	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
+	{
+		return TransComp->GetLocalFTransform();
+	}
+	return FTransform::Identity;
+}
+
+void UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewLocalTransform, const ETransformElements TransformedElements /*= ETransformElements::All*/)
+{
+	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
+	{
+		SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements);
+	}
+	else
+	{
+		AddTransformComponent(Entity, &NewLocalTransform);
+	}
+	
+}
+
+TOptional<TInterfaceInstance<verse::origin>> UE::SceneGraphAPI::GetTransformOrigin(TNotNull<const verse::entity*> Entity)
+{
+	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
+	{
+		return TransComp->GetOrigin();
+	}
+	return TOptional<TInterfaceInstance<verse::origin>>();
+}
+
+void UE::SceneGraphAPI::SetTransformOrigin(TNotNull<verse::entity*> Entity, TInterfaceInstance<verse::origin> Origin)
+{
+	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
+	{
+		SetOriginOnTransformComponent(TransComp, Origin);
+		return;
+	}
+
+	AddTransformComponent(Entity, /*LocalTransform*/nullptr, Origin);
+}
+
+void UE::SceneGraphAPI::ResetTransformOrigin(TNotNull<verse::entity*> Entity)
+{
+	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
+	{
+		return TransComp->ResetOrigin();
+	}
+}
+
+verse::transform_component* UE::SceneGraphAPI::AddTransformComponent(TNotNull<verse::entity*> Entity, const FTransform* LocalTransform /* = nullptr*/, TOptional<TInterfaceInstance<verse::origin>> Origin /* = TOptional<TInterfaceInstance<verse::origin>>() */)
+{
+	if (verse::transform_component* TransformComponent = ConstructComponent<verse::transform_component>(Entity))
+	{
+		if (LocalTransform)
+		{
+			// While the component is not yet added, passing the transform here is equivalent to setting the
+			// initial offset.
+			SetLocalTransformOnComponent(TransformComponent, *LocalTransform);
+		}
+
+		if (Origin.IsSet())
+		{
+			SetOriginOnTransformComponent(TransformComponent, Origin.GetValue());
+		}
+
+		if (AddComponent(Entity, TransformComponent))
+		{
+			return TransformComponent;
+		}
+	}
+	return nullptr;
+}
+
+void UE::SceneGraphAPI::SetGlobalTransformOnComponent(
+	TNotNull<verse::transform_component*> TransformComp, 
+	const FTransform& NewTransform, 
+	const ETransformElements TransformedElements /*= ETransformElements::All*/)
+{
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
+	{
+		FTransform DependentTransform = TransformComp->GetDependentTransform();
+		DependentTransform.NormalizeRotation();
+		FTransform NewLocalTransform = NewTransform.GetRelativeTransform(DependentTransform);
+		NewLocalTransform.NormalizeRotation();
+	
+		SetLocalTransformOnComponent(TransformComp, NewLocalTransform, TransformedElements);
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		TransformComp->SetGlobalFTransform(NewTransform);
+	}
+}
+
+void UE::SceneGraphAPI::SetGlobalTransformOnComponentDirect(
+	TNotNull<verse::transform_component*> TransformComp,
+	const FTransform& NewTransform)
+{	
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
+	{
+		// Adjusting the transform in-editor will modify the transform of this entity along with any child entities with a transform component
+		// This is only required for live edit to propagate the world transform, changing the parent does not need to save anything new in the child entities!
+		TransformComp->Modify();
+		
+		FName UEVerseGlobalTransformName = ::Verse::Names::VersePropToUEFName(TEXT("GlobalTransformInternal"));
+		FProperty* TransformProperty = verse::transform_component::StaticClass()->FindPropertyByName(UEVerseGlobalTransformName);
+		checkf(TransformProperty, TEXT("Expecting to have a GlobalTransform property"));
+
+		FEditPropertyChain Chain;
+		Chain.AddTail(TransformProperty);
+		TransformComp->PreEditChange(Chain);
+		{
+			verse::FScopeSuspendAutomaticPropertyEvents Scope;
+			TransformComp->SetGlobalFTransformDirect(NewTransform);
+		}
+		FPropertyChangedEvent Event(TransformProperty);
+		FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+		TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		TransformComp->SetGlobalFTransformDirect(NewTransform);
+	}
+}
+
+void UE::SceneGraphAPI::SetLocalTransformOnComponent(
+	TNotNull<verse::transform_component*> TransformComp, 
+	const FTransform& NewLocalTransform, 
+	const ETransformElements TransformedElements /*= ETransformElements::All*/)
+{
+#if WITH_EDITOR
+	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
+	{
+		verse::entity* Entity = TransformComp->GetEntity();
+
+		FTransform LocalTransform = TransformComp->GetLocalFTransform();
+		if (NewLocalTransform.Equals(LocalTransform))
+		{
+			return;
+		}
+
+		// Adjusting the transform in-editor will modify the transform of this entity along with any child entities with a transform component
+		// This is only required for live edit to propagate the world transform, changing the parent does not need to save anything new in the child entities!
+		// This is also only needed when the entity is initialized, when instanciating in the editor a prefab containing deleted ones, this code crashes on null child entities
+		// Null entities are cleaned up in the Entity::Initialized.
+		TransformComp->Modify();
+		if (Entity && Entity->IsInitialized())
+		{
+			FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [](TNotNull<verse::entity*> ChildEntity)
+			{
+				if (verse::transform_component* ChildTransformComponent = ChildEntity->GetComponentByType<verse::transform_component>())
+				{
+					ChildTransformComponent->Modify();
+				}
+				return true;
+			}, /*bIncludeStartingEntity*/false);
+		}
+
+		FName UEVerseLocalTransformName = ::Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal"));
+		FProperty* TransformProperty = verse::transform_component::StaticClass()->FindPropertyByName(UEVerseLocalTransformName);
+		checkf(TransformProperty, TEXT("Expecting to have a LocalTransform property"));
+
+		// Note the below code updates LocalTransform, and Transform is updated during reinitialization as part of the PostEditChange callback
+		if (TransformedElements == ETransformElements::All)
+		{
+			FEditPropertyChain Chain;
+			Chain.AddTail(TransformProperty);
+			TransformComp->PreEditChange(Chain);
+			{
+				verse::FScopeSuspendAutomaticPropertyEvents Scope;
+				TransformComp->SetLocalFTransform(NewLocalTransform);
+			}
+			FPropertyChangedEvent Event(TransformProperty);
+			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+			TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+		}
+		else
+		{
+			if (EnumHasAnyFlags(TransformedElements, ETransformElements::Translation))
+			{
+				FName UEVerseTranslationName = ::Verse::Names::VersePropToUEFName(TEXT("Translation"));
+				FProperty* TranslationProperty = StaticStruct<FVTransform>()->FindPropertyByName(UEVerseTranslationName);
+				checkf(TranslationProperty, TEXT("Expecting to have a Translation property"));
+				FEditPropertyChain Chain;
+				Chain.AddTail(TransformProperty);
+				Chain.AddTail(TranslationProperty);
+				TransformComp->PreEditChange(Chain);
+
+				LocalTransform.SetTranslation(NewLocalTransform.GetTranslation());
+				{
+					verse::FScopeSuspendAutomaticPropertyEvents Scope;
+					TransformComp->SetLocalFTransform(LocalTransform);
+				}
+				FPropertyChangedEvent Event(TranslationProperty);
+				FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+				TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+			}
+
+			if (EnumHasAnyFlags(TransformedElements, ETransformElements::Rotation))
+			{
+				FName UEVerseRotationName = ::Verse::Names::VersePropToUEFName(TEXT("Rotation"));
+				FProperty* RotationProperty = StaticStruct<FVTransform>()->FindPropertyByName(UEVerseRotationName);
+				checkf(RotationProperty, TEXT("Expecting to have a Rotation property"));
+				FEditPropertyChain Chain;
+				Chain.AddTail(TransformProperty);
+				Chain.AddTail(RotationProperty);
+				TransformComp->PreEditChange(Chain);
+
+				LocalTransform.SetRotation(NewLocalTransform.GetRotation());
+				{
+					verse::FScopeSuspendAutomaticPropertyEvents Scope;
+					TransformComp->SetLocalFTransform(LocalTransform);
+				}
+				FPropertyChangedEvent Event(RotationProperty);
+				FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+				TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+			}
+
+			if (EnumHasAnyFlags(TransformedElements, ETransformElements::Scale))
+			{
+				FName UEVerseScaleName = ::Verse::Names::VersePropToUEFName(TEXT("Scale"));
+				FProperty* ScaleProperty = StaticStruct<FVTransform>()->FindPropertyByName(UEVerseScaleName);
+				checkf(ScaleProperty, TEXT("Expecting to have a Scale property"));
+				FEditPropertyChain Chain;
+				Chain.AddTail(TransformProperty);
+				Chain.AddTail(ScaleProperty);
+				TransformComp->PreEditChange(Chain);
+
+				LocalTransform.SetScale3D(NewLocalTransform.GetScale3D());
+				{
+					verse::FScopeSuspendAutomaticPropertyEvents Scope;
+					TransformComp->SetLocalFTransform(LocalTransform);
+				}
+				FPropertyChangedEvent Event(ScaleProperty);
+				FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+				TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+			}
+		}
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		TransformComp->SetLocalFTransform(NewLocalTransform);
+	}
+}
+
+void UE::SceneGraphAPI::SetOriginOnTransformComponent(TNotNull<verse::transform_component*> TransformComp, TInterfaceInstance<verse::origin> NewOrigin)
+{
+#if WITH_EDITOR
+	// We should not need to do this in PIE
+	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
+	{
+		FName UEVerseOriginName = ::Verse::Names::VersePropToUEFName(TEXT("OriginInternal"));
+		FProperty* OriginProperty = verse::transform_component::StaticClass()->FindPropertyByName(UEVerseOriginName);
+		checkf(OriginProperty , TEXT("Expecting to have a Origin property"));
+
+		FEditPropertyChain Chain;
+		Chain.AddTail(OriginProperty);
+		TransformComp->PreEditChange(Chain);
+		{
+			verse::FScopeSuspendAutomaticPropertyEvents Scope;
+			TransformComp->SetOrigin(NewOrigin);
+		}
+		FPropertyChangedEvent Event(OriginProperty);
+		FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+		TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+		return;
+	}
+#endif // WITH_EDITOR
+
+	TransformComp->SetOrigin(NewOrigin);
+}
+
+const verse::transform_component* UE::SceneGraphAPI::GetRelevantTransformComponent(TNotNull<const verse::entity*> Entity)
+{
+	// How far to travel up a hierarchy before deciding that we made a loop somehow
+	constexpr int32 HIERARCHY_TRAVERSAL_SANITY_CHECK_LIMIT = 1000;
+	int32 IterationCount = 0;
+
+	const verse::entity* CurrentEntity = Entity;
+	while (CurrentEntity != nullptr)
+	{
+		if (const verse::transform_component* OwnerTransformComponent = CurrentEntity->GetComponentByType<verse::transform_component>())
+		{
+			// Make sure this component is not being removed
+			if (!CurrentEntity->IsRemovingComponent() || OwnerTransformComponent->IsInitialized())
+			{
+				return OwnerTransformComponent;
+			}
+			ensureMsgf(UE::TransformUtils::bIsRemovingTransform, TEXT("Should not happen this is only for when removing a transform component on the parent."));
+		}
+
+		// Advance to next entity up the hierarchy
+		CurrentEntity = CurrentEntity->GetParentNative();
+
+		if (++IterationCount > HIERARCHY_TRAVERSAL_SANITY_CHECK_LIMIT)
+		{
+			ensureMsgf(false, TEXT("Exceeded depth limit when traveling up entity hierarchy. Could there be a loop?"));
+			break;
+		}
+	}
+
+	return nullptr;
+}

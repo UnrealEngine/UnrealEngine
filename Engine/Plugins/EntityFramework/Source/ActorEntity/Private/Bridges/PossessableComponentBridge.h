@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ActorEntityBridge.h"
+#include "PossessableComponent.h"
+
+#include "PossessableComponentBridge.generated.h"
+
+class AController;
+class APawn;
+class UPossessableComponentBridgeHelper;
+
+class FPossessableComponentBridge : public TActorEntityBridge<verse::possessable_component>, public FGCObject
+{
+
+public:
+	virtual void Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity) override;
+	virtual void Bind() override;
+	virtual void UnBind() override;
+	
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("FPossessableComponentBridge");
+	}
+	
+private:
+	
+	void HandlePawnControllerChanged(APawn* OwnerPawn, AController* OldController, AController* NewController);
+	
+	TWeakObjectPtr<APawn> Pawn;
+	TWeakObjectPtr<verse::possessable_component> PossessableComponent;
+	TWeakObjectPtr<verse::entity> Entity;
+	
+	
+	TObjectPtr<UPossessableComponentBridgeHelper> UObjectHelper;
+};
+
+UCLASS()
+class UPossessableComponentBridgeHelper  : public UObject
+{
+	GENERATED_BODY()
+
+private:
+
+	UFUNCTION()
+	void HandlePawnControllerChanged(APawn* OwnerPawn, AController* OldController, AController* NewController);
+	
+	DECLARE_DELEGATE_ThreeParams(FOnPawnControllerChanged, APawn*, AController*, AController*)
+	FOnPawnControllerChanged OnPawnControllerChange;
+
+	friend FPossessableComponentBridge;
+};

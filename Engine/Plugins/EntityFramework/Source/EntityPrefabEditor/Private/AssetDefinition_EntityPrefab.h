@@ -1,0 +1,30 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AssetDefinitionDefault.h"
+#include "AssetDefinition_EntityPrefab.generated.h"
+
+/**
+ * Class to define entity prefab asset association with its editor.
+ */
+UCLASS()
+class UAssetDefinition_EntityPrefab : public UAssetDefinitionDefault
+{
+	GENERATED_BODY()
+
+protected:
+	// UAssetDefinition Begin
+	virtual FText GetAssetDisplayName() const override;
+	virtual FText GetAssetDisplayName(const FAssetData& AssetData) const override;
+	virtual FLinearColor GetAssetColor() const override;
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+	/** Returns thumbnail brush unique for the given asset data.  Returning null falls back to class thumbnail brush. */
+	virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+	/** Returns icon brush unique for the given asset data.  Returning null falls back to class icon brush. */
+	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
+	// UAssetDefinition End
+};

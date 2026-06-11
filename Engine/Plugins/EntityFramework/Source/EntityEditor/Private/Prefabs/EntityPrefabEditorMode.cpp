@@ -1,0 +1,939 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Prefabs/EntityPrefabEditorMode.h"
+
+#include "Algo/Contains.h"
+#include "DataStorage/Features.h"
+#include "Editor/Transactor.h"
+#include "EditorModeManager.h"
+#include "EditorModes.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
+#include "EntityPrefab.h"
+#include "EntityProxyActor.h"
+#include "EntityTypedElementSupport.h"
+#include "FileHelpers.h"
+#include "ISceneOutliner.h"
+#include "LevelEditor.h"
+#include "LevelEditorViewport.h"
+#include "LevelEntity.h"
+#include "MeshEntityComponent.h"
+#include "Misc/MessageDialog.h"
+#include "Prefabs/EntityPrefabEditorModeToolkit.h"
+#include "SceneGraphEditorSettings.h"
+#include "SceneGraphUtil.h"
+#include "TransformEntityComponent.h"
+#include "UnrealEdGlobals.h"
+#include "Editor/UnrealEdEngine.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "UObject/PackageReload.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EntityPrefabEditorMode)
+
+DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabEditorMode, Log, All);
+#define LOCTEXT_NAMESPACE "EntityPrefabEditorMode"
+
+const FEditorModeID UEntityPrefabEditorMode::EM_EntityPrefabEditorModeId("EditMode.EntityPrefab");
+
+namespace UE::EntityConfig
+{
+static bool bEnablePrefabEditMode = false;
+static FAutoConsoleVariableRef CVarEnablePrefabEditMode(
+	TEXT("Entity.EnablePrefabEditMode"),
+	bEnablePrefabEditMode,
+	TEXT("Enables the in-place editor mode for entity prefabs."),
+	ECVF_ReadOnly);
+	
+static bool bEnablePrefabEditModePierceNested = true;
+static FAutoConsoleVariableRef CVarEnablePrefabEditModePierceNested(
+	TEXT("Entity.EnablePrefabEditMode.PierceNested"),
+	bEnablePrefabEditModePierceNested,
+	TEXT("Makes the in-place editor mode edit the source asset of nested prefabs instead of the parent asset."),
+	ECVF_ReadOnly);
+}
+
+namespace EntityPrefabEditorModeLocals
+{
+	// Go through this entity and its subtree and set the "isolate rendering" flag on any
+	//  mesh components to bOn.
+	void SetIsolateFlagForSubtree(verse::entity* Entity, bool bOn)
+	{
+		if (!IsValid(Entity))
+		{
+			return;
+		}
+
+		// Note: currently, we only support this for mesh_component. If we someday need to support it for other
+		//  components that don't inherit from mesh_component, this will need adjusting. One option might be to
+		//  add a function for setting this flag to IPrimitiveComponent interface. Though the component does
+		//  not implement it itself, it registers itself as a provider of this interface, and we can look through
+		//  all components and process the ones that provide the interface using TComponentInterfaceProvider<IPrimitiveComponent>
+		UE::SceneGraphUtil::ForEachComponentInSubtreeOfType<verse::mesh_component>(Entity,
+			[bOn](TNotNull<verse::mesh_component*> Component)
+		{
+			Component->SetLevelInstanceEditingState(bOn);
+			return true;
+		});
+	}
+}
+
+/** Creates a transient entity. The location is set so that the archetype as a child would be at the same location as the instance. */
+static TNotNull<verse::entity*> CreateTempParent(TNotNull<verse::entity*> Instance, TNotNull<verse::entity*> Archetype, UObject* Outer)
+{	
+	static const     FName        TempParentName  = FName("InlineEdit");
+	static constexpr EObjectFlags TempParentFlags = RF_Transactional | RF_Transient;
+	
+	verse::entity* TempParent = NewObject<verse::entity>(Outer, TempParentName, TempParentFlags);
+	checkf(TempParent != nullptr, TEXT("Expected temp parent entity to be created successfully."));
+
+	// Place it so that the archetype's global transform is equal to the Instance's one.
+	if (verse::transform_component* ComponentInstance = Instance->GetComponentByType<verse::transform_component>())
+	{
+		// Some prefab roots may not have a transform component so we might create one here. This is needed to position the archetype correctly.
+		verse::transform_component* ComponentArchetype = UE::SceneGraphAPI::GetOrCreateComponentByType<verse::transform_component>(Archetype);
+		checkf(ComponentArchetype != nullptr, TEXT("Expected component to be created successfully."));
+
+		verse::transform_component* ComponentTemp = UE::SceneGraphAPI::GetOrCreateComponentByType<verse::transform_component>(TempParent);
+		checkf(ComponentTemp != nullptr, TEXT("Expected component to be created successfully."));
+
+		FTransform InstanceTransform = ComponentInstance->GetLocalFTransform();
+		FTransform ArchetypeTransform = ComponentArchetype->GetLocalFTransform();
+		FTransform TempParentTransform = ArchetypeTransform.GetRelativeTransformReverse(InstanceTransform);
+		
+		ComponentTemp->SetLocalFTransform(TempParentTransform);
+	}
+	
+	return TempParent;
+}
+
+/** Finds the underlying CDO Archetype. If "PierceNested" is enabled, it searches as deep as possible in the archetype chain. */
+static verse::entity* FindCDOArchetype(TNotNull<verse::entity*> Entity)
+{
+	while (verse::entity* Archetype = Cast<verse::entity>(Entity->GetArchetype()))
+	{
+		if (Archetype->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			return Archetype;
+		}
+
+		if (!UE::EntityConfig::bEnablePrefabEditModePierceNested)
+		{
+			break;
+		}
+		
+		Entity = Archetype;
+	}
+	return nullptr;
+}
+
+/** Hides/unhides the given entity and all its descendants. */
+static void HideEntityTree(TNotNull<verse::entity*> Entity, bool bHide)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	checkf(Storage != nullptr, TEXT("Expected storage to be non-null."));
+	
+	ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	checkf(Compatibility != nullptr, TEXT("Expected storage to be non-null."));
+	
+	TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetLevelEntityActorChecked(Entity);
+	FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [bHide, LevelEntityActor, Compatibility, Storage](TNotNull<verse::entity*> Other)
+		{
+			const RowHandle Row = Compatibility->FindRowWithCompatibleObject(Other);
+			checkf(Row != InvalidRowHandle, TEXT("Expected entity to be registered to TEDS."));
+
+			if (bHide)
+			{
+				Storage->AddColumn(Row, FHideRowFromUITag::StaticStruct());
+			}
+			else
+			{
+				Storage->RemoveColumn(Row, FHideRowFromUITag::StaticStruct());
+			}
+			
+			// @todo: add proper post-processing for the in-place editor mode.
+			Storage->AddColumn(Row, FVisibleInEditorColumn{.bIsVisibleInEditor = !bHide});
+			Storage->AddColumn<FVisibilityChangedTag>(Row);
+			
+			return true;
+		});
+
+	// Currently, we have to force a full refresh because of an issue in the outliner that happens when saving changes. See UE-193877.
+	const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+	if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
+	{
+		for (const TWeakPtr<ISceneOutliner>& SceneOutlinerPtr : LevelEditor->GetAllSceneOutliners())
+		{
+			if (TSharedPtr<ISceneOutliner> SceneOutliner = SceneOutlinerPtr.Pin())
+			{
+				SceneOutliner->FullRefresh();
+			}
+		}
+	}
+}
+
+/** Prompts the user to close all asset editors for the given prefab asset. */
+static bool PromptToCloseEntityPrefabEditors(TNotNull<UEntityPrefab*> Prefab)
+{
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	checkf(AssetEditorSubsystem != nullptr, TEXT("Expected Asset Editor Subsystem to exist."));
+
+	bool bEditorOpen = AssetEditorSubsystem->FindEditorForAsset(Prefab, false) != nullptr;
+	if (bEditorOpen)
+	{
+		EAppReturnType::Type Answer = FEntityPrefabEditorModeToolkit::PromptCloseEditors();
+		if (Answer != EAppReturnType::Yes)
+		{
+			return false;
+		}
+
+		AssetEditorSubsystem->CloseAllEditorsForAsset(Prefab);
+		checkf(AssetEditorSubsystem->FindEditorForAsset(Prefab, false) == nullptr,
+			TEXT("Expected all Editors to be closed for Prefab '%s'."), *Prefab->GetName());
+	}
+	return true;
+}
+
+/** Compile and save all prefabs in the given list. */
+static void SaveChanges(const TArray<TNotNull<UEntityPrefab*>>& Prefabs)
+{
+	if (Prefabs.IsEmpty())
+	{
+		return;
+	}
+	
+	if (UTransactor* Transactor = GEditor->Trans)
+	{
+		const FText Reason = LOCTEXT("ClearTransactionHistoryReason", "Saving an entity prefab (experimental).");
+		Transactor->Reset(Reason);
+	}
+
+	TArray<UPackage*> Packages;
+	Packages.Reserve(Prefabs.Num());
+	Algo::Transform(Prefabs, Packages, [](TNotNull<UEntityPrefab*> Prefab) { return Prefab->GetPackage(); });
+	
+	TArray<UPackage*> FailedPackages;
+	FEditorFileUtils::EPromptReturnCode Result = FEditorFileUtils::PromptForCheckoutAndSave(Packages, false, false, &FailedPackages);
+	if (Result == FEditorFileUtils::EPromptReturnCode::PR_Failure)
+	{
+		FString PackageStr;
+		for (UPackage* Package : FailedPackages)
+		{
+			PackageStr += Package->GetName() + " ";
+		}
+		
+		UE_LOGF(LogEntityPrefabEditorMode, Error, "Saving entity prefab packages failed: %ls", *PackageStr);
+	}
+}
+
+/** Reload all prefabs in the given list. */
+static void DiscardChanges(const TArray<TNotNull<UEntityPrefab*>>& Prefabs)
+{
+	if (Prefabs.IsEmpty())
+	{
+		return;
+	}
+	
+	if (UTransactor* Transactor = GEditor->Trans)
+	{
+		const FText Reason = LOCTEXT("ClearTransactionHistoryReason", "Saving an entity prefab (experimental).");
+		Transactor->Reset(Reason);
+	}
+
+	TArray<UPackage*> Packages;
+	Packages.Reserve(Prefabs.Num());
+	Algo::Transform(Prefabs, Packages, [](TNotNull<UEntityPrefab*> Prefab) { return Prefab->GetPackage(); });
+
+	FText ErrorMessage;
+	if (!UPackageTools::ReloadPackages(Packages, ErrorMessage, EReloadPackagesInteractionMode::AssumePositive))
+	{
+		UE_LOGF(LogEntityPrefabEditorMode, Error, "Reloading entity prefab packages failed: %ls", *ErrorMessage.ToString());
+	}
+}
+
+/** Prompts the user to save or discard changes for the given prefab list. */
+static void PromptToSaveChanges(const TArray<TNotNull<UEntityPrefab*>>& Prefabs)
+{
+	if (Prefabs.IsEmpty())
+	{
+		return;
+	}
+	
+	const bool bSave = FMessageDialog::Open(EAppMsgType::YesNo,
+		LOCTEXT("PromptSaveText", "Would you like to save your changes made by the entity prefab in-place editor?"),
+		LOCTEXT("PromptSaveTitle", "Save Entity Prefab Changes?")
+	) == EAppReturnType::Yes;
+	
+	if (bSave)
+	{
+		SaveChanges(Prefabs);
+	}
+	else
+	{
+		DiscardChanges(Prefabs);
+	}
+}
+
+bool UEntityPrefabEditorMode::IsEnabled()
+{
+	return UE::EntityConfig::bEnablePrefabEditMode;
+}
+
+bool UEntityPrefabEditorMode::TryStartEditMode(FEditorModeTools& EditorModeTools, TNotNull<verse::entity*> Entity)
+{
+	TOptional<FSearchResult> Result = FindPrefabForEditMode(EditorModeTools, Entity);
+	if (!Result)
+	{
+		return false;
+	}
+
+	// Prompt to close other editors before starting the mode already.
+	if (!PromptToCloseEntityPrefabEditors(Result->Prefab))
+	{
+		return false;
+	}
+	
+	EditorModeTools.ActivateMode(EM_EntityPrefabEditorModeId);
+	UEntityPrefabEditorMode* Mode = Cast<UEntityPrefabEditorMode>(EditorModeTools.GetActiveScriptableMode(EM_EntityPrefabEditorModeId));
+	return Mode && Mode->StepInto(Entity);
+}
+
+TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindPrefabForEditMode(const FEditorModeTools& EditorModeTools, TNotNull<verse::entity*> Entity)
+{
+	const UEntityPrefabEditorMode* Mode = Cast<const UEntityPrefabEditorMode>(EditorModeTools.GetActiveScriptableMode(EM_EntityPrefabEditorModeId));
+	return Mode ? Mode->FindEditablePrefab(Entity) : FindPotentiallyEditablePrefab(Entity);
+}
+
+TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindPotentiallyEditablePrefab(TNotNull<verse::entity*> Entity)
+{
+	verse::entity* Instance = Entity;
+	do
+	{
+		if (Instance->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			break;
+		}
+		
+		if (verse::entity* Archetype = FindCDOArchetype(Instance))
+		{
+			if (UClass* ArchetypeClass = Archetype->GetClass())
+			{
+				if (UEntityPrefab* Prefab = Cast<UEntityPrefab>(ArchetypeClass->ClassGeneratedBy))
+				{
+					return FSearchResult{ Instance, Archetype, Prefab };
+				}
+			}
+		}
+
+		Instance = Instance->GetParentNative();
+	} while (Instance);
+	return {};
+}
+
+UEntityPrefabEditorMode::UEntityPrefabEditorMode()
+	: UEdMode()
+{
+	Info = FEditorModeInfo(EM_EntityPrefabEditorModeId,
+		LOCTEXT("EntityPrefabEditorModeName", "EntityPrefabEditorMode"),
+		FSlateIcon(),
+		false);
+}
+
+UEntityPrefabEditorMode::~UEntityPrefabEditorMode()
+{
+}
+
+void UEntityPrefabEditorMode::Enter()
+{
+	UEdMode::Enter();
+
+	FEditorDelegates::PreBeginPIE.AddUObject(this, &UEntityPrefabEditorMode::OnPreBeginPIE);
+	FEditorDelegates::OnAssetsPreDelete.AddUObject(this, &UEntityPrefabEditorMode::OnAssetsPreDelete);
+	FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &UEntityPrefabEditorMode::OnPackageReload);
+	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UEntityPrefabEditorMode::OnObjectsReplaced);
+	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UEntityPrefabEditorMode::OnObjectPreSave);
+	GUnrealEd->OnPasteActorsEnd().AddUObject(this, &UEntityPrefabEditorMode::OnPasteActors);
+	
+	if (USceneGraphEditorSettings* Settings = GetMutableDefault<USceneGraphEditorSettings>())
+	{
+		bAllowIsolateRendering = Settings->bIsolateSelectionWhenEditingInPlace;
+
+		// Detect changes to the setting through other means.
+		Settings->OnSettingChanged().AddWeakLambda(this, [this](UObject* SettingsUncast, struct FPropertyChangedEvent&)
+		{
+			USceneGraphEditorSettings* Settings = Cast<USceneGraphEditorSettings>(SettingsUncast);
+			if (Settings && bAllowIsolateRendering != Settings->bIsolateSelectionWhenEditingInPlace)
+			{
+				bAllowIsolateRendering = Settings->bIsolateSelectionWhenEditingInPlace;
+				UpdateEngineShowFlags();
+			}
+		});
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	checkf(AssetEditorSubsystem != nullptr, TEXT("Expected asset editor subsystem to be non-null."));
+	AssetEditorSubsystem->OnAssetEditorRequestedOpen().AddUObject(this, &UEntityPrefabEditorMode::OnAssetOpen);
+
+	// Unfortunately, ALevelEntity will already have cleaned up the proxies when OnWorldCleanup is called, so we solve the issue be listening to
+	// OnMapChanged and OnEditorPreExit instead.
+	const static FName LevelEditorModuleName("LevelEditor");		
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
+	LevelEditorModule.OnMapChanged().AddUObject(this, &UEntityPrefabEditorMode::OnMapChanged);
+	FEditorDelegates::OnEditorPreExit.AddUObject(this, &UEntityPrefabEditorMode::OnEditorPreExit);
+}
+
+void UEntityPrefabEditorMode::Exit()
+{
+	FEditorDelegates::PreBeginPIE.RemoveAll(this);
+	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
+	GUnrealEd->OnPasteActorsEnd().RemoveAll(this);
+	
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	checkf(AssetEditorSubsystem != nullptr, TEXT("Expected asset editor subsystem to be non-null."));
+	AssetEditorSubsystem->OnAssetEditorRequestedOpen().RemoveAll(this);
+	
+	const static FName LevelEditorModuleName("LevelEditor");		
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
+	LevelEditorModule.OnMapChanged().RemoveAll(this);
+	FEditorDelegates::OnEditorPreExit.RemoveAll(this);
+	
+	StepOutAll(EHandleChanges::PromptUser);
+
+	if (USceneGraphEditorSettings* Settings = GetMutableDefault<USceneGraphEditorSettings>())
+	{
+		Settings->OnSettingChanged().RemoveAll(this);
+	}
+
+	UEdMode::Exit();
+}
+
+void UEntityPrefabEditorMode::UpdateEngineShowFlags()
+{
+	// Modeled on ULevelInstanceEditorMode::UpdateEngineShowFlags()
+
+	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && LevelVC->GetWorld())
+		{
+			// We currently base the flag off of whether we're actually editing a prefab, i.e. off of
+			//  Entries. We could instead base it off of whether the mode is active, but that feels
+			//  potentially more brittle.
+			bool bShouldRenderIsolated = bAllowIsolateRendering 
+				&& !Entries.IsEmpty()
+				&& Entries[0].Instance
+				&& Entries[0].Instance->GetWorld() == LevelVC->GetWorld();
+			
+			LevelVC->EngineShowFlags.EditingLevelInstance = bShouldRenderIsolated;
+			LevelVC->LastEngineShowFlags.EditingLevelInstance = bShouldRenderIsolated;
+		}
+	}
+}
+
+void UEntityPrefabEditorMode::CreateToolkit()
+{
+	Toolkit = MakeShared<FEntityPrefabEditorModeToolkit>();
+}
+
+bool UEntityPrefabEditorMode::IsCompatibleWith(FEditorModeID OtherModeID) const
+{
+	return OtherModeID != FBuiltinEditorModes::EM_Foliage && OtherModeID != FBuiltinEditorModes::EM_Landscape;
+}
+
+bool UEntityPrefabEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+{
+	checkf(InActor != nullptr, TEXT("Expected input to be valid."));
+
+	if (!bInSelection)
+	{
+		// Always allow deselection.
+		return true;
+	}
+
+	// Only allow selection of Entities.
+	AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(InActor);
+	if (!Proxy)
+	{
+		return false;
+	}
+
+	verse::entity* Entity = Proxy->GetEntity();
+	if (!Entity)
+	{
+		return false;
+	}
+
+	if (verse::entity* Current = GetCurrentArchetype())
+	{
+		// If we are editing, only allow selection of descendants of the current Archetype.
+		return Entity == Current || FForEachEntityHelper::IsAncestor(Entity, Current);
+	}
+	
+	// Otherwise only allowed editable prefabs.
+	return FindPotentiallyEditablePrefab(Entity).IsSet();
+}
+
+bool UEntityPrefabEditorMode::IsSelectionDisallowed(AActor* InActor, bool bInSelection) const
+{
+	return !IsSelectionAllowed(InActor, bInSelection);
+}
+
+bool UEntityPrefabEditorMode::IsEditingDisallowed(AActor* InActor) const
+{
+	return !IsSelectionAllowed(InActor, true);
+}
+
+bool UEntityPrefabEditorMode::IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const
+{
+	return false; // For now, we disable all operations.
+}
+
+verse::entity* UEntityPrefabEditorMode::GetCurrentInstance() const
+{
+	return !Entries.IsEmpty() ? Entries.Last().Instance : nullptr;
+}
+
+verse::entity* UEntityPrefabEditorMode::GetCurrentArchetype() const
+{
+	return !Entries.IsEmpty()? Entries.Last().Archetype : nullptr;
+}
+
+UEntityPrefab* UEntityPrefabEditorMode::GetCurrentPrefab() const
+{
+	return !Entries.IsEmpty() ? Entries.Last().Prefab : nullptr;
+}
+
+TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindEditablePrefab(TNotNull<verse::entity*> Entity) const
+{
+	verse::entity* CurrentArchetype = GetCurrentArchetype();
+	if (CurrentArchetype && !FForEachEntityHelper::IsAncestor(Entity, CurrentArchetype))
+	{
+		return {};
+	}
+
+	return FindPotentiallyEditablePrefab(Entity);
+}
+
+bool UEntityPrefabEditorMode::StepInto(TNotNull<verse::entity*> Entity)
+{
+	TOptional<FSearchResult> Result = FindEditablePrefab(Entity);
+	return Result && StepIntoInternal(
+			const_cast<verse::entity*>(static_cast<const verse::entity*>(Result->Instance)),
+			const_cast<verse::entity*>(static_cast<const verse::entity*>(Result->Archetype)),
+			const_cast<UEntityPrefab*>(static_cast<const UEntityPrefab*>(Result->Prefab))
+		);
+}
+
+void UEntityPrefabEditorMode::StepOut()
+{
+	using namespace EntityPrefabEditorModeLocals;
+
+	if (Entries.IsEmpty())
+	{
+		return;
+	}
+
+	// Before we step out, reset the isolate rendering flag on the current level.
+	SetIsolateFlagForSubtree(Entries.Last().TempParent, false);
+
+	const TNotNull<verse::entity*> Instance = Entries.Last().Instance;
+	const TNotNull<verse::entity*> Archetype = Entries.Last().Archetype;
+	const TNotNull<verse::entity*> TempParent = Entries.Last().TempParent;
+	Entries.Pop();
+
+	checkf(TempParent->GetParentNative() == Instance->GetParentNative(), TEXT("Expected instance entity and temp parent entity to have same parent."));
+	checkf(Archetype->GetParentNative() == TempParent, TEXT("Expected archetype entity to be child of temp parent entity."));
+	checkf(FindCDOArchetype(Instance) == Archetype, TEXT("Detected instance - archetype mismatch."));
+
+	SelectEntity(nullptr);
+
+	if (Entries.IsEmpty())
+	{
+		// Remove listener from world
+		checkf(OnActorDestroyedHandle.IsValid(), TEXT("Expected delegate handle to be valid."));
+		Archetype->GetWorldChecked()->RemoveOnActorDestroyedHandler(OnActorDestroyedHandle);
+		OnActorDestroyedHandle.Reset();
+	}
+	
+	// Remove Archetype & TempParent
+	// Currently, we have to go through the proxy system for CDOs.
+	TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetLevelEntityActorChecked(Instance);
+	AEntityProxyActor* Proxy = LevelEntityActor->GetEntityProxyFromEntity(Archetype);
+	checkf(Proxy != nullptr, TEXT("Expected archetype proxy to be found."));
+	LevelEntityActor->DestroyEntity(Archetype, Proxy);
+	Proxy = LevelEntityActor->GetEntityProxyFromEntity(TempParent);
+	checkf(Proxy != nullptr, TEXT("Expected temp parent proxy to be found."));
+	LevelEntityActor->DestroyEntity(TempParent, Proxy);
+	
+	HideEntityTree(Instance, false);
+	SelectEntity(Instance);
+
+	// Update the isolate rendering flag for the new level
+	if (!Entries.IsEmpty())
+	{
+		SetIsolateFlagForSubtree(Entries.Last().TempParent, true);
+	}
+
+	UpdateEngineShowFlags();
+}
+
+void UEntityPrefabEditorMode::StepOutAll(EHandleChanges HandleChanges)
+{
+	// There is an issue with selection being lost when reloading objects (e.g. on "Cancel").
+	// Thus, we manually restore the selection after processing all changes.
+	FTopLevelAssetPath LastInstancePath;
+	if (!Entries.IsEmpty())
+	{
+		LastInstancePath = Entries[0].Instance.GetPathName();
+	}
+	
+	for (int32 i = 0, n = Entries.Num(); i < n; ++i)
+	{
+		StepOut();
+	}
+	checkf(Entries.IsEmpty(), TEXT("Expected entries to be cleared."));
+	
+	ProcessChanges(HandleChanges);
+	checkf(OpenPrefabs.IsEmpty(), TEXT("Expected opened prefabs to be cleared."));
+
+	if (LastInstancePath.IsValid())
+	{
+		if (verse::entity* EntityToSelect = FindObject<verse::entity>(LastInstancePath))
+		{
+			SelectEntity(EntityToSelect);
+		}
+	}
+}
+
+void UEntityPrefabEditorMode::Deactivate(EHandleChanges HandleChanges)
+{
+	// The mode manager may deactivate next tick, so we already step out here.
+	StepOutAll(HandleChanges);
+	
+	if (FEditorModeTools* ModeManager = GetModeManager())
+	{
+		ModeManager->DeactivateMode(EM_EntityPrefabEditorModeId);
+	}
+}
+
+bool UEntityPrefabEditorMode::StepIntoSelection()
+{
+	if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(GetFirstSelectedActorInstance()))
+	{
+		verse::entity* Entity = Proxy->GetEntity();
+		return Entity && StepInto(Entity);
+	}
+	return false;
+}
+
+bool UEntityPrefabEditorMode::CanStepIntoSelection() const
+{
+	if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(GetFirstSelectedActorInstance()))
+	{
+		verse::entity* Entity = Proxy->GetEntity();
+		return Entity && FindEditablePrefab(Entity);
+	}
+	return false;
+}
+
+void UEntityPrefabEditorMode::SelectEntity(verse::entity* Entity)
+{
+	// Check validity, since it might be unavailable during editor shutdown.
+	if (FEditorModeTools* ModeManager = GetModeManager())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = ModeManager->GetEditorSelectionSet())
+		{
+			if (Entity)
+			{
+				FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, true);
+				checkf(Handle.IsSet(), TEXT("Expected valid typed element handle to be acquired for entity."));
+				SelectionSet->SelectElement(Handle, FTypedElementSelectionOptions());
+			}
+			else
+			{
+				SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+			}
+		}
+	}
+}
+
+bool UEntityPrefabEditorMode::CheckOutPrefab(TNotNull<UEntityPrefab*> Prefab)
+{
+	UPackage* Package = Prefab->GetPackage();
+	if (!Package)
+	{
+		return false;
+	}
+
+	if (!FEditorFileUtils::PromptToCheckoutPackages(false, { Package }))
+	{
+		return false;
+	}
+
+	OpenPrefabs.AddUnique(Prefab);
+	return true;
+}
+
+bool UEntityPrefabEditorMode::StepIntoInternal(TNotNull<verse::entity*> Instance, TNotNull<verse::entity*> Archetype, TNotNull<UEntityPrefab*> Prefab)
+{
+	using namespace EntityPrefabEditorModeLocals;
+
+	if (!PromptToCloseEntityPrefabEditors(Prefab))
+	{
+		return false;
+	}
+
+	if (!CheckOutPrefab(Prefab))
+	{
+		return false;
+	}
+
+	SelectEntity(nullptr);
+	
+	verse::entity* InstanceParent = Instance->GetParentNative();
+	checkf(InstanceParent != nullptr, TEXT("Expected instance entity to have a valid parent."));
+	
+	// Create a temporary entity to which we attach the archetype. By having a transient entity in-between the level and the archetype, saving the
+	// level will ignore this tree and not save the archetype. Also, the archetype location can be adjusted without modifying the archetype itself.
+	TNotNull<verse::entity*> TempParent = CreateTempParent(Instance, Archetype, InstanceParent);
+	
+	bool bResult = UE::SceneGraphAPI::AddEntity(InstanceParent, TempParent);
+	checkf(bResult, TEXT("Expected temp parent entity to be added successfully."));
+	bResult = UE::SceneGraphAPI::AddEntity(TempParent, Archetype);
+	checkf(bResult, TEXT("Expected archetype entity to be added successfully."));
+
+	// Reset the isolate render flag for the current level
+	if (!Entries.IsEmpty())
+	{
+		SetIsolateFlagForSubtree(Entries.Last().TempParent, false);
+	}
+
+	Entries.Add({ Instance, Archetype, TempParent, Prefab });
+
+	// Set the isolate render flag for the new level
+	SetIsolateFlagForSubtree(TempParent, true);
+
+	if (Entries.Num() == 1)
+	{
+		// Add as listener to the world in case actors are destroyed by outside sources.
+		checkf(!OnActorDestroyedHandle.IsValid(), TEXT("Expected delegate handle to be unset."));
+		OnActorDestroyedHandle = Archetype->GetWorldChecked()->AddOnActorDestroyedHandler(FOnActorDestroyed::FDelegate::CreateUObject(this, &UEntityPrefabEditorMode::OnActorDestroyed));
+	}
+	
+	HideEntityTree(Instance, true);
+	SelectEntity(Archetype);
+
+	UpdateEngineShowFlags();
+	
+	return true;
+}
+
+void UEntityPrefabEditorMode::ProcessChanges(EHandleChanges HandleChanges)
+{
+	checkf(Entries.IsEmpty(), TEXT("Expected entries to be cleared."));
+	
+	TArray<TNotNull<UEntityPrefab*>> DirtyPrefabs;
+	DirtyPrefabs.Reserve(OpenPrefabs.Num());
+	
+	// Prefabs are sorted with the latest one at the bottom. Reverse the order so we save its package first.
+	for (auto It = OpenPrefabs.rbegin(), End = OpenPrefabs.rend(); It != End; ++It)
+	{
+		UEntityPrefab* Prefab = *It;
+		checkf(Prefab != nullptr, TEXT("Expected prefab to be non-null."));
+		
+		const UPackage* Package = Prefab->GetPackage();
+		checkf(Package != nullptr, TEXT("Expected package to be non-null."));
+
+		if (Package->IsDirty())
+		{
+			DirtyPrefabs.Add(Prefab);
+		}
+	}
+
+	// We're saving or discarding all changes, so reset our "opened" prefabs.
+	OpenPrefabs.Empty();	
+	if (DirtyPrefabs.IsEmpty())
+	{
+		return;
+	}
+	
+	switch (HandleChanges)
+	{
+	case EHandleChanges::Save:
+		SaveChanges(DirtyPrefabs);
+		break;
+	case EHandleChanges::Discard:
+		DiscardChanges(DirtyPrefabs);
+		break;
+	case EHandleChanges::PromptUser:
+		PromptToSaveChanges(DirtyPrefabs);
+		break;
+	case EHandleChanges::Ignore:
+		break;
+	default:
+		checkf(false, TEXT("Expected valid input."));
+		break;		
+	}
+}
+
+void UEntityPrefabEditorMode::OnPreBeginPIE(bool bSimulate)
+{
+	// We are entering PIE, so stop editing and remove all CDO archetypes!
+	Deactivate(EHandleChanges::PromptUser);
+}
+
+void UEntityPrefabEditorMode::OnAssetsPreDelete(const TArray<UObject*>& Objects)
+{
+	for (UObject* Object : Objects)
+	{
+		if (OpenPrefabs.Contains(Object))
+		{
+			// One of our assets is being deleted, so step out of everything.
+			Deactivate(EHandleChanges::PromptUser);
+			return;
+		}
+	}
+}
+
+void UEntityPrefabEditorMode::OnPackageReload(EPackageReloadPhase Phase, FPackageReloadedEvent* Event)
+{
+	if (Phase == EPackageReloadPhase::PrePackageLoad &&
+		Algo::ContainsBy(OpenPrefabs, Event->GetOldPackage(), [](const TObjectPtr<UEntityPrefab>& Prefab)
+			{
+				return Prefab->GetPackage();
+			}))
+	{
+		// One of our packages is being reloaded, so step out of everything.
+		Deactivate(EHandleChanges::PromptUser);
+	}
+}
+
+void UEntityPrefabEditorMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& Map)
+{
+	for (const TPair<UObject*, UObject*>& Pair : Map)
+	{
+		if (IsEditingObject(Pair.Key))
+		{
+			// One of our objects has been modified, so we cancel everything.
+			Deactivate(EHandleChanges::Ignore);
+			
+			UE_LOGF(LogEntityPrefabEditorMode, Display, "In-place prefab editor has been closed automatically due to one of the objects being updated.");
+			return;
+		}
+	}
+}
+
+void UEntityPrefabEditorMode::OnObjectPreSave(UObject* Object, FObjectPreSaveContext Context)
+{
+	if (IsEditingObject(Object))
+	{
+		// An external save is being executed, so we cancel everything.
+		Deactivate(EHandleChanges::Ignore);
+		
+		UE_LOGF(LogEntityPrefabEditorMode, Display, "In-place prefab editor has been closed automatically due to one of the prefabs being saved.");
+	}
+}
+
+bool UEntityPrefabEditorMode::IsEditingObject(TNotNull<const UObject*> Object) const
+{
+	auto IsEditingInternal = [Object](const UObject* Other)
+		{
+			return Object == Other || Object->IsInOuter(Other);
+		};
+	
+	for (const FEntry& Entry : Entries)
+	{
+		if (IsEditingInternal(Entry.Instance) ||
+			IsEditingInternal(Entry.Archetype) ||
+			IsEditingInternal(Entry.TempParent))
+		{
+			return true;
+		}
+	}
+
+	for (const TObjectPtr<UEntityPrefab>& Prefab : OpenPrefabs)
+	{
+		if (IsEditingInternal(Prefab))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UEntityPrefabEditorMode::OnAssetOpen(UObject* Asset)
+{
+	if (OpenPrefabs.Contains(Asset))
+	{
+		// One of our assets is being opened, so step out of everything.
+		Deactivate(EHandleChanges::PromptUser);
+	}
+}
+
+void UEntityPrefabEditorMode::OnActorDestroyed(AActor* InActor)
+{
+	checkf(InActor != nullptr, TEXT("Expected input to be valid."));
+	if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(InActor))
+	{
+		if (verse::entity* Entity = Proxy->GetEntity())
+		{
+			if (Algo::ContainsBy(Entries, Entity, [](const FEntry& Entry) { return Entry.Archetype; }))
+			{
+				// One of our actors is being destroyed, so step out of everything.
+				Deactivate(EHandleChanges::PromptUser);
+			}
+		}		
+	}
+}
+
+void UEntityPrefabEditorMode::OnMapChanged(UWorld* World, EMapChangeType ChangeType)
+{
+	if (ChangeType != EMapChangeType::SaveMap)
+	{
+		Deactivate(EHandleChanges::PromptUser);
+	}
+}
+
+void UEntityPrefabEditorMode::OnEditorPreExit()
+{
+	Deactivate(EHandleChanges::Ignore); // When exiting, version control will already ask to save assets, so we can safely ignore our changes here.
+}
+
+void UEntityPrefabEditorMode::OnPasteActors(const TArray<AActor*>& Actors)
+{
+	// When entities are pasted while the in-place mode is active, we want to reparent them to the current prefab that we are editing.
+	if (Entries.IsEmpty())
+	{
+		return;
+	}
+
+	verse::entity* CurrentPrefabEntity = Entries.Last().Archetype;
+	if (!CurrentPrefabEntity)
+	{
+		return;
+	}
+	
+	verse::entity* RootEntity = CurrentPrefabEntity->GetRootEntity();
+	if (!RootEntity)
+	{
+		return;
+	}
+
+	for (AActor* Actor : Actors)
+	{
+		if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(Actor))
+		{
+			verse::entity* Entity = Proxy->GetEntity();
+			if (Entity && Entity->GetParentNative() == RootEntity) // Only add the roots.
+			{
+				UE::SceneGraphAPI::AddEntity(CurrentPrefabEntity, Entity);
+			}
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

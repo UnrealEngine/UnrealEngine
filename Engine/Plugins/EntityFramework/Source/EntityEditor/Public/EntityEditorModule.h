@@ -1,0 +1,120 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma  once
+
+#include "SubobjectDataAdapterBase.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Modules/ModuleInterface.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+extern ENTITYEDITOR_API int32 GbEnableAssetComponentSupport;
+
+class FVerseClassComboEntry;
+class FPlacementModeID;
+class FEntityContextMenu;
+class FEntitySubobjectContextMenu;
+typedef TSharedPtr<class FVerseClassComboEntry> FVerseClassComboEntryPtr;
+class FPropertyStateChangeMonitor;
+class FAssetComponentHelpers;
+class AActor;
+struct FOnGenerateGlobalRowExtensionArgs;
+struct FPropertyRowExtensionButton;
+
+/**
+* The public interface to this module
+*/
+class FEntityEditorModule : public IModuleInterface
+{
+public:
+	// Begin IModuleInterface
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+	virtual void PreUnloadCallback() override;
+
+	FPropertyStateChangeMonitor& GetPropertyStateChangeWatcher() const { return *PropertyStateChangeWatcher; }
+
+	FAssetComponentHelpers& GetAssetComponentHelpers() const { return *AssetComponentHelpers.Get(); }
+
+	// TODO: This is a temporary solution for hiding epic_internal classes. These functions should not be needed once the editor fully respects Verse access specifiers
+	using FOnShouldFilterEpicInternalClasses = TDelegate<bool()>;
+
+	void SetEpicInternalClassFilter(FOnShouldFilterEpicInternalClasses InFilter) { EpicInternalClassFilter = MoveTemp(InFilter); }
+	void SetEpicInternalConstructorClassFilter(FOnShouldFilterEpicInternalClasses InFilter) { EpicInternalConstructorClassFilter = MoveTemp(InFilter); }
+
+	/** Returns whether epic_internal classes should be filtered from entity/prefab pickers. Defaults to true (filter ON) when no delegate is bound. */
+	bool ShouldFilterEpicInternalClasses() const { return !EpicInternalClassFilter.IsBound() || EpicInternalClassFilter.Execute(); }
+
+	/** Returns whether epic_internal constructor classes should be filtered from entity/prefab pickers. Defaults to true (filter ON) when no delegate is bound. */
+	bool ShouldFilterEpicInternalConstructorClasses() const { return !EpicInternalConstructorClassFilter.IsBound() || EpicInternalConstructorClassFilter.Execute(); }
+
+	struct FPickerExemptHandle
+	{
+		static FPickerExemptHandle CreateHandle();
+		bool IsValid() const { return Id != 0; }
+		void Reset() { Id = 0; }
+		bool operator==(const FPickerExemptHandle& Other) const { return Id == Other.Id; }
+
+	private:
+		friend class FEntityEditorModule;
+		uint64 Id = 0;
+		static uint64 NextPickerExemptId;
+	};
+
+	ENTITYEDITOR_API FPickerExemptHandle AddPickerExemptBaseClass(const UClass* InBaseClass);
+	ENTITYEDITOR_API void RemovePickerExemptBaseClass(FPickerExemptHandle& Handle);
+	ENTITYEDITOR_API bool IsClassExemptFromInternalFilters(const UClass* InClass) const;
+
+private:
+
+	~FEntityEditorModule() override;
+	
+	void PlugIntoPlacementMode();
+	void PlugIntoTypedElementSelection();
+	void PlugIntoPropertyMatrix();
+
+	void RegisterPlaceableItems(const FName& CategoryID);
+
+	void OnPostEngineInit();
+	void OnEnginePreExit();
+
+	void OnPreForceDeleteObjects(const TArray<UObject*>& Objects);
+
+	void NotifyEntityExportFailure(FText InExportOperationName);
+
+	void OnAdvancedRenamerOpen(TArray<TWeakObjectPtr<AActor>>& Actors);
+
+	FDelegateHandle EditorInitializedHandle;
+	FDelegateHandle LevelEditorCreatedHandle;
+	FDelegateHandle PlacementCategoryRefreshHandle;
+	FDelegateHandle EntityListUpdatedHandle;
+	FDelegateHandle DropOntoContentBrowserHandle;
+	FDelegateHandle ForceDeleteObjectsHandle;
+	FDelegateHandle ObjectsReplacedHandle;
+
+	void HandleDetailsPanelRowExtension(
+		const FOnGenerateGlobalRowExtensionArgs& InArgs,
+		TArray<FPropertyRowExtensionButton>& OutExtensions);
+
+	TArray<FVerseClassComboEntryPtr>* VerseClassList = nullptr;
+	TArray<TOptional<FPlacementModeID>> EntityCategoryItemIDs;
+
+	TUniquePtr<FEntityContextMenu> EntityContextMenu;
+	TUniquePtr<FEntitySubobjectContextMenu> EntitySubobjectContextMenu;
+	TUniquePtr<FPropertyStateChangeMonitor> PropertyStateChangeWatcher;
+	TSharedPtr<FAssetComponentHelpers> AssetComponentHelpers;
+
+	TArray<FName> CustomizedProperties;
+	TArray<FName> CustomizedClasses;
+	TArray<FName> SuppressedDevelopmentStatusClasses;
+
+	FOnShouldFilterEpicInternalClasses EpicInternalClassFilter;
+	FOnShouldFilterEpicInternalClasses EpicInternalConstructorClassFilter;
+
+	TMap<uint64, TWeakObjectPtr<const UClass>> PickerExemptBaseClasses;
+
+	FSubobjectDataAdapterHandle SubobjectDataAdapterHandle;
+	FSubobjectDataSubsystemAdapterHandle SubobjectDataSubsystemAdapterHandle;
+	
+};

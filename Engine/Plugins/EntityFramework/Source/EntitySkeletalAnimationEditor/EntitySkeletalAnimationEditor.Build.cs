@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+using System;
+using System.IO;
+
+public class EntitySkeletalAnimationEditor : ModuleRules
+{
+	public EntitySkeletalAnimationEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"EntitySkeletalAnimation",
+				"PropertyEditor",
+				"Slate",
+				"SlateCore",
+				"TedsEverythingPicker",
+				"TedsQueryStack", 
+				"TedsTableViewer",
+				"TedsTypeInfo",
+				"ToolWidgets", 
+				"TypedElementFramework",
+				"UAF",
+				"UnrealEd",
+				"Verse",
+				"VerseAssets",
+				"VerseModifier",
+				"VerseNative",
+				"EntityModifiers",
+				"Entity",
+				"Component",
+			});
+	}
+}

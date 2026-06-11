@@ -1,0 +1,326 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Component.h"
+#include "InterfaceInstance.h"
+#include "SpatialMath/Transform.h"
+#include "UpdateConnector.h"
+#include "TransformElements.h"
+#include "VersePointer.h"
+#include "Origin.h"
+
+#include "SceneGraph.transform_component.gen.h"
+
+namespace verse {
+
+/**
+ */
+class transform_component : public component
+{
+	TRANSFORM_COMPONENT_DEF();
+
+public:
+
+	// UObject 
+	virtual void BeginDestroy() override;
+
+	// component interface
+	ENTITY_API virtual void OnInitializedInternal() override;
+	ENTITY_API virtual void OnUninitializingInternal() override;
+
+	ENTITY_API virtual void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const override;
+	ENTITY_API virtual void GetReplicatedCustomConditionState(FCustomPropertyConditionState& OutActiveState) const override;
+
+	/**
+	 * Method to set the global transform of an entity and notifying listeners
+	 * Note this method will update the local transform to parent/origin to match the global one
+	 * @param NewGlobalTransform The new global transform
+	 */
+	ENTITY_API void SetGlobalFTransform(const FTransform& NewGlobalTransform);
+	ENTITY_API  void SetGlobalTransform(FVTransform const& NewGlobalTransform);
+	void SetGlobalTransform(Eaccessor, FVTransform const& NewGlobalTransform)
+	{
+		SetGlobalTransform(NewGlobalTransform);
+	}
+
+	/**
+	 * Method to set the global transform of an entity without changing the local transform
+	 * this is intended to be used in internal operations when we'll move a lot of entities 
+	 * and won't do it in the proper order.
+	 * 
+	 * @param NewGlobalTransform The new global transform
+	 */
+	ENTITY_API void SetGlobalFTransformDirect(const FTransform& NewGlobalTransform);
+
+	/**
+	 * Method to get the global transform of an entity, this method will return the last computed transform
+	 * @return the global transform of this entity
+	 */
+	ENTITY_API FTransform GetGlobalFTransformDirect() const;
+
+	/**
+	 * Method to get the global transform of an entity, this method will recompute if any of its dependant transform was changed 
+	 * @return the global transform of this entity
+	 */
+	ENTITY_API FTransform GetGlobalFTransform() const;
+	ENTITY_API FVTransform GetGlobalTransform() const;
+	ENTITY_API void GetGlobalTransform(Eaccessor, FVTransform& OutGlobalTransform) const;
+
+	/**
+	 * Method to set the local transform of an entity and notifying listeners
+	 * Note this method will update the global transform from its parent/origin
+	 * @param NewLocalTransform the new local transform
+	 */
+	ENTITY_API void SetLocalFTransform(const FTransform& NewLocalTransform);
+	ENTITY_API void SetLocalTransform(FVTransform const& NewLocalTransform);
+	void SetLocalTransform(Eaccessor, FVTransform const& NewLocalTransform)
+	{
+		SetLocalTransform(NewLocalTransform);
+	}
+
+	/**
+	 * Method to get the local transform of an entity, this method will recompute if any of its dependant transform was changed
+	 * @return the local transform of this entity
+	 */
+	ENTITY_API void GetLocalTransform(Eaccessor, FVTransform& OutLocalTransform) const;
+	ENTITY_API FVTransform GetLocalTransform() const;
+	ENTITY_API FTransform GetLocalFTransform() const;
+
+	/**
+	 * Method to get the local transform of an entity, this method will return the last computed transform
+	 * @return the local transform of this entity
+	 */
+	ENTITY_API FTransform GetLocalFTransformDirect() const;
+
+	/**
+	 * Method to set origin other than the parent default
+	 * @param NewOrigin for this entity */
+	ENTITY_API void SetOrigin(TInterfaceInstance<origin> NewOrigin);
+	ENTITY_API void SetOrigin(Eaccessor, TOptional<TInterfaceInstance<origin>> const& NewOrigin);
+
+	/** Method to get the origin of an entity */
+	ENTITY_API TOptional<TInterfaceInstance<origin>> GetOrigin() const;
+
+	/** Returns the parent entity for the entity owning the transform_component, taking the origin into account. Returns null if there's no parent. */
+	ENTITY_API static const entity* GetOriginParentEntity(const entity* Child);
+
+	ENTITY_API static const transform_component* GetNearestTransformComponent(const entity* Target);
+
+	/** Method to reset the reset of an entity and default it back to its parent */
+	ENTITY_API void ResetOrigin();
+
+	enum class EIncludeParents
+	{	
+		Yes, No
+	};
+	/** Determines if the provided Target entity has this entity as its origin. */
+	ENTITY_API bool IsOriginForEntity(const entity* Target, EIncludeParents IncludeParents) const;
+
+	/** return the transform changed connector */
+	ENTITY_API const FUpdateConnector& GetTransformChangedConnector() const; 
+
+#if WITH_EDITOR
+	ENTITY_API virtual void OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld) override;
+#endif // WITH_EDITOR
+
+	FTransform GetDependentTransform() const;
+
+	/** 
+	 * Used to stop replicating the LocalTransform. Useful if the transform is driven by a separate local system on the client.
+	 * Note that the Origin container is still replicated.
+	 */
+	ENTITY_API void DisableTransformReplication();
+
+	/** Re-enable the replication of the LocalTransform if it was previously disabled. */
+	ENTITY_API void EnableTransformReplication();
+
+private:
+	/** Global transform of this entity (i.e., absolute) */
+	TPtr<FVTransform> GlobalTransformInternal;
+
+	/** Local transform of this entity (i.e., relative) */
+	TPtr<FVTransform> LocalTransformInternal;
+
+	/** Optional Origin of this entity, otherwise it should be relative to its parent */
+	TPtr<TOptional<TInterfaceInstance<origin>>> OriginInternal;
+
+	TArray<FUpdateConnectorWeak> GetDependentInformation(FTransform& OutDependentTransform, uint32* OutDependentTag = nullptr) const;
+	void InitializeTransformDependency();
+	void UninitializeTransformDependency();
+	void UpdateTransforms(float);
+	void SetOriginInternal(TInterfaceInstance<origin> NewOrigin);
+	bool DoesOriginHaveCircularDependency(TInterfaceInstance<origin> NewOrigin) const;
+
+	void SetLocalTransformRepCondition(bool bAllowReplication);
+
+	enum class EOriginChangedTransformBehavior
+	{
+		Default,
+		PreserveLocalTransform,
+		ForceOnTransformUpdate,
+	};
+	void ReevaluateOriginAndUpdateTransform(EOriginChangedTransformBehavior OriginChangedTransformBehavior = EOriginChangedTransformBehavior::Default);
+
+	void RegisterTransformChangedConnector() const;
+	void UnregisterTransformChangedConnector();
+
+	void OnTransformUpdated();
+
+	ENTITY_API void OnRep_LocalTransformInternal();
+	ENTITY_API void OnRep_OriginInternal();
+
+private:
+
+	mutable FUpdateConnector TransformChangedConnector;
+	FUpdateConnector UpdateTransformsConnector;
+
+	TArray<FUpdateConnectorWeak> LastDependentTransformUpdateConnectors;
+	uint32 LastDependentTag;
+
+	bool bLastDependentTagSet:1 = false;
+	bool bReevaluatingTransform:1 = false;
+	/** When enabled changes to the local transform variable will no longer be replicated. Clients will instead receive the last netupdated value when they discover the component. */
+	bool bDisableTransformReplication:1 = false;
+
+	FTransform LastDependentTransform = FTransform::Identity;
+};
+
+} // verse
+
+// SceneGraphAPI is the interface through which we should manipulate entities/components
+// to ensure that necessary notifications are issued when called in Editor for any changes we make.
+// The interface is safe to use at runtime too (mostly reverts to bare functions), but can result
+// in minor performance costs in PIE, where its internal WITH_EDITOR blocks are present.
+namespace UE::SceneGraphAPI
+{
+	/**
+	 * Returns the global transform of this entity. In the case the entity does not have a transform_component, 
+	 * it will return the parent global transform.
+	 * @param Entity querying its global transform.
+	 * @return the global transform of this entity
+	 */
+	ENTITY_API FTransform GetGlobalFTransform(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Sets the transform on the specify component. The transform is expected to be global,
+	 * but this function also updates the LocalTransform. Note, however, that if the
+	 * transform component is not present, it will add one to the entity.
+	 * 
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 * 
+	 * @param Entity to set the global transform on
+	 * @param NewGlobalTransform the new transform value
+	 * @param TransformedElements the elements of the transform to set/override
+	 */
+	ENTITY_API void SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+
+	/**
+	 * Returns the local transform of this entity. In the case the entity does not have a transform_component, 
+	 * it will return the identity transform
+	 * @param Entity querying its local transform.
+	 * @return the local transform of this entity
+	 */
+	ENTITY_API FTransform GetLocalFTransform(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Sets the local transform of this entity which is either relative to its parent or to the origin if it contains a valid value.
+	 * 
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 * 
+	 * @param Entity to set the local transform on
+	 * @param NewLocalTransform the new local transform from its parent/origin
+	 * @param TransformedElements the elements of the transform to set/override
+	 */
+	ENTITY_API void SetLocalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewLocalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+
+	/**
+	 * Returns the origin of the entity's transform if it in the case it is different from its parent
+	 * @param Entity to get its origin from its transform component if any.
+	 * @return the origin to this entity if any
+	 */
+	ENTITY_API TOptional<TInterfaceInstance<verse::origin>> GetTransformOrigin(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Sets the transform origin for the specified entity
+	 * @param Entity to set the origin on
+	 * @param Origin to set for this entity
+	 */
+	ENTITY_API void SetTransformOrigin(TNotNull<verse::entity*> Entity, TInterfaceInstance<verse::origin> Origin);
+
+	/**
+	 * Resets the transform origin for the specified entity and makes it default to its parent.
+	 * @param Entity to reset the origin on
+	 */
+	ENTITY_API void ResetTransformOrigin(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * Adds a transform component to an entity if not already there
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 *
+	 * @param Entity to add the transform component to
+	 * @param LocalTransform optional parameter to set the local transform for the newly created transform component
+	 * @param Origin optional parameter to set the origin for this transform component
+	 * @return the new created transform component, in the case it was not possible to add the component (like there is one already), it will return null.
+	 */
+	ENTITY_API verse::transform_component* AddTransformComponent(TNotNull<verse::entity*> Entity, const FTransform* LocalTransform = nullptr, TOptional<TInterfaceInstance<verse::origin>> Origin = TOptional<TInterfaceInstance<verse::origin>>());
+
+	/**
+	 * Set the transform on the specify component. The transform is expected to be global,
+	 * but this function also updates the LocalTransform. Note, however, that if the
+	 * transform component is not initialized, it will be unaware of any owner transform, so
+	 * the passed in transform will effectively be treated as the relative transform to keep.
+	 * 
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 * 
+	 * @param TransformComp to set the transform on
+	 * @param NewGlobalTransform the new transform value
+	 * @param TransformedElements the elements of the transform to set/overrides
+	 */
+	ENTITY_API void SetGlobalTransformOnComponent(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewGlobalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+
+	/**
+	 * Set the transform on the specify component. The transform is expected to be global,
+	 * and this function DOESN'T updates the LocalTransform. Note, however, that if the
+	 * transform component is not initialized, it will be unaware of any owner transform, so
+	 * the passed in transform will effectively be treated as the relative transform to keep.
+	 *
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 *
+	 * @param TransformComp to set the transform on
+	 * @param NewGlobalTransform the new transform value
+	 * @param TransformedElements the elements of the transform to set/overrides
+	 */
+	ENTITY_API void SetGlobalTransformOnComponentDirect(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewGlobalTransform);
+
+	/**
+	 * Set the local transform on the specify component. The transform is relative to entity owning the entity components belongs to.
+	 * 
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 * 
+	 * @param TransformComp to set the transform on
+	 * @param NewLocalTransform the new initial offset value
+	 * @param TransformedElements the elements of the transform to set/overrides
+	 */
+	ENTITY_API void SetLocalTransformOnComponent(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewLocalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+
+
+	/**
+	 * Sets the origin on the specified transform component.
+	 * 
+	 * (handles all the changed events needed for the engine to recognize this change)
+	 * 
+	 * @param TransformComp to set the transform on
+	 * @param NewOrigin of the transform component
+	 */
+	ENTITY_API void SetOriginOnTransformComponent(TNotNull<verse::transform_component*> TransformComp, TInterfaceInstance<verse::origin> NewOrigin);
+
+
+	/**
+	 * Finds the relevant transform_component for specified entity, If the entity does not have one, it will find the first parent that has one.
+	 * @param Entity we are looking for its relevant transform component.
+	 * @return a transform component relevant for this entity, otherwise it returns null
+	 */
+	ENTITY_API const verse::transform_component* GetRelevantTransformComponent(TNotNull<const verse::entity*> Entity);
+	
+}

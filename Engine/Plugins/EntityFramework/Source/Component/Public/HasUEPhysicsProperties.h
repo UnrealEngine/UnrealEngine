@@ -1,0 +1,119 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ScopedServerFrameTarget.h"
+#include "UE_CollisionMaterial.h"
+#include "SceneGraph.has_ue_physics_properties.gen.h"
+#include "SceneGraph.has_ue_physics_properties_impl.gen.h"
+#include "SceneGraph.ue_phys_sleep_type.gen.h"
+
+#define UE_API COMPONENT_API
+
+namespace Chaos
+{
+	struct FMaterialHandle;
+}
+
+namespace verse
+{
+	class mesh_part;
+
+	class has_ue_physics_properties_impl : public UObject
+	{
+		HAS_UE_PHYSICS_PROPERTIES_IMPL_DEF();
+
+	protected:
+
+		// called when the owning mesh component is initialized
+		friend class mesh_part;
+		UE_API void OnInitializedInternal(TNonNullPtr<mesh_part> InOwner);
+		UE_API void OnBeginSimulationInternal();
+
+		// Boilerplate to have in order to make replication work
+		UE_API bool IsSupportedForNetworking() const override;
+
+	public:
+
+		// Verse API
+		UE_API bool GetGravityEnabledImpl() const;
+		UE_API void SetGravityEnabledImpl(bool In);
+		UE_API int64 GetGravityGroupIndexImpl() const;
+		UE_API void SetGravityGroupIndexImpl(int64 In);
+		UE_API string  GetCollisionProfileNameImpl() const;
+		UE_API void SetCollisionProfileNameImpl(string const& In);
+		UE_API Eue_phys_sleep_type GetSleepTypeImpl() const;
+		UE_API void SetSleepTypeImpl(Eue_phys_sleep_type In);
+		UE_API double GetLinearEtherDragImpl() const;
+		UE_API void SetLinearEtherDragImpl(double In);
+		UE_API bool GetStartAwakeImpl() const;
+		UE_API void SetStartAwakeImpl(bool In);
+		UE_API double GetMassOverrideImpl() const;
+		UE_API void SetMassOverrideImpl(double In);
+		UE_API double GetMaxAngularVelocityDegsImpl() const;
+		UE_API void SetMaxAngularVelocityDegsImpl(double In);
+		UE_API bool GetOverridesMaxAngularVelocityImpl() const;
+		UE_API void SetOverridesMaxAngularVelocityImpl(bool In);
+		UE_API bool GetUseCCDImpl() const;
+		UE_API void SetUseCCDImpl(bool In);
+		UE_API void GetUE_CollisionMaterialImpl(ue_collision_material&) const;
+		UE_API void SetUE_CollisionMaterialImpl(ue_collision_material const& In);
+		UE_API void UpdateMassPropertiesImpl();
+		UE_API void SetPhysicsTransformImpl(const FVVector3& InTranslation, const FVRotation& InRotation);
+		UE_API void SetLinearVelocityImpl(const FVVector3& InVelocity);
+		UE_API void SetAngularVelocityImpl(const FVVector3& InVelocity);
+
+	private:
+
+		UPROPERTY()
+		TObjectPtr<mesh_part> Owner;
+
+		// Like has_collision_impl's ChaosMaterialHandle. If has_collision_impl changes how it handles material handles, this should change too. 
+		TUniquePtr<Chaos::FMaterialHandle> ChaosMaterialHandle;
+
+		bool bPendingCollisionProfileNameRep = false;
+		bool bPendingGravityEnabledRep = false;
+		bool bPendingGravityGroupIndexRep = false;
+		bool bPendingLinearEtherDragRep = false;
+		bool bPendingMassOverrideRep = false;
+		bool bPendingMaxAngularVelocityDegsRep = false;
+		bool bPendingOverridesMaxAngularVelocityRep = false;
+		bool bPendingSleepTypeRep = false;
+		bool bPendingStartAwakeRep = false;
+		bool bPendingUECollisionMaterialRep = false;
+		bool bPendingUseCCDRep = false;
+
+		bool bPendingSleepTypePhysicsActor = false;
+		bool bPendingLinearEtherDragPhysicsActor = false;
+		bool bPendingUpdateMassPropertiesPhysicsActor = false;
+		bool bPendingUECollisionMaterialPhysicsActor = false;
+
+		bool bPendingUpdateMassProperties = false;
+
+		UE_API void OnRep_GravityEnabledInternal();
+		UE_API void OnRep_GravityGroupIndexInternal();
+		UE_API void OnRep_CollisionProfileNameInternal();
+		UE_API void OnRep_SleepTypeInternal();
+		UE_API void OnRep_LinearEtherDragInternal();
+		UE_API void OnRep_StartAwakeInternal();
+		UE_API void OnRep_MassOverrideInternal();
+		UE_API void OnRep_MaxAngularVelocityDegsInternal();
+		UE_API void OnRep_OverridesMaxAngularVelocityInternal();
+		UE_API void OnRep_UseCCDInternal();
+		UE_API void OnRep_UE_CollisionMaterialInternal();
+
+		TPtr<bool> GravityEnabledInternal;
+		TPtr<int64> GravityGroupIndexInternal;
+		TPtr<string> CollisionProfileNameInternal;
+		TPtr<Eue_phys_sleep_type> SleepTypeInternal;
+		TPtr<double> LinearEtherDragInternal;
+		TPtr<bool> StartAwakeInternal;
+		TPtr<double> MassOverrideInternal;
+		TPtr<double> MaxAngularVelocityDegsInternal;
+		TPtr<bool> OverridesMaxAngularVelocityInternal;
+		TPtr<bool> UseCCDInternal;
+		TPtr<ue_collision_material> UE_CollisionMaterialInternal;
+	};
+} // namespace verse
+
+#undef UE_API

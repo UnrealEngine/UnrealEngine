@@ -1,0 +1,136 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "EntityComponentCustomization.h"
+
+#include "Component.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "IDetailGroup.h" 
+#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
+#include "UObject/PropertyNames.h"
+
+TSharedRef<IDetailCustomization> FEntityComponentCustomization::MakeInstance()
+{
+	return MakeShared<FEntityComponentCustomization>();
+}
+
+void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayoutBuilder)
+{
+	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
+	DetailLayoutBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
+
+	const UObject* ComponentCandidate = ObjectsBeingCustomized.Num() > 0 ? ObjectsBeingCustomized[0].Get() : nullptr;
+	if (!ComponentCandidate)
+	{
+		return;
+	}
+
+	const UClass* ComponentClass = ComponentCandidate->GetClass();
+	if (!ComponentClass)
+	{
+		return;
+	}
+	
+	const FString& ParentCategoryName = ComponentClass->GetDisplayNameText().ToString();
+	
+	IDetailCategoryBuilder& CategoryLayoutBuilder = DetailLayoutBuilder.EditCategory(*ParentCategoryName, FText::FromString(ParentCategoryName));
+	CategoryLayoutBuilder.SetCategoryVisibility(true);
+	TMap<FString, IDetailGroup*> DetailGroups;
+	const UClass* VerseComponentClassType = verse::component::StaticClass();
+	for (const FProperty* Property = ComponentClass->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
+	{
+		// Customization will move all property handles for this class into a category with the same name as the class itself
+		// This is to facilitate the card layout for scene graph
+		TSharedPtr<IPropertyHandle> PropertyHandle;
+		{
+			UClass* PropertyOwnerClass = Property->GetOwnerClass();
+
+			// Don't walk up higher than verse::component
+			if (!PropertyOwnerClass->IsChildOf(VerseComponentClassType))
+			{
+				break;
+			}
+
+			PropertyHandle = DetailLayoutBuilder.GetProperty(Property->GetFName(), PropertyOwnerClass);
+		}
+
+		if (!PropertyHandle || !PropertyHandle->IsValidHandle())
+		{
+			continue;
+		}
+		
+		// UEFN has specific permission system that will disable some properties from being viewed
+		// For example, those with EpicInternal when the client's permission is not set to allow it.
+		// This customization needs to implement that logic to prevent subcategories from being created for these
+		// properties and then the details panel filtering the properties, leaving empty categories
+		if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+		{
+			if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
+			{
+				if (PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property))
+				{
+					continue;
+				}
+			}
+		}
+		
+		const FString& CategoryMetaData = Property->GetMetaData(TEXT("Category"));
+		if (CategoryMetaData.IsEmpty())
+		{
+			CategoryLayoutBuilder.AddProperty(PropertyHandle);
+		}
+		else
+		{
+			if (IDetailGroup** DetailGroup = DetailGroups.Find(CategoryMetaData))
+			{
+				(*DetailGroup)->AddPropertyRow(PropertyHandle.ToSharedRef());
+			}
+			else
+			{
+				TArray<FString> Categories;
+				const TCHAR* CategoryDelimiterChar = TEXT("|");
+				CategoryMetaData.ParseIntoArray(Categories, CategoryDelimiterChar);
+				if (!Categories.IsEmpty())
+				{
+					TStringBuilder<512> Builder;
+					// Build up the groups by path
+					IDetailGroup* PreviousDetailGroup = nullptr;
+					for (int32 CategoryIndex = 0; CategoryIndex < Categories.Num(); CategoryIndex++)
+					{
+						if (CategoryIndex != 0)
+						{
+							Builder.Append(CategoryDelimiterChar);
+						}
+						const FString& Category = Categories[CategoryIndex];
+						Builder.Append(Category);
+
+						const TCHAR* CategoryPath = *Builder;
+
+						IDetailGroup** DetailGroupPtr = DetailGroups.Find(CategoryPath);
+						if (!DetailGroupPtr)
+						{
+							if (PreviousDetailGroup)
+							{
+								IDetailGroup& Group = PreviousDetailGroup->AddGroup(FName(*Category), FText::FromString(Category));
+								DetailGroups.Emplace(CategoryPath, &Group);
+								DetailGroupPtr = DetailGroups.Find(CategoryPath);
+								check(DetailGroupPtr);
+							}
+							else
+							{
+								IDetailGroup& Group = CategoryLayoutBuilder.AddGroup(FName(*Category), FText::FromString(Category));
+								DetailGroups.Emplace(CategoryPath, &Group);
+								DetailGroupPtr = DetailGroups.Find(CategoryPath);
+								check(DetailGroupPtr);
+							}
+						}
+								
+						PreviousDetailGroup = *DetailGroupPtr;
+					}
+							
+					PreviousDetailGroup->AddPropertyRow(PropertyHandle.ToSharedRef());
+				}
+			}
+		}
+	}
+}

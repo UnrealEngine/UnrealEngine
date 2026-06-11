@@ -1,0 +1,332 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Component.h"
+#include "DataStorage/Handles.h"
+#include "Containers/Array.h"
+#include "Elements/Framework/TypedElementHandle.h"
+#include "Settings/LevelEditorMiscSettings.h"
+#include "Templates/Function.h" // TFunctionRef
+#include "UObject/OverridableManager.h"
+#include "UObject/PropertyVisitor.h"
+
+class AEntityProxyActor;
+class IAssetReferenceFilter;
+class UStaticMesh;
+class UTypedElementSelectionSet;
+class ULevelEditorContextMenuContext;
+class UTypedElementCommonActions;
+
+namespace verse
+{
+	class entity;
+	class mesh_component;
+}
+
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
+
+// TODO: This is a place to put scene graph and entity helper functions that require editor module dependencies.
+// If a helper function does not require editor module dependencies, then it should probably go in SceneGraphUtil
+// so that it can be someday used at runtime.
+
+// Note: most of the below utility functions should not issue undo/redo transactions themselves (or else have it
+// be optional with default set to false), to allow them to be easier composed and/or to be called from inside 
+// an undo/redo transaction.
+
+namespace UE::SceneGraphEditorUtil
+{
+	/**
+	 * Returns the raw Verse identifier for a class as FText. Preserves underscores instead of converting them to spaces the way
+	 * UClass::GetDisplayNameText() does. Pass the UClass when one is available: Verse-compiled classes carry a "DisplayName" metadata
+	 * set by the Solaris compiler that takes precedence over the FName-with-_C-stripped fallback.
+	 */
+	ENTITYEDITOR_API FText GetVerseClassDisplayNameText(FName ClassFName, const UClass* OptionalClass = nullptr);
+
+	/**
+	 * Convenience overload that pulls the FName from the class. Returns FText::GetEmpty() when Class is null.
+	 */
+	ENTITYEDITOR_API FText GetVerseClassDisplayNameText(const UClass* Class);
+
+	/**
+	 * Given a TEDS row handle, gives back an entity, or nullptr if the handle is invalid or doesn't correspond
+	 * to an entity.
+	 */
+	verse::entity* GetEntityFromTEDSRowHandle(const UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle RowHandle);
+
+	/**
+	 * Returns a pointer to the Entity for Object if it exists, else it returns nullptr
+	 *
+	 * @param Registry the UTypedElementRegistry* that will hold the mapping from the UObject to the Entity
+	 * @param Object the UObject* for which the Entity will be returned    
+	 */
+	verse::entity* CastToEntity(const UObject* Object);
+
+	ENTITYEDITOR_API bool IsEntitySelectedInTEDS(TNotNull<const verse::entity*> Entity, const FName& SelectionSet = FName());
+
+	/**
+	 * Run a function on each entity selected in TEDS.
+	 * 
+	 * @return true if successful
+	 */
+	ENTITYEDITOR_API bool ForEachSelectedEntityInTEDS(TFunctionRef<void(TNotNull<verse::entity*> Entity)> Callback, const FName& SelectionSet = FName());
+	
+	/**
+	 * Same as the other overload, but also passes in the row handle of the entity.
+	 * 
+	 * @return true if successful
+	 */
+	ENTITYEDITOR_API bool ForEachSelectedEntityInTEDS(TFunctionRef<void(TNotNull<verse::entity*> Entity, UE::Editor::DataStorage::RowHandle RowHandle)> Callback, const FName& SelectionSet = FName());
+	
+	/**
+	 * Check if at least one entity is selected in TEDS.
+	 */
+	ENTITYEDITOR_API bool IsSomeEntitySelectedInTEDS(const FName& SelectionSet = FName());
+
+	/**
+	 * Check if at least one non entity is selected in TEDS
+	 */
+	ENTITYEDITOR_API bool IsSomeNonEntitySelectedInTEDS(const FName& SelectionSet = FName());
+
+	/**
+	 * Check if at least one object that is not an entity and not a component is selected in TEDS
+	 */
+	ENTITYEDITOR_API bool IsSomeNonEntityOrComponentSelectedInTEDS(const FName& SelectionSet = FName());
+
+	/**
+	 * Create a prefab from the given entity (if possible)
+	 * 
+	 * The _UIAction postfix refers to the fact that this is meant to be UI triggered, as it pops up a window for
+	 * user to pick the destination. Programmatic creation can go through the method in SceneGraphUtil.
+	 * 
+	 * @param InitialPath If present, initializes the path in the popup to the given path.
+	 */
+	ENTITYEDITOR_API void CreatePrefabFromEntity_UIAction(TNotNull<verse::entity*> Entity, const FString* InitialPath = nullptr);
+
+	/**
+	 * Create a prefab from the given entities (if possible) and replace entities with the prefab instance.
+	 *
+	 * The _UIAction postfix refers to the fact that this is meant to be UI triggered, as it pops up a window for
+	 * user to pick the destination. Programmatic creation can go through the method in SceneGraphUtil.
+	 *
+	 * @param InitialPath If present, initializes the path in the popup to the given path.
+	 */
+	ENTITYEDITOR_API void CreatePrefabFromEntities_UIAction(TArrayView<const TNotNull<verse::entity*>> Entities, const FString* InitialPath = nullptr);
+
+
+	/**
+	 * Create a new Prefab subclass from the given Prefab
+	 * @param InitialPath If present, initializes the path in the popup to the given path.
+	 */
+	ENTITYEDITOR_API void CreatePrefabSubclass(const UBlueprint* Prefab, const FString* InitialPath = nullptr);
+
+	struct FOverrideDesc
+	{
+		TWeakObjectPtr<UObject>	Object;
+		const FProperty* Property;
+		EOverriddenPropertyOperation Operation;
+		TWeakObjectPtr<UObject>	SubObject;
+	};
+
+	enum class EOverrideDescsOptions : uint8
+	{
+		None = 0,
+		IncludeOwnedSubObjects = 1 << 0,
+		EditablesOnly = 1 << 1,
+		MostDerivedOnly = 1 << 2,
+	};
+	ENUM_CLASS_FLAGS(EOverrideDescsOptions)
+
+	/**
+	 * Collects override descriptors for a single property on an object, walking the full archetype chain.
+	 * For array and map properties containing instanced sub-objects, also emits Add/Remove descriptors
+	 * for elements that differ from the archetype.
+	 *
+	 * @param InInstance        The object instance to inspect.
+	 * @param InPropertyPath    Full property path from InInstance's class root to the property being
+	 *                          queried, as produced by the property visitor (Context.Path). Must not
+	 *                          be empty. The path is used to correctly navigate the overridable node
+	 *                          hierarchy for properties nested inside struct members.
+	 * @param InOptions         Bitmask of EOverrideDescsOptions flags (e.g. EditablesOnly).
+	 * @param OutOverridesDescs Receives one descriptor per override found in the archetype chain.
+	 */
+	ENTITYEDITOR_API void GetOverrideDescriptorsForProperty(TNonNullPtr<UObject> InInstance, TArrayView<const FPropertyVisitorInfo> InPropertyPath, EOverrideDescsOptions InOptions, TArray<FOverrideDesc>& OutOverridesDescs);
+
+	/**
+	 * Collects override descriptors for all properties on an object, recursing into instanced
+	 * sub-objects when IncludeOwnedSubObjects is set.
+	 *
+	 * Visits every property of InInstance's class. For each visited property, calls
+	 * GetOverrideDescriptorsForProperty with the current owning object. When an instanced
+	 * object property is encountered and IncludeOwnedSubObjects is set, the visitor descends
+	 * into the sub-object, attributing subsequent property overrides to it rather than InInstance.
+	 *
+	 * @param InInstance    The root object instance to inspect.
+	 * @param InOptions     Bitmask of EOverrideDescsOptions flags controlling recursion and filtering.
+	 * @param OutOverridesDescs  Receives all override descriptors found.
+	 */
+	ENTITYEDITOR_API void GetOverrideDescriptorsForObject(TNonNullPtr<UObject> InInstance, EOverrideDescsOptions InOptions, TArray<FOverrideDesc>& OutOverridesDescs);
+
+	/**
+	 * Logs all property overrides on InObject to the output log.
+	 *
+	 * Calls GetOverrideDescriptorsForObject and prints each override as a log line.
+	 * Verse-mangled property names (e.g. __verse_0xABCD_myprop) are undecorated to their
+	 * short form before printing.
+	 *
+	 * @param InObject   The object to inspect.
+	 * @param InOptions  Bitmask of EOverrideDescsOptions flags (e.g. EditablesOnly, IncludeOwnedSubObjects).
+	 */
+	ENTITYEDITOR_API void LogOverrides(TNonNullPtr<UObject> InObject, EOverrideDescsOptions InOptions);
+
+	/**
+	 * Check if the given entity has a prefab, and it is possible to open it in the prefab editor
+	 */
+	bool CanOpenPrefabEditor(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Open the prefab associated with the given entity in the prefab editor (if possible)
+	 */
+	void OpenPrefabEditor(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * @return true if this entity is a prefab instance with an override from the base prefab 
+	 */
+	bool HasPrefabOverride(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Push any changes this prefab instance has to the prefab asset 
+	 */
+	void PushPrefabOverrides(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * From the given entity list, grab any prefab instances and browse to them in the Content Browser
+	 */
+	void BrowseToPrefabAssets(TArray<TNotNull<verse::entity*>> Entities);
+
+	// Parameter struct for DeleteEntities_Action. Might change if we determine that we need more control (enabling/disabling reference
+	// checking, etc).
+	struct FDeleteEntitiesActionOptions
+	{
+		// Optional selection set from which to remove corresponding elements. By default, the level editor
+		// selection will be used
+		UTypedElementSelectionSet* SelectionSetToRemoveFrom = nullptr;
+
+		bool bWarnAboutReferences = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+	};
+
+	/**
+	 * Attempts to perform an entity deletion action, returns true if successful. 
+	 * 
+	 * The _UIAction postfix refers to the fact that this is meant to be UI triggered, as it may do various "are you sure"
+	 * queries to the user, etc. Programmatic deletion of entities would likely have its own function as that may have
+	 * different constraints/options.
+	 */
+	ENTITYEDITOR_API bool DeleteEntities_UIAction(TArrayView<TNotNull<verse::entity*>> Entities, const FDeleteEntitiesActionOptions& Options);
+
+	// TODO: Place other functions here as that functionality is used, like adding child entities, dealing with prefabs
+	// and instances, etc.
+
+	// Select the entity in the level editor
+	ENTITYEDITOR_API void AddEntityToSelection(TNotNull<const verse::entity*> Entity);
+
+	// Deselect the entity in the level editor
+	ENTITYEDITOR_API void RemoveEntityFromSelection(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Creates a IAssetReferenceFilter for the given entity that can be used to determine if the entity should be allowed to reference another entity or component.
+	 */
+	TSharedPtr<IAssetReferenceFilter> MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Returns true if ComponentClass is readable from EditingScopeRow via IVerseAccessSpecifierProvider::CanRead
+	 * If EditingScopeRow is invalid, no provider exists, or either path is missing from VPR, returns true
+	 *
+	 * Class-level check: collapses all instances of the class to a single decision based on the class's
+	 * verse path. Prefer CanEditingScopeReadValueField when a value row is available so the per-field
+	 * access specifier on the parent entity class is honored.
+	 */
+	bool CanEditingScopeReadComponentClass(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingScopeRow,
+		const UClass* ComponentClass);
+
+	/**
+	 * Returns true if the field that ValueRow is the value of can be read from EditingScopeRow.
+	 * Walks VerseFieldValueOf (Subject = ValueRow, Object = Field row) and asks
+	 * IVerseAccessSpecifierProvider::CanRead with the Field row as target -- honoring the per-field
+	 * access specifier authored on the parent entity class.
+	 *
+	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, VerseEntityFields
+	 * is disabled, the access provider or editing scope is missing, the relation handle is unregistered,
+	 * or no Field row owns ValueRow (legacy / non-verse components).
+	 */
+	bool CanEditingScopeReadValueField(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingScopeRow,
+		UE::Editor::DataStorage::RowHandle ValueRow);
+
+	/*
+	 * Validates if the given drag/drop operation is valid. This should eventually be moved to TEDS or the TEDS-Outliner, but currently lives here since it is needed by
+	 * the TEDS-Outliner and the Prefab Editor.
+	 *
+	 * @param DropTargetEntity The entity we are dropping into
+	 * @param DraggedEntities The entities being dragged
+	 * @param OutOptionalErrorMessage An optional error message that will be filled in if the drop is invalid
+	 *
+	 * @return true if the drop is valid, false otherwise
+	 */
+	ENTITYEDITOR_API bool ValidateEntityDrop(const verse::entity* DropTargetEntity, const TConstArrayView<TWeakObjectPtr<verse::entity>>& DraggedEntities, FText* OutOptionalErrorMessage);
+	
+	/**
+	 * Travel up the entity hierarchy to select the "correct" entity given the input entity and already-selected entities. 
+	 * (In most cases this will be the prefab that contains the input entity, or the entity itself if the prefab is already selected. See implementation for details)
+	 * 
+	 * @param EntityIn					Initially-selected entity
+	 * @param SelectionSetName			Name of the selection set to look for currently selected entities
+	 * @param bAvoidRoot				If true, we'll avoid going all the way up to the root prefab (useful in prefab editor)
+	 * @return	The entity that should be selected
+	 */
+	ENTITYEDITOR_API verse::entity* GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FName SelectionSetName = NAME_None, bool bAvoidRoot = false);
+
+	/**
+	 * Helper to update the owning entity's proxy actor transform, so that we don't
+	 *  have to wait until the next tick for it to be correct, and can safely use any
+	 *  editor functions that still rely on the proxy actor.
+	 * Safe to use with nullptr argument (does nothing). 
+	 * Can be removed when proxy actors are no longer used.
+	 */
+	ENTITYEDITOR_API void SyncProxyActorTransform(verse::component* Component);
+
+	/**
+	 * Run a function on each component selected in TEDS.
+	 *
+	 * @return true if successful
+	 */
+	ENTITYEDITOR_API bool ForEachSelectedComponentInTEDS(TFunctionRef<void(TNotNull<verse::component*> Component)> Callback, const FName& SelectionSet = FName());
+
+	/**
+	 * Run a function on each component selected in TEDS (with RowHandle given).
+	 *
+	 * @return true if successful
+	 */
+	ENTITYEDITOR_API bool ForEachSelectedComponentInTEDS(TFunctionRef<void(TNotNull<verse::component*> Component, UE::Editor::DataStorage::RowHandle RowHandle)> Callback, const FName& SelectionSet = FName());
+
+	/** Returns the Overridden State of the given Component, adjusted in a user-presentable way, e.g. by only including public properties. */
+	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::component*> Component);
+	/** Returns the Overridden State of the given Entity, adjusted in a user-presentable way, e.g. by only including public properties. */
+	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * Resets the properties and components of the entity or whole entity tree to their (archetype) defaults.
+	 * Added and removed child entities or components will be removed and recreated respectively.
+	 * Supports transactions, but does not start a transaction scope on its own.
+	 * @param Entity The (root) entity that should be reset.
+	 * @param bExcludeDescendants Set to true if only the the given entity should be reset, false for the whole entity tree.
+	 * @returns True if the operation succeeded, otherwise false.
+ 	 */
+	ENTITYEDITOR_API bool ResetEntity(TNotNull<verse::entity*> Entity, bool bExcludeDescendants);
+}//end UE::SceneGraphEditorUtil

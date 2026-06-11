@@ -1,0 +1,96 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compiler/ProcDumpHText.h"
+#include "Misc/HierarchicalLogArchive.h"
+
+#if WITH_EDITOR
+
+FProcDumpHText::FProcDumpHText(const TCHAR* InTaskName)
+	: TaskName(InTaskName)
+{}
+
+bool FProcDumpHText::Execute(const FGraphCompiler& InCompiler, FGraphCompiler::FIntermediateGraphTree& InIGT)
+{
+	TUniquePtr<FArchive> LogFileAr = InCompiler.CreateLogFileArchive(FString::Printf(TEXT("%s"), *TaskName), TEXT("log"));
+	if (LogFileAr.IsValid())
+	{
+		FHierarchicalLogArchive HLogAr(*LogFileAr);
+
+		for (const FGraphCompiler::FCellNode& CellNode : InIGT)
+		{
+			FHierarchicalLogArchive::FIndentScope NodeIndentScope = HLogAr.PrintfIndent(TEXT("Node %s"), *CellNode.Guid.ToString());
+			HLogAr.Printf(TEXT("Bounds: %s"), *CellNode.Bounds.ToString());
+			HLogAr.Printf(TEXT("IsSpatial: %s"), *LexToString(CellNode.bIsSpatial));
+			HLogAr.Printf(TEXT("StreamingDistance: %f"), CellNode.StreamingDistance);
+
+			if (CellNode.Entities.Num())
+			{
+				FHierarchicalLogArchive::FIndentScope EntitiesIndentScope = HLogAr.PrintIndent(TEXT("Entities"));
+				for (const FGraphCompiler::FCellNode::FEntity& Entity : CellNode.Entities)
+				{
+					FHierarchicalLogArchive::FIndentScope EntityIndentScope = HLogAr.PrintIndent(*Entity.Path.ToString());
+					HLogAr.Printf(TEXT("Package: %s"), *Entity.Package.ToString());
+					HLogAr.Printf(TEXT("StreamingDistance: %.2f"), Entity.StreamingDistance);
+
+					if (Entity.Assets.Num())
+					{
+						FHierarchicalLogArchive::FIndentScope AssetsIndentScope = HLogAr.PrintIndent(TEXT("Assets"));
+						for (const FTopLevelAssetPath& Asset : Entity.Assets)
+						{
+							HLogAr.Printf(TEXT("%s"), *Asset.ToString());
+						}
+					}					
+				}
+			}
+
+			if (CellNode.InnerEntities.Num())
+			{
+				FHierarchicalLogArchive::FIndentScope EntitiesIndentScope = HLogAr.PrintIndent(TEXT("InnerEntities"));
+				for (const FGraphCompiler::FCellNode::FEntity& Entity : CellNode.InnerEntities)
+				{
+					FHierarchicalLogArchive::FIndentScope EntityIndentScope = HLogAr.PrintIndent(*Entity.Path.ToString());
+					HLogAr.Printf(TEXT("Package: %s"), *Entity.Package.ToString());
+					{
+						FHierarchicalLogArchive::FIndentScope AssetsIndentScope = HLogAr.PrintIndent(TEXT("Assets"));
+						for (const FTopLevelAssetPath& Asset : Entity.Assets)
+						{
+							HLogAr.Printf(TEXT("%s"), *Asset.ToString());
+						}
+					}
+					HLogAr.Printf(TEXT("StreamingDistance: %.2f"), Entity.StreamingDistance);
+				}
+			}
+
+			if (CellNode.Assets.Num())
+			{
+				FHierarchicalLogArchive::FIndentScope AssetsIndentScope = HLogAr.PrintIndent(TEXT("Assets"));
+				for (const FTopLevelAssetPath& Asset : CellNode.Assets)
+				{
+					HLogAr.Printf(TEXT("%s"), *Asset.ToString());
+				}
+			}
+
+			if (CellNode.Dependents.Num())
+			{
+				FHierarchicalLogArchive::FIndentScope DependentsIndentScope = HLogAr.PrintIndent(TEXT("Dependents"));
+				for (int32 Dependent : CellNode.Dependents)
+				{
+					HLogAr.Printf(TEXT("%s"), *InIGT[Dependent].Guid.ToString());
+				}
+			}
+
+			if (CellNode.Prerequisites.Num())
+			{
+				FHierarchicalLogArchive::FIndentScope PrerequisitesIndentScope = HLogAr.PrintIndent(TEXT("Prerequisites"));
+				for (int32 Prerequisite : CellNode.Prerequisites)
+				{
+					HLogAr.Printf(TEXT("%s"), *InIGT[Prerequisite].Guid.ToString());
+				}
+			}
+		}
+	}
+
+	return true;
+}
+
+#endif // WITH_EDITOR

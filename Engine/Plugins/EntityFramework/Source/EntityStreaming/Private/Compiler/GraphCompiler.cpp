@@ -1,0 +1,490 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compiler/GraphCompiler.h"
+
+#if WITH_EDITOR
+#include "Assets/AssetTypes.h"
+#include "Bounded.h"
+#include "Editor.h"
+#include "Entity.h"
+#include "EntityContainerInterface.h"
+#include "EntityStreamingLog.h"
+#include "HAL/FileManager.h"
+#include "ProfilingDebugging/ScopedTimers.h"
+#include "StreamingComponent.h"
+#include "TransformEntityComponent.h"
+#include "TreeParser.h"
+#include "UObject/UObjectIterator.h"
+
+FGraphCompiler::FGraphCompiler(FTopLevelAssetPath InWorld, const FParams& InParams)
+	: Timestamp(FDateTime::Now())
+	, World(InWorld)
+	, Params(InParams)
+{}
+
+bool FGraphCompiler::Compile()
+{
+	{
+		UE_SCOPED_TIMER(TEXT("FGraphCompiler::Compile::Compile"), LogEntityStreaming, Log);
+
+		FFrontEnd FrontEnd;
+		if (!FrontEnd.ParseGraph(World, Params))
+		{
+			return false;
+		}
+
+		IGT = FrontEnd.GetIntermediateGraphTree();
+	}
+
+	if (IGT.IsEmpty())
+	{
+		return true;
+	}
+
+	{
+		UE_SCOPED_TIMER(TEXT("FGraphCompiler::Compile::RunProcessors"), LogEntityStreaming, Log);
+		for (IProcessor* Processor : Params.Processors)
+		{
+			Processor->Execute(*this, IGT);
+		}
+	}
+
+	// Perform various, potentially slow but fatal validations
+	{
+		UE_SCOPED_TIMER(TEXT("FGraphCompiler::Compile::Validations"), LogEntityStreaming, Log);
+
+		for (int32 NodeIndex = 0; NodeIndex < IGT.Num(); NodeIndex++)
+		{
+			FGraphCompiler::FCellNode& CellNode = IGT[NodeIndex];
+
+			for (int32 DependentIndex : CellNode.Dependents)
+			{
+				check(!CellNode.Prerequisites.Contains(DependentIndex));
+				FGraphCompiler::FCellNode& CellDependentNode = IGT[DependentIndex];
+				check(!CellDependentNode.Dependents.Contains(NodeIndex));
+				check(CellDependentNode.Prerequisites.Contains(NodeIndex));
+				check(CellNode.Bounds.IsInsideOrOn(CellDependentNode.Bounds));
+				check(CellDependentNode.bIsSpatial || !CellNode.bIsSpatial);
+			}
+
+			if (!NodeIndex)
+			{
+				check(CellNode.Prerequisites.IsEmpty());
+				check(CellNode.Entities.Num() == 1);
+				check(CellNode.InnerEntities.IsEmpty());
+			}
+			else
+			{
+				for (int32 PrerequisiteIndex : CellNode.Prerequisites)
+				{
+					check(!CellNode.Dependents.Contains(PrerequisiteIndex));
+					FGraphCompiler::FCellNode& CellPrerequisiteNode = IGT[PrerequisiteIndex];
+					check(CellPrerequisiteNode.Dependents.Contains(NodeIndex));
+					check(!CellPrerequisiteNode.Prerequisites.Contains(NodeIndex));
+					check(CellPrerequisiteNode.Bounds.IsInsideOrOn(CellNode.Bounds));
+					check(CellNode.bIsSpatial || !CellPrerequisiteNode.bIsSpatial);
+				}
+			}
+		}
+	}
+
+	{
+		UE_SCOPED_TIMER(TEXT("FGraphCompiler::Compile::DetectCycles"), LogEntityStreaming, Log);
+
+		// Detect cycles in the graph
+		FGraphCompiler::FIGTParserProfile IGTParserProfile(IGT);
+
+		TArray<int32> ParentStack;
+		TSet<TPair<int32, int32>> VertexEdgeVisit;
+		UE::FTreeParser::ParseRooted(
+			0,
+			IGTParserProfile,
+			[&VertexEdgeVisit, &ParentStack](int32 NodeIndex)
+			{
+				if (ParentStack.Num())
+				{
+					bool bWasAlreadyInSet;
+					VertexEdgeVisit.Add({ ParentStack.Top(), NodeIndex }, &bWasAlreadyInSet);
+					check(!bWasAlreadyInSet);
+				}
+
+				ParentStack.Push(NodeIndex);
+				return UE::FTreeParser::EParseAction::Continue;
+			},
+			[&VertexEdgeVisit, &ParentStack](int32 NodeIndex)
+			{
+				verify(ParentStack.Pop() == NodeIndex);
+				if (ParentStack.Num())
+				{
+					verify(VertexEdgeVisit.Remove({ ParentStack.Top(), NodeIndex }));
+				}
+				return UE::FTreeParser::EParseAction::Continue;
+			});
+	}
+
+	return true;
+}
+
+const FGraphCompiler::FIntermediateGraphTree& FGraphCompiler::GetIntermediateGraphTree()
+{
+	return IGT;
+}
+
+bool FGraphCompiler::FFrontEnd::ParseGraph(FTopLevelAssetPath InWorld, const FParams& InParams)
+{
+	UWorld* WorldAsset = nullptr;
+	{
+		// Make sure to resolve the main world, not the duplicated one
+		FTemporaryPlayInEditorIDOverride PIEOverride(INDEX_NONE);
+
+		// Resolve the already loaded world
+		FSoftObjectPath WorldPath(InWorld);
+		WorldAsset = CastChecked<UWorld>(WorldPath.ResolveObject(), ECastCheckedType::NullAllowed);
+	}
+
+	if (!WorldAsset)
+	{
+		return false;
+	}
+
+	const UPackage* WorldPackage = WorldAsset->GetPackage();
+
+	// Parse all actors, gather entity containers and parse their contained entities
+	for (AActor* Actor : WorldAsset->PersistentLevel->Actors)
+	{
+		if (IsValid(Actor))
+		{
+			if (IEntityContainerInterface* EntityContainerInterface = Cast<IEntityContainerInterface>(Actor))
+			{
+				TNotNull<verse::entity*> Entity = EntityContainerInterface->GetContainedEntity();
+				ParseEntity(Entity, INDEX_NONE);
+			}
+		}
+	}
+
+	// Resolve referenced entities
+	for (TPair<int32, TArray<const verse::entity*>> EntityReferencesToResolve : EntityReferencesUnresolvedMap)
+	{
+		const int32 EntityReferencerIndex = EntityReferencesToResolve.Key;
+		for (const verse::entity* EntityReferenceToResolve : EntityReferencesToResolve.Value)
+		{
+			EntityDescs[EntityReferencerIndex].EntityReferences.Add(EntityIndexMap.FindChecked(EntityReferenceToResolve));
+		}
+	}
+
+	// Generate the intermediate graph tree representation
+	GenerateNodes(WorldAsset);
+
+	// Cleanup
+	for (TObjectIterator<UObjectRedirector> RedirectorIt; RedirectorIt; ++RedirectorIt)
+	{
+		if (Cast<verse::entity>(RedirectorIt->DestinationObject))
+		{
+			RedirectorIt->ClearFlags(RF_Standalone);
+		}
+	}
+
+	return true;
+}
+
+FGraphCompiler::FIntermediateGraphTree FGraphCompiler::FFrontEnd::GetIntermediateGraphTree()
+{
+	FGraphCompiler::FIntermediateGraphTree Result;
+	CellNodes.MoveToLinearArray(Result);
+	return Result;
+}
+
+TUniquePtr<FArchive> FGraphCompiler::CreateLogFileArchive(const FString& LogName, const FString& LogExtension) const
+{
+	TUniquePtr<FArchive> LogFileAr;
+
+	if (!GIsBuildMachine || GIsAutomationTesting || IsRunningCookCommandlet())
+	{
+		TStringBuilder<256> StateLogSuffix;
+
+		switch (Params.Type)
+		{
+		case EStreamingGenerationType::PlayInEditor:
+			StateLogSuffix += TEXT("PIE");
+			break;
+		case EStreamingGenerationType::EditorGame:
+			StateLogSuffix += TEXT("EditorGame");
+			break;
+		case EStreamingGenerationType::Cooking:
+			StateLogSuffix += TEXT("Cook");
+			break;
+		case EStreamingGenerationType::Game:
+			StateLogSuffix += TEXT("Game");
+			break;
+		}
+
+		if (GIsAutomationTesting)
+		{
+			StateLogSuffix += TEXT("-UnitTest");
+		}
+
+		StateLogSuffix += TEXT("-");
+		StateLogSuffix += LogName;
+			
+		const FString LogDir = GIsBuildMachine ? FPaths::Combine(*FPaths::EngineDir(), TEXT("Programs"), TEXT("AutomationTool"), TEXT("Saved"), TEXT("Logs")) : FPaths::ProjectLogDir();
+		const FString LogTimeStamp = GIsBuildMachine ? TEXT("") : FString::Printf(TEXT("%08x-%s"), FPlatformProcess::GetCurrentProcessId(), *Timestamp.ToIso8601().Replace(TEXT(":"), TEXT(".")));
+		const FString StateLogOutputFilename = FPaths::Combine(LogDir, TEXT("EntityStreaming"), FString::Printf(TEXT("%s-Compile-%s-%s.%s"), *World.GetAssetName().ToString(), *StateLogSuffix, *LogTimeStamp, *LogExtension));
+
+		LogFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*StateLogOutputFilename));
+	}
+
+	return LogFileAr;
+}
+
+int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InParentDescIndex)
+{
+	// Register the current entity descriptor
+	const int32 EntityDescIndex = EntityDescs.Add();
+	FEntityDesc& EntityDesc = EntityDescs[EntityDescIndex];
+
+	EntityDesc.EntityPackage = InEntity->GetPackage()->GetLoadedPath().GetPackageFName();
+	EntityDesc.EntityPath = FSoftObjectPath(InEntity);
+	EntityDesc.ParentDescIndex = InParentDescIndex;
+
+	// Gather referenced entities
+	TArray<TNotNull<const verse::entity*>> ReferencedEntities;
+	if (UE::SceneGraphAPI::GetReferencedEntities(InEntity, ReferencedEntities))
+	{
+		for (TNotNull<const verse::entity*> ReferencedEntity : ReferencedEntities)
+		{
+			EntityReferencesUnresolvedMap.FindOrAdd(EntityDescIndex).Add(NotNullGet(ReferencedEntity));
+		}
+	}
+
+	// Gather referenced assets
+	FForEachEntityComponentHelper::ForEachComponent(InEntity, [&EntityDesc](TNotNull<const verse::component*> Component)
+	{		
+		verse::Assets::GetReferencedAssets(Component, EntityDesc.Assets);
+		return true;
+	});
+
+	// Keep the graph in local space, but ignoring the container entity transform
+	if (InParentDescIndex != INDEX_NONE)
+	{
+		EntityDesc.LocalTransform = UE::SceneGraphAPI::GetLocalFTransform(InEntity);
+	}
+	
+	const FBox EntitySelfLocalBounds = UE::SceneGraphAPI::GetSelfLocalBounds(InEntity);
+	if (EntitySelfLocalBounds.IsValid)
+	{
+		EntityDesc.LocalBounds = EntitySelfLocalBounds;
+	}
+
+	if (const verse::streaming_component* StreamingComponent = InEntity->GetComponentByType<verse::streaming_component>())
+	{
+		EntityDesc.EntityStreamingPolicy = StreamingComponent->GetStreamingEntityPolicy();
+		EntityDesc.ChildrenStreamingPolicy = StreamingComponent->GetStreamingChildrenPolicy();
+		EntityDesc.StreamingDistance = StreamingComponent->GetStreamingDistance();
+	}
+
+	// Gather owned entities
+	TArray<verse::entity*> OwnedEntities;
+	ForEachObjectWithOuter(InEntity, [&OwnedEntities, &InEntity](UObject* Object)
+	{
+		if (verse::entity* OwnedEntity = Cast<verse::entity>(Object))
+		{
+			OwnedEntities.Add(OwnedEntity);
+		}
+		return true;
+	}, EGetObjectsFlags::None, /*ExclusionFlags=*/RF_MirroredGarbage);
+
+	// Register the current entity owned entity descriptors
+	for (verse::entity* OwnedEntity : OwnedEntities)
+	{
+		EntityDesc.ChildDescIndices.Add(ParseEntity(OwnedEntity, EntityDescIndex));
+	}
+
+	if (InParentDescIndex == INDEX_NONE)
+	{
+		EntityContainerDescs.Add(EntityDescIndex);
+	}
+
+	EntityIndexMap.Add(InEntity, EntityDescIndex);
+
+	return EntityDescIndex;
+}
+
+void FGraphCompiler::FFrontEnd::GenerateNodes(UWorld* InWorld)
+{
+	// Register the top-level entity container desc nodes
+	for (int32 EntityContainerDescIndex : EntityContainerDescs)
+	{
+		const FEntityDesc& EntityContainerDesc = EntityDescs[EntityContainerDescIndex];
+
+		const EEntityStreamingPolicy EntityStreamingPolicy = EntityContainerDesc.EntityStreamingPolicy.Get(EEntityStreamingPolicy::Spatial);
+		const EChildrenStreamingPolicy ChildrenStreamingPolicy = EntityContainerDesc.ChildrenStreamingPolicy.Get(EChildrenStreamingPolicy::Discrete);
+		const double StreamingDistance = EntityContainerDesc.StreamingDistance.Get(3200.0);
+
+		// Register the entity container node
+		const int32 EntityContainerNodeIndex = 
+			CellNodes.AddElement(
+			{
+				.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(EntityContainerDesc.EntityPath.GetSubPathString())),
+				.bIsSpatial = false,
+				.StreamingDistance = StreamingDistance,
+				.Entities = { { EntityContainerDesc.EntityPackage, EntityContainerDesc.EntityPath, EntityContainerDesc.Assets, StreamingDistance } },
+			});
+
+		FCellNode& EntityContainerNode = CellNodes[EntityContainerNodeIndex];
+
+		const FNodeState NodeState = 
+		{
+			.EntityDescIndex = EntityContainerDescIndex,
+			.EntityNodeIndex = EntityContainerNodeIndex,
+			.ParentGlobalTransform = FTransform::Identity,
+			.EntityStreamingPolicy = EntityStreamingPolicy,
+			.ChildrenStreamingPolicy = ChildrenStreamingPolicy,
+			.StreamingDistance = StreamingDistance,
+			.bIsContainerNode = true
+		};
+
+		GenerateNodesInternal(NodeState);
+	}
+}
+
+void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParentState)
+{
+	const FEntityDesc& EntityDesc = EntityDescs[InParentState.EntityDescIndex];
+	const FTransform GlobalTransform = EntityDesc.LocalTransform * InParentState.ParentGlobalTransform;
+	const FBox LocalBounds = EntityDesc.LocalBounds.IsSet() ? EntityDesc.LocalBounds.GetValue() : FBox(FVector::ZeroVector, FVector::ZeroVector);
+	const EEntityStreamingPolicy EntityStreamingPolicy = EntityDesc.EntityStreamingPolicy.Get(InParentState.EntityStreamingPolicy);
+	const EChildrenStreamingPolicy ChildrenStreamingPolicy = EntityDesc.ChildrenStreamingPolicy.Get(InParentState.ChildrenStreamingPolicy);
+	const double EntityStreamingDistance = EntityDesc.StreamingDistance.Get(InParentState.StreamingDistance);
+
+	FCellNode& EntityNode = CellNodes[InParentState.EntityNodeIndex];	
+	EntityNode.Bounds += LocalBounds.TransformBy(GlobalTransform);
+	EntityNode.Assets += EntityDesc.Assets;
+
+	for (int32 ChildEntityDescIndex : EntityDesc.ChildDescIndices)
+	{
+		const FEntityDesc& ChildEntityDesc = EntityDescs[ChildEntityDescIndex];
+		check(ChildEntityDesc.ParentDescIndex == InParentState.EntityDescIndex);
+
+		const EEntityStreamingPolicy ChildEntityStreamingPolicy = ChildEntityDesc.EntityStreamingPolicy.Get(EntityStreamingPolicy);
+		const EChildrenStreamingPolicy ChildChildrenStreamingPolicy = ChildEntityDesc.ChildrenStreamingPolicy.Get(ChildrenStreamingPolicy);
+		const double ChildEntityStreamingDistance = ChildEntityDesc.StreamingDistance.Get(EntityStreamingDistance);
+
+		if (ChildEntityStreamingPolicy == EEntityStreamingPolicy::Persistent)
+		{
+			const int32 SubNodeIndex = CellNodes.AddElement(
+			{
+				.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(ChildEntityDesc.EntityPath.GetSubPathString())),
+				.bIsSpatial = false,
+				.StreamingDistance = ChildEntityStreamingDistance,
+				.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
+				.Prerequisites = { InParentState.EntityNodeIndex }
+			});
+
+			EntityNode.Dependents.Add(SubNodeIndex);
+
+			const FNodeState SubNodeState = 
+			{
+				.EntityDescIndex = ChildEntityDescIndex,
+				.EntityNodeIndex = SubNodeIndex,
+				.ParentGlobalTransform = GlobalTransform,
+				.EntityStreamingPolicy = ChildEntityStreamingPolicy,
+				.ChildrenStreamingPolicy = ChildrenStreamingPolicy,
+				.StreamingDistance = ChildEntityStreamingDistance,
+				.bIsContainerNode = false
+			};
+
+			GenerateNodesInternal(SubNodeState);
+			EntityNode.bIsSpatial &= CellNodes[SubNodeIndex].bIsSpatial;
+			EntityNode.Bounds += CellNodes[SubNodeIndex].Bounds;
+		}
+		else if (ChildrenStreamingPolicy == EChildrenStreamingPolicy::Atomic || ChildEntityStreamingPolicy == EEntityStreamingPolicy::NonSpatial/* || !ChildEntityDesc.LocalBounds.IsSet()*/)
+		{
+			if (InParentState.bIsContainerNode)
+			{
+				const int32 SubNodeIndex = CellNodes.AddElement(
+				{
+					.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(ChildEntityDesc.EntityPath.GetSubPathString())),
+					.bIsSpatial = false,
+					.StreamingDistance = ChildEntityStreamingDistance,
+					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
+					.Prerequisites = { InParentState.EntityNodeIndex }
+				});
+
+				EntityNode.Dependents.Add(SubNodeIndex);
+
+				const FNodeState SubNodeState = 
+				{
+					.EntityDescIndex = ChildEntityDescIndex,
+					.EntityNodeIndex = SubNodeIndex,
+					.ParentGlobalTransform = GlobalTransform,
+					.EntityStreamingPolicy = ChildEntityStreamingPolicy,
+					.ChildrenStreamingPolicy = ChildrenStreamingPolicy,
+					.StreamingDistance = ChildEntityStreamingDistance,
+					.bIsContainerNode = false
+				};
+
+				GenerateNodesInternal(SubNodeState);
+				EntityNode.bIsSpatial &= CellNodes[SubNodeIndex].bIsSpatial;
+				EntityNode.Bounds += CellNodes[SubNodeIndex].Bounds;
+			}
+			else
+			{
+				EntityNode.InnerEntities.Add({ ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance });
+
+				const FNodeState SubNodeState = 
+				{
+					.EntityDescIndex = ChildEntityDescIndex,
+					.EntityNodeIndex = InParentState.EntityNodeIndex,
+					.ParentGlobalTransform = GlobalTransform,
+					.EntityStreamingPolicy = ChildEntityStreamingPolicy,
+					.ChildrenStreamingPolicy = ChildrenStreamingPolicy,
+					.StreamingDistance = ChildEntityStreamingDistance,
+					.bIsContainerNode = false
+				};
+
+				GenerateNodesInternal(SubNodeState);
+			}
+		}
+		else if (ChildrenStreamingPolicy == EChildrenStreamingPolicy::Discrete)
+		{
+			if (ChildEntityStreamingPolicy == EEntityStreamingPolicy::Spatial)
+			{
+				const int32 SubNodeIndex = CellNodes.AddElement(
+				{
+					.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(ChildEntityDesc.EntityPath.GetSubPathString())),
+					.bIsSpatial = true,
+					.StreamingDistance = ChildEntityStreamingDistance,
+					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
+					.Prerequisites = { InParentState.EntityNodeIndex }
+				});
+
+				EntityNode.Dependents.Add(SubNodeIndex);
+
+				const FNodeState SubNodeState = 
+				{
+					.EntityDescIndex = ChildEntityDescIndex,
+					.EntityNodeIndex = SubNodeIndex,
+					.ParentGlobalTransform = GlobalTransform,
+					.EntityStreamingPolicy = ChildEntityStreamingPolicy,
+					.ChildrenStreamingPolicy = ChildrenStreamingPolicy,
+					.StreamingDistance = ChildEntityStreamingDistance,
+					.bIsContainerNode = false
+				};
+
+				GenerateNodesInternal(SubNodeState);
+				EntityNode.bIsSpatial &= CellNodes[SubNodeIndex].bIsSpatial;
+				EntityNode.Bounds += CellNodes[SubNodeIndex].Bounds;
+			}
+			else
+			{
+				checkNoEntry();
+			}
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	}
+}
+
+#endif // WITH_EDITOR
