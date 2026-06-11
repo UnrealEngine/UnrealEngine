@@ -486,6 +486,18 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 		if (RefCount)
 		{
 			FString PluginURL = GetPluginURLFromName(PluginName);
+			if (PluginURL.IsEmpty())
+			{
+				UE_LOGF(LogGameFeatureStateHandle, Verbose, "  depends '%ls' is not known to the GameFeatures subsystem, clearing refs without a transition", *PluginName);
+
+				if (RefCount->IsEmpty())
+				{
+					Internal->GFPReferenceCount.Remove(PluginName);
+				}
+
+				continue;
+			}
+
 			EGameFeaturePluginState TransitionState;
 			EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::None;
 			{
