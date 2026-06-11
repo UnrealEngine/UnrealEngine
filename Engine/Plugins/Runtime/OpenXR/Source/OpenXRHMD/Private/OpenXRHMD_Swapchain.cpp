@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OpenXRHMD_Swapchain.h"
-#include "OpenXRCore.h"
+
 #include "Epic_openxr.h"
+#include "IOpenXRHMDModule.h"
+#include "OpenXRCore.h"
 
 static TAutoConsoleVariable<int32> CVarOpenXRSwapchainRetryCount(
 	TEXT("vr.OpenXRSwapchainRetryCount"),
@@ -15,18 +17,30 @@ FOpenXRSwapchain::FOpenXRSwapchain(TArray<FTextureRHIRef>&& InRHITextureSwapChai
 	Handle(InHandle),
 	ImageAcquired(false),
 	ImageReady(false)
-{
-}
+{}
 
-FOpenXRSwapchain::~FOpenXRSwapchain() 
+FOpenXRSwapchain::~FOpenXRSwapchain()
 {
+	if (!ensure(Handle != XR_NULL_HANDLE))
+	{
+		UE_LOGF(LogHMD, Error, "%hs called with a null swapchain handle, the swapchain was already destroyed through an unexpected path", __FUNCTION__);
+		return;
+	}
+
 	XR_ENSURE(xrDestroySwapchain(Handle));
+	Handle = XR_NULL_HANDLE;
 }
 
 // FIXME: The Vulkan extension requires access to the VkQueue in xrAcquireSwapchainImage,
 // so calling this function on any other thread than the RHI thread is unsafe on some runtimes.
 void FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread()
 {
+	if (!ensure(Handle != XR_NULL_HANDLE))
+	{
+		UE_LOGF(LogHMD, Error, "%hs called with a null swapchain handle, the swapchain was already destroyed through an unexpected path", __FUNCTION__);
+		return;
+	}
+
 	bool WasAcquired = false;
 	ImageAcquired.compare_exchange_strong(WasAcquired, true);
 	if (WasAcquired)
@@ -51,6 +65,12 @@ void FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread()
 
 void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 {
+	if (!ensure(Handle != XR_NULL_HANDLE))
+	{
+		UE_LOGF(LogHMD, Error, "%hs called with a null swapchain handle, the swapchain was already destroyed through an unexpected path", __FUNCTION__);
+		return;
+	}
+
 	bool WasAcquired = true;
 	ImageAcquired.compare_exchange_strong(WasAcquired, false);
 	if (!WasAcquired)
@@ -96,6 +116,12 @@ void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 
 void FOpenXRSwapchain::ReleaseCurrentImage_RHIThread(IRHICommandContext* RHICmdContext)
 {
+	if (!ensure(Handle != XR_NULL_HANDLE))
+	{
+		UE_LOGF(LogHMD, Error, "%hs called with a null swapchain handle, the swapchain was already destroyed through an unexpected path", __FUNCTION__);
+		return;
+	}
+
 	bool WasReady = true;
 	ImageReady.compare_exchange_strong(WasReady, false);
 	if (!WasReady)
@@ -548,11 +574,10 @@ FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8&
 	FormatListInfo.viewFormatCount = ViewFormatList.Num();
 	FormatListInfo.viewFormats = ViewFormatList.GetData();
 
-	// OpenXR wants to create sRGB swapchains. When the swapchain that is being created does not conform to this,
-	// we need to tell OpenXR what formats the swapchain will be accessed in.
-	// The XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT will also be set in FOpenXRSwapchain::CreateSwapchain.
-	// We don't need to specify additional formats if the swapchain is being created as sRGB.
-	void* Next = !(CreateFlags & TexCreate_SRGB) ? &FormatListInfo : nullptr;
+	// Non-sRGB swapchains get MUTABLE_FORMAT_BIT (set in FOpenXRSwapchain::CreateSwapchain) and should, when the extension is enabled,
+	// tell the runtime which view formats will be used (linear + sRGB) as an optimization hint.
+	const bool bFormatListSupported = IOpenXRHMDModule::Get().IsExtensionEnabled(XR_KHR_VULKAN_SWAPCHAIN_FORMAT_LIST_EXTENSION_NAME);
+	void* Next = (!(CreateFlags & TexCreate_SRGB) && bFormatListSupported) ? &FormatListInfo : nullptr;
 
 	XrSwapchainCreateInfoFoveationFB FoveationCreateInfo { XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB };
 	XrVulkanSwapchainCreateInfoMETA VulkanMetaCreateInfo { XR_TYPE_VULKAN_SWAPCHAIN_CREATE_INFO_META };
