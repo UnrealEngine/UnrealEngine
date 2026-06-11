@@ -28,9 +28,14 @@ namespace EpicGames.Core
 		public const int NumBytes = 20;
 
 		/// <summary>
-		/// Length of the hash in bits
+		/// Length of an IoHash in bits
 		/// </summary>
 		public const int NumBits = NumBytes * 8;
+
+		/// <summary>
+		/// Length of an IoHash as a UTF8 string representation
+		/// </summary>
+		public const int NumCharactersInStringRep = NumBytes * 2;
 
 		/// <summary>
 		/// Threshold size at which to use multiple threads for hashing
@@ -222,22 +227,32 @@ namespace EpicGames.Core
 		/// Parses a digest from the given hex string
 		/// </summary>
 		/// <param name="text"></param>
-		/// <returns></returns>
-		public static IoHash Parse(string text) => new(StringUtils.ParseHexString(text));
+		public static IoHash Parse(ReadOnlySpan<char> text)
+		{
+			if (text.Length != NumCharactersInStringRep)
+			{
+				throw new ArgumentException($"IoHash was {text.Length} chars, expected {NumCharactersInStringRep}");
+			}
+			Span<byte> bytes = stackalloc byte[NumBytes];
+			StringUtils.ParseHexString(text, bytes);
+			return new(bytes);
+		}
 
 		/// <summary>
 		/// Parses a digest from the given hex string
 		/// </summary>
 		/// <param name="text"></param>
 		/// <returns></returns>
-		public static IoHash Parse(ReadOnlySpan<char> text) => new(StringUtils.ParseHexString(text));
-
-		/// <summary>
-		/// Parses a digest from the given hex string
-		/// </summary>
-		/// <param name="text"></param>
-		/// <returns></returns>
-		public static IoHash Parse(ReadOnlySpan<byte> text) => new(StringUtils.ParseHexString(text));
+		public static IoHash Parse(ReadOnlySpan<byte> text)
+		{
+			if (text.Length != NumCharactersInStringRep)
+			{
+				throw new ArgumentException($"IoHash was {text.Length} bytes, expected {NumCharactersInStringRep}");
+			}
+			Span<byte> bytes = stackalloc byte[NumBytes];
+			StringUtils.ParseHexString(text, bytes);
+			return new(bytes);
+		}
 
 		/// <summary>
 		/// Parses a digest from the given hex string
@@ -247,8 +262,8 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static bool TryParse(ReadOnlySpan<char> text, out IoHash hash)
 		{
-			byte[]? bytes;
-			if (StringUtils.TryParseHexString(text, out bytes) && bytes.Length == NumBytes)
+			Span<byte> bytes = stackalloc byte[NumBytes];
+			if (StringUtils.TryParseHexString(text, bytes) == NumBytes)
 			{
 				hash = new(bytes);
 				return true;
@@ -268,8 +283,8 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static bool TryParse(ReadOnlySpan<byte> text, out IoHash hash)
 		{
-			byte[]? bytes;
-			if (StringUtils.TryParseHexString(text, out bytes) && bytes.Length == NumBytes)
+			Span<byte> bytes = stackalloc byte[NumBytes];
+			if (StringUtils.TryParseHexString(text, bytes) == NumBytes)
 			{
 				hash = new(bytes);
 				return true;
@@ -467,10 +482,28 @@ namespace EpicGames.Core
 	sealed class IoHashJsonConverter : JsonConverter<IoHash>
 	{
 		/// <inheritdoc/>
-		public override IoHash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.GetUtf8String());
+		public override IoHash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			// CopyString throws an ArgumentException if the destination span is too short, we want a JsonException
+			// because it'll include details about where in the JSON stream it happened etc, so overallocate.
+			const int LongestPossibleBloatFromJsonEscapeSequencePerCharacter = 6;
+			Span<byte> hexStringRep = stackalloc byte[IoHash.NumCharactersInStringRep * LongestPossibleBloatFromJsonEscapeSequencePerCharacter];
+			int bytesWritten = reader.CopyString(hexStringRep);
+			if (bytesWritten != IoHash.NumCharactersInStringRep)
+			{
+				throw new JsonException($"IoHash was {bytesWritten} bytes, expected {IoHash.NumCharactersInStringRep}");
+			}
+
+			return IoHash.Parse(hexStringRep[0..IoHash.NumCharactersInStringRep]);
+		}
 
 		/// <inheritdoc/>
-		public override void Write(Utf8JsonWriter writer, IoHash value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToUtf8String().Span);
+		public override void Write(Utf8JsonWriter writer, IoHash value, JsonSerializerOptions options)
+		{
+			Span<byte> hexStringRep = stackalloc byte[IoHash.NumCharactersInStringRep];
+			value.ToUtf8String(hexStringRep);
+			writer.WriteStringValue(hexStringRep);
+		}
 	}
 
 	/// <summary>
