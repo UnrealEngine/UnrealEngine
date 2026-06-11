@@ -199,6 +199,7 @@ private:
 
 	// to avoid log spam
 	bool bCurrentlyOverBudget = false;
+	bool bLogResourceUsageOnFirstOverflow = true;
 
 	// could be done on the fly but that makes the RenderTargetPoolEvents harder to read
 	void CompactPool();

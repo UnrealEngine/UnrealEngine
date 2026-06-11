@@ -1126,6 +1126,24 @@ void RHIDumpResourceMemoryToCSV()
 	RHIDumpResourceMemory(NameFilter, TypeFilter, TransientFilter, NumberOfResourcesToShow, bUseCSVOutput, bSummaryOutput, bOutputToCSVFile, BufferedOutput);
 }
 
+void RHIDumpResourceMemoryToLog(int32 NumberOfResourcesToShow)
+{
+	FOutputDevice* Output = GLog;
+	if (Output)
+	{
+		FString NameFilter;
+		ERHIResourceType TypeFilter = RRT_None;
+		EBooleanFilter TransientFilter = EBooleanFilter::No;
+		bool bUseCSVOutput = false;
+		bool bSummaryOutput = false;
+		bool bOutputToCSVFile = false;
+
+		FBufferedOutputDevice BufferedOutput;
+		RHIDumpResourceMemory(NameFilter, TypeFilter, TransientFilter, NumberOfResourcesToShow, bUseCSVOutput, bSummaryOutput, bOutputToCSVFile, BufferedOutput);
+		BufferedOutput.RedirectTo(*Output);
+	}
+}
+
 #endif // RHI_ENABLE_RESOURCE_INFO
 
 /**

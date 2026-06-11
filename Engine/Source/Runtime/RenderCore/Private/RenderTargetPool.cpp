@@ -447,6 +447,16 @@ void FRenderTargetPool::TickPoolElements()
 			{
 				UE_CLOGF(IsRunningClientOnly() && MinimumPoolSizeInKB != 0, LogRenderTargetPool, Warning, "r.RenderTargetPoolMin exceeded %d/%d MB (ok in editor, bad on fixed memory platform)", (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
 				bCurrentlyOverBudget = true;
+
+#if RHI_ENABLE_RESOURCE_INFO
+				if (bLogResourceUsageOnFirstOverflow)
+				{
+					int32 NumberOfResourcesToShow = 100;
+					RHIDumpResourceMemoryToLog(NumberOfResourcesToShow);
+					bLogResourceUsageOnFirstOverflow = false;
+				}
+#endif // RHI_ENABLE_RESOURCE_INFO
+
 			}
 			// at this point we need to give up
 			break;
