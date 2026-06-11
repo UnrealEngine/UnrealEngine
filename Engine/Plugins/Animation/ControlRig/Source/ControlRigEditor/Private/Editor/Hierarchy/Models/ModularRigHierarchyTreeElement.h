@@ -12,13 +12,13 @@ class UTexture2D;
 namespace UE::ControlRigEditor 
 { 
 	class FModularRigHierarchyViewModel;
-	class FModularRigHierarchyConnectorWarning;
+	class FModularRigHierarchyElementWarning;
 }
 
 /** An item in the tree */
 class FModularRigHierarchyTreeElement : public TSharedFromThis<FModularRigHierarchyTreeElement>
 {
-	using FModularRigHierarchyConnectorWarning = UE::ControlRigEditor::FModularRigHierarchyConnectorWarning;
+	using FModularRigHierarchyElementWarning = UE::ControlRigEditor::FModularRigHierarchyElementWarning;
 	using FModularRigHierarchyViewModel = UE::ControlRigEditor::FModularRigHierarchyViewModel;
 
 	// Allow SModularRigHierarchyTreeItem to bind to OnRenameRequested
@@ -73,7 +73,7 @@ public:
 	void SetModuleName(const FText& InNameText);
 
 	/** Returns the current warning, or nullptr if no warning exists */
-	const TSharedPtr<FModularRigHierarchyConnectorWarning>& GetWarning() const { return Warning; }
+	const TSharedPtr<FModularRigHierarchyElementWarning>& GetWarning() const { return Warning; }
 
 	/** Creates a widget for this element */
 	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigHierarchyTreeView> InTreeView, bool bPinned);
@@ -95,6 +95,7 @@ private:
 	/** Element Data to display */
 	FString Key;
 	bool bIsPrimary;
+
 	FName ModuleName;
 	FString ConnectorName;
 	FName ShortName;
@@ -113,5 +114,5 @@ private:
 	FSlateColor TextColor;
 
 	/** A warning for this element, or nullptr if there is no warning */
-	TSharedPtr<FModularRigHierarchyConnectorWarning> Warning;
+	TSharedPtr<FModularRigHierarchyElementWarning> Warning;
 };
