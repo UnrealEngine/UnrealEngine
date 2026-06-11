@@ -117,6 +117,9 @@ private:
 	void PreCompileViewExtensions(UWidgetBlueprintGeneratedClass* Class);
 	void PreCompileSourceDependencies(UWidgetBlueprintGeneratedClass* Class);
 
+	// Validate
+	void ValidateMaterialParameterBindings(UWidgetBlueprintGeneratedClass* Class) const;
+
 	// Compile
 	void CompileSources(const FCompiledBindingLibraryCompiler::FCompileResult& CompileResult, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension);
 	void CompileBindings(const FCompiledBindingLibraryCompiler::FCompileResult& CompileResult, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension);
