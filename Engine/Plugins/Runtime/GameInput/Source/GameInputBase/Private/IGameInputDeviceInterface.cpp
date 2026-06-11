@@ -587,9 +587,6 @@ void IGameInputDeviceInterface::TeardownHapticAudio_Impl(IGameInputDevice* Devic
 
 void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 {
-	// We only want to actually handle device connection events in the game thread
-	// because a lot of listeners will be in game or ui code that reference the FSlateApplication::Get function.
-	check(IsInGameThread());
 	if (!DeferredDeviceConnectionChanges.IsEmpty())
 	{
 		// A bit of pre-processing of the connection events to ensure a stable order of execution
