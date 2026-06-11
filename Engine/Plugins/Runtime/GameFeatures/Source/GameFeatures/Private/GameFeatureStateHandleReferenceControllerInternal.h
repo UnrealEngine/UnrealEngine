@@ -21,6 +21,8 @@ public:
 
 	[[nodiscard]] bool RemoveRefAndRequiresDowngrading(const FGuid& StateHandleId);
 
+	void MoveRef(const FGuid& FromStateHandleId, const FGuid& ToStateHandleId);
+
 	bool GetHighestRefCountDestPluginState(EGameFeaturePluginState& OutDestPluginState) const;
 	bool IsEmpty() const;
 

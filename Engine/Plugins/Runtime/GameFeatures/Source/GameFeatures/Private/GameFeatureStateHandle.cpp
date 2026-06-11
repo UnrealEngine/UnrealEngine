@@ -116,7 +116,11 @@ FGameFeatureStateHandleInternal::~FGameFeatureStateHandleInternal()
 
 void FGameFeatureStateHandleInternal::TakeOwnership(FGameFeatureStateHandleInternal& StateHandle)
 {
-	StateHandleData.Append(StateHandle.StateHandleData);
+	for (const TPair<FString, EGameFeaturePluginState>& PluginState : StateHandle.StateHandleData)
+	{
+		AddOrUpdateOwnershipIfHighestDestState(PluginState.Key, PluginState.Value);
+	}
+
 	StateHandle.Empty();
 }
 
