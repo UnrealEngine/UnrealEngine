@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Source", meta=(EditCondition="bFilterSpawnedActors"))
 	TArray<TSubclassOf<AActor> > FilterTypes;
 
+	/** Types to exclude from recording, even if they would otherwise match FilterTypes (e.g. a subclass of an allowed type). Exclusions win. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Source", meta=(EditCondition="bFilterSpawnedActors"))
+	TArray<TSubclassOf<AActor> > ExcludeTypes;
+
 private:
 
 	// UTakeRecorderSource

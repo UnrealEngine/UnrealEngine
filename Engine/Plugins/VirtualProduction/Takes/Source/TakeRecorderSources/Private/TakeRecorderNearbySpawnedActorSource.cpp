@@ -158,9 +158,19 @@ bool UTakeRecorderNearbySpawnedActorSource::IsActorValid(AActor* Actor)
 		return true;
 	}
 
-	for (auto FilterType : FilterTypes)
+	// Exclusions win over the allow-list, so an excluded type is rejected even when it is a subclass
+	// of an allowed FilterType (e.g. exclude a vehicle while still allowing its Pawn base).
+	for (const TSubclassOf<AActor>& ExcludeType : ExcludeTypes)
 	{
-		if (*FilterType != nullptr && Actor->IsA(*FilterType))
+		if (ExcludeType != nullptr && Actor->IsA(ExcludeType))
+		{
+			return false;
+		}
+	}
+
+	for (const TSubclassOf<AActor>& FilterType : FilterTypes)
+	{
+		if (FilterType != nullptr && Actor->IsA(FilterType))
 		{
 			return true;
 		}
