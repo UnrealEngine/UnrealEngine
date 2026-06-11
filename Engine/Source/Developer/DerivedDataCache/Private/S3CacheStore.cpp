@@ -1889,28 +1889,28 @@ void FS3CacheStore::GetChunksInternal(
 namespace UE::DerivedData
 {
 
-ICacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 #if WITH_S3_DDC_BACKEND
 	FString ManifestPath;
 	if (!FParse::Value(Config, TEXT("Manifest="), ManifestPath))
 	{
 		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Manifest'", Name);
-		return nullptr;
+		return false;
 	}
 
 	FString BaseUrl;
 	if (!FParse::Value(Config, TEXT("BaseUrl="), BaseUrl))
 	{
 		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'BaseUrl'", Name);
-		return nullptr;
+		return false;
 	}
 
 	FString Region;
 	if (!FParse::Value(Config, TEXT("Region="), Region))
 	{
 		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Region'", Name);
-		return nullptr;
+		return false;
 	}
 
 	FString CanaryObjectKey;
@@ -1936,20 +1936,23 @@ ICacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheSt
 	if (CachePath == TEXTVIEW("None"))
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", Name);
-		return nullptr;
+		return false;
 	}
 
 	TUniquePtr<FS3CacheStore> Store(new FS3CacheStore(Name, *ManifestPath, *BaseUrl, *Region, *CanaryObjectKey, *CachePath, Owner));
 	if (!Store->IsUsable())
 	{
-		return nullptr;
+		return false;
 	}
 
-	return Store.Release();
+	(void)Store.Release();
+	return true;
 #else
 	UE_LOGF(LogDerivedDataCache, Log, "S3 backend is not supported on the current platform.");
-	return nullptr;
+	return false;
 #endif
 }
+
+static const TCacheStoreFactory<TEXT("S3")> S3Factory(CreateS3CacheStore);
 
 } // UE::DerivedData
