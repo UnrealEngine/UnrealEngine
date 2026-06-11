@@ -60,10 +60,21 @@ namespace UE::UAF::AnimNodeEditor
 		void MoveModifier(int32 SourceIndex, int32 NewIndex);
 		void OnDeleteModifier(int32 Index);
 
+		// copy/paste for a single modifier (exposed via the row's right-click context menu).
+		void CopyModifier(int32 Index) const;
+		bool CanPasteModifier() const;
+		void PasteModifier(int32 Index);
+
 	private:
 		// Builds the struct-picker menu listing all FUAFModifierAnimNodeDesc child types
 		TSharedRef<SWidget> GenerateAddModifierMenu();
 		void OnAddModifierPicked(const UScriptStruct* InStruct);
+
+		// Returns the modifier struct type held on the clipboard, or null
+		const UScriptStruct* GetClipboardModifierStruct() const;
+
+		// Returns the modifier struct type at the given array index, or null
+		const UScriptStruct* GetModifierStructAt(int32 Index) const;
 
 		TSharedRef<IPropertyHandle> ArrayHandle;
 		TSharedPtr<IPropertyHandleArray> ArrayInterface;
