@@ -644,6 +644,7 @@ UWidgetComponent::UWidgetComponent( const FObjectInitializer& PCIP )
 	, bOverrideRenderTargetFormat( false )
 	, RenderTargetFormatOverride( RTF_RGBA8 )
 	, bIsTwoSided( false )
+	, bOutputDepthAndVelocity( false )
 	, TickWhenOffscreen( false )
 	, SharedLayerName(TEXT("WidgetComponentScreenLayer"))
 	, LayerZOrder(-100)
@@ -665,6 +666,12 @@ UWidgetComponent::UWidgetComponent( const FObjectInitializer& PCIP )
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TranslucentMaterial_OneSided_Finder(TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OneSided"));
 	TranslucentMaterial = TranslucentMaterial_Finder.Object;
 	TranslucentMaterial_OneSided = TranslucentMaterial_OneSided_Finder.Object;
+
+	// Translucent material instances that output depth + velocity (sharp under camera motion)
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TranslucentMaterial_OutputDepthAndVelocity_Finder( TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OutputDepthAndVelocity") );
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TranslucentMaterial_OutputDepthAndVelocity_OneSided_Finder( TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OutputDepthAndVelocity_OneSided") );
+	TranslucentMaterial_OutputDepthAndVelocity = TranslucentMaterial_OutputDepthAndVelocity_Finder.Object;
+	TranslucentMaterial_OutputDepthAndVelocity_OneSided = TranslucentMaterial_OutputDepthAndVelocity_OneSided_Finder.Object;
 
 	// Opaque material instances
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OpaqueMaterial_Finder( TEXT( "/Engine/EngineMaterials/Widget3DPassThrough_Opaque" ) );
@@ -1739,6 +1746,7 @@ void UWidgetComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 		static FName TintColorAndOpacityName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, TintColorAndOpacity);
 		static FName OpacityFromTextureName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, OpacityFromTexture);
 		static FName BlendModeName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, BlendMode);
+		static FName OutputDepthAndVelocityName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, bOutputDepthAndVelocity);
 		static FName GeometryModeName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, GeometryMode);
 		static FName CylinderArcAngleName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, CylinderArcAngle);
 		static FName bWindowFocusableName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, bWindowFocusable);
@@ -1782,6 +1790,11 @@ void UWidgetComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 			MarkRenderStateDirty();
 			UpdateBodySetup(true);
 			RecreatePhysicsState();
+		}
+		else if (PropertyName == OutputDepthAndVelocityName)
+		{
+			// Switches the base material, so rebuild the cached MID rather than just re-rendering.
+			UpdateMaterialInstance();
 		}
 		else if (PropertyName == IsTwoSidedName
 			|| PropertyName == BlendModeName
@@ -2393,6 +2406,21 @@ void UWidgetComponent::SetTwoSided( const bool bWantTwoSided )
 	}
 }
 
+void UWidgetComponent::SetOutputDepthAndVelocity( const bool bWantOutputDepthAndVelocity )
+{
+	if( bWantOutputDepthAndVelocity != this->bOutputDepthAndVelocity )
+	{
+		this->bOutputDepthAndVelocity = bWantOutputDepthAndVelocity;
+		if( IsRegistered() )
+		{
+			// Selects a different base material, so the cached MID must be rebuilt (a bare
+			// MarkRenderStateDirty would re-pick nothing — the scene proxy reads the cached
+			// MaterialInstance). UpdateMaterialInstance marks the render state dirty itself.
+			UpdateMaterialInstance();
+		}
+	}
+}
+
 void UWidgetComponent::SetBackgroundColor( const FLinearColor NewBackgroundColor )
 {
 	if( NewBackgroundColor != this->BackgroundColor)
@@ -2440,6 +2468,10 @@ UMaterialInterface* UWidgetComponent::GetMaterial(int32 MaterialIndex) const
 		case EWidgetBlendMode::Masked:
 			return bIsTwoSided ? MaskedMaterial : MaskedMaterial_OneSided;
 		case EWidgetBlendMode::Transparent:
+			if (bOutputDepthAndVelocity)
+			{
+				return bIsTwoSided ? TranslucentMaterial_OutputDepthAndVelocity : TranslucentMaterial_OutputDepthAndVelocity_OneSided;
+			}
 			return bIsTwoSided ? TranslucentMaterial : TranslucentMaterial_OneSided;
 		}
 	}

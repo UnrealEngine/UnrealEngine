@@ -295,6 +295,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Rendering)
 	UMG_API void SetTwoSided( const bool bWantTwoSided );
 
+	/** Gets whether Transparent widgets output depth and velocity. */
+	UFUNCTION(BlueprintCallable, Category = Rendering)
+	bool GetOutputDepthAndVelocity() const
+	{
+		return bOutputDepthAndVelocity;
+	};
+
+	/** Sets whether Transparent widgets output depth and velocity. */
+	UFUNCTION(BlueprintCallable, Category = Rendering)
+	UMG_API void SetOutputDepthAndVelocity( const bool bWantOutputDepthAndVelocity );
+
 	/** Gets whether the widget ticks when offscreen or not */
 	UFUNCTION(BlueprintCallable, Category = Animation)
 	bool GetTickWhenOffscreen() const
@@ -625,6 +636,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category=Rendering)
 	bool bIsTwoSided;
 
+	/**
+	 * For Transparent widgets, makes the material write depth + velocity so TSR/TAA reprojects the
+	 * quad sharply while the camera moves (otherwise the text smears). The velocity is stamped over
+	 * the whole quad, so the background can ghost through large transparent margins — best for
+	 * widgets that mostly fill their quad.
+	 */
+	UPROPERTY(EditAnywhere, Category=Rendering, meta=(EditCondition="BlendMode==EWidgetBlendMode::Transparent"))
+	bool bOutputDepthAndVelocity;
+
 	/** Should the component tick the widget when it's off screen? */
 	UPROPERTY(EditAnywhere, Category=Animation)
 	bool TickWhenOffscreen;
@@ -640,6 +660,14 @@ protected:
 	/** The material instance for translucent, one-sided widget components */
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> TranslucentMaterial_OneSided;
+
+	/** The material instance for translucent widget components that output depth and velocity */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> TranslucentMaterial_OutputDepthAndVelocity;
+
+	/** The material instance for translucent, one-sided widget components that output depth and velocity */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> TranslucentMaterial_OutputDepthAndVelocity_OneSided;
 
 	/** The material instance for opaque widget components */
 	UPROPERTY()
