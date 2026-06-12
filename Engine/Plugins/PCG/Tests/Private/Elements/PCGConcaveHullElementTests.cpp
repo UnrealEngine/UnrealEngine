@@ -147,6 +147,8 @@ TEST_CASE_METHOD(FPCGConcaveHullTest, "PCG::ConcaveHull::LessThanThreePoints_Rej
 {
 	UPCGBasePointData* PointInputData = MakePointData({ FVector2D(0.0, 0.0), FVector2D(1.0, 0.0) });
 	AddInput(PointInputData);
+	
+	FSuppressErrorsScope SuppressErrors(*this);
 
 	ExecuteElement();
 
