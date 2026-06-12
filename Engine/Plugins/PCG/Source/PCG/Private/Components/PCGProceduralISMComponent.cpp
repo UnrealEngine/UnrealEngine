@@ -22,6 +22,28 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponent)
 
+static TAutoConsoleVariable<int32> CVarPCGProceduralISMAllowInstanceOcclusionQueries(
+	TEXT("pcg.ProceduralISM.AllowInstanceOcclusionQueries"),
+	1,
+	TEXT("If 0, PCG GPU procedural-ISM proxies opt out of the per-instance ")
+	TEXT("occlusion-query refinement. The global r.InstanceCulling.OcclusionQueries feature is unaffected. "),
+	ECVF_Default);
+
+namespace PCGProceduralISMComponentPrivate
+{
+	// The global r.InstanceCulling.OcclusionQueries feature is unaffected; only this proxy stops participating.
+	class FInstancedStaticMeshSceneProxyNoOcclusionQueries : public FInstancedStaticMeshSceneProxy
+	{
+	public:
+		FInstancedStaticMeshSceneProxyNoOcclusionQueries(const FInstancedStaticMeshSceneProxyDesc& InDesc, ERHIFeatureLevel::Type InFeatureLevel)
+			: FInstancedStaticMeshSceneProxy(InDesc, InFeatureLevel)
+		{
+		}
+
+		virtual bool AllowInstanceCullingOcclusionQueries() const override { return false; }
+	};
+}
+
 UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
 {
 	check(InTargetActor && InSourceComponent);
@@ -242,9 +264,13 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 	{
 		return ::new Nanite::FSceneProxy(NaniteMaterials, Desc);
 	}
-	else
+	else if (CVarPCGProceduralISMAllowInstanceOcclusionQueries.GetValueOnGameThread() != 0)
 	{
 		return ::new FInstancedStaticMeshSceneProxy(Desc, GetWorld()->GetFeatureLevel());
+	}
+	else
+	{
+		return ::new PCGProceduralISMComponentPrivate::FInstancedStaticMeshSceneProxyNoOcclusionQueries(Desc, GetWorld()->GetFeatureLevel());
 	}
 }
 
