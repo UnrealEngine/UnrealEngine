@@ -45,6 +45,14 @@ public:
 	virtual void SendControllerEvents() = 0;
 
 	/**
+	 * Emit "platform-layer" input events. This is input that must reach Slate regardless of modal-window /
+	 * focus / intra-frame-debug state (i.e. dispatched on the Platform channel, unguarded, like
+	 * keyboard/mouse), as opposed to SendControllerEvents() which is gamepad input gated behind
+	 * FSlateApplication::PollGameDeviceState's modal/focus/debug guard.
+	 */
+	virtual void SendPlatformInputEvents() {}
+
+	/**
 	 * Returns the thread affinity for this input device — which thread is permitted to call
 	 * Tick() and SendControllerEvents(). Defaults to GameThreadOnly so existing devices
 	 * require no changes. Override and return InputThreadSafe only if both methods are

@@ -17,7 +17,14 @@ class FGenericApplicationMessageHandler;
 class FGameThreadInputEventConsumer : public FAsyncInputConsumer
 {
 public:
-	APPLICATIONCORE_API explicit FGameThreadInputEventConsumer(const TSharedRef<FGenericApplicationMessageHandler>& InInnerHandler);
+	/**
+	 * @param InInnerHandler        the real (Slate) handler drained events are replayed into.
+	 * @param bInCoalesceAnalogAxis whether to collapse oversampled controller analog axes to the latest
+	 *                              sample per (axis, device). True for the Game/device channel (gamepad
+	 *                              axes are oversampled by the input thread); false for the Platform
+	 *                              channel (keyboard/mouse carry no absolute analog axis to coalesce).
+	 */
+	APPLICATIONCORE_API explicit FGameThreadInputEventConsumer(const TSharedRef<FGenericApplicationMessageHandler>& InInnerHandler, bool bInCoalesceAnalogAxis = true);
 	APPLICATIONCORE_API virtual ~FGameThreadInputEventConsumer() override;
 
 	const TSharedRef<FGenericApplicationMessageHandler>& GetInnerHandler() const { return InnerHandler; }

@@ -33,6 +33,12 @@ public:
 	 */
 	APPLICATIONCORE_API void ProcessQueuedEvents();
 
+	/**
+	 * Drain every queued event WITHOUT dispatching any of them, discarding the backlog. Must be called
+	 * from the same single consumer thread as ProcessQueuedEvents.
+	 */
+	APPLICATIONCORE_API void DiscardQueuedEvents();
+
 	/** Called by FMultiThreadedInputMessageHandler when fanning an event. Thread-safe. */
 	APPLICATIONCORE_API void EnqueueEvent(FGenericPlatformInputEvent&& InEvent);
 
@@ -91,6 +97,10 @@ protected:
 	bool bCoalesceAnalogAxisInput = false;
 
 private:
+	// Claim/verify the single drain thread for this consumer (shared by ProcessQueuedEvents and
+	// DiscardQueuedEvents). See the implementation for why concurrent drain is UB.
+	void ClaimConsumerThread();
+
 	TQueue<FGenericPlatformInputEvent, EQueueMode::Mpsc> EventQueue;
 
 	// First call to ProcessQueuedEvents CASes our thread id in. Subsequent calls check

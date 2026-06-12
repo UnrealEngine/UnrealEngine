@@ -10,12 +10,16 @@
 
 namespace UE::MultiThreadedInputMessageHandler::Private
 {
-	// Push the given event to every registered consumer's input queue.
+	// Push the given event to the consumers registered on the producer's current channel.
+	// The channel is read from FGenericPlatformInputPump (thread-local, scoped by the producer) so the
+	// lane is single-sourced at the producer and never inferred from the payload type. Keyboard/mouse
+	// from the Win32 pump run in no explicit scope, so they take the default Platform channel.
 	template <typename PayloadT, typename... ArgTs>
 	FORCEINLINE void PropagateEventToConsumers(ArgTs&&... Args)
 	{
 		FGenericPlatformInputEvent Event;
 		Event.EventTimestamp = FPlatformTime::Cycles64();
+		Event.Channel        = FGenericPlatformInputPump::GetCurrentChannel();
 		Event.Payload.template Emplace<PayloadT>(PayloadT{ Forward<ArgTs>(Args)... });
 		FGenericPlatformInputPump::Get().EnqueueToAllConsumers(Event);
 	}

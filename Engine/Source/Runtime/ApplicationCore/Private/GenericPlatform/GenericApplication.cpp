@@ -397,10 +397,17 @@ void GenericApplication::InitializeInputProcessing()
 	
 	const TSharedRef<FGenericApplicationMessageHandler> RealHandler = MessageHandler;
 
-	// We will always register the game thread input consumer, even if we aren't using the input thread.
-	// This allows us to easily toggle on/off the use of the input thread at runtime.
-	GameThreadInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler);
-	FGenericPlatformInputPump::Get().RegisterConsumer(GameThreadInputEventConsumer.ToSharedRef());
+	// We always register the game-thread consumers, even if we aren't using the input thread, so the
+	// input thread can be toggled on/off at runtime without a registration race; the queues just stay
+	// empty while it's off. One consumer per channel:
+	//  - Game channel: gamepad/controller, drained inside the PollGameDeviceState guard; coalesces axes.
+	//  - Platform channel: keyboard/mouse + IInputDevice platform input, drained unguarded so it survives
+	//    modal windows; no analog coalescing.
+	GameThreadInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ true);
+	FGenericPlatformInputPump::Get().RegisterConsumer(GameThreadInputEventConsumer.ToSharedRef(), EInputEventChannel::Game);
+
+	PlatformInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ false);
+	FGenericPlatformInputPump::Get().RegisterConsumer(PlatformInputEventConsumer.ToSharedRef(), EInputEventChannel::Platform);
 
 	// CREATE the proxy message handler but leave it idle (the real handler stays installed). Whether
 	// the proxy is actually swapped in is owned entirely by FInputThread::ReconcileInputPipeline via
@@ -464,14 +471,36 @@ void GenericApplication::ShutdownInputProcessing()
 		GameThreadInputEventConsumer.Reset();
 	}
 
+	if (PlatformInputEventConsumer.IsValid())
+	{
+		FGenericPlatformInputPump::Get().UnregisterConsumer(PlatformInputEventConsumer.ToSharedRef());
+		PlatformInputEventConsumer.Reset();
+	}
+
 	UE_LOG(LogGenericApplication, Log, TEXT("Multi-threaded input pipeline shut down (proxy removed, real handler restored)."));
 }
 
-void GenericApplication::ProcessGameThreadInputEvents()
+void GenericApplication::ProcessPlatformInputEvents()
+{
+	if (PlatformInputEventConsumer.IsValid())
+	{
+		PlatformInputEventConsumer->ProcessQueuedEvents();
+	}
+}
+
+void GenericApplication::ProcessGameInputEvents()
 {
 	if (GameThreadInputEventConsumer.IsValid())
 	{
 		GameThreadInputEventConsumer->ProcessQueuedEvents();
+	}
+}
+
+void GenericApplication::DiscardGameInputEvents()
+{
+	if (GameThreadInputEventConsumer.IsValid())
+	{
+		GameThreadInputEventConsumer->DiscardQueuedEvents();
 	}
 }
 

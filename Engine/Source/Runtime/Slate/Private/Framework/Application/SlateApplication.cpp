@@ -1564,6 +1564,14 @@ void FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWind
 
 void FSlateApplication::PollGameDeviceState()
 {
+	// PLATFORM-channel drain: keyboard/mouse (and any IInputDevice platform input) must reach Slate
+	// regardless of modal/focus/debug state, exactly as they do synchronously during PumpMessages when
+	// the input thread is off. Drain UNCONDITIONALLY here, before the gamepad guard, and before the
+	// world tick (PollGameDeviceState runs ahead of GEngine->Tick in FEngineLoop::Tick) so KBM is not
+	// dispatched a frame phase late versus the input-thread-off baseline. No-op when the input thread is
+	// off (queue empty) or when TickPlatform already drained it this frame (e.g. inside a modal loop).
+	PlatformApplication->ProcessPlatformInputEvents();
+
 	if( ActiveModalWindows.Num() == 0 && !GIntraFrameDebuggingGameThread && (!bRequireFocusForGamepadInput || IsActive()))
 	{
 		// Don't poll when a modal window open or intra frame debugging is happening
@@ -1571,9 +1579,12 @@ void FSlateApplication::PollGameDeviceState()
 
 		// Input thread support. If the input thread is on, the above call to PollGameDeviceState
 		// will have pushed a bunch of input events to the queue, and now we will process them.
-		// If the input thread is off, then the queue will be empty, and all the events would have
-		// executed immediately. 
-		PlatformApplication->ProcessGameThreadInputEvents();
+		PlatformApplication->ProcessGameInputEvents();
+	}
+	else
+	{
+		// If the game input is being suppressed then discard any events out of the queue.
+		PlatformApplication->DiscardGameInputEvents();
 	}
 }
 
@@ -1738,8 +1749,9 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_SlateMessageTick);
 
-		// We need to pump messages here so that slate can receive input.  
-		if ( ( ActiveModalWindows.Num() > 0 ) || GIntraFrameDebuggingGameThread )
+		// We need to pump messages here so that slate can receive input.
+		const bool bSubstituteFrameLoop = ( ActiveModalWindows.Num() > 0 ) || GIntraFrameDebuggingGameThread;
+		if ( bSubstituteFrameLoop )
 		{
 			// We only need to pump messages for slate when a modal window or blocking mode is active is up because normally message pumping is handled in FEngineLoop::Tick
 			PlatformApplication->PumpMessages(DeltaTime);
@@ -1752,6 +1764,21 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 
 		PlatformApplication->Tick(DeltaTime);
 		PlatformApplication->ProcessDeferredEvents(DeltaTime);
+
+		// Process any platform channel events which occured during the Platform application
+		// ProcessDeferredEvents call. These are input events which want to fire even when there 
+		// is a modal window up
+		PlatformApplication->ProcessPlatformInputEvents();
+
+		if ( bSubstituteFrameLoop )
+		{
+			// While a modal window blocks the engine loop (or during intra-frame debugging), the guarded
+			// PollGameDeviceState drain is not running, so gamepad input is suppressed. The input thread
+			// keeps polling regardless; discard the Game-channel backlog so it can't burst-dispatch into
+			// Slate when the modal closes / debugging ends. On a normal frame PollGameDeviceState owns the
+			// Game queue, so we leave it alone here.
+			PlatformApplication->DiscardGameInputEvents();
+		}
 	}
 
 	{
@@ -6050,7 +6077,7 @@ bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& 
 
 	FKey Key = TranslateMouseButtonToKey( Button );
 
-	// Update PressedMouseButtons before constructing the event — same reasoning as OnMouseDown.
+	// Update PressedMouseButtons before constructing the event, same reasoning as OnMouseDown.
 	if (GetUserIndexForMouse() == CursorUserIndex)
 	{
 		PressedMouseButtons.Add(Key);

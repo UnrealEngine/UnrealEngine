@@ -4,13 +4,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "GenericPlatform/GenericPlatformInputEvent.h"
 #include "HAL/CriticalSection.h"
 #include "Templates/SharedPointer.h"
 
 class FAsyncInputConsumer;
 class GenericApplication;
 class IInputDevice;
-struct FGenericPlatformInputEvent;
 
 /**
  * Central registry and pump for the multi-threaded input system.
@@ -43,11 +43,44 @@ public:
 	/** Returns the currently-published platform application, or null if none/expired. */
 	APPLICATIONCORE_API TSharedPtr<GenericApplication> GetApplication() const;
 
-	/** Register a consumer for input events. Holds a weak reference; consumer owns lifetime. */
-	APPLICATIONCORE_API void RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer);
+	/**
+	 * Register a consumer for input events on a given channel. The consumer receives ONLY events
+	 * whose EInputEventChannel matches (events are routed, not broadcast-and-filtered). Holds a weak
+	 * reference; consumer owns lifetime.
+	 */
+	APPLICATIONCORE_API void RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer, EInputEventChannel InChannel);
 
-	/** Unregister a consumer. Safe to call from any thread but typically the consumer's thread. */
+	/** Unregister a consumer (from whichever channel it was registered on). Safe to call from any thread. */
 	APPLICATIONCORE_API void UnregisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer);
+
+	/**
+	 * The channel that EnqueueToAllConsumers() will stamp/route events under right now, for the
+	 * calling thread. The proxy reads this when constructing an FGenericPlatformInputEvent so the
+	 * producer's lane is authoritative and single-sourced.
+	 *
+	 * Thread-local: the input thread can be inside a Game scope around SendControllerEvents() on its
+	 * own thread while the game thread is simultaneously in the default Platform scope. A shared
+	 * value would race; per-thread does not. Defaults to Platform (so Win32-pump KBM, which runs in
+	 * no explicit scope, is correctly Platform-lane).
+	 */
+	APPLICATIONCORE_API static EInputEventChannel GetCurrentChannel();
+
+	/**
+	 * RAII scope that sets the current producer channel for the calling thread, restoring the prior
+	 * value on destruction. PollAllDevices wraps each device phase in one of these; any producer that
+	 * wants its events routed to a specific channel does the same.
+	 */
+	struct FScopedInputChannel
+	{
+		APPLICATIONCORE_API explicit FScopedInputChannel(EInputEventChannel InChannel);
+		APPLICATIONCORE_API ~FScopedInputChannel();
+
+		FScopedInputChannel(const FScopedInputChannel&) = delete;
+		FScopedInputChannel& operator=(const FScopedInputChannel&) = delete;
+
+	private:
+		EInputEventChannel PreviousChannel;
+	};
 
 	/**
 	 * Tick (Tick / SendControllerEvents) every IInputDevice owned by the registered
@@ -87,10 +120,16 @@ private:
 	mutable FCriticalSection                ApplicationLock;
 	TWeakPtr<GenericApplication>            WeakApplication;
 
-	// List of registered consumers. Held as weak refs so consumers can be destroyed
-	// from any thread without coordinating with the pump.
-	FCriticalSection                          ConsumersLock;
-	TArray<TWeakPtr<FAsyncInputConsumer>> Consumers;
+	// Registered consumers, paired with the channel each was registered on. Held as weak refs so
+	// consumers can be destroyed from any thread without coordinating with the pump. EnqueueToAllConsumers
+	// routes an event only to consumers whose channel matches the event's channel.
+	struct FRegisteredConsumer
+	{
+		TWeakPtr<FAsyncInputConsumer> Consumer;
+		EInputEventChannel            Channel;
+	};
+	FCriticalSection                  ConsumersLock;
+	TArray<FRegisteredConsumer>       Consumers;
 
 	// Per-device last-tick cycle counter, in FPlatformTime::Cycles64() units. Used to
 	// compute correct per-device delta times when the game thread and the input thread

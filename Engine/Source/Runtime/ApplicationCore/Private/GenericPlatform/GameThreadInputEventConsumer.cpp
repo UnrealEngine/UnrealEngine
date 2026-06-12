@@ -5,12 +5,10 @@
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "Misc/TVariant.h"
 
-FGameThreadInputEventConsumer::FGameThreadInputEventConsumer(const TSharedRef<FGenericApplicationMessageHandler>& InInnerHandler)
+FGameThreadInputEventConsumer::FGameThreadInputEventConsumer(const TSharedRef<FGenericApplicationMessageHandler>& InInnerHandler, bool bInCoalesceAnalogAxis)
 	: InnerHandler(InInnerHandler)
 {
-	// We only care about the LAST controller axis input every time we process our messages.
-	// Setting this to true avoid dups
-	bCoalesceAnalogAxisInput = true;
+	bCoalesceAnalogAxisInput = bInCoalesceAnalogAxis;
 }
 
 FGameThreadInputEventConsumer::~FGameThreadInputEventConsumer() = default;
