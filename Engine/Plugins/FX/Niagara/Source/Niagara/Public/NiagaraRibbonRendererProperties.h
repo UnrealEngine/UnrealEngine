@@ -12,6 +12,7 @@
 
 class UMaterialInstanceConstant;
 class UNiagaraDataInterfaceRibbon;
+class UTexture2D;
 class FNiagaraEmitterInstance;
 class FNiagaraSystemInstance;
 class FAssetThumbnailPool;
@@ -428,6 +429,22 @@ public:
 	/** When true each custom vertex's normal is auto-generated to point outward from the cross-section origin. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
 	uint8 bAutoGenerateCustomNormals : 1 = 0;
+
+	/** Optional reference image drawn behind the custom cross-section canvas to trace around. Authoring aid only, never cooked. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	TObjectPtr<UTexture2D> CustomShapeReferenceTexture;
+
+	/** Opacity of the reference image backdrop. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides, ClampMin = "0.0", ClampMax = "1.0"))
+	float CustomShapeReferenceOpacity = 1.0f;
+
+	/** Half-extent, in cross-section units, that the reference image spans; locks the trace view scale so placed vertices stay aligned to the image. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides, ClampMin = "0.05"))
+	float CustomShapeReferenceExtent = 1.0f;
+
+	/** When true grid lines are drawn over the reference image while tracing. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bShowCustomShapeGrid : 1 = 1;
 #endif
 
 	/** Defines the tessellation mode allowing custom tessellation parameters or disabling tessellation entirely. */
