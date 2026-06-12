@@ -3551,7 +3551,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					ActualKey = ::MapVirtualKeyW(ExtendedKey, MAPVK_VSC_TO_VK_EX);
 				}
-				const uint32 CharCode = ::MapVirtualKeyW(LegacyKey, MAPVK_VK_TO_CHAR);
+				const uint32 UndeadCharCode = ::MapVirtualKeyW(LegacyKey, MAPVK_VK_TO_CHAR) & 0x7FFFFFFF;
 				const bool bKeyDown = !(Flags & RI_KEY_BREAK);
 				switch (ActualKey)
 				{
@@ -3587,15 +3587,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 					if (bKeyDown)
 					{
-						MessageHandler->OnKeyDown(ActualKey, CharCode, false);
-						if (CharCode)
+						MessageHandler->OnKeyDown(ActualKey, UndeadCharCode, false);
+						if (UndeadCharCode)
 						{
-							MessageHandler->OnKeyChar(IntCastChecked<TCHAR>(CharCode), false);
+							MessageHandler->OnKeyChar(IntCastChecked<TCHAR>(UndeadCharCode), false);
 						}
 					}
 					else
 					{
-						MessageHandler->OnKeyUp(ActualKey, CharCode, false);
+						MessageHandler->OnKeyUp(ActualKey, UndeadCharCode, false);
 					}
 				}
 
