@@ -5270,7 +5270,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
                 ExePath = uLang::FilePathUtils::GetDirectory(ExePath);
                 ExePath =
-                    uLang::FilePathUtils::CombinePaths(ExePath, "../../../../Source/Programs/VerseTestScriptCmd/Tests");
+                    uLang::FilePathUtils::CombinePaths(ExePath, "../../Source/Programs/VerseTestScriptCmd/Tests");
 
                 uLang::CUTF8String NormalizedPath = uLang::FilePathUtils::NormalizePath(ExePath);
                 SourceFilePaths.Append(EnumerateTestScripts(NormalizedPath));

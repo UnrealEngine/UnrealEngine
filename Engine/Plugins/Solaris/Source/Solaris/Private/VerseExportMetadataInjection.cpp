@@ -294,7 +294,7 @@ bool FVerseExportMetadataInjection::Ingest(
 	}
 
 	const double ElapsedMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartCycles);
-	UE_LOG(LogVerseExportMetadata, Display,
+	UE_LOG(LogVerseExportMetadata, Log,
 		TEXT("[VerseExportMetadataInjection] Ingest: %.3fms -- pkgs visited=%d skipped=%d, nodes=%d, attrs extracted=%d"),
 		ElapsedMs, UserPackages.Num(), PackagesSkipped, Visitor.NodesVisited, Visitor.AttributesExtracted);
 
