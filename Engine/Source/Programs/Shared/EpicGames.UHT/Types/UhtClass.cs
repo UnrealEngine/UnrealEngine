@@ -1433,7 +1433,8 @@ namespace EpicGames.UHT.Types
 			// Process all of the class specifiers
 			if (!String.IsNullOrEmpty(ClassWithinIdentifier))
 			{
-				UhtClass? specifiedClassWithin = (UhtClass?)Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.Class, ClassWithinIdentifier);
+				UhtClass? specifiedClassWithin = (UhtClass?)Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.Class | UhtFindOptions.PathName, ClassWithinIdentifier);
+
 				if (specifiedClassWithin == null)
 				{
 					this.LogError($"Within class '{ClassWithinIdentifier}' not found");

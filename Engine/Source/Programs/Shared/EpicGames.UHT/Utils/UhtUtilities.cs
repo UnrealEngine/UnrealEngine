@@ -283,6 +283,115 @@ namespace EpicGames.UHT.Utils
 		{
 			return IsValidLongPathName(new StringView(name));
 		}
+
+		/// <summary>
+		/// Returns true if the string could potentially be a two-part long path of the form /Root/Module.Name or /Root/Module:Name.
+		/// Specifically: starts with '/', contains a second '/' with no '.' or ':' between them,
+		/// and has exactly one '.' or ':' after the second '/' with no further '/' or delimiters.
+		/// This is a fast pre-filter; call <see cref="ExtractLongPathParts(string, out StringView, out StringView)"/> for validated parsing.
+		/// </summary>
+		public static bool IsLongPathName(string name) => IsLongPathNameCore(name.AsSpan());
+
+		/// <inheritdoc cref="IsLongPathName(string)"/>
+		public static bool IsLongPathName(StringView name) => IsLongPathNameCore(name.Span);
+
+		private static bool IsLongPathNameCore(ReadOnlySpan<char> span)
+		{
+			// Must start with '/'
+			if (span.IsEmpty || span[0] != '/')
+			{
+				return false;
+			}
+
+			// Find the second '/' — no '.' or ':' may appear before it
+			ReadOnlySpan<char> rest = span[1..];
+			int slashIndex = rest.IndexOf('/');
+			if (slashIndex < 0)
+			{
+				return false;
+			}
+			if (rest[..slashIndex].IndexOfAny(s_pathNameDelimiters) >= 0)
+			{
+				return false;
+			}
+
+			// After the second '/' there must be exactly one '.' or ':', and no further '/' or delimiter
+			rest = rest[(slashIndex + 1)..];
+			if (rest.Contains('/'))
+			{
+				return false;
+			}
+			int delimIndex = rest.IndexOfAny(s_pathNameDelimiters);
+			if (delimIndex < 0)
+			{
+				return false;
+			}
+			return rest[(delimIndex + 1)..].IndexOfAny(s_pathNameDelimiters) < 0;
+		}
+
+		/// <summary>
+		/// Given a long path name of the form /RootPackage/ModuleName.ClassName, extracts the module name
+		/// and engine name components. Returns false if the string is not a valid two-part long path.
+		/// e.g. "/Script/MyModule.MyClass" -> moduleName="MyModule", engineName="MyClass"
+		/// </summary>
+		public static bool ExtractLongPathParts(StringView longPath, out StringView moduleName, out StringView engineName)
+		{
+			moduleName = new StringView(String.Empty);
+			engineName = new StringView(String.Empty);
+
+			if (longPath.Length < 1 || longPath.Span[0] != '/')
+			{
+				return false;
+			}
+			if (!longPath.Span.ContainsAny(s_pathNameDelimiters))
+			{
+				return false;
+			}
+
+			// Find the second slash separating the root package (e.g. "Script") from the module name
+			ReadOnlySpan<char> afterLeadingSlash = longPath.Span[1..];
+			int slashIndex = afterLeadingSlash.IndexOf('/');
+			if (slashIndex < 0)
+			{
+				return false;
+			}
+
+			// Find the delimiter ('.' or ':') separating the module name from the engine name
+			int moduleOffset = 1 + slashIndex + 1;
+			ReadOnlySpan<char> afterModuleSlash = longPath.Span[moduleOffset..];
+			int dotIndex = afterModuleSlash.IndexOfAny(s_pathNameDelimiters);
+			if (dotIndex <= 0)
+			{
+				return false;
+			}
+
+			moduleName = new StringView(longPath, moduleOffset, dotIndex);
+
+			int engineOffset = moduleOffset + dotIndex + 1;
+			int engineLength = longPath.Length - engineOffset;
+			if (engineLength <= 0)
+			{
+				return false;
+			}
+
+			engineName = new StringView(longPath, engineOffset, engineLength);
+
+			// Engine name must not contain further path delimiters
+			if (engineName.Span.IndexOfAny(s_pathNameDelimiters) >= 0)
+			{
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Given a long path name of the form /RootPackage/ModuleName.ClassName, extracts the module name
+		/// and engine name components. Returns false if the string is not a valid two-part long path.
+		/// </summary>
+		public static bool ExtractLongPathParts(string longPath, out StringView moduleName, out StringView engineName)
+		{
+			return ExtractLongPathParts(new StringView(longPath), out moduleName, out engineName);
+		}
 	}
 
 	/// <summary>

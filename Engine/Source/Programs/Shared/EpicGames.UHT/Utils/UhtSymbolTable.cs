@@ -207,6 +207,24 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Lookup the given name scoped to direct children of a specific package.
+		/// Uses caseless comparison, matching the default behavior for engine name searches.
+		/// </summary>
+		/// <param name="package">The package to search within.</param>
+		/// <param name="options">Options controlling what is searched.</param>
+		/// <param name="name">Name to locate.</param>
+		/// <returns>Found type or null if not found.</returns>
+		public UhtType? FindTypeInPackage(UhtPackage package, UhtFindOptions options, string name)
+		{
+			if (_caselessDictionary.TryGetValue(name, out int symbolIndex))
+			{
+				Lookup lookup = new() { SymbolIndex = symbolIndex, CasedIndex = 0 };
+				return FindSymbolChain(package, options, ref lookup);
+			}
+			return null;
+		}
+
+		/// <summary>
 		/// Lookup the given name.
 		/// </summary>
 		/// <param name="startingType">Starting type used to limit the scope of the search.</param>
