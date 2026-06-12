@@ -269,11 +269,15 @@ bool UMeshBasedModifierBase::SetMeshComponent(UDynamicMeshComponent* DynamicMesh
 	AActor* ComponentOwner = DynamicMeshComponent->GetOwner();
 	ComponentReference.OtherActor = GetOwner() == ComponentOwner ? nullptr : ComponentOwner;
 	ComponentReference.PathToComponent = DynamicMeshComponent->GetPathName(ComponentOwner);
-	ComponentReference.OverrideComponent = DynamicMeshComponent;
 	MeshComponent = ComponentReference;
 	UpdateMeshInstance();
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 	return true;
+}
+
+UDynamicMeshComponent* UMeshBasedModifierBase::GetMeshComponent() const
+{
+	return Cast<UDynamicMeshComponent>(MeshComponent.GetComponent(GetOwner()));
 }
 
 void UMeshBasedModifierBase::SetMeshSourceMode(const MeshPartition::EModifierMeshSourceMode InModifierMeshSourceMode)
