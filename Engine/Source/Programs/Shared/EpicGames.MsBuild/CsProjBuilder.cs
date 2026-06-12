@@ -462,7 +462,6 @@ namespace EpicGames.MsBuild
 
 			XmlWriterSettings xmlSettings = new();
 			xmlSettings.Async = true;
-			xmlSettings.Encoding = new UTF8Encoding(false);
 			xmlSettings.Indent = true;
 			xmlSettings.OmitXmlDeclaration = true;
 

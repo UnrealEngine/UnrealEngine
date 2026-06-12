@@ -524,10 +524,10 @@ namespace EpicGames.Core
 				case >= 2 when bytes[0] == 0xfe && bytes[1] == 0xff:
 					skipBytes = 2;
 					return Encoding.BigEndianUnicode;
-				// Default to UTF-8
+				// .NET Default is UTF-8 without BOM
 				default:
 					skipBytes = 0;
-					return Encoding.UTF8;
+					return Encoding.Default;
 			}
 		}
 
