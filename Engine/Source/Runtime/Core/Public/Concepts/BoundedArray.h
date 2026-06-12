@@ -3,14 +3,16 @@
 #pragma once
 
 #include "Concepts/Array.h"
-#include "Templates/IsArray.h"
 
 namespace UE::Private::BoundedArray
 {
+	template <typename T>                 inline constexpr bool bIsBoundedArray       = false;
+	template <typename T, unsigned int N> inline constexpr bool bIsBoundedArray<T[N]> = true;
+
 	// This helper concept is used by both UE::CBoundedArray and UE::CUnboundedArray to ensure that the compiler
 	// knows that bounded array and unbounded array types are mutually exclusive.
 	template <typename T>
-	concept CBoundedArrayImpl = TIsBoundedArray<T>::Value;
+	concept CBoundedArrayImpl = bIsBoundedArray<T>;
 }
 
 namespace UE

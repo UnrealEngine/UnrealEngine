@@ -112,7 +112,6 @@
 #include "Internationalization/TextLocalizationManager.h"
 #include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
-#include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
 #include "Internationalization/Internationalization.h"
 #include "Templates/UniqueObj.h"

@@ -216,7 +216,6 @@
 #include "Templates/IntegralConstant.h"
 #include "Templates/Invoke.h"
 #include "Templates/IsArithmetic.h"
-#include "Templates/IsArray.h"
 #include "Templates/IsClass.h"
 #include "Templates/IsEnumClass.h"
 #include "Templates/IsFloatingPoint.h"

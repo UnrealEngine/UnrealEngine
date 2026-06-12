@@ -24,7 +24,6 @@
 #include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/IsArithmetic.h"
-#include "Templates/IsArray.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/UnrealTemplate.h"
 #include "Math/NumericLimits.h"
