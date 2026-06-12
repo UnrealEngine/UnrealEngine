@@ -271,6 +271,11 @@ TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 	EditorViewportClient->EngineShowFlags.SetLighting(true);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
 	EditorViewportClient->EngineShowFlags.SetPostProcessing(true);
+
+	// Pin a fixed exposure since this viewport is not realtime, so eye adaptation cannot converge across frames.
+	EditorViewportClient->ExposureSettings.bFixed = true;
+	EditorViewportClient->ExposureSettings.FixedEV100 = 0.0f;
+
 	EditorViewportClient->Invalidate();
 
 	return EditorViewportClient.ToSharedRef();
