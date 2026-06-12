@@ -434,28 +434,48 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			const FToonProfileStruct& Data = ToonProfileEntries[LayerIt].Settings;
 
 			FTextureResource* DiffuseRampOffsetTextureResource = Data.DiffuseRampOffsetTexture ? Data.DiffuseRampOffsetTexture->GetResource() : nullptr;
-			FRHITexture* DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTextureResource ? DiffuseRampOffsetTextureResource->GetTexture2DRHI() : nullptr;
+			FRHITexture* DiffuseRampOffsetTexture2DRHI = nullptr;
+			if (DiffuseRampOffsetTextureResource)
+			{
+				DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTextureResource->GetTexture2DRHI();
+			}
 			bool bHasDiffuseRampOffsetTexture = DiffuseRampOffsetTexture2DRHI != nullptr;
 			DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTexture2DRHI ? DiffuseRampOffsetTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
 			FTextureResource* SpecularRampOffsetTextureResource = Data.SpecularRampOffsetTexture ? Data.SpecularRampOffsetTexture->GetResource() : nullptr;
-			FRHITexture* SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTextureResource ? SpecularRampOffsetTextureResource->GetTexture2DRHI() : nullptr;
+			FRHITexture* SpecularRampOffsetTexture2DRHI = nullptr;
+			if (SpecularRampOffsetTextureResource)
+			{
+				SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTextureResource->GetTexture2DRHI();
+			}
 			bool bHasSpecularRampOffsetTexture = SpecularRampOffsetTexture2DRHI != nullptr;
 			SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTexture2DRHI ? SpecularRampOffsetTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
 			FTextureResource* ShadowHatchingPatternTextureResource = Data.ShadowHatchingPatternTexture ? Data.ShadowHatchingPatternTexture->GetResource() : nullptr;
-			FRHITexture* ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource ? ShadowHatchingPatternTextureResource->GetTexture2DRHI() : nullptr;
+			FRHITexture* ShadowHatchingPatternTexture2DRHI = nullptr;
+			if (ShadowHatchingPatternTextureResource)
+			{
+				ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource->GetTexture2DRHI();
+			}
 			bool bHasShadowHatchingPatternTexture = ShadowHatchingPatternTexture2DRHI != nullptr;
 			ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTexture2DRHI ? ShadowHatchingPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
 			FTextureResource* SpecularIndirectReflectionCubemapTextureResource = Data.SpecularIndirectReflectionCubemapTexture ? Data.SpecularIndirectReflectionCubemapTexture->GetResource() : nullptr;
-			FRHITexture* SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureResource ? SpecularIndirectReflectionCubemapTextureResource->GetTextureRHI() : nullptr;
+			FRHITexture* SpecularIndirectReflectionCubemapTextureRHI = nullptr;
+			if (SpecularIndirectReflectionCubemapTextureResource)
+			{
+				SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureResource->GetTextureRHI();
+			}
 			bool bHasSpecularIndirectReflectionCubemapTexture = SpecularIndirectReflectionCubemapTextureRHI != nullptr;
 			SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureRHI ? SpecularIndirectReflectionCubemapTextureRHI : GWhiteTextureCube->TextureRHI->GetTextureCube();
 
 			// Cube texture is prioritised over 2D.
 			FTextureResource* SpecularIndirectReflection2DTextureResource = !bHasSpecularIndirectReflectionCubemapTexture && Data.SpecularIndirectReflection2DTexture ? Data.SpecularIndirectReflection2DTexture->GetResource() : nullptr;
-			FRHITexture* SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureResource ? SpecularIndirectReflection2DTextureResource->GetTextureRHI() : nullptr;
+			FRHITexture* SpecularIndirectReflection2DTextureRHI = nullptr;
+			if (SpecularIndirectReflection2DTextureResource)
+			{
+				SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureResource->GetTexture2DRHI();
+			}
 			bool bHasSpecularIndirectReflection2DTexture = SpecularIndirectReflection2DTextureRHI != nullptr;
 			SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureRHI ? SpecularIndirectReflection2DTextureRHI : GWhiteTexture->TextureRHI->GetTexture2D();
 			
