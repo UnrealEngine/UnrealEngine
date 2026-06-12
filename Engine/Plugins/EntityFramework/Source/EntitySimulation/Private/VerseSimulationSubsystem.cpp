@@ -234,7 +234,7 @@ verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromController(AControl
 			if (Cast<APlayerController>(Controller) != nullptr && (!Controller->PlayerState || !Controller->PlayerState->GetUniqueId().IsValid()))
 			{
 				// Can't get an verse::player before their unique net id is valid
-				UE_LOGF(LogVerseSimulationSubsystem, Warning, "GetOrCreateAgentFromController: Can't get an verse::player before their unique net id is valid. %ls", *GetNameSafe(Controller));
+				UE_LOGF(LogVerseSimulationSubsystem, Verbose, "GetOrCreateAgentFromController: Can't get an verse::player before their unique net id is valid. %ls", *GetNameSafe(Controller));
 				return nullptr;
 			}
 		}
