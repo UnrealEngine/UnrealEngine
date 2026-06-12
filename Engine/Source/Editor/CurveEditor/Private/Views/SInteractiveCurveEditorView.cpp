@@ -1676,13 +1676,12 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 					// Make mouse value more accurate 
 					CurveToAddTo->Evaluate(MouseTime, MouseValue);
 
-					// Compute right tangent
-					double RightTangent = GetTangentValue(MouseTime, MouseValue, CurveToAddTo, DeltaTime);
-					KeyAttributes.SetLeaveTangent(RightTangent);
+					// Compute tangent
+					double Tangent = GetTangentValue(MouseTime, MouseValue, CurveToAddTo, DeltaTime);
+					KeyAttributes.SetLeaveTangent(Tangent);
 
-					// Left
-					double LeftTangent = GetTangentValue(MouseTime, MouseValue, CurveToAddTo, -DeltaTime);
-					KeyAttributes.SetArriveTangent(LeftTangent);
+					// Same for both
+					KeyAttributes.SetArriveTangent(Tangent);
 				}
 
 				// When adding to a curve with no variance, add it with the same value so that
@@ -2313,13 +2312,12 @@ void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurv
 					{
 						const double DeltaTime = 0.1;
 
-						// Compute right tangent
-						double RightTangent = GetTangentValue(EvalTime, CurveValue, CurveModel, DeltaTime);
-						KeyAttributes.SetLeaveTangent(RightTangent);
+						// Compute tangent
+						double Tangent = GetTangentValue(EvalTime, CurveValue, CurveModel, DeltaTime);
+						KeyAttributes.SetLeaveTangent(Tangent);
 
-						// Left
-						double LeftTangent = GetTangentValue(EvalTime, CurveValue, CurveModel, -DeltaTime);
-						KeyAttributes.SetArriveTangent(LeftTangent);
+						// Same for both
+						KeyAttributes.SetArriveTangent(Tangent);
 					}
 					else
 					{
