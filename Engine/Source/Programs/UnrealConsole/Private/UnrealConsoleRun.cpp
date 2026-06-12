@@ -4,12 +4,18 @@
 
 #include "LineEditor.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Commandlets/Commandlet.h"
 #include "Common/TcpSocketBuilder.h"
+#include "Containers/Ticker.h"
 #include "ForeignContentMount.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IAssetTools.h"
+#include "IModelContextProtocolModule.h"
+#include "Misc/ObjectThumbnail.h"
+#include "ObjectTools.h"
 #include "Interfaces/IPv4/IPv4Address.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "IPAddress.h"
@@ -143,6 +149,7 @@ namespace
 			Help,
 			ListCommandlets,
 			RunCommandlet,
+			DumpThumbnail,
 		};
 
 		EKind Kind = EKind::Empty;
@@ -165,6 +172,16 @@ namespace
 		int32 ExitCode = 0;
 		double DurationMs = 0.0;
 		TArray<FString> Diagnostics;
+
+		// DumpThumbnail
+		FString AssetPath;
+		FString AssetClass;
+		FString DiskPath;
+		FString OutPath;
+		FString MimeType;
+		int32 ImageWidth = 0;
+		int32 ImageHeight = 0;
+		int64 ByteCount = 0;
 	};
 
 	// Some extra information needed for daemon mode - the port and whether to capture warn/errors. Interactive
@@ -189,6 +206,7 @@ namespace
 		{ TEXT("exit"),             nullptr,                            nullptr },  // alias — same
 		{ TEXT("mount-plugin"),    TEXT("mount-plugin <PluginName>"),  TEXT("Mount a plugin's /<PluginName>/ content directory.") },
 		{ TEXT("listcommandlets"), TEXT("listcommandlets"),            TEXT("List known UCommandlet subclasses discovered via reflection.") },
+		{ TEXT("dump-thumbnail"),  TEXT("dump-thumbnail -AssetPath=<path> -Out=<file>"), TEXT("Extract the stored PNG/JPEG thumbnail bytes for an asset and write them to a file.") },
 		{ nullptr,                 TEXT("<Commandlet> [args]"),        TEXT("Run a commandlet by name (suffix \"Commandlet\" optional).") },
 	};
 
@@ -279,6 +297,118 @@ namespace
 				Result.Error = MoveTemp(Err);
 				Result.PluginName = Name;
 				Result.MountedPaths = MoveTemp(Mounted);
+				return Result;
+			}
+		}
+
+		// dump-thumbnail: extract the stored PNG/JPEG thumbnail bytes for an
+		// asset and write them to a file. No asset load required — uses the
+		// thumbnail table embedded in the .uasset by the editor.
+		{
+			const TCHAR* Cmd = *Line;
+			if (FParse::Command(&Cmd, TEXT("dump-thumbnail")))
+			{
+				Result.Kind = FCommandResult::EKind::DumpThumbnail;
+
+				FString AssetPath;
+				FString OutPath;
+				if (!FParse::Value(Cmd, TEXT("AssetPath="), AssetPath))
+				{
+					Result.bOk = false;
+					Result.Error = TEXT("missing -AssetPath=");
+					return Result;
+				}
+				if (!FParse::Value(Cmd, TEXT("Out="), OutPath))
+				{
+					Result.bOk = false;
+					Result.Error = TEXT("missing -Out=");
+					return Result;
+				}
+				Result.AssetPath = AssetPath;
+				Result.OutPath = OutPath;
+
+				// Accept either /Game/Foo or /Game/Foo.Foo; AR wants the full object path. The asset name to
+				// append is the package's leaf segment; only skip the append when that leaf already carries a
+				// dot (a dot in an earlier folder segment must not suppress it).
+				FString ObjectPath = AssetPath;
+				const FString LeafName = FPaths::GetCleanFilename(ObjectPath);
+				if (!LeafName.IsEmpty() && !LeafName.Contains(TEXT(".")))
+				{
+					ObjectPath = ObjectPath + TEXT(".") + LeafName;
+				}
+
+				IAssetRegistry& AR = IAssetRegistry::GetChecked();
+				const FAssetData AssetData = AR.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+				if (!AssetData.IsValid())
+				{
+					Result.bOk = false;
+					Result.Error = FString::Printf(TEXT("asset not found in registry: %s"), *AssetPath);
+					// Compute the would-be disk path from the package path so the
+					// frontend can still report it even when the AR lookup misses.
+					FString GuessedFilename;
+					if (FPackageName::TryConvertLongPackageNameToFilename(
+						AssetData.PackageName.IsNone() ? AssetPath : AssetData.PackageName.ToString(),
+						GuessedFilename, TEXT(".uasset")))
+					{
+						Result.DiskPath = FPaths::ConvertRelativePathToFull(GuessedFilename);
+					}
+					return Result;
+				}
+				Result.AssetClass = AssetData.AssetClassPath.ToString();
+				{
+					FString Filename;
+					if (FPackageName::TryConvertLongPackageNameToFilename(
+						AssetData.PackageName.ToString(), Filename, TEXT(".uasset")))
+					{
+						Result.DiskPath = FPaths::ConvertRelativePathToFull(Filename);
+					}
+				}
+
+				FObjectThumbnail Thumb;
+				const bool bLoaded = ThumbnailTools::LoadThumbnailFromPackage(AssetData, Thumb);
+				if (!bLoaded || Thumb.GetImageWidth() == 0 || Thumb.GetImageHeight() == 0)
+				{
+					Result.bOk = false;
+					Result.Error = TEXT("no thumbnail stored for this asset");
+					return Result;
+				}
+
+				const TArray<uint8>& Bytes = Thumb.AccessCompressedImageData();
+				if (Bytes.Num() == 0)
+				{
+					Result.bOk = false;
+					Result.Error = TEXT("thumbnail has no compressed data");
+					return Result;
+				}
+
+				// Sniff the magic bytes directly. GetCompressor()->GetMimeType()
+				// can lie (returns "image/png" even when the stored bytes are
+				// JPEG), so trust the format the compressor picked at save time.
+				FString MimeType = TEXT("application/octet-stream");
+				if (Bytes.Num() >= 4)
+				{
+					if (Bytes[0] == 0xFF && Bytes[1] == 0xD8 && Bytes[2] == 0xFF)
+					{
+						MimeType = TEXT("image/jpeg");
+					}
+					else if (Bytes[0] == 0x89 && Bytes[1] == 0x50 && Bytes[2] == 0x4E && Bytes[3] == 0x47)
+					{
+						MimeType = TEXT("image/png");
+					}
+				}
+
+				if (!FFileHelper::SaveArrayToFile(Bytes, *OutPath))
+				{
+					Result.bOk = false;
+					Result.Error = FString::Printf(TEXT("failed to write %s"), *OutPath);
+					return Result;
+				}
+
+				Result.bOk = true;
+				Result.MimeType = MimeType;
+				Result.ImageWidth = Thumb.GetImageWidth();
+				Result.ImageHeight = Thumb.GetImageHeight();
+				Result.ByteCount = Bytes.Num();
 				return Result;
 			}
 		}
@@ -379,6 +509,21 @@ namespace
 				TEXT("{\"ok\":%s,\"exitCode\":%d,\"durationMs\":%.1f,\"diagnostics\":[%s]}\n"),
 				BoolStr(Result.bOk), Result.ExitCode, Result.DurationMs,
 				*JoinJsonStringArray(Result.Diagnostics));
+
+		case FCommandResult::EKind::DumpThumbnail:
+			if (Result.bOk)
+			{
+				return FString::Printf(
+					TEXT("{\"ok\":true,\"assetPath\":\"%s\",\"class\":\"%s\",\"diskPath\":\"%s\",\"mimeType\":\"%s\",\"width\":%d,\"height\":%d,\"bytes\":%lld,\"out\":\"%s\"}\n"),
+					*EscapeForJson(Result.AssetPath), *EscapeForJson(Result.AssetClass),
+					*EscapeForJson(Result.DiskPath), *EscapeForJson(Result.MimeType),
+					Result.ImageWidth, Result.ImageHeight,
+					(long long)Result.ByteCount, *EscapeForJson(Result.OutPath));
+			}
+			return FString::Printf(
+				TEXT("{\"ok\":false,\"assetPath\":\"%s\",\"class\":\"%s\",\"diskPath\":\"%s\",\"error\":\"%s\"}\n"),
+				*EscapeForJson(Result.AssetPath), *EscapeForJson(Result.AssetClass),
+				*EscapeForJson(Result.DiskPath), *EscapeForJson(Result.Error));
 		}
 		// Defensive default — keeps the compiler quiet and matches the empty-error shape.
 		return TEXT("{\"ok\":false,\"error\":\"unhandled result kind\"}\n");
@@ -456,6 +601,14 @@ namespace
 
 		case FCommandResult::EKind::RunCommandlet:
 			return FString::Printf(TEXT("%s  exitCode=%d  durationMs=%.1f\n"), Result.bOk ? TEXT("ok") : TEXT("error"), Result.ExitCode, Result.DurationMs);
+
+		case FCommandResult::EKind::DumpThumbnail:
+			if (Result.bOk)
+			{
+				return FString::Printf(TEXT("ok  %s  %dx%d  %lld bytes  -> %s\n"),
+					*Result.MimeType, Result.ImageWidth, Result.ImageHeight, (long long)Result.ByteCount, *Result.OutPath);
+			}
+			return FString::Printf(TEXT("error: %s\n"), *Result.Error);
 		}
 		return TEXT("error: unhandled result kind\n");
 	}
@@ -732,6 +885,57 @@ int FUnrealConsole::Run()
 {
 	FString CommandLine = FCommandLine::Get();
 
+	// -mcp is serviced when it runs alongside -daemon (whose accept loop pumps the core ticker) or
+	// stand-alone (RunMcpIdle pumps it below). It is NOT serviced under -interactive: that loop blocks
+	// on stdin inside ReadLine and never ticks the core ticker, so the MCP server's tick-driven request
+	// processing would be starved. Reflect that by skipping the server start in the interactive path.
+	const bool bInteractive = FParse::Param(*CommandLine, TEXT("interactive"));
+	const bool bMcpRequested = FParse::Param(*CommandLine, TEXT("mcp"));
+	if (bMcpRequested && bInteractive)
+	{
+		UE_LOGF(LogUnrealConsole, Warning,
+			"-mcp is ignored under -interactive: the REPL blocks on stdin and never ticks the core ticker, "
+			"so the MCP server could not be serviced. Use -mcp alone or with -daemon.");
+	}
+	const bool bMcp = bMcpRequested && !bInteractive;
+	if (bMcp)
+	{
+		int32 McpPort = 8000;
+		FParse::Value(*CommandLine, TEXT("-mcp-port="), McpPort);
+
+		IModelContextProtocolModule::GetChecked().StartServer((uint32)McpPort, TEXT("/mcp"));
+		UE_LOGF(LogUnrealConsole, Display,
+			"UNREALCONSOLE_MCP_READY port=%d url=http://127.0.0.1:%d/mcp pid=%u",
+			McpPort, McpPort, FPlatformProcess::GetCurrentProcessId());
+		// Mirror to stdout for log scrapers / nc users.
+		FPlatformMisc::LocalPrint(*FString::Printf(
+			TEXT("UNREALCONSOLE_MCP_READY port=%d url=http://127.0.0.1:%d/mcp pid=%u\n"),
+			McpPort, McpPort, FPlatformProcess::GetCurrentProcessId()));
+
+		// Rendezvous marker for the asset skills. Written only in the pure-mcp path; when
+		// -daemon also runs, the daemon marker already carries the mcp_* fields. The sentinel
+		// lives at <ProjectIntermediate>/unrealconsole-mcp.sentinel and is auto-removed by the
+		// OS when this process exits or crashes, so a stale marker can never outlive the server.
+		if (!FParse::Param(*CommandLine, TEXT("daemon")))
+		{
+			FString ExePath = FPaths::ConvertRelativePathToFull(FString(FPlatformProcess::ExecutablePath()));
+			// Forward slashes keep the path valid inside the JSON string and match what the skill wants.
+			ExePath.ReplaceInline(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive);
+			const bool bP4 = FParse::Param(*CommandLine, TEXT("p4"));
+			const FString SentinelContents = FString::Printf(
+				TEXT("{\"mcp_port\":%d,\"mcp_url\":\"http://127.0.0.1:%d/mcp\",\"pid\":%u,\"p4\":%s,\"exe_path\":\"%s\"}"),
+				McpPort, McpPort, FPlatformProcess::GetCurrentProcessId(),
+				bP4 ? TEXT("true") : TEXT("false"), *ExePath);
+
+			McpSentinel = FPlatformProcess::CreateProcessSentinelObject();
+			if (!McpSentinel.IsValid() || !McpSentinel->CreateSentinelFile(TEXT("unrealconsole-mcp"), SentinelContents))
+			{
+				UE_LOGF(LogUnrealConsole, Warning,
+					"Could not create MCP sentinel marker (another instance may already hold it).");
+			}
+		}
+	}
+
 	if (FParse::Param(*CommandLine, TEXT("daemon")))
 	{
 		return RunDaemon(CommandLine);
@@ -740,6 +944,12 @@ int FUnrealConsole::Run()
 	if (FParse::Param(*CommandLine, TEXT("interactive")))
 	{
 		return RunInteractive(CommandLine);
+	}
+
+	// -mcp alone: idle-pump the core ticker until quit.
+	if (bMcp)
+	{
+		return RunMcpIdle();
 	}
 
 	FString CommandletName;
@@ -935,10 +1145,22 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 	if (!MarkerPath.IsEmpty())
 	{
 		const bool bP4 = FParse::Param(FCommandLine::Get(), TEXT("p4"));
+		// Surface the MCP URL alongside the daemon TCP port when -mcp is also on, so skills using the marker
+		// can discover both transports without a separate probe.
+		FString McpFields;
+		if (FParse::Param(FCommandLine::Get(), TEXT("mcp")))
+		{
+			int32 McpPort = 8000;
+			FParse::Value(FCommandLine::Get(), TEXT("-mcp-port="), McpPort);
+			McpFields = FString::Printf(
+				TEXT(",\"mcp_port\":%d,\"mcp_url\":\"http://127.0.0.1:%d/mcp\""),
+				McpPort, McpPort);
+		}
 		const FString Marker = FString::Printf(
-			TEXT("{\"port\":%d,\"pid\":%u,\"started\":\"%s\",\"p4\":%s}"),
+			TEXT("{\"port\":%d,\"pid\":%u,\"started\":\"%s\",\"p4\":%s%s}"),
 			BoundPort, Pid, *FDateTime::UtcNow().ToIso8601(),
-			bP4 ? TEXT("true") : TEXT("false"));
+			bP4 ? TEXT("true") : TEXT("false"),
+			*McpFields);
 		if (!FFileHelper::SaveStringToFile(Marker, *MarkerPath))
 		{
 			// Marker is the clients' rendezvous point — if it didn't land,
@@ -964,7 +1186,7 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 	DispatchCtx.BoundPort = BoundPort;
 	DispatchCtx.bCaptureDiagnostics = true;
 
-	auto RunCommandletFn = [this](const FString& Cmd, TArray<FString>* Diags)
+	auto RunCommandletFn = [](const FString& Cmd, TArray<FString>* Diags)
 	{
 		return RunCommandletFromCmdLine(Cmd, Diags);
 	};
@@ -973,16 +1195,24 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 	int32 ConsecutiveAcceptFailures = 0;
 	while (!bShouldExit)
 	{
+		// Pump the core ticker so the MCP HTTP server (registered via FTSTicker) can service
+		// requests when -mcp coexists with -daemon. Cheap when no work is pending.
+		FTSTicker::GetCoreTicker().Tick(0.05f);
+
+		// Short Wait so we return regularly to tick the ticker. Wait returns true when a client
+		// connection is pending; if it returns false there's nothing to accept this iteration.
+		if (!Listener->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(50)))
+		{
+			continue;
+		}
+
 		TSharedRef<FInternetAddr> RemoteAddr = SocketSubsystem->CreateInternetAddr();
 		FSocket* Client = Listener->Accept(*RemoteAddr, TEXT("UnrealConsoleDaemonClient"));
 		if (!Client)
 		{
-			// Listener is .AsBlocking(), so Accept normally blocks until a
-			// connection arrives — nullptr means an error path (transient socket
-			// subsystem failure, fd exhaustion, etc.). Without backoff this is a
-			// tight 100% CPU loop. Sleep briefly, log on the first failure of a
-			// run, and bail after a sustained burst so the daemon doesn't sit
-			// pinned forever in an unrecoverable state.
+			// Wait said a connection was ready but Accept returned null — error path (transient socket
+			// failure, fd exhaustion, etc.). Without backoff this is a tight 100% CPU loop. Log on
+			// the first failure of a run, and bail after a sustained burst.
 			static constexpr int32 MaxConsecutiveAcceptFailures = 100;
 			static constexpr float AcceptFailureBackoffSeconds = 0.1f;
 			++ConsecutiveAcceptFailures;
@@ -1070,7 +1300,7 @@ int FUnrealConsole::RunInteractive(const FString& /*StartupCmdLine*/)
 	// them into the result would just duplicate output. Leave off.
 	DispatchCtx.bCaptureDiagnostics = false;
 
-	auto RunCommandletFn = [this](const FString& Cmd, TArray<FString>* Diags)
+	auto RunCommandletFn = [](const FString& Cmd, TArray<FString>* Diags)
 	{
 		return RunCommandletFromCmdLine(Cmd, Diags);
 	};
@@ -1157,5 +1387,17 @@ int FUnrealConsole::RunInteractive(const FString& /*StartupCmdLine*/)
 		CollectGarbage(RF_NoFlags);
 	}
 
+	return 0;
+}
+
+int FUnrealConsole::RunMcpIdle()
+{
+	// HTTP server already up; pump the core ticker so FModelContextProtocolServer::Tick fires.
+	// Actual HTTP work runs on HTTPServer's worker thread, so 20 Hz is plenty.
+	while (!IsEngineExitRequested())
+	{
+		FTSTicker::GetCoreTicker().Tick(0.05f);
+		FPlatformProcess::Sleep(0.05f);
+	}
 	return 0;
 }

@@ -9,6 +9,7 @@
 #include "Elements/Framework/EngineElements.h"
 #include "ForeignContentMount.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformOutputDevices.h"
@@ -20,6 +21,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Logging/LogSuppressionInterface.h"
@@ -30,6 +32,11 @@
 #include "Serialization/BulkDataRegistry.h"
 #include "IO/IoDispatcher.h"
 #include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "IModelContextProtocolModule.h"
+#include "MCP/UCMcpIntegration.h"
+#include "MCP/UCHostToolset.h"
+#include "MCP/UCAssetToolset.h"
 #include "Serialization/DerivedData.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "Subsystems/ImportSubsystem.h"
@@ -38,6 +45,7 @@
 #include "UObject/PackageResourceManager.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectBase.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY(LogUnrealConsole);
@@ -55,6 +63,20 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	FTaskTagScope Scope(ETaskTag::EGameThread);
 	GGameThreadId = FPlatformTLS::GetCurrentThreadId();
 	GIsGameThreadIdInitialized = true;
+
+	// UnrealConsole is headless and must never attempt a modal dialog. On Windows,
+	// MessageBoxExt synthesizes a real Win32 dialog from an embedded resource the
+	// slim exported exe doesn't ship — CreateDialog fails (0x715) and a worker
+	// thread that called it can crash. Force the engine's no-popup path so any
+	// MessageBoxExt returns Cancel and logs the caption instead. Set by name: the
+	// CVar lives in WindowsPlatformMisc.cpp's private namespace. No-op on Mac/Linux,
+	// whose MessageBoxExt already degrades to the generic log-and-return path when
+	// no GUI callback is registered (the headless case), so the CVar doesn't exist
+	// there and FindConsoleVariable returns null.
+	if (IConsoleVariable* DisableMsgBox = IConsoleManager::Get().FindConsoleVariable(TEXT("WindowsPlatform.DisableMessageBox")))
+	{
+		DisableMsgBox->Set(true, ECVF_SetByCode);
+	}
 
 	FString CommandLine = FCommandLine::BuildFromArgV(TEXT(""), ArgC, ArgV, TEXT(""));
 	// force no RHI
@@ -322,12 +344,25 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 		FModuleManager::Get().LoadModule(TEXT("SourceControl"));
 		FModuleManager::Get().LoadModule(TEXT("PerforceSourceControl"));
 		ISourceControlModule::Get().SetProvider(FName(TEXT("Perforce")));
-		UE_LOGF(LogUnrealConsole, Display, "Source control: Perforce provider %ls",
-			ISourceControlModule::Get().IsEnabled() ? TEXT("enabled") : TEXT("FAILED to enable"));
+
+		// SetProvider selects the provider but deliberately does NOT connect
+		// (it calls Init(bForceConnection=false) so the editor can defer the
+		// synchronous handshake to a login dialog). UnrealConsole is headless, so
+		// nobody completes that handshake and the connection never opens. We must
+		// force it ourselves. Without this, IsEnabled() reports true (the Perforce
+		// provider hardcodes it) while IsAvailable() is false, so auto-checkout on
+		// save silently no-ops and SavePackage fails against the read-only file.
+		const ISourceControlProvider::FInitResult InitResult =
+			ISourceControlModule::Get().GetProvider().Init(ISourceControlProvider::EInitFlags::AttemptConnection);
+		UE_LOGF(LogUnrealConsole, Display, "Source control: Perforce provider connection %ls",
+			InitResult.bIsAvailable ? TEXT("established") : TEXT("FAILED (auto-checkout on save will not work)"));
 	}
 	LOG_TIME();
 
+	// @todo add all delayedautoregister phases?
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 	ProcessNewlyLoadedUObjects();
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
 	LOG_TIME();
 
 	FModuleManager::Get().LoadModule(TEXT("PythonScriptPluginPreload"));
@@ -337,6 +372,55 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	// this is just so we don't have to modify
 	FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
 	RegisterEngineElements();
+	LOG_TIME();
+
+	// MCP is only used by the -mcp run modes, so gate the module loads, MCP::Init(), and the full UClass
+	// scan/registration on -mcp. Otherwise non-MCP invocations (-daemon, -interactive, -run=, the import
+	// pipeline) would pay to load the MCP/HTTPServer/ToolsetRegistry modules and walk the entire UClass
+	// table to register adapters that are never served. The command line is already set here. Mirror Run()'s
+	// gate: -mcp is not serviced under -interactive (that loop blocks on stdin and never ticks), so skip it
+	// there too — Run() likewise won't start the server in that case.
+	const TCHAR* McpStartupCmdLine = FCommandLine::Get();
+	if (FParse::Param(McpStartupCmdLine, TEXT("mcp")) && !FParse::Param(McpStartupCmdLine, TEXT("interactive")))
+	{
+		FModuleManager::Get().LoadModule(TEXT("HTTPServer"));
+		FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
+		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocol"));
+		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocolEngine"));
+		UE::UnrealConsole::MCP::Init();
+		// Register every compiled-in toolset: UnrealConsole's own UCHost/UCAsset plus any engine Toolsets
+		// plugin modules linked via Build.cs. Scanning (rather than listing classes explicitly) means newly
+		// linked toolsets are picked up automatically. RegisterToolsetClass skips classes with no AICallable
+		// tools, so abstract bases and non-tool UToolsetDefinition subclasses fall out on their own.
+		for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+		{
+			UClass* ToolsetClass = *ClassIt;
+			if (ToolsetClass->HasAnyClassFlags(CLASS_Abstract))
+			{
+				continue;
+			}
+			if (ToolsetClass == UToolsetDefinition::StaticClass() || !ToolsetClass->IsChildOf(UToolsetDefinition::StaticClass()))
+			{
+				continue;
+			}
+			// Skip ToolsetRegistry's test fixtures (UFakeToolset*, UManifestBakerTestToolset, ...). They live in
+			// the module's Private/Tests under unguarded UCLASS headers, so UHT registers them into every build
+			// and this blanket scan would otherwise expose them as live MCP toolsets. The editor hides them via
+			// its subsystem registry; we can't, so we filter by name. Scope the match to the ToolsetRegistry
+			// package so a legitimate toolset elsewhere whose name happens to contain "Test"/"Fake" (e.g.
+			// AutomationTestToolset, deliberately linked via Build.cs) is NOT filtered out.
+			if (ToolsetClass->GetOutermost()->GetName() == TEXT("/Script/ToolsetRegistry"))
+			{
+				const FString ClassName = ToolsetClass->GetName();
+				if (ClassName.Contains(TEXT("Test"), ESearchCase::CaseSensitive) ||
+					ClassName.Contains(TEXT("Fake"), ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+			}
+			UE::UnrealConsole::MCP::RegisterToolsetClass(ToolsetClass);
+		}
+	}
 	LOG_TIME();
 
 	// this oddly helps some checks in places
@@ -362,6 +446,13 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 void FUnrealConsole::Shutdown()
 {
 	RequestEngineExit(TEXT("Quitting"));
+
+	// Tear down before module unload so route handles deregister against a live router.
+	UE::UnrealConsole::MCP::Shutdown();
+	if (IModelContextProtocolModule* MCP = IModelContextProtocolModule::Get())
+	{
+		MCP->StopServer();
+	}
 
 	FCoreDelegates::OnPreExit.Broadcast();
 	FCoreDelegates::OnExit.Broadcast();
