@@ -24,11 +24,17 @@ public:
 	using FNetProfilerAggregatedTypeStats = TraceServices::FNetProfilerAggregatedTypeStats;
 	using FNetProfilerNameIndexType = TraceServices::FNetProfilerNameIndexType;
 
-	FNetWasteNode(FNetProfilerNameIndexType InTypeNameIndex, const FName InName, const FNetProfilerAggregatedTypeStats& InStats)
-	: FBaseTreeNode(InName, false)
-	, AggregatedStats(InStats)
+	FNetWasteNode(FNetProfilerNameIndexType InTypeNameIndex, const FText& InDisplayName, const FNetProfilerAggregatedTypeStats& InStats)
+		: FBaseTreeNode(false)
+		, DisplayName(InDisplayName)
+		, AggregatedStats(InStats)
 	{
 		AggregatedStats.TypeNameIndex = InTypeNameIndex;
+	}
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
 	}
 
 	FNetProfilerNameIndexType GetTypeNameIndex() const { return AggregatedStats.TypeNameIndex; }
@@ -45,6 +51,7 @@ public:
 	FText GetTextForBandwidthWastePct() const;
 
 private:
+	FText DisplayName;
 	FNetProfilerAggregatedTypeStats AggregatedStats;
 };
 

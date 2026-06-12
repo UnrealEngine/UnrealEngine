@@ -63,21 +63,28 @@ public:
 
 public:
 	/** Initialization constructor for the stats node. */
-	FNetStatsCounterNode(uint32 InStatsCounterTypeIndex, const FName InName, ENetProfilerStatsCounterType CounterType)
-	: FBaseTreeNode(InName, false)
-	, Type(CounterType == ENetProfilerStatsCounterType::Packet ? ENetStatsCounterNodeType::PacketStats : ENetStatsCounterNodeType::FrameStats)
+	FNetStatsCounterNode(uint32 InStatsCounterTypeIndex, const FText& InDisplayName, ENetProfilerStatsCounterType CounterType)
+		: FBaseTreeNode(false)
+		, DisplayName(InDisplayName)
+		, Type(CounterType == ENetProfilerStatsCounterType::Packet ? ENetStatsCounterNodeType::PacketStats : ENetStatsCounterNodeType::FrameStats)
 	{
 		AggregatedStats.StatsCounterTypeIndex = InStatsCounterTypeIndex;
 		ResetAggregatedStats();
 	}
 
 	/** Initialization constructor for the group node. */
-	explicit FNetStatsCounterNode(const FName InGroupName)
-	: FBaseTreeNode(InGroupName, true)
-	, Type(ENetStatsCounterNodeType::Group)
+	explicit FNetStatsCounterNode(const FText& InDisplayName)
+		: FBaseTreeNode(true)
+		, DisplayName(InDisplayName)
+		, Type(ENetStatsCounterNodeType::Group)
 	{
 		AggregatedStats.StatsCounterTypeIndex = InvalidCounterIndex;
 		ResetAggregatedStats();
+	}
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
 	}
 
 	/**
@@ -107,6 +114,9 @@ public:
 
 private:
 	const FText FormatAggregatedStatsValue(uint32 Value) const;
+
+	/** The display name of the node. */
+	FText DisplayName;
 
 	/** The type of this node. */
 	const ENetStatsCounterNodeType Type;

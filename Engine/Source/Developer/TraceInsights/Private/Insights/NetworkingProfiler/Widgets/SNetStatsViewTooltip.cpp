@@ -166,7 +166,7 @@ TSharedPtr<SToolTip> SNetStatsViewTooltip::GetRowTooltip(const TSharedPtr<FNetEv
 						SNew(STextBlock)
 						.WrapTextAt(512.0f)
 						.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-						.Text(FText::FromName(NetEventNodePtr->GetName()))
+						.Text(NetEventNodePtr->GetDisplayName())
 						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
 					]
 
@@ -188,12 +188,12 @@ TSharedPtr<SToolTip> SNetStatsViewTooltip::GetRowTooltip(const TSharedPtr<FNetEv
 					//	.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
 					//]
 
-					// Net Event Type: [Type]
+					// Item Type: [Type]
 					+ SGridPanel::Slot(0, 3)
 					.Padding(2.0f)
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("TT_Type", "Type:"))
+						.Text(LOCTEXT("TT_Type", "Item Type:"))
 						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
 					]
 					+ SGridPanel::Slot(1, 3)

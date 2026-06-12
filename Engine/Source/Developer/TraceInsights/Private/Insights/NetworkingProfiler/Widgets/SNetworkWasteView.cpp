@@ -70,7 +70,7 @@ namespace NetWaste_Private
 			}
 			else
 			{
-				CellText = FText::FromName(NodePtr->GetName());
+				CellText = NodePtr->GetDisplayName();
 			}
 
 			// Show a hot-path warning icon in the Name column when poll waste is high:
@@ -273,13 +273,14 @@ void SNetworkWasteView::UpdateStats(uint32 InGameInstanceIndex, uint32 InConnect
 		return;
 	}
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 	const TraceServices::INetProfilerProvider* Provider = TraceServices::ReadNetProfilerProvider(*Session.Get());
 	if (Provider == nullptr)
 	{
 		MarkInvalidAndRefresh();
 		return;
 	}
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 	const uint32 InclusiveEnd = (InPacketEndIndex > 0) ? (InPacketEndIndex - 1u) : 0u;
 	TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedTypeStats>> AggTable(
@@ -298,17 +299,15 @@ void SNetworkWasteView::UpdateStats(uint32 InGameInstanceIndex, uint32 InConnect
 			continue;
 		}
 
-		FName DisplayName = NAME_None;
-		Provider->ReadName(Row->TypeNameIndex, [&DisplayName](const TraceServices::FNetProfilerName& InName)
-		{
-			if (InName.Name && InName.Name[0] != TEXT('\0'))
+		FText DisplayName;
+		Provider->ReadName(Row->TypeNameIndex,
+			[&DisplayName](const TraceServices::FNetProfilerName& InName)
 			{
-				DisplayName = FName(InName.Name);
-			}
-		});
-		if (DisplayName == NAME_None)
+				DisplayName = FText::FromString(InName.Name);
+			});
+		if (DisplayName.IsEmpty())
 		{
-			DisplayName = FName(*FString::Printf(TEXT("Type_%u"), Row->TypeNameIndex));
+			DisplayName = FText::FromString(FString::Printf(TEXT("Type_%u"), Row->TypeNameIndex));
 		}
 
 		FNetWasteNodePtr Node = MakeShared<FNetWasteNode>(Row->TypeNameIndex, DisplayName, *Row);
@@ -689,7 +688,7 @@ void SNetworkWasteView::HandleItemToStringArray(const FNetWasteNodePtr& NodePtr,
 {
 	if (NodePtr.IsValid())
 	{
-		OutSearchStrings.Add(NodePtr->GetName().GetPlainNameString());
+		OutSearchStrings.Add(NodePtr->GetDisplayName().ToString());
 	}
 }
 
