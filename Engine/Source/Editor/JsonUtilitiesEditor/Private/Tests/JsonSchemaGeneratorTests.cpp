@@ -1000,7 +1000,7 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("Input", InputSchema->Get()->TryGetObjectField(TEXT("properties"), Properties));
 						if (Properties)
 						{
-							TestEqual("Input", Properties->Get()->Values.Num(), 13);
+							TestEqual("Input", Properties->Get()->Values.Num(), 14);
 							TestRequired(*this, *InputSchema, TArray<FString>({ "requiredParam" }));
 
 							{
@@ -1064,6 +1064,17 @@ void FJsonSchemaGeneratorSpec::Define()
 								if (Property)
 								{
 									TestString(*this, *Property, "TestStringDesc", FString("foo"));
+								}
+							}
+
+							{
+								// A parameter whose declared default is the empty string must still be optional
+								// (absent from "required", asserted above) and expose "default": "".
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("emptyStringParam"), Property));
+								if (Property)
+								{
+									TestString(*this, *Property, "TestEmptyStringDesc", FString());
 								}
 							}
 

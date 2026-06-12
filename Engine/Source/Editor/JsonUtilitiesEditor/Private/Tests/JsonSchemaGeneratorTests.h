@@ -239,23 +239,26 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	 * @param ColorParam TestColorDesc
 	 * @param RotatorParam TestRotatorDesc
 	 * @param VectorParam TestVectorDesc
+	 * @param EmptyStringParam TestEmptyStringDesc
 	 * @return TestReturnDesc
 	 */
-	UFUNCTION(BlueprintCallable, Category="Main") 
+	UFUNCTION(BlueprintCallable, Category="Main")
 	float TestFunc(int RequiredParam, TOptional<float> OptionalParam, bool BoolParam = true, float FloatParam = 1.23f,
 		int32 IntParam = 123, EJsonSchemaGeneratorFakeEnum EnumParam = EJsonSchemaGeneratorFakeEnum::One,
 		const FString& StringParam = "foo", const FName& NameParam = FName("bar"), const UObject* ObjectParam = nullptr,
 		FLinearColor LinearColorParam = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f), FColor ColorParam = FColor(10, 20, 30, 40),
-		FRotator RotatorParam = FRotator(20, 10, 30), FVector VectorParam = FVector(1.f, 2.f, 3.f))
+		FRotator RotatorParam = FRotator(20, 10, 30), FVector VectorParam = FVector(1.f, 2.f, 3.f),
+		const FString& EmptyStringParam = "")
 	{
-		// This function is for testing schema generation for a function with 
-		// simpler parameters.
+		// This function is for testing schema generation for a function with
+		// simpler parameters. EmptyStringParam covers a parameter whose declared default is the empty
+		// string, which must still be treated as optional (not required) and carry a "default" of "".
 		return 0.0f;
 	}
-	
+
 	/**
-	 * TestEngineStructFuncDesc	  
-	 * @param Transform TestEngineStructFuncParamTransformDesc 	 
+	 * TestEngineStructFuncDesc
+	 * @param Transform TestEngineStructFuncParamTransformDesc
 	 * @return TestEngineStructFuncReturnValueDesc
 	 */
 	UFUNCTION(BlueprintCallable, Category="Main", meta=(		
