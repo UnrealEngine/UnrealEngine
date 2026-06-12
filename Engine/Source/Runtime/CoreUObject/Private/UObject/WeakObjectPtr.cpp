@@ -280,7 +280,6 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 			checkf(IsInGameThread(), TEXT("Trying to dereference %s but when ForceReturnObjectHandles is active, weak object pointers can only be resolved on the game thread"), *ResolvedHandle.GetRemoteId().ToString());
 			static FUObjectItem TempObjectItem;
 			FMemory::Memzero(&TempObjectItem, sizeof(FUObjectItem));
-			TempObjectItem.SetRemoteId(ResolvedHandle.GetRemoteId());
 			TempObjectItem.SetObject(ResolvedObject);
 			return &TempObjectItem;
 		}
@@ -305,6 +304,7 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 				}
 				if (ObjectSerialNumber != ObjectItem->GetSerialNumber())
 				{
+					checkf(ObjectItem->GetSerialNumber() != 0, TEXT("Zero serial number"));
 					// ObjectSerialNumber doesn't play an important role when remote object support is enabled because the remote id is a globally unique
 					// identifier of an object but we keep it as an optimization (no need to resolve the remote object if the serial numbers match).
 					// The reason why the SerialNumber may change is that we could have a stale weak object ptr we want to resolve after the thing it pointed at was GC'd

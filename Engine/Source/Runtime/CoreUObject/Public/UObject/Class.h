@@ -4298,11 +4298,7 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PostLoad() override;
 	COREUOBJECT_API virtual void FinishDestroy() override;
-	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId RemoteId
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
-	) override;
+	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName) override;
 	COREUOBJECT_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;
 	COREUOBJECT_API virtual void TagSubobjects(EObjectFlags NewFlags) override;
 	COREUOBJECT_API virtual void PostInitProperties() override;

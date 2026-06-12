@@ -74,21 +74,11 @@ struct FPendingRegistrantInfo
 	const TCHAR*	Name;
 	const TCHAR*	PackageName;
 	class UClass*  (*StaticClassFn)();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	const FRemoteObjectId RemoteId;
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	FPendingRegistrantInfo() = default;
-	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, const FRemoteObjectId InRemoteId
-#endif
-		)
+	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName)
 		: Name(InName)
 		, PackageName(InPackageName)
 		, StaticClassFn(InStaticClassFn)
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, RemoteId(InRemoteId)
-#endif
 	{}
 	static TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& GetMap()
 	{
@@ -207,11 +197,7 @@ UObjectBase::~UObjectBase()
  *
  * @param UClassStaticClass Now that it is known, fill in ClassPrivate.  This is usually UClass::StaticClass.
  */
-void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	, FRemoteObjectId RemoteId
-#endif
-)
+void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName)
 {
 	check(UObjectInitialized());
 	// Set object properties.
@@ -224,10 +210,10 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	check(!ClassPrivate);
 	ClassPrivate = UClassStaticClass;
 
-	// Add to the global object table.
+	// Add to the global object table. The remote id was already assigned to this object in Register().
 	AddObject(FName(InName), EInternalObjectFlags::None
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, /*IndernalIndex = */ -1, /*SerialNumber = */ 0, RemoteId
+		, /*InInternalIndex = */ -1, /*InSerialNumber = */ 0, GetRemoteId()
 #endif
 	);
 
@@ -237,8 +223,8 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	ObjectItem->ClearFlags(EInternalObjectFlags::PendingConstruction);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	checkf(ObjectItem->GetRemoteId().IsValid() && (!RemoteId.IsValid() || RemoteId == ObjectItem->GetRemoteId()), TEXT("Native object %s %s has an unexpected RemoteId:%s (expected:%s)"),
-		*GetClass()->GetName(), *GetFName().ToString(), *ObjectItem->GetRemoteId().ToString(), *RemoteId.ToString());
+	checkf(GetRemoteId().IsValid(), TEXT("Native object %s %s has an invalid RemoteId"),
+		*GetClass()->GetName(), *GetFName().ToString());
 #endif
 
 	// Make sure that objects disregarded for GC are part of root set.
@@ -496,12 +482,13 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
-	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
-	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId::Generate(this, InName, PackageName)
+	// Assign the remote id directly to the object so it owns its id even before being added to GUObjectArray.
+	SetRemoteId(FRemoteObjectId::Generate(this, InName, PackageName));
 #endif
-	));
+
+	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
+	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName));
 
 	if (GLastPendingRegistrant)
 	{
@@ -515,22 +502,6 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	GLastPendingRegistrant = PendingRegistration;
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
-{
-	FRemoteObjectId RemoteId;
-	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
-	bool bFound = PendingRegistrants.FindAndApply(this,
-		[&RemoteId](const FPendingRegistrantInfo& Info)
-		{
-			RemoteId = Info.RemoteId;
-		}
-	);
-	check(bFound);
-	return RemoteId;
-}
-#endif
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
@@ -587,26 +558,16 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 	const TCHAR* Name;
 	const TCHAR* PackageName;
 	UClass* StaticClass;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	FRemoteObjectId RemoteId;
-#endif
 	if (PendingRegistrants.RemoveIf(Object,
 		[&](FPendingRegistrantInfo& Info)
 		{
 			PackageName = Info.PackageName;
 			Name = Info.Name;
 			StaticClass = Info.StaticClassFn();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			RemoteId = Info.RemoteId;
-#endif
 			return true;
 		}))
 	{
-		Object->DeferredRegister(StaticClass, PackageName, Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			, RemoteId
-#endif
-		);
+		Object->DeferredRegister(StaticClass, PackageName, Name);
 	}
 }
 

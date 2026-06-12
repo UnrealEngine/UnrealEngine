@@ -3900,7 +3900,7 @@ void UObject::PostInitProperties()
 UObject::UObject()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(this).IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
+	checkf(GetRemoteId().IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	EnsureNotRetrievingVTablePtr();
@@ -3918,7 +3918,7 @@ UObject::UObject()
 UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(this).IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
+	checkf(GetRemoteId().IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	EnsureNotRetrievingVTablePtr();

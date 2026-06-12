@@ -5198,17 +5198,9 @@ FName UClass::GetDefaultObjectName() const
 //
 // Register the native class.
 //
-void UClass::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	, FRemoteObjectId RemoteId
-#endif
-)
+void UClass::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name)
 {
-	Super::DeferredRegister(UClassStaticClass, PackageName, Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, RemoteId
-#endif
-	);
+	Super::DeferredRegister(UClassStaticClass, PackageName, Name);
 
 	// Propagate inherited flags.
 	UClass* SuperClass = GetSuperClass();
