@@ -42,28 +42,49 @@ TSharedPtr<GenericApplication> FGenericPlatformInputPump::GetApplication() const
 	return WeakApplication.Pin();
 }
 
-void FGenericPlatformInputPump::RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer)
+void FGenericPlatformInputPump::RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer, EInputEventChannel InChannel)
 {
 	FScopeLock Lock(&ConsumersLock);
 
 	// Idempotent: only add if not already present.
-	for (const TWeakPtr<FAsyncInputConsumer>& Existing : Consumers)
+	for (const FRegisteredConsumer& Existing : Consumers)
 	{
-		if (Existing.HasSameObject(&InConsumer.Get()))
+		if (Existing.Consumer.HasSameObject(&InConsumer.Get()))
 		{
 			return;
 		}
 	}
-	Consumers.Add(InConsumer);
+	Consumers.Add(FRegisteredConsumer{ InConsumer, InChannel });
 }
 
 void FGenericPlatformInputPump::UnregisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer)
 {
 	FScopeLock Lock(&ConsumersLock);
-	Consumers.RemoveAll([&InConsumer](const TWeakPtr<FAsyncInputConsumer>& Slot)
+	Consumers.RemoveAll([&InConsumer](const FRegisteredConsumer& Slot)
 	{
-		return !Slot.IsValid() || Slot.HasSameObject(&InConsumer.Get());
+		return !Slot.Consumer.IsValid() || Slot.Consumer.HasSameObject(&InConsumer.Get());
 	});
+}
+
+// The producer channel for the calling thread. Thread-local so the input thread's Game scope (around
+// SendControllerEvents) cannot race the game thread's default Platform scope. Defaults to Platform so
+// Win32-pump keyboard/mouse — which run in no explicit scope — are routed to the Platform lane.
+static thread_local EInputEventChannel GInputPumpCurrentChannel = EInputEventChannel::Platform;
+
+EInputEventChannel FGenericPlatformInputPump::GetCurrentChannel()
+{
+	return GInputPumpCurrentChannel;
+}
+
+FGenericPlatformInputPump::FScopedInputChannel::FScopedInputChannel(EInputEventChannel InChannel)
+	: PreviousChannel(GInputPumpCurrentChannel)
+{
+	GInputPumpCurrentChannel = InChannel;
+}
+
+FGenericPlatformInputPump::FScopedInputChannel::~FScopedInputChannel()
+{
+	GInputPumpCurrentChannel = PreviousChannel;
 }
 
 void FGenericPlatformInputPump::PollAllDevices()
@@ -112,13 +133,26 @@ void FGenericPlatformInputPump::PollAllDevices()
 		const double DeltaTime = ComputeDeviceDelta(Device.Get(), NowCycles);
 
 		// These input devices will call into the "OnXXX" functions of the current application message handler.
-		// When the input thread is enabled, that will be the multithreaded proxy handler.
-		// When the input thread is disabled, it will be the slate app message handler by default.
+		// When the input thread is enabled, that will be the multithreaded proxy handler (which routes the
+		// resulting events to the consumer registered on the channel scoped here). When the input thread is
+		// disabled, it will be the slate app message handler by default and the scope is inert.
+		//
+		// Tick() and SendPlatformInputEvents() run on the PLATFORM channel: their events must reach Slate
+		// regardless of modal-window / focus / debug state (like keyboard/mouse). SendControllerEvents() runs
+		// on the GAME channel: gamepad input gated behind the PollGameDeviceState guard.
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::Tick);
-			Device->Tick(static_cast<float>(DeltaTime));
+			FScopedInputChannel ChannelScope(EInputEventChannel::Platform);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::Tick);
+				Device->Tick(static_cast<float>(DeltaTime));
+			}
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::SendPlatformInputEvents);
+				Device->SendPlatformInputEvents();
+			}
 		}
 		{
+			FScopedInputChannel ChannelScope(EInputEventChannel::Game);
 			TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::SendControllerEvents);
 			Device->SendControllerEvents();
 		}
@@ -154,30 +188,34 @@ void FGenericPlatformInputPump::EnqueueToAllConsumers(const FGenericPlatformInpu
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::EnqueueToAllConsumers);
 
-	// Get all the registered consumers of input events, and compact any that may now be invalid.
+	// Collect the registered consumers whose channel matches this event, and compact any that may now
+	// be invalid. Routing (not broadcast-and-filter): an event reaches only the consumers registered on
+	// its own channel.
 	TArray<TSharedPtr<FAsyncInputConsumer>, TInlineAllocator<8>> Live;
 	{
 		FScopeLock Lock(&ConsumersLock);
 		Live.Reserve(Consumers.Num());
 
 		bool bAnyExpired = false;
-		for (const TWeakPtr<FAsyncInputConsumer>& Slot : Consumers)
+		for (const FRegisteredConsumer& Slot : Consumers)
 		{
-			if (TSharedPtr<FAsyncInputConsumer> Pinned = Slot.Pin())
+			TSharedPtr<FAsyncInputConsumer> Pinned = Slot.Consumer.Pin();
+			if (!Pinned.IsValid())
+			{
+				bAnyExpired = true;
+				continue;
+			}
+			if (Slot.Channel == InEvent.Channel)
 			{
 				Live.Add(MoveTemp(Pinned));
 			}
-			else
-			{
-				bAnyExpired = true;
-			}
 		}
-		
+
 		if (bAnyExpired)
 		{
-			Consumers.RemoveAllSwap([](const TWeakPtr<FAsyncInputConsumer>& Slot)
+			Consumers.RemoveAllSwap([](const FRegisteredConsumer& Slot)
 			{
-				return !Slot.IsValid();
+				return !Slot.Consumer.IsValid();
 			});
 		}
 	}

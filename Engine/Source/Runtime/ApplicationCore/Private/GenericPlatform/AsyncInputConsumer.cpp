@@ -15,12 +15,10 @@ const TCHAR* FAsyncInputConsumer::GetConsumerName() const
 	return TEXT("FAsyncInputConsumer");
 }
 
-void FAsyncInputConsumer::ProcessQueuedEvents()
+void FAsyncInputConsumer::ClaimConsumerThread()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("%s::ProcessQueuedEvents"), GetConsumerName()));
-
 	// Enforce the MPSC consumer-thread invariant: only one thread may drain a given
-	// handler. The first ProcessQueuedEvents claims this thread; subsequent calls assert
+	// handler. The first drain claims this thread; subsequent calls assert
 	// they're on the same one. Without this guard, a future caller routing the drain
 	// through a TaskGraph or a different worker thread would silently corrupt the queue
 	// head (concurrent Dequeue from two threads on TQueue<...,Mpsc> is UB).
@@ -29,10 +27,31 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	if (!ConsumerThreadId.compare_exchange_strong(Expected, ThisThread, std::memory_order_acq_rel))
 	{
 		checkf(Expected == ThisThread,
-			TEXT("FAsyncInputConsumer::ProcessQueuedEvents called from thread %u after first being claimed by thread %u. ")
+			TEXT("FAsyncInputConsumer drained from thread %u after first being claimed by thread %u. ")
 			TEXT("Each handler must be drained from exactly one thread."),
 			ThisThread, Expected);
 	}
+}
+
+void FAsyncInputConsumer::DiscardQueuedEvents()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("%s::DiscardQueuedEvents"), GetConsumerName()));
+
+	ClaimConsumerThread();
+
+	// Empty the queue without dispatching. Each dequeued event is destroyed here (releasing any window
+	// TSharedPtrs it holds) on this consumer's thread.
+	FGenericPlatformInputEvent Event;
+	while (EventQueue.Dequeue(Event))
+	{
+	}
+}
+
+void FAsyncInputConsumer::ProcessQueuedEvents()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("%s::ProcessQueuedEvents"), GetConsumerName()));
+
+	ClaimConsumerThread();
 
 	// Producers (the game thread's device poll and the dedicated input thread) push events here
 	// via the proxy's fan-out; this handler is a pure consumer and never polls devices itself.

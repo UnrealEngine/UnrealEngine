@@ -12,6 +12,31 @@
 class FGenericWindow;
 
 /**
+ * Which dispatch "lane" an input event belongs to. 
+ *
+ * Good defaults may depend on your device type. For gamepads, you probably want to stick with the "Game" channel.
+ * For keyboard, mouse, and touch (which may interact with the actual platform/window of the application) you probably
+ * want to use the "Platform" channel.
+ */
+enum class EInputEventChannel : uint8
+{
+	/**
+	 * Platform: keyboard/mouse from the Win32 message pump, plus any IInputDevice emitting via SendPlatformInputEvents().
+	 *   
+	 * This is input that should reach Slate regardless of modal-window / focus / intra-frame-debug state.
+	 */
+	Platform,
+	
+	/**
+	* This is for input from IInputDevice::SendControllerEvents(). Drained INSIDE the
+	*  FSlateApplication::PollGameDeviceState guard (no modal && !GIntraFrameDebuggingGameThread &&
+	*  (!Slate.RequireFocusForGamepadInput || IsActive())), so it is suppressed during modals / when
+	*  unfocused / at a breakpoint.
+	*/
+	Game,
+};
+
+/**
  * Plain-data payload types for every input event that flows through
  * FMultiThreadedInputMessageHandler. Wrapped in a TVariant inside FGenericPlatformInputEvent.
  *
@@ -213,5 +238,6 @@ using FInputEventPayload = TVariant<
 struct FGenericPlatformInputEvent
 {
 	uint64             EventTimestamp = 0u;
+	EInputEventChannel Channel        = EInputEventChannel::Platform;
 	FInputEventPayload Payload;
 };

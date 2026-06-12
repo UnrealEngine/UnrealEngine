@@ -482,12 +482,32 @@ public:
 	APPLICATIONCORE_API void ShutdownInputProcessing();
 
 	/**
-	 * Drain any input events queued by the input thread, dispatching each into the
-	 * real message handler via the GameThreadInputEventConsumer
-	 * 
-	 * No-op when threaded input is disabled (no consumer registered).
+	 * Drain the PLATFORM-channel input queue (keyboard/mouse and any IInputDevice platform input),
+	 * dispatching each event into the real message handler. Called UNGUARDED at the pump-adjacent frame
+	 * edge so platform input reaches Slate regardless of modal/focus/debug state — matching the
+	 * input-thread-off baseline where keyboard/mouse dispatch synchronously during PumpMessages.
+	 *
+	 * No-op when threaded input is disabled (queue empty / no consumer registered).
 	 */
-	APPLICATIONCORE_API void ProcessGameThreadInputEvents();
+	APPLICATIONCORE_API void ProcessPlatformInputEvents();
+
+	/**
+	 * Drain the GAME-channel input queue (gamepad/controller from IInputDevice::SendControllerEvents),
+	 * dispatching each event into the real message handler. Called INSIDE the PollGameDeviceState guard,
+	 * so gamepad input is suppressed during modal windows / when unfocused / at a breakpoint.
+	 *
+	 * No-op when threaded input is disabled (queue empty / no consumer registered).
+	 */
+	APPLICATIONCORE_API void ProcessGameInputEvents();
+
+	/**
+	 * Discard (drain without dispatching) the GAME-channel queue. Called at the drain site when gamepad
+	 * input is suppressed this frame, so the input thread's continued polling can't pile up a stale
+	 * backlog that bursts into Slate when the guard re-opens.
+	 *
+	 * No-op when threaded input is disabled.
+	 */
+	APPLICATIONCORE_API void DiscardGameInputEvents();
 
 #if WITH_ACCESSIBILITY
 	APPLICATIONCORE_API virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler);
@@ -631,10 +651,17 @@ protected:
 	TSharedRef< class FGenericApplicationMessageHandler > MessageHandler;
 
 	/**
-	 * Game-thread consumer for when the input thread is enabled. 
-	 * This will consume all the events provided by the input thread, and send to slate.
+	 * Game-thread consumer for the GAME channel (gamepad/controller) when the input thread is enabled.
+	 * Drained inside the PollGameDeviceState guard. Coalesces oversampled analog axes.
 	 */
 	TSharedPtr<FGameThreadInputEventConsumer> GameThreadInputEventConsumer;
+
+	/**
+	 * Game-thread consumer for the PLATFORM channel (keyboard/mouse and IInputDevice platform input)
+	 * when the input thread is enabled. Drained unguarded at the pump-adjacent edge so it survives modal
+	 * windows. Does not coalesce (carries no absolute analog axis).
+	 */
+	TSharedPtr<FGameThreadInputEventConsumer> PlatformInputEventConsumer;
 
 	/**
 	 * The proxy message handler used when the input thread is enabled.
