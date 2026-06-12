@@ -418,7 +418,7 @@ const onRenderRowFactory = (context: TestIssueContext) => {
 const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: () => void, onDismiss?: () => void }> = observer(({handler, status, sessionId, onFilterChange, onDismiss}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
-    const [state, setState] = useState<{ error?: string, submitting?: boolean }>({});
+    const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
 
     statusContext.setOnFilterChangeCallback(onFilterChange);
     statusContext.setOnDismissCallback(onDismiss);
@@ -443,9 +443,12 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     statusContext.subscribeUpdate();
 
     const onSetFingerprintLink = useCallback(async (items: TestIssueType[]) => {
+        state.message = undefined;
+        state.type = undefined;
 
         if (items.length < 2) {
-            state.error = "Not enough issues selected";
+            state.message = "Not enough issues selected";
+            state.type = MessageBarType.warning;
             state.submitting = false;
             setState({ ...state });
             return;
@@ -467,7 +470,8 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
 
             if (newFingerprints.difference(fingerprints).size === 0 && diffPhaseIds.size === 0) {
                 state.submitting = false;
-                state.error = `Already part of Test Issue ${target.displayName}`;
+                state.message = `Already part of Test Issue ${target.displayName}`;
+                state.type = MessageBarType.warning;
                 setState({ ...state });
                 // re-evaluate un-acknowledge issues to clean stale issues
                 statusContext.updateUnAcknowledgeIssues();
@@ -485,7 +489,6 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                 }
 
                 state.submitting = false;
-                state.error = "";
                 setState({ ...state });
 
                 if (target.isProxy) {
@@ -502,7 +505,8 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
         } catch (reason) {
 
             state.submitting = false;
-            state.error = reason as string;
+            state.message = reason as string;
+            state.type = MessageBarType.error;
             setState({ ...state });
         }
 
@@ -547,11 +551,11 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     text="Filter Phases"
                 />
             </Stack>
-            {!!state.error &&
+            {!!state.message &&
                 <Stack style={{marginLeft: 10, marginTop: 0, maxWidth: 500}}>
-                    <MessageBar messageBarType={MessageBarType.error} isMultiline={false}
+                    <MessageBar messageBarType={state.type ?? MessageBarType.error} isMultiline={false}
                         onDismiss={() => setState({})}
-                        > {state.error} </MessageBar>
+                        > {state.message} </MessageBar>
                 </Stack>
             }
             <Stack grow style={{height: '100%', position:'relative', marginTop: 0}}>
