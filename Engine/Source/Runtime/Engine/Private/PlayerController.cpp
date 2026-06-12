@@ -886,7 +886,7 @@ void APlayerController::OnPossess(APawn* PawnToPossess)
 			UnPossess();
 		}
 
-		if (PawnToPossess->GetController() != NULL)
+		if (PawnToPossess->GetController() != NULL && PawnToPossess->GetController() != this)
 		{
 			PawnToPossess->GetController()->UnPossess();
 		}
