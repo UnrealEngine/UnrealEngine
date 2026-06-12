@@ -203,6 +203,10 @@ void SFindInGraph::Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorTo
 {
 	AssetEditorToolkitPtr = InAssetEditorToolkit;
 
+	// Extension area to the right of the search box; subclasses populate it via OnExtendSearchBarRow.
+	TSharedRef<SHorizontalBox> InExtensionBox = SNew(SHorizontalBox);
+	OnExtendSearchBarRow(InExtensionBox);
+
 	this->ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -217,6 +221,12 @@ void SFindInGraph::Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorTo
 				.HintText(LOCTEXT("GraphSearchHint", "Search"))
 				.OnTextChanged(this, &SFindInGraph::OnSearchTextChanged)
 				.OnTextCommitted(this, &SFindInGraph::OnSearchTextCommitted)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				InExtensionBox
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -236,6 +246,10 @@ void SFindInGraph::Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorTo
 			]
 		]
 	];
+}
+
+void SFindInGraph::OnExtendSearchBarRow(TSharedRef<SHorizontalBox> InExtensionBox)
+{
 }
 
 void SFindInGraph::FocusForUse()

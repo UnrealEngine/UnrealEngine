@@ -10,6 +10,7 @@ class FAssetEditorToolkit;
 class UEdGraph;
 class UEdGraphNode;
 class UUAFRigVMAsset;
+class SHorizontalBox;
 class SSearchBox;
 
 namespace UE::Workspace
@@ -55,6 +56,7 @@ public:
 protected:
 
 	//~ Begin SFindInGraph Interface
+	virtual void OnExtendSearchBarRow(TSharedRef<SHorizontalBox> InExtensionBox) override;
 	virtual TSharedPtr<FFindInGraphResult> MakeSearchResult(const FFindInGraphResult::FCreateParams& InParams) override;
 	virtual TSharedPtr<FFindInGraphGroupResult> MakeGroupSearchResult(const FFindInGraphResult::FCreateParams& InBaseParams, const FFindInGraphGroupResult::FGroupCreateParams& InGroupParams) override;
 	virtual void GetGroupHierarchyForGraph(const UEdGraph* Graph, TArray<FFindInGraphGroupResult::FGroupCreateParams>& OutGroups) const override;
