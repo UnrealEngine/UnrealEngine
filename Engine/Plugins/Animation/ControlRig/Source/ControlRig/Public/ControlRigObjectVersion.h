@@ -147,6 +147,11 @@ struct FControlRigObjectVersion
 		// Split between topology and data
 		RigHierarchyTopology,
 
+		// Overrides whose owner struct is transient (e.g. a runtime-generated UPropertyBag backing a
+		// modular rig module's Variables) serialize the owner path as a plain string instead of an
+		// FSoftObjectPath, so a reference to a /Engine/Transient object is never recorded in the package.
+		OverridesStoreTransientOwnerStructByName,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -181,11 +181,37 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		if (bStoresOnlyPathAndLeafProperty)
 		{
 			FSoftObjectPath OwnerStructPath;
-			Ar << OwnerStructPath;
+
+			// Owners that were transient at save time (e.g. the runtime-generated UPropertyBag backing the
+			// FRigVMPropertyBag 'Variables' property on URigVMRuntimeAsset - a modular rig module's config
+			// variables) are stored as a plain path string rather than as an FSoftObjectPath, to avoid
+			// recording a /Engine/Transient reference (see the saving branch below). Reconstruct the
+			// FSoftObjectPath locally (not from a serialized object reference) and resolve it in-memory, so
+			// resolution behaves exactly as before.
+			bool bOwnerStructIsTransient = false;
+			if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::OverridesStoreTransientOwnerStructByName)
+			{
+				Ar << bOwnerStructIsTransient;
+			}
+
+			if (bOwnerStructIsTransient)
+			{
+				FString OwnerStructPathString;
+				Ar << OwnerStructPathString;
+				OwnerStructPath = FSoftObjectPath(OwnerStructPathString);
+			}
+			else
+			{
+				Ar << OwnerStructPath;
+			}
+
 			OwnerStructPath.FixupCoreRedirects();
 			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
 			Ar << TempPath;
-			if (!OwnerStruct || !UE::IsSavingPackage())
+			// Skip the disk-load fallback for a transient owner: its path points into /Engine/Transient,
+			// which can never be loaded from disk, so StaticLoadObject would only fail (and may warn). The
+			// in-memory ResolveObject above already found it if the bag exists this session.
+			if ((!OwnerStruct || !UE::IsSavingPackage()) && !bOwnerStructIsTransient)
 			{
 				StaticLoadObject(UObject::StaticClass(), nullptr, *OwnerStructPath.ToString());
 				OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
@@ -246,8 +272,29 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 	}
 	else
 	{
-		FSoftObjectPath OwnerStructPath = OwnerStruct;
-		Ar << OwnerStructPath;
+		// If the owner struct is transient, serialize its path as a plain string instead of an
+		// FSoftObjectPath. The owner struct can be a runtime-generated UPropertyBag living in
+		// /Engine/Transient (see UPropertyBag::GetOrCreateFromDescs) - for example the bag backing the
+		// FRigVMPropertyBag 'Variables' property on URigVMRuntimeAsset, i.e. a modular rig module's config
+		// variables. Serializing that as an FSoftObjectPath records a reference to
+		// /Engine/Transient.PropertyBag_<hash> in the package, which exposed-content validation rejects in UEFN
+		// (FortValidator_FortExposedAssets) and which is meaningless to persist (the bag is regenerated and
+		// interned by descriptor hash every session). A plain string is not harvested as a package object
+		// reference and is re-resolved in-memory on load. Non-transient owners (native structs, BP generated
+		// classes) keep the FSoftObjectPath so their legitimate dependency is still recorded.
+		bool bOwnerStructIsTransient = OwnerStruct && (OwnerStruct->HasAnyFlags(RF_Transient) || OwnerStruct->IsInPackage(GetTransientPackage()));
+		Ar << bOwnerStructIsTransient;
+		if (bOwnerStructIsTransient)
+		{
+			// OwnerStruct is guaranteed non-null here (bOwnerStructIsTransient requires it above).
+			FString OwnerStructPathString = OwnerStruct->GetPathName();
+			Ar << OwnerStructPathString;
+		}
+		else
+		{
+			FSoftObjectPath OwnerStructPath = OwnerStruct;
+			Ar << OwnerStructPath;
+		}
 		Ar << Path;
 	}
 
