@@ -202,6 +202,9 @@ void UAudioSettings::LoadDefaultObjects()
 {
 	UE_LOGF(LogAudio, Display, "Loading Default Audio Settings Objects...");
 
+	// Preload audio platform settings before a task thread attempts to create it.
+	ensure(UPlatformSettingsManager::Get().GetSettingsForPlatform<UAudioPlatformSettings>() != nullptr);
+
 	// TODO: Move all soft object paths to load here (SoundMixes, Submixes, etc.)
 	static const FString EngineSoundsDir = "/Engine/EngineSounds";
 
@@ -331,7 +334,7 @@ FString UAudioSettings::FindQualityNameByIndex(int32 Index) const
 		   TEXT("");
 }
 
-ENGINE_API FDecodeCacheSettings UAudioSettings::GetDecodeCacheSettings() const
+FDecodeCacheSettings UAudioSettings::GetDecodeCacheSettings() const
 {
 	if (UAudioPlatformSettings* Settings = UPlatformSettingsManager::Get().GetSettingsForPlatform<UAudioPlatformSettings>())
 	{
