@@ -52,7 +52,7 @@ namespace UE::Private::StaticMeshBuilder
 {
 
 	MESHBUILDER_API void BuildVertexBuffer(
-		UStaticMesh* StaticMesh,
+		const UStaticMesh* StaticMesh,
 		const FMeshDescription& MeshDescription,
 		const FMeshBuildSettings& BuildSettings,
 		TArray<int32>& OutWedgeMap,

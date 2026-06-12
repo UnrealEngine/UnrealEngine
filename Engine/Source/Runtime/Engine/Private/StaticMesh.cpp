@@ -69,6 +69,7 @@
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "StaticMeshDescriptionCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 #include "Framework/Docking/TabManager.h"
@@ -4188,6 +4189,18 @@ UE_TRACE_EVENT_BEGIN(Cpu, StaticMeshCache, NoSync)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, KeySuffix)
 UE_TRACE_EVENT_END()
 
+void UStaticMesh::ApplyBuildOutputs(const FStaticMeshBuildOutputs& BuildOutputs)
+{
+	if (BuildOutputs.bSectionInfoMapModified)
+	{
+		// CopyFrom merges entries; the builder's working maps were seeded from the live maps and
+		// only ever gained entries, so this reproduces exactly the state the previous mid-build
+		// Set() calls used to leave behind.
+		GetSectionInfoMap().CopyFrom(BuildOutputs.SectionInfoMap);
+		GetOriginalSectionInfoMap().CopyFrom(BuildOutputs.OriginalSectionInfoMap);
+	}
+}
+
 void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStaticMesh* Owner, const FStaticMeshLODSettings& LODSettings)
 {
 	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(Owner));
@@ -4383,6 +4396,15 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					return;
 				}
 
+				// Commit asset-facing build outputs before anything observes the asset again: the
+				// DDC put below serializes through ResolveSectionInfo(Owner), which reads the live
+				// section info map, and any subsequent key computation must see the same state.
+				if (BuildOutputs.IsValid())
+				{
+					Owner->ApplyBuildOutputs(*BuildOutputs);
+					BuildOutputs.Reset();
+				}
+
 				ComputeUVDensities(Owner);
 
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -4394,8 +4416,23 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				{
 					BuildAreaWeighedSamplingData();
 				}
+
+				// Store the source mesh descriptions as content-addressed cache records. The build
+				// just loaded them, so this costs no extra I/O when the records don't exist yet.
+				// Skipped for determinism tests, mirroring the render data put suppression below.
+				if (!(GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid()))
+				{
+					FRequestOwner MeshDescriptionPutOwner(EPriority::Normal);
+					const FSharedString OwnerName(Owner->GetPathName());
+					for (int32 LodIndex = 0; LodIndex < Owner->GetNumSourceModels(); ++LodIndex)
+					{
+						UE::StaticMesh::PutMeshDescriptionCacheRecord(MeshDescriptionPutOwner, OwnerName, Owner->GetSourceModel(LodIndex));
+					}
+					UE::StaticMesh::PutMeshDescriptionCacheRecord(MeshDescriptionPutOwner, OwnerName, Owner->GetHiResSourceModel());
+					MeshDescriptionPutOwner.KeepAlive();
+				}
 			}
-			
+
 			int64 TotalPushedBytes = 0;
 			FCacheRecordBuilder RecordBuilder(CacheKey);
 			if (NaniteResources.PageStreamingStates.Num() > 0)
@@ -6882,6 +6919,16 @@ void UStaticMesh::CommitMeshDescription(int32 LodIndex, const FCommitMeshDescrip
 		}
 	}
 
+#if WITH_EDITOR
+	// Store the committed mesh description as a content-addressed cache record while the payload
+	// is resident; a later build whose render data hits the cache would otherwise never produce it.
+	{
+		UE::DerivedData::FRequestOwner PutOwner(UE::DerivedData::EPriority::Normal);
+		UE::StaticMesh::PutMeshDescriptionCacheRecord(PutOwner, UE::FSharedString(GetPathName()), SourceModel);
+		PutOwner.KeepAlive();
+	}
+#endif
+
 	// This part is not thread-safe, so we give the caller the option of calling it manually from the mainthread
 	if (Params.bMarkPackageDirty)
 	{
@@ -6965,6 +7012,16 @@ void UStaticMesh::CommitHiResMeshDescription(const FCommitMeshDescriptionParams&
 {
 	FStaticMeshSourceModel& SourceModel = GetHiResSourceModel();
 	SourceModel.CommitMeshDescription(Params.bUseHashAsGuid);
+
+#if WITH_EDITOR
+	// Store the committed mesh description as a content-addressed cache record while the payload
+	// is resident; a later build whose render data hits the cache would otherwise never produce it.
+	{
+		UE::DerivedData::FRequestOwner PutOwner(UE::DerivedData::EPriority::Normal);
+		UE::StaticMesh::PutMeshDescriptionCacheRecord(PutOwner, UE::FSharedString(GetPathName()), SourceModel);
+		PutOwner.KeepAlive();
+	}
+#endif
 
 	// This part is not thread-safe, so we give the caller the option of calling it manually from the mainthread
 	if (Params.bMarkPackageDirty)
@@ -7227,8 +7284,21 @@ void UStaticMesh::CacheDerivedData()
 	const bool bIsInGameThread = IsInGameThread();
 
 #if WITH_EDITORONLY_DATA
+	// Pre-build asset normalization. This block is the only sanctioned place on the build path
+	// that may mutate the asset: it must run before the derived data key is computed below and
+	// must be deterministic. The build itself (FStaticMeshBuilder::Build) must treat the asset
+	// as read-only so that repeated builds from identical source data produce identical keys
+	// and payloads.
 	ConvertLegacySourceData();
-	
+
+	// Populate the triangle/vertex count caches consumed by IsReductionActive() here, with the
+	// canonical computation, so reduction decisions don't depend on which code path populated
+	// them lazily.
+	for (int32 LodIndex = 0; LodIndex < GetNumSourceModels(); ++LodIndex)
+	{
+		GetSourceModel(LodIndex).EnsureMeshDescriptionCountCache();
+	}
+
 	if (!HasCachedNaniteAssemblyReferences() &&
 		ensureMsgf(bIsInGameThread, TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
 	{
@@ -8343,8 +8413,17 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 		ConvertLegacyLODScreenArea();
 	}
 
-	//Always redo the whole SectionInfoMap to be sure it contain only valid data
-	//This will reuse everything valid from the just serialize SectionInfoMap.
+	// Always redo the whole SectionInfoMap to be sure it contain only valid data
+	// This will reuse everything valid from the just serialize SectionInfoMap.
+	//
+	// TODO: KNOWN IMPURITY (deferred to the static mesh DDC key split): this rebuilds the
+	// SectionInfoMap FROM the render data, which may have been fetched from the derived data
+	// cache, and the LOD0 section material indices feed the derived data key
+	// (BuildStaticMeshDerivedDataKeySuffix). Built output thus feeds back into key inputs at
+	// load time. The build pipeline itself no longer mutates these maps mid-build (see
+	// FStaticMeshBuildOutputs / UStaticMesh::ApplyBuildOutputs); resolving this load-time
+	// feedback loop requires section info to become a pure function of source data, planned
+	// for the phase that gives the MeshDescription its own cache entry.
 	FMeshSectionInfoMap TempOldSectionInfoMap = GetSectionInfoMap();
 	GetSectionInfoMap().Clear();
 	if (GetRenderData())

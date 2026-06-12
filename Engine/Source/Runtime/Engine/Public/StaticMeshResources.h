@@ -861,6 +861,13 @@ public:
 	/** Derived from NaniteSettings to be used in HasNaniteFallbackMesh(...) in builds with editor-only data. */
 	bool bForceGenerateNaniteFallbackMesh = false;
 
+	/**
+	 * Outputs produced by the mesh builder that must be committed back to the owning UStaticMesh
+	 * (UStaticMesh::ApplyBuildOutputs) once the build completes. Only set after a build actually
+	 * ran; null when the render data was fetched from the derived data cache. Not serialized.
+	 */
+	TUniquePtr<struct FStaticMeshBuildOutputs> BuildOutputs;
+
 	void SyncUVChannelData(const TArray<FStaticMaterial>& ObjectData);
 
 	/**

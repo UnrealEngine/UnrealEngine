@@ -148,6 +148,14 @@ struct FStaticMeshNaniteBuildContext
 	const FStaticMeshSourceModel* SourceModel	= nullptr;
 	Nanite::IBuilderModule* Builder 			= nullptr;
 
+	/**
+	 * Section info for the context's static mesh, captured when the context is prepared.
+	 * The build must resolve material indices from this snapshot rather than the live
+	 * UStaticMesh map, which is a derived data key input and must not be read or written
+	 * while a build is in flight.
+	 */
+	FMeshSectionInfoMap SectionInfoMapSnapshot;
+
 	bool bIsAssembly 			: 1	= false;
 	bool bIsAssemblyPart		: 1	= false;
 	bool bHiResSourceModel 		: 1	= false;
@@ -262,6 +270,7 @@ static bool PrepareNaniteStaticMeshBuild(
 	OutContext.SourceModel				= bUseHiResSourceModel ? &HiResSourceModel : &LOD0SourceModel;
 	OutContext.TargetPlatform			= TargetPlatform;
 	OutContext.Builder					= bIsAssemblyPart ? ParentContext->Builder : &Nanite::IBuilderModule::Get();
+	OutContext.SectionInfoMapSnapshot	= StaticMesh->GetSectionInfoMap();
 	OutContext.bIsAssembly 				= bIsAssembly;
 	OutContext.bIsAssemblyPart 			= bIsAssemblyPart;
 	OutContext.bHiResSourceModel		= bUseHiResSourceModel;
@@ -292,7 +301,9 @@ static bool InitNaniteBuildInput(
 		return false;
 	}
 
-	FMeshBuildSettings& BuildSettings = Context.StaticMesh->GetSourceModel(0).BuildSettings;
+	// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
+	// the mesh description helper might make changes to validate some settings
+	FMeshBuildSettings BuildSettings = Context.StaticMesh->GetSourceModel(0).BuildSettings;
 
 	// Only build tangents if they are explicitly enabled or we're going to be injecting this vertex data directly into
 	// LOD0 of a generated fallback
@@ -356,7 +367,7 @@ static bool InitNaniteBuildInput(
 	// as the indices are baked into the FMaterialTriangles.
 	for (int32 SectionIndex = 0; SectionIndex < OutData.Sections.Num(); SectionIndex++)
 	{
-		OutData.Sections[SectionIndex].MaterialIndex = Context.StaticMesh->GetSectionInfoMap().Get(0, SectionIndex).MaterialIndex;
+		OutData.Sections[SectionIndex].MaterialIndex = Context.SectionInfoMapSnapshot.Get(0, SectionIndex).MaterialIndex;
 	}
 
 	OutData.VertexBounds.Min = FVector3f(OutVertexBounds.Origin - OutVertexBounds.BoxExtent);
@@ -893,6 +904,16 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	const FMeshSectionInfoMap BeforeBuildSectionInfoMap = StaticMesh->GetSectionInfoMap();
 	const FMeshSectionInfoMap BeforeBuildOriginalSectionInfoMap = StaticMesh->GetOriginalSectionInfoMap();
 
+	// Section info entries produced for generated/reduced LODs accumulate in working copies and
+	// are returned through FStaticMeshRenderData::BuildOutputs rather than written to the asset
+	// mid-build: the LOD0 section material indices are derived data key inputs, so mutating the
+	// live maps here would make the key indeterminate between cache attempts. Later LODs must
+	// observe entries produced for earlier LODs, hence working copies rather than the immutable
+	// BeforeBuild* snapshots above.
+	FStaticMeshBuildOutputs BuildOutputs;
+	BuildOutputs.SectionInfoMap = StaticMesh->GetSectionInfoMap();
+	BuildOutputs.OriginalSectionInfoMap = StaticMesh->GetOriginalSectionInfoMap();
+
 	TArray<FMeshDescription> MeshDescriptions;
 	MeshDescriptions.SetNum(NumSourceModels);
 
@@ -954,7 +975,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		FScopedSlowTask BuildLODSlowTask(3);
 		BuildLODSlowTask.EnterProgressFrame(1);
 
-		FStaticMeshSourceModel& SrcModel = StaticMesh->GetSourceModel(LodIndex);
+		const FStaticMeshSourceModel& SrcModel = StaticMesh->GetSourceModel(LodIndex);
 
 		// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
 		// the mesh description helper might make changes to validate some settings
@@ -974,24 +995,17 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 		if (bIsMeshDescriptionValid)
 		{
+			// NOTE: The triangle/vertex count caches consumed by IsReductionActive are populated
+			// before the derived data key is computed (UStaticMesh::CacheDerivedData); the build
+			// must not write them back to the asset, both for determinism and because the values
+			// computed from the render mesh description would diverge from the canonical
+			// computation in FStaticMeshSourceModel::CommitMeshDescription.
 			MeshDescriptionHelper.SetupRenderMeshDescription(StaticMesh, MeshDescriptions[LodIndex], false, true);
 
 			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 			{
 				return false;
 			}
-
-			//Make sure the cache is good before looking for the active reduction
-			if (SrcModel.CacheMeshDescriptionTrianglesCount == MAX_uint32)
-			{
-				SrcModel.CacheMeshDescriptionTrianglesCount = static_cast<uint32>(MeshDescriptions[LodIndex].Triangles().Num());
-			}
-			if (SrcModel.CacheMeshDescriptionVerticesCount == MAX_uint32)
-			{
-				SrcModel.CacheMeshDescriptionVerticesCount = static_cast<uint32>(FStaticMeshOperations::GetUniqueVertexCount(MeshDescriptions[LodIndex], MeshDescriptionHelper.GetOverlappingCorners()));
-			}
-			//Get back the reduction status once we apply all build settings, vertex count can change depending on the build settings
-			bUseReduction = StaticMesh->IsReductionActive(LodIndex);
 		}
 		else
 		{
@@ -1015,22 +1029,24 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 				if (LodIndex > 0)
 				{
-					
-					//Make sure the SectionInfoMap is taken from the Base RawMesh
-					int32 SectionNumber = StaticMesh->GetOriginalSectionInfoMap().GetSectionNumber(BaseReduceLodIndex);
+					// Make sure the SectionInfoMap is taken from the Base RawMesh
+					int32 SectionNumber = BuildOutputs.OriginalSectionInfoMap.GetSectionNumber(BaseReduceLodIndex);
+
 					for (int32 SectionIndex = 0; SectionIndex < SectionNumber; ++SectionIndex)
 					{
-						//Keep the old data if its valid
-						bool bHasValidLODInfoMap = StaticMesh->GetSectionInfoMap().IsValidSection(LodIndex, SectionIndex);
-						//Section material index have to be remap with the ReductionSettings.BaseLODModel SectionInfoMap to create
-						//a valid new section info map for the reduced LOD.
-						if (!bHasValidLODInfoMap && StaticMesh->GetSectionInfoMap().IsValidSection(BaseReduceLodIndex, SectionIndex))
+						// Keep the old data if its valid
+						bool bHasValidLODInfoMap = BuildOutputs.SectionInfoMap.IsValidSection(LodIndex, SectionIndex);
+
+						// Section material index have to be remap with the ReductionSettings.BaseLODModel SectionInfoMap to create
+						// a valid new section info map for the reduced LOD.
+						if (!bHasValidLODInfoMap && BuildOutputs.SectionInfoMap.IsValidSection(BaseReduceLodIndex, SectionIndex))
 						{
-							//Copy the BaseLODModel section info to the reduce LODIndex.
-							FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(BaseReduceLodIndex, SectionIndex);
-							FMeshSectionInfo OriginalSectionInfo = StaticMesh->GetOriginalSectionInfoMap().Get(BaseReduceLodIndex, SectionIndex);
-							StaticMesh->GetSectionInfoMap().Set(LodIndex, SectionIndex, SectionInfo);
-							StaticMesh->GetOriginalSectionInfoMap().Set(LodIndex, SectionIndex, OriginalSectionInfo);
+							// Copy the BaseLODModel section info to the reduce LODIndex.
+							FMeshSectionInfo SectionInfo = BuildOutputs.SectionInfoMap.Get(BaseReduceLodIndex, SectionIndex);
+							FMeshSectionInfo OriginalSectionInfo = BuildOutputs.OriginalSectionInfoMap.Get(BaseReduceLodIndex, SectionIndex);
+							BuildOutputs.SectionInfoMap.Set(LodIndex, SectionIndex, SectionInfo);
+							BuildOutputs.OriginalSectionInfoMap.Set(LodIndex, SectionIndex, OriginalSectionInfo);
+							BuildOutputs.bSectionInfoMapModified = true;
 						}
 					}
 				}
@@ -1061,7 +1077,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 				return false;
 			}
 
-			int32 OldSectionInfoMapCount = StaticMesh->GetSectionInfoMap().GetSectionNumber(LodIndex);
+			int32 OldSectionInfoMapCount = BuildOutputs.SectionInfoMap.GetSectionNumber(LodIndex);
 
 			if (LodIndex == BaseReduceLodIndex)
 			{
@@ -1132,8 +1148,9 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 								//Copy the base sectionInfoMap
 								FMeshSectionInfo SectionInfo = BeforeBuildSectionInfoMap.Get(BaseReduceLodIndex, BaseSectionIndex);
 								FMeshSectionInfo OriginalSectionInfo = BeforeBuildOriginalSectionInfoMap.Get(BaseReduceLodIndex, BaseSectionIndex);
-								StaticMesh->GetSectionInfoMap().Set(LodIndex, SectionIndex, SectionInfo);
-								StaticMesh->GetOriginalSectionInfoMap().Set(LodIndex, BaseSectionIndex, OriginalSectionInfo);
+								BuildOutputs.SectionInfoMap.Set(LodIndex, SectionIndex, SectionInfo);
+								BuildOutputs.OriginalSectionInfoMap.Set(LodIndex, BaseSectionIndex, OriginalSectionInfo);
+								BuildOutputs.bSectionInfoMapModified = true;
 								bSectionInfoSet = true;
 								break;
 							}
@@ -1145,8 +1162,9 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 						//Just set the default section info in case we did not found any match with the Base Lod
 						FMeshSectionInfo SectionInfo;
 						SectionInfo.MaterialIndex = SectionIndex;
-						StaticMesh->GetSectionInfoMap().Set(LodIndex, SectionIndex, SectionInfo);
-						StaticMesh->GetOriginalSectionInfoMap().Set(LodIndex, SectionIndex, SectionInfo);
+						BuildOutputs.SectionInfoMap.Set(LodIndex, SectionIndex, SectionInfo);
+						BuildOutputs.OriginalSectionInfoMap.Set(LodIndex, SectionIndex, SectionInfo);
+						BuildOutputs.bSectionInfoMapModified = true;
 					}
 				}
 			}
@@ -1427,6 +1445,10 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		return false;
 	}
 
+	// Hand the accumulated asset-facing outputs to the caller; FStaticMeshRenderData::Cache
+	// commits them via UStaticMesh::ApplyBuildOutputs before serializing to the derived data cache.
+	StaticMeshRenderData.BuildOutputs = MakeUnique<FStaticMeshBuildOutputs>(MoveTemp(BuildOutputs));
+
 	return true;
 }
 
@@ -1455,7 +1477,9 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 		return false;
 	}
 
-	FMeshBuildSettings& BuildSettings = StaticMesh->GetSourceModel(0).BuildSettings;
+	// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
+	// the mesh description helper might make changes to validate some settings
+	FMeshBuildSettings BuildSettings = StaticMesh->GetSourceModel(0).BuildSettings;
 
 	FMeshDescriptionHelper MeshDescriptionHelper(&BuildSettings);
 	MeshDescriptionHelper.SetupRenderMeshDescription(StaticMesh, MeshDescription, false, false);
@@ -1584,7 +1608,7 @@ bool AreVerticesEqual(const FPendingVertex& Vertex, const FMeshBuildVertexData& 
 
 
 void BuildVertexBuffer(
-	UStaticMesh* StaticMesh,
+	const UStaticMesh* StaticMesh,
 	const FMeshDescription& MeshDescription,
 	const FMeshBuildSettings& BuildSettings,
 	TArray<int32>& OutWedgeMap,

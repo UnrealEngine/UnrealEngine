@@ -436,6 +436,25 @@ struct FMeshSectionInfoMap
 	bool AnySectionHasCollision(int32 LodIndex) const;
 };
 
+#if WITH_EDITOR
+/**
+ * Editor-only outputs of a static mesh build that must be committed back to the owning
+ * UStaticMesh by a single deterministic apply step once the build completes
+ * (UStaticMesh::ApplyBuildOutputs). The builder itself must not mutate the asset: several of
+ * its inputs (e.g. LOD0 section material indices) feed the derived data key, so mid-build
+ * writes make the key indeterminate between cache attempts.
+ */
+struct FStaticMeshBuildOutputs
+{
+	/** Full post-build section info maps: the pre-build state plus entries the builder produced for generated/reduced LODs. */
+	FMeshSectionInfoMap SectionInfoMap;
+	FMeshSectionInfoMap OriginalSectionInfoMap;
+
+	/** True if the builder produced section info entries that differ from the pre-build state. */
+	bool bSectionInfoMapModified = false;
+};
+#endif // WITH_EDITOR
+
 USTRUCT()
 struct FAssetEditorOrbitCameraPosition
 {
@@ -2457,6 +2476,16 @@ public:
 	 * Caches derived renderable data.
 	 */
 	ENGINE_API void CacheDerivedData();
+
+#if WITH_EDITOR
+	/**
+	 * Commits the outputs of a static mesh build back onto this asset. This is the single
+	 * sanctioned place where built results may mutate the asset; it must run before the built
+	 * render data is serialized to the derived data cache (FStaticMeshRenderData::Cache) so the
+	 * cached payload observes the same section info the next key computation will.
+	 */
+	ENGINE_API void ApplyBuildOutputs(const FStaticMeshBuildOutputs& BuildOutputs);
+#endif
 
 	/**
 	 * Get an estimate of the peak amount of memory required to build this mesh.
