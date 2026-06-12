@@ -1220,14 +1220,19 @@ class FUniformSphereSamplesBuffer : public FRenderResource
 public:
 	FReadBuffer UniformSphereSamplesBuffer;
 
-	uint32 GetSampletCount()
+	uint32 GetSamplesCount()
+	{
+		return GetGroupSize() * GetGroupSize();
+	}
+	
+	uint32 GetGroupSize()
 	{
 		return FRenderDistantSkyLightLutCS::GroupSize;
 	}
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const uint32 GroupSize = GetSampletCount();
+		const uint32 GroupSize = GetGroupSize();
 		const float GroupSizeInv = 1.0f / float(GroupSize);
 
 		UniformSphereSamplesBuffer.InitializeWithData(RHICmdList, TEXT("UniformSphereSamplesBuffer"), sizeof(FVector4f), GroupSize * GroupSize, PF_A32B32G32R32F, EBufferUsageFlags::Static,
@@ -1550,7 +1555,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 		PassParameters->TransmittanceLutTextureSampler = SamplerLinearClamp;
 		PassParameters->TransmittanceLutTexture = TransmittanceLut;
 		PassParameters->UniformSphereSamplesBuffer = GUniformSphereSamplesBuffer.UniformSphereSamplesBuffer.SRV;
-		PassParameters->UniformSphereSamplesBufferSampleCount = GUniformSphereSamplesBuffer.GetSampletCount();
+		PassParameters->UniformSphereSamplesBufferSampleCount = GUniformSphereSamplesBuffer.GetSamplesCount();
 		PassParameters->MultiScatteredLuminanceLutUAV = MultiScatteredLuminanceLutUAV;
 
 		FIntVector TextureSize = MultiScatteredLuminanceLut->Desc.GetSize();
