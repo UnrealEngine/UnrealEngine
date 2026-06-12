@@ -5,6 +5,10 @@
 	"FriendlyName": "Game Features",
 	"Description": "Support for modular Game Feature Plugins",
 	"Category": "Gameplay",
+	"TestConfig":
+	{
+		"TestPlugin": "GameFeaturesTests"
+	},
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
