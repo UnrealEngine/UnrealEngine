@@ -147,7 +147,7 @@ namespace Gauntlet
 		/// <summary>
 		/// Phase tracker
 		/// </summary>
-		protected PhaseQueue Phases;
+		public PhaseQueue Phases { get; protected set; }
 
 		/// <summary>
 		/// Returns a list of all log channels the heartbeat tick should look for.
