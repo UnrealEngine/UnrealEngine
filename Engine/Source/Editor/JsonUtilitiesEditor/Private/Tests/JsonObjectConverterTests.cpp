@@ -1,0 +1,1078 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "JsonObjectConverterTests.h"
+
+#include "CoreMinimal.h"
+#include "JsonObjectConverter.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+//
+// Raw FJsonObjectConverter path
+//
+// These tests exercise FJsonObjectConverter::JsonObjectToUStruct and UStructToJsonObject
+// directly, with no custom import/export callback in the path. The goal is to characterise
+// what the generic converter natively handles across its main property-type branches and
+// the major behaviors layered on top: primitives, containers, polymorphic FInstancedStruct,
+// property-flag filtering, missing-field handling, and the full instanced-subobject story
+// (direct UObject*, direct TArray, struct-nested TArray, recursive ownership).
+//
+// Many import tests assert "Outer is the top UObject" — if that fails the converter has
+// parked the new subobject under GetTransientPackage() and the inline-ownership contract
+// is broken.
+//
+BEGIN_DEFINE_SPEC(FJsonObjectConverterSpec,
+	"System.Engine.JsonUtilities.JsonObjectConverter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+END_DEFINE_SPEC(FJsonObjectConverterSpec)
+
+void FJsonObjectConverterSpec::Define()
+{
+	Describe("Primitive properties", [this]()
+	{
+		It("Round-trip preserves every primitive type", [this]()
+		{
+			FJsonObjectConverterPrimitives Source;
+			Source.TestBool = true;
+			Source.TestInt32 = -42;
+			Source.TestInt64 = 9876543210LL;
+			Source.TestFloat = 3.14f;
+			Source.TestDouble = 2.71828;
+			Source.TestString = TEXT("hello \"world\"");
+			Source.TestName = TEXT("SomeName");
+			Source.TestEnum = EJsonObjectConverterTestEnum::Beta;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterPrimitives::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterPrimitives Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target));
+
+			TestEqual("Bool", Target.TestBool, Source.TestBool);
+			TestEqual("Int32", Target.TestInt32, Source.TestInt32);
+			TestEqual("Int64", Target.TestInt64, Source.TestInt64);
+			TestEqual("Float", Target.TestFloat, Source.TestFloat);
+			TestEqual("Double", Target.TestDouble, Source.TestDouble);
+			TestEqual("String", Target.TestString, Source.TestString);
+			TestEqual("Name", Target.TestName, Source.TestName);
+			TestTrue("Enum", Target.TestEnum == Source.TestEnum);
+		});
+
+		It("Emits property names as camelCase, not PascalCase", [this]()
+		{
+			// FJsonObject::HasField is case-INsensitive (FSharedString keys compare with
+			// ESearchCase::IgnoreCase), so we cannot tell the cases apart through HasField.
+			// Serialize to a raw JSON string instead and inspect the literal key.
+			FJsonObjectConverterPrimitives Source;
+			Source.TestInt32 = 7;
+
+			FString OutString;
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObjectString(FJsonObjectConverterPrimitives::StaticStruct(), &Source, OutString));
+
+			TestTrue("camelCase key in serialized JSON", OutString.Contains(TEXT("\"testInt32\""), ESearchCase::CaseSensitive));
+			TestFalse("PascalCase key not in serialized JSON", OutString.Contains(TEXT("\"TestInt32\""), ESearchCase::CaseSensitive));
+		});
+
+		It("Exports enums as their authored string name", [this]()
+		{
+			FJsonObjectConverterPrimitives Source;
+			Source.TestEnum = EJsonObjectConverterTestEnum::Gamma;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterPrimitives::StaticStruct(), &Source, Json));
+
+			FString EnumStr;
+			TestTrue("testEnum is a string", Json->TryGetStringField(TEXT("testEnum"), EnumStr));
+			TestEqual("Enum value matches", EnumStr, FString(TEXT("Gamma")));
+		});
+	});
+
+	Describe("Containers", [this]()
+	{
+		It("TArray<int32> round-trips with order preserved", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestIntArray = { 10, 20, 30, 40 };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			TestTrue("Array matches Source", Target.TestIntArray == Source.TestIntArray);
+		});
+
+		It("Empty TArray round-trips as empty", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			// TestIntArray left empty.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			Target.TestIntArray.Add(999); // pre-populate so we can confirm import resets it
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			TestEqual("Array empty after import", Target.TestIntArray.Num(), 0);
+		});
+
+		It("TSet<FString> round-trips", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestStringSet.Add(TEXT("alpha"));
+			Source.TestStringSet.Add(TEXT("beta"));
+			Source.TestStringSet.Add(TEXT("gamma"));
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Set size", Target.TestStringSet.Num(), 3))
+			{
+				return;
+			}
+			TestTrue("Contains alpha", Target.TestStringSet.Contains(TEXT("alpha")));
+			TestTrue("Contains beta", Target.TestStringSet.Contains(TEXT("beta")));
+			TestTrue("Contains gamma", Target.TestStringSet.Contains(TEXT("gamma")));
+		});
+
+		It("TMap<FString, int32> round-trips with keys and values preserved", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestStringMap.Add(TEXT("one"), 1);
+			Source.TestStringMap.Add(TEXT("two"), 2);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Map size", Target.TestStringMap.Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for 'one'", Target.TestStringMap.FindRef(TEXT("one")), 1);
+			TestEqual("Value for 'two'", Target.TestStringMap.FindRef(TEXT("two")), 2);
+		});
+
+		It("TMap<FName, int32> round-trips", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestNameMap.Add(FName(TEXT("Foo")), 100);
+			Source.TestNameMap.Add(FName(TEXT("Bar")), 200);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Map size", Target.TestNameMap.Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for 'Foo'", Target.TestNameMap.FindRef(FName(TEXT("Foo"))), 100);
+			TestEqual("Value for 'Bar'", Target.TestNameMap.FindRef(FName(TEXT("Bar"))), 200);
+		});
+
+		It("TOptional<int32> with a set value round-trips", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalInt = 555;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalInt.IsSet()))
+			{
+				return;
+			}
+			TestEqual("Optional value", Target.TestOptionalInt.GetValue(), 555);
+		});
+
+		It("TOptional<int32> left unset is omitted from JSON", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			// TestOptionalInt left unset.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			TestFalse("Unset optional is absent from JSON", Json->HasField(TEXT("testOptionalInt")));
+		});
+	});
+
+	Describe("Polymorphic FInstancedStruct", [this]()
+	{
+		It("Export emits a _structType discriminator with the script struct's path name", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Source;
+			Source.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			FJsonObjectConverterInstancedPayload& Payload = Source.Instance.GetMutable<FJsonObjectConverterInstancedPayload>();
+			Payload.Value = 42;
+			Payload.Tag = TEXT("hello");
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* InstanceObj = nullptr;
+			if (!TestTrue("instance is a JSON object", Json->TryGetObjectField(TEXT("instance"), InstanceObj)))
+			{
+				return;
+			}
+			FString StructType;
+			TestTrue("_structType present", (*InstanceObj)->TryGetStringField(TEXT("_structType"), StructType));
+			TestEqual("_structType matches payload path", StructType, FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+
+			int32 ExportedValue = 0;
+			TestTrue("value emitted", (*InstanceObj)->TryGetNumberField(TEXT("value"), ExportedValue));
+			TestEqual("value matches", ExportedValue, 42);
+		});
+
+		It("Round-trip preserves the polymorphic payload's fields", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Source;
+			Source.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			Source.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 99;
+			Source.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Tag = TEXT("payload");
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterInstancedStructHolder Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
+
+			if (!TestTrue("Target instance is valid", Target.Instance.IsValid()))
+			{
+				return;
+			}
+			TestTrue("Target script struct matches", Target.Instance.GetScriptStruct() == FJsonObjectConverterInstancedPayload::StaticStruct());
+			const FJsonObjectConverterInstancedPayload& TargetPayload = Target.Instance.Get<FJsonObjectConverterInstancedPayload>();
+			TestEqual("Value preserved", TargetPayload.Value, 99);
+			TestEqual("Tag preserved", TargetPayload.Tag, FString(TEXT("payload")));
+		});
+	});
+
+	Describe("FInstancedPropertyBag", [this]()
+	{
+		// The converter has a special path for FInstancedPropertyBag that mirrors its FInstancedStruct
+		// path but with two crucial differences pinned by these tests:
+		//   1) Export emits a flat JSON object of the bag's properties — NO _structType discriminator,
+		//      because the bag's UPropertyBag composition isn't designed to be reconstructed from JSON.
+		//   2) Import requires the target bag to be PRE-INITIALIZED with a UPropertyBag. There is no
+		//      discriminator to read, so an invalid bag has no schema for the converter to map JSON
+		//      fields into and the per-property import returns false. Note that the converter does NOT
+		//      check the bag's schema against the JSON: missing JSON fields leave bag values untouched
+		//      and extra JSON fields are silently ignored, same as for any other UStruct import.
+
+		It("Empty (invalid) bag exports as an empty JSON object", [this]()
+		{
+			FJsonObjectConverterPropertyBag Source;
+			// Source.Bag left default-constructed -> IsValid() == false.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterPropertyBag::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* BagObj = nullptr;
+			if (!TestTrue("bag is a JSON object", Json->TryGetObjectField(TEXT("bag"), BagObj)))
+			{
+				return;
+			}
+			TestEqual("bag object is empty", (*BagObj)->Values.Num(), 0);
+		});
+
+		It("Export emits a flat object of the bag's properties with no _structType discriminator", [this]()
+		{
+			FJsonObjectConverterPropertyBag Source;
+			Source.Bag.AddProperty(FName(TEXT("TestInt32")), EPropertyBagPropertyType::Int32);
+			Source.Bag.AddProperty(FName(TEXT("TestString")), EPropertyBagPropertyType::String);
+			Source.Bag.SetValueInt32(FName(TEXT("TestInt32")), 7);
+			Source.Bag.SetValueString(FName(TEXT("TestString")), TEXT("hello"));
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterPropertyBag::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* BagObj = nullptr;
+			if (!TestTrue("bag is a JSON object", Json->TryGetObjectField(TEXT("bag"), BagObj)))
+			{
+				return;
+			}
+			// Unlike FInstancedStruct, the bag exports its UPropertyBag's properties directly with no
+			// type discriminator — the receiver is expected to already know the schema.
+			TestFalse("_structType is absent", (*BagObj)->HasField(TEXT("_structType")));
+
+			int32 ExportedInt = 0;
+			TestTrue("testInt32 emitted", (*BagObj)->TryGetNumberField(TEXT("testInt32"), ExportedInt));
+			TestEqual("testInt32 value", ExportedInt, 7);
+
+			FString ExportedString;
+			TestTrue("testString emitted", (*BagObj)->TryGetStringField(TEXT("testString"), ExportedString));
+			TestEqual("testString value", ExportedString, FString(TEXT("hello")));
+		});
+
+		It("Round-trip preserves primitive bag properties when target bag has matching schema", [this]()
+		{
+			FJsonObjectConverterPropertyBag Source;
+			Source.Bag.AddProperties({
+				{ FName(TEXT("TestBool")),   EPropertyBagPropertyType::Bool },
+				{ FName(TEXT("TestInt32")),  EPropertyBagPropertyType::Int32 },
+				{ FName(TEXT("TestFloat")),  EPropertyBagPropertyType::Float },
+				{ FName(TEXT("TestDouble")), EPropertyBagPropertyType::Double },
+				{ FName(TEXT("TestString")), EPropertyBagPropertyType::String },
+				{ FName(TEXT("TestName")),   EPropertyBagPropertyType::Name },
+			});
+			Source.Bag.SetValueBool(FName(TEXT("TestBool")), true);
+			Source.Bag.SetValueInt32(FName(TEXT("TestInt32")), -7);
+			Source.Bag.SetValueFloat(FName(TEXT("TestFloat")), 1.5f);
+			Source.Bag.SetValueDouble(FName(TEXT("TestDouble")), 2.71828);
+			Source.Bag.SetValueString(FName(TEXT("TestString")), TEXT("hello"));
+			Source.Bag.SetValueName(FName(TEXT("TestName")), FName(TEXT("SomeName")));
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterPropertyBag::StaticStruct(), &Source, Json));
+
+			// Target must be pre-initialized with the SAME schema; the converter has no way to recreate it from JSON.
+			FJsonObjectConverterPropertyBag Target;
+			Target.Bag.AddProperties({
+				{ FName(TEXT("TestBool")),   EPropertyBagPropertyType::Bool },
+				{ FName(TEXT("TestInt32")),  EPropertyBagPropertyType::Int32 },
+				{ FName(TEXT("TestFloat")),  EPropertyBagPropertyType::Float },
+				{ FName(TEXT("TestDouble")), EPropertyBagPropertyType::Double },
+				{ FName(TEXT("TestString")), EPropertyBagPropertyType::String },
+				{ FName(TEXT("TestName")),   EPropertyBagPropertyType::Name },
+			});
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
+
+			const TValueOrError<bool, EPropertyBagResult> BoolResult = Target.Bag.GetValueBool(FName(TEXT("TestBool")));
+			if (TestTrue("Bool result valid", BoolResult.IsValid()))
+			{
+				TestTrue("Bool value", BoolResult.GetValue());
+			}
+			const TValueOrError<int32, EPropertyBagResult> Int32Result = Target.Bag.GetValueInt32(FName(TEXT("TestInt32")));
+			if (TestTrue("Int32 result valid", Int32Result.IsValid()))
+			{
+				TestEqual("Int32 value", Int32Result.GetValue(), -7);
+			}
+			const TValueOrError<float, EPropertyBagResult> FloatResult = Target.Bag.GetValueFloat(FName(TEXT("TestFloat")));
+			if (TestTrue("Float result valid", FloatResult.IsValid()))
+			{
+				TestEqual("Float value", FloatResult.GetValue(), 1.5f);
+			}
+			const TValueOrError<double, EPropertyBagResult> DoubleResult = Target.Bag.GetValueDouble(FName(TEXT("TestDouble")));
+			if (TestTrue("Double result valid", DoubleResult.IsValid()))
+			{
+				TestEqual("Double value", DoubleResult.GetValue(), 2.71828);
+			}
+			const TValueOrError<FString, EPropertyBagResult> StringResult = Target.Bag.GetValueString(FName(TEXT("TestString")));
+			if (TestTrue("String result valid", StringResult.IsValid()))
+			{
+				TestEqual("String value", StringResult.GetValue(), FString(TEXT("hello")));
+			}
+			const TValueOrError<FName, EPropertyBagResult> NameResult = Target.Bag.GetValueName(FName(TEXT("TestName")));
+			if (TestTrue("Name result valid", NameResult.IsValid()))
+			{
+				TestEqual("Name value", NameResult.GetValue(), FName(TEXT("SomeName")));
+			}
+		});
+
+		It("TArray<int32> bag property round-trips when target bag has matching schema", [this]()
+		{
+			const FName ArrayName(TEXT("TestIntArray"));
+
+			FJsonObjectConverterPropertyBag Source;
+			Source.Bag.AddContainerProperty(ArrayName, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Int32);
+			{
+				TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> ArrayRef = Source.Bag.GetMutableArrayRef(ArrayName);
+				if (!TestTrue("Source array ref valid", ArrayRef.IsValid()))
+				{
+					return;
+				}
+				FPropertyBagArrayRef& Array = ArrayRef.GetValue();
+				Array.SetValueInt32(Array.AddValue(), 10);
+				Array.SetValueInt32(Array.AddValue(), 20);
+				Array.SetValueInt32(Array.AddValue(), 30);
+			}
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterPropertyBag::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterPropertyBag Target;
+			Target.Bag.AddContainerProperty(ArrayName, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Int32);
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
+
+			TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> ArrayRef = Target.Bag.GetArrayRef(ArrayName);
+			if (!TestTrue("Target array ref valid", ArrayRef.IsValid()))
+			{
+				return;
+			}
+			const FPropertyBagArrayRef& Array = ArrayRef.GetValue();
+			if (!TestEqual("Array size", Array.Num(), 3))
+			{
+				return;
+			}
+			const TValueOrError<int32, EPropertyBagResult> E0 = Array.GetValueInt32(0);
+			const TValueOrError<int32, EPropertyBagResult> E1 = Array.GetValueInt32(1);
+			const TValueOrError<int32, EPropertyBagResult> E2 = Array.GetValueInt32(2);
+			if (TestTrue("Element 0 valid", E0.IsValid())) { TestEqual("Element 0", E0.GetValue(), 10); }
+			if (TestTrue("Element 1 valid", E1.IsValid())) { TestEqual("Element 1", E1.GetValue(), 20); }
+			if (TestTrue("Element 2 valid", E2.IsValid())) { TestEqual("Element 2", E2.GetValue(), 30); }
+		});
+
+		It("Import fails when target bag is not pre-initialized with a schema", [this]()
+		{
+			// Build a JSON payload as if it came from a populated bag.
+			TSharedRef<FJsonObject> BagObj = MakeShared<FJsonObject>();
+			BagObj->SetNumberField(TEXT("testInt32"), 42);
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("bag"), BagObj);
+
+			// Target's Bag is invalid (default-constructed), so the converter cannot resolve a
+			// UPropertyBag schema and the import for this field fails. The converter logs an inner
+			// "Unable to import JSON object" and outer "Unable to import JSON value" — match both with a
+			// shared substring and allow any number of occurrences.
+			AddExpectedError(TEXT("Unable to import JSON"), EAutomationExpectedErrorFlags::Contains, 0);
+
+			FJsonObjectConverterPropertyBag Target;
+			TestFalse("Import fails", FJsonObjectConverter::JsonObjectToUStruct(Root, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
+			TestFalse("Target bag is still invalid", Target.Bag.IsValid());
+		});
+
+		It("Missing JSON field for a bag property leaves the existing bag value untouched", [this]()
+		{
+			const FName IntName(TEXT("TestInt32"));
+			const FName StringName(TEXT("TestString"));
+
+			// JSON only supplies TestInt32. TestString is omitted.
+			TSharedRef<FJsonObject> BagObj = MakeShared<FJsonObject>();
+			BagObj->SetNumberField(TEXT("testInt32"), 123);
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("bag"), BagObj);
+
+			FJsonObjectConverterPropertyBag Target;
+			Target.Bag.AddProperty(IntName, EPropertyBagPropertyType::Int32);
+			Target.Bag.AddProperty(StringName, EPropertyBagPropertyType::String);
+			Target.Bag.SetValueString(StringName, TEXT("preserved"));
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Root, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
+
+			const TValueOrError<int32, EPropertyBagResult> Int32Result = Target.Bag.GetValueInt32(IntName);
+			if (TestTrue("Int32 result valid", Int32Result.IsValid()))
+			{
+				TestEqual("Int32 was set from JSON", Int32Result.GetValue(), 123);
+			}
+			const TValueOrError<FString, EPropertyBagResult> StringResult = Target.Bag.GetValueString(StringName);
+			if (TestTrue("String result valid", StringResult.IsValid()))
+			{
+				TestEqual("String left at original value", StringResult.GetValue(), FString(TEXT("preserved")));
+			}
+		});
+	});
+
+	Describe("Property flag filtering", [this]()
+	{
+		It("CheckFlags=CPF_Edit exports only EditAnywhere fields", [this]()
+		{
+			FJsonObjectConverterFiltered Source;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterFiltered::StaticStruct(), &Source, Json, CPF_Edit, 0));
+
+			TestTrue("editableField present", Json->HasField(TEXT("editableField")));
+			TestFalse("plainField absent (no CPF_Edit)", Json->HasField(TEXT("plainField")));
+			TestFalse("transientField absent (no CPF_Edit)", Json->HasField(TEXT("transientField")));
+		});
+
+		It("SkipFlags=CPF_Transient omits transient fields and keeps the rest", [this]()
+		{
+			FJsonObjectConverterFiltered Source;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterFiltered::StaticStruct(), &Source, Json, 0, CPF_Transient));
+
+			TestTrue("editableField present", Json->HasField(TEXT("editableField")));
+			TestTrue("plainField present", Json->HasField(TEXT("plainField")));
+			TestFalse("transientField omitted", Json->HasField(TEXT("transientField")));
+		});
+
+		It("Default flags implicitly skip transient and deprecated properties", [this]()
+		{
+			// UStructToJsonAttributes ORs CPF_Deprecated | CPF_Transient into SkipFlags before
+			// iterating, regardless of what the caller passed. So even with (0, 0) the converter
+			// will refuse to emit transient/deprecated fields. This pins that contract.
+			FJsonObjectConverterFiltered Source;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterFiltered::StaticStruct(), &Source, Json));
+
+			TestTrue("editableField present", Json->HasField(TEXT("editableField")));
+			TestTrue("plainField present", Json->HasField(TEXT("plainField")));
+			TestFalse("transientField is implicitly omitted", Json->HasField(TEXT("transientField")));
+		});
+	});
+
+	Describe("Missing fields and null subobjects", [this]()
+	{
+		It("Missing JSON field leaves the destination property untouched", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 123);
+			// testBool and testString deliberately omitted.
+
+			FJsonObjectConverterPrimitives Target;
+			Target.TestBool = true;
+			Target.TestString = TEXT("preserved");
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target));
+
+			TestEqual("Int32 was set from JSON", Target.TestInt32, 123);
+			TestTrue("Bool left at original value", Target.TestBool);
+			TestEqual("String left at original value", Target.TestString, FString(TEXT("preserved")));
+		});
+
+		It("Null instanced UObject* exports as the string \"None\"", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+			// Top->TestInstancedObject is null by default.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Top.Get(), Json));
+
+			FString StringValue;
+			if (!TestTrue("testInstancedObject is a JSON string", Json->TryGetStringField(TEXT("testInstancedObject"), StringValue)))
+			{
+				return;
+			}
+			TestEqual("Value is None", StringValue, FString(TEXT("None")));
+		});
+	});
+	
+	Describe("Direct UPROPERTY(Instanced) UObject* on a UObject", [this]()
+	{
+		It("Export emits a nested JSON object with _ClassName", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+			Top->TestInstancedObject = NewObject<UJsonObjectConverterTestObject>(Top.Get());
+
+			TSharedRef<FJsonObject> OutJson = MakeShared<FJsonObject>();
+			TestTrue("Export succeeds", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Top.Get(), OutJson));
+
+			const TSharedPtr<FJsonObject>* SubObj = nullptr;
+			if (!TestTrue("testInstancedObject is a JSON object", OutJson->TryGetObjectField(TEXT("testInstancedObject"), SubObj)))
+			{
+				return;
+			}
+			FString ClassName;
+			TestTrue("Has _ClassName", (*SubObj)->TryGetStringField(TEXT("_ClassName"), ClassName));
+			TestEqual("_ClassName matches", ClassName, UJsonObjectConverterTestObject::StaticClass()->GetPathName());
+		});
+
+		It("Import allocates the subobject with the top UObject as Outer", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+
+			TSharedRef<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("_ClassName"), UJsonObjectConverterTestObject::StaticClass()->GetPathName());
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("testInstancedObject"), Inner);
+
+			TestTrue("Import succeeds", FJsonObjectConverter::JsonObjectToUStruct(Root, UJsonObjectConverterTestObject::StaticClass(), Top.Get()));
+
+			UJsonObjectConverterTestObject* Created = Top->TestInstancedObject.Get();
+			if (!TestNotNull("Subobject created", Created))
+			{
+				return;
+			}
+			TestTrue("Outer is the top UObject", Created->GetOuter() == Top.Get());
+			TestTrue("Outer is NOT the transient package", Created->GetOuter() != GetTransientPackage());
+		});
+
+		It("Round-trip preserves the subobject and its Outer", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Source = NewObject<UJsonObjectConverterTestObject>();
+			Source->TestInstancedObject = NewObject<UJsonObjectConverterTestObject>(Source.Get());
+
+			TSharedRef<FJsonObject> JsonObj = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Source.Get(), JsonObj));
+
+			TObjectPtr<UJsonObjectConverterTestObject> Target = NewObject<UJsonObjectConverterTestObject>();
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(JsonObj, UJsonObjectConverterTestObject::StaticClass(), Target.Get()));
+
+			UJsonObjectConverterTestObject* Created = Target->TestInstancedObject.Get();
+			if (!TestNotNull("Sub created on target", Created))
+			{
+				return;
+			}
+			TestTrue("Outer is the target UObject", Created->GetOuter() == Target.Get());
+		});
+	});
+
+	Describe("Direct UPROPERTY(Instanced) TArray<UObject*> on a UObject", [this]()
+	{
+		It("Export emits a JSON array of nested objects with _ClassName", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+			Top->TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Top.Get()));
+			Top->TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Top.Get()));
+
+			TSharedRef<FJsonObject> OutJson = MakeShared<FJsonObject>();
+			TestTrue("Export succeeds", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Top.Get(), OutJson));
+
+			const TArray<TSharedPtr<FJsonValue>>* ArrPtr = nullptr;
+			if (!TestTrue("testInstancedArray is a JSON array", OutJson->TryGetArrayField(TEXT("testInstancedArray"), ArrPtr)))
+			{
+				return;
+			}
+			if (!TestEqual("Array has two elements", ArrPtr->Num(), 2))
+			{
+				return;
+			}
+			for (const TSharedPtr<FJsonValue>& Elem : *ArrPtr)
+			{
+				if (!TestEqual("Element is an object", Elem->Type, EJson::Object))
+				{
+					continue;
+				}
+				FString ClassName;
+				TestTrue("Element has _ClassName", Elem->AsObject()->TryGetStringField(TEXT("_ClassName"), ClassName));
+			}
+		});
+
+		It("Import allocates array elements with the top UObject as Outer", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+
+			TArray<TSharedPtr<FJsonValue>> JsonArray;
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				TSharedRef<FJsonObject> Elem = MakeShared<FJsonObject>();
+				Elem->SetStringField(TEXT("_ClassName"), UJsonObjectConverterTestObject::StaticClass()->GetPathName());
+				JsonArray.Add(MakeShared<FJsonValueObject>(Elem));
+			}
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("testInstancedArray"), JsonArray);
+
+			TestTrue("Import succeeds", FJsonObjectConverter::JsonObjectToUStruct(Root, UJsonObjectConverterTestObject::StaticClass(), Top.Get()));
+
+			if (!TestEqual("Array size", Top->TestInstancedArray.Num(), 2))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < Top->TestInstancedArray.Num(); ++Index)
+			{
+				UJsonObjectConverterTestObject* Elem = Top->TestInstancedArray[Index].Get();
+				if (!TestNotNull(*FString::Printf(TEXT("Element %d created"), Index), Elem))
+				{
+					continue;
+				}
+				TestTrue(*FString::Printf(TEXT("Element %d Outer is top"), Index), Elem->GetOuter() == Top.Get());
+			}
+		});
+
+		It("Round-trip preserves array contents and Outers", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Source = NewObject<UJsonObjectConverterTestObject>();
+			Source->TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Source.Get()));
+
+			TSharedRef<FJsonObject> JsonObj = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Source.Get(), JsonObj));
+
+			TObjectPtr<UJsonObjectConverterTestObject> Target = NewObject<UJsonObjectConverterTestObject>();
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(JsonObj, UJsonObjectConverterTestObject::StaticClass(), Target.Get()));
+
+			if (!TestEqual("Array size", Target->TestInstancedArray.Num(), 1))
+			{
+				return;
+			}
+			UJsonObjectConverterTestObject* Elem = Target->TestInstancedArray[0].Get();
+			if (!TestNotNull("Element created", Elem))
+			{
+				return;
+			}
+			TestTrue("Element Outer is target", Elem->GetOuter() == Target.Get());
+		});
+	});
+
+	Describe("UPROPERTY(Instanced) TArray<UObject*> nested inside a USTRUCT member", [this]()
+	{
+		// FJsonObjectConverterInstancedArrayContainer is a USTRUCT whose only field is
+		//   UPROPERTY(Instanced) TArray<TObjectPtr<UJsonObjectConverterTestObject>> TestInstancedArray;
+		// UJsonObjectConverterTestObject has it as a UPROPERTY() member named TestInstancedObjectContainer.
+		// This is the case where the import has to keep the top UObject as the outer across a
+		// FStructProperty recursion when allocating the instanced array elements inside the struct.
+
+		It("Export emits a nested JSON object holding the array of subobjects", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+			Top->TestInstancedObjectContainer.TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Top.Get()));
+
+			TSharedRef<FJsonObject> OutJson = MakeShared<FJsonObject>();
+			TestTrue("Export succeeds", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Top.Get(), OutJson));
+
+			const TSharedPtr<FJsonObject>* WrapperObj = nullptr;
+			if (!TestTrue("testInstancedObjectContainer is a JSON object", OutJson->TryGetObjectField(TEXT("testInstancedObjectContainer"), WrapperObj)))
+			{
+				return;
+			}
+			const TArray<TSharedPtr<FJsonValue>>* ArrPtr = nullptr;
+			if (!TestTrue("Nested testInstancedArray is a JSON array", (*WrapperObj)->TryGetArrayField(TEXT("testInstancedArray"), ArrPtr)))
+			{
+				return;
+			}
+			if (!TestEqual("Array has one element", ArrPtr->Num(), 1))
+			{
+				return;
+			}
+			TestEqual("Element is an object", (*ArrPtr)[0]->Type, EJson::Object);
+		});
+
+		It("Import allocates nested array elements with the top UObject as Outer", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Top = NewObject<UJsonObjectConverterTestObject>();
+
+			TSharedRef<FJsonObject> Elem = MakeShared<FJsonObject>();
+			Elem->SetStringField(TEXT("_ClassName"), UJsonObjectConverterTestObject::StaticClass()->GetPathName());
+			TArray<TSharedPtr<FJsonValue>> JsonArray;
+			JsonArray.Add(MakeShared<FJsonValueObject>(Elem));
+
+			TSharedRef<FJsonObject> Wrapper = MakeShared<FJsonObject>();
+			Wrapper->SetArrayField(TEXT("testInstancedArray"), JsonArray);
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("testInstancedObjectContainer"), Wrapper);
+
+			TestTrue("Import succeeds", FJsonObjectConverter::JsonObjectToUStruct(Root, UJsonObjectConverterTestObject::StaticClass(), Top.Get()));
+
+			if (!TestEqual("Nested array size", Top->TestInstancedObjectContainer.TestInstancedArray.Num(), 1))
+			{
+				return;
+			}
+			UJsonObjectConverterTestObject* Created = Top->TestInstancedObjectContainer.TestInstancedArray[0].Get();
+			if (!TestNotNull("Element created", Created))
+			{
+				return;
+			}
+			TestTrue("Outer is the top UObject", Created->GetOuter() == Top.Get());
+			TestTrue("Outer is NOT the transient package", Created->GetOuter() != GetTransientPackage());
+		});
+
+		It("Round-trip preserves nested array contents and Outers", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Source = NewObject<UJsonObjectConverterTestObject>();
+			Source->TestInstancedObjectContainer.TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Source.Get()));
+
+			TSharedRef<FJsonObject> JsonObj = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Source.Get(), JsonObj));
+
+			TObjectPtr<UJsonObjectConverterTestObject> Target = NewObject<UJsonObjectConverterTestObject>();
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(JsonObj, UJsonObjectConverterTestObject::StaticClass(), Target.Get()));
+
+			if (!TestEqual("Nested array size", Target->TestInstancedObjectContainer.TestInstancedArray.Num(), 1))
+			{
+				return;
+			}
+			UJsonObjectConverterTestObject* Elem = Target->TestInstancedObjectContainer.TestInstancedArray[0].Get();
+			if (!TestNotNull("Element created", Elem))
+			{
+				return;
+			}
+			TestTrue("Element Outer is target", Elem->GetOuter() == Target.Get());
+		});
+	});
+
+	Describe("End-to-end round-trip: fully-populated A -> blank B should mirror A", [this]()
+	{
+		It("All instanced fields are reconstructed on B with correct classes, outers, and counts", [this]()
+		{
+			// Set up Source (A) with every UPROPERTY populated:
+			//   - TestInstancedObject       : a direct instanced subobject
+			//   - TestInstancedArray        : two direct instanced elements
+			//   - TestInstancedObjectContainer.TestInstancedArray : one struct-nested instanced element
+			TObjectPtr<UJsonObjectConverterTestObject> Source = NewObject<UJsonObjectConverterTestObject>();
+			Source->TestInstancedObject = NewObject<UJsonObjectConverterTestObject>(Source.Get());
+			Source->TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Source.Get()));
+			Source->TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Source.Get()));
+			Source->TestInstancedObjectContainer.TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(Source.Get()));
+
+			// Export A to JSON.
+			TSharedRef<FJsonObject> JsonObj = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Source.Get(), JsonObj));
+
+			// Import into a blank Target (B).
+			TObjectPtr<UJsonObjectConverterTestObject> Target = NewObject<UJsonObjectConverterTestObject>();
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(JsonObj, UJsonObjectConverterTestObject::StaticClass(), Target.Get()));
+
+			// 1) Direct instanced UObject*.
+			UJsonObjectConverterTestObject* TargetSub = Target->TestInstancedObject.Get();
+			if (!TestNotNull("Target->TestInstancedObject reconstructed", TargetSub))
+			{
+				return;
+			}
+			TestEqual("Sub class matches Source's sub", TargetSub->GetClass(), Source->TestInstancedObject->GetClass());
+			TestTrue("Sub Outer is Target (mirrors Source.sub.Outer == Source)", TargetSub->GetOuter() == Target.Get());
+
+			// 2) Direct instanced TArray.
+			if (!TestEqual("Direct array element count matches Source", Target->TestInstancedArray.Num(), Source->TestInstancedArray.Num()))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < Target->TestInstancedArray.Num(); ++Index)
+			{
+				UJsonObjectConverterTestObject* TargetElem = Target->TestInstancedArray[Index].Get();
+				UJsonObjectConverterTestObject* SourceElem = Source->TestInstancedArray[Index].Get();
+				if (!TestNotNull(*FString::Printf(TEXT("Target direct array[%d] reconstructed"), Index), TargetElem))
+				{
+					continue;
+				}
+				TestEqual(*FString::Printf(TEXT("Direct array[%d] class matches"), Index), TargetElem->GetClass(), SourceElem->GetClass());
+				TestTrue(*FString::Printf(TEXT("Direct array[%d] Outer is Target"), Index), TargetElem->GetOuter() == Target.Get());
+			}
+
+			// 3) Struct-nested instanced TArray.
+			const TArray<TObjectPtr<UJsonObjectConverterTestObject>>& TargetNested = Target->TestInstancedObjectContainer.TestInstancedArray;
+			const TArray<TObjectPtr<UJsonObjectConverterTestObject>>& SourceNested = Source->TestInstancedObjectContainer.TestInstancedArray;
+			if (!TestEqual("Struct-nested array element count matches Source", TargetNested.Num(), SourceNested.Num()))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < TargetNested.Num(); ++Index)
+			{
+				UJsonObjectConverterTestObject* TargetElem = TargetNested[Index].Get();
+				UJsonObjectConverterTestObject* SourceElem = SourceNested[Index].Get();
+				if (!TestNotNull(*FString::Printf(TEXT("Target struct-nested array[%d] reconstructed"), Index), TargetElem))
+				{
+					continue;
+				}
+				TestEqual(*FString::Printf(TEXT("Struct-nested array[%d] class matches"), Index), TargetElem->GetClass(), SourceElem->GetClass());
+				TestTrue(*FString::Printf(TEXT("Struct-nested array[%d] Outer is Target"), Index), TargetElem->GetOuter() == Target.Get());
+			}
+
+			// 4) Pointer identity is NOT preserved (Target owns fresh instances).
+			TestTrue("Sub is a fresh instance, not Source's", TargetSub != Source->TestInstancedObject.Get());
+		});
+	});
+
+	Describe("Recursive: a subobject that itself owns instanced subobjects", [this]()
+	{
+		It("Round-trip preserves the two-level Outer chain", [this]()
+		{
+			// Source owns Sub via TestInstancedObject; Sub owns Leaf via TestInstancedArray[0].
+			// After round-trip, the recreated leaf's Outer should be the recreated sub, not the
+			// new top — i.e. when the converter descends into the freshly-allocated sub it must
+			// use that sub as the owner for its own instanced fields.
+			TObjectPtr<UJsonObjectConverterTestObject> Source = NewObject<UJsonObjectConverterTestObject>();
+			TObjectPtr<UJsonObjectConverterTestObject> SourceSub = NewObject<UJsonObjectConverterTestObject>(Source.Get());
+			Source->TestInstancedObject = SourceSub;
+			SourceSub->TestInstancedArray.Add(NewObject<UJsonObjectConverterTestObject>(SourceSub.Get()));
+
+			TSharedRef<FJsonObject> JsonObj = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(UJsonObjectConverterTestObject::StaticClass(), Source.Get(), JsonObj));
+
+			TObjectPtr<UJsonObjectConverterTestObject> Target = NewObject<UJsonObjectConverterTestObject>();
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(JsonObj, UJsonObjectConverterTestObject::StaticClass(), Target.Get()));
+
+			UJsonObjectConverterTestObject* TargetSub = Target->TestInstancedObject.Get();
+			if (!TestNotNull("Sub created", TargetSub))
+			{
+				return;
+			}
+			TestTrue("Sub Outer is target", TargetSub->GetOuter() == Target.Get());
+
+			if (!TestEqual("Sub array size", TargetSub->TestInstancedArray.Num(), 1))
+			{
+				return;
+			}
+			UJsonObjectConverterTestObject* Leaf = TargetSub->TestInstancedArray[0].Get();
+			if (!TestNotNull("Leaf created", Leaf))
+			{
+				return;
+			}
+			TestTrue("Leaf Outer is sub (not target, not transient)", Leaf->GetOuter() == TargetSub);
+		});
+	});
+
+	Describe("Reference / pointer property variants", [this]()
+	{
+		// The raw converter exports every reference-like property as a path string
+		// (via the property's ExportTextItem_Direct) and imports it back by resolving
+		// the string. The toolset registry's reference converter rewrites all of these
+		// into a uniform `{ "refPath": "..." }` JSON object — these tests show what the
+		// engine path produces and round-trips without that layer.
+
+		It("Hard TObjectPtr exports as the object's path string and round-trips to the same instance", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Referent = NewObject<UJsonObjectConverterTestObject>();
+
+			FJsonObjectConverterReferences Source;
+			Source.TestObject = Referent;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			if (!TestTrue("testObject is a JSON string", Json->TryGetStringField(TEXT("testObject"), Path)))
+			{
+				return;
+			}
+			// ExportTextItem_Direct on an object property emits "<ClassPath>'<ObjectPath>'" — UE's
+			// full textual object form. The referent's GetPathName is the inner ObjectPath piece
+			// of that, not the whole thing, so use Contains rather than equality.
+			TestTrue("Exported path contains the referent's GetPathName", Path.Contains(Referent->GetPathName(), ESearchCase::CaseSensitive));
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestTrue("Target resolves to the same instance", Target.TestObject == Referent);
+		});
+
+		It("Null TObjectPtr exports as the string \"None\" and imports back to null", [this]()
+		{
+			FJsonObjectConverterReferences Source;
+			// TestObject left null.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			TestTrue("testObject is a JSON string", Json->TryGetStringField(TEXT("testObject"), Path));
+			TestEqual("Value is None", Path, FString(TEXT("None")));
+
+			FJsonObjectConverterReferences Target;
+			Target.TestObject = NewObject<UJsonObjectConverterTestObject>(); // pre-populate to detect reset
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestTrue("Target reset to null", Target.TestObject == nullptr);
+		});
+
+		It("TSoftObjectPtr round-trips its path", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Referent = NewObject<UJsonObjectConverterTestObject>();
+
+			FJsonObjectConverterReferences Source;
+			Source.TestSoftObject = Referent;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			if (!TestTrue("testSoftObject is a JSON string", Json->TryGetStringField(TEXT("testSoftObject"), Path)))
+			{
+				return;
+			}
+			TestEqual("Soft path matches referent path", Path, Referent->GetPathName());
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestEqual("Target soft path matches source", Target.TestSoftObject.ToString(), Source.TestSoftObject.ToString());
+		});
+
+		It("TWeakObjectPtr round-trips to the same live instance", [this]()
+		{
+			TObjectPtr<UJsonObjectConverterTestObject> Referent = NewObject<UJsonObjectConverterTestObject>();
+
+			FJsonObjectConverterReferences Source;
+			Source.TestWeakObject = Referent;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestTrue("Target weak resolves to the same instance", Target.TestWeakObject.Get() == Referent.Get());
+		});
+
+		It("TSubclassOf round-trips its class", [this]()
+		{
+			FJsonObjectConverterReferences Source;
+			Source.TestSubclass = UJsonObjectConverterTestObject::StaticClass();
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			if (!TestTrue("testSubclass is a JSON string", Json->TryGetStringField(TEXT("testSubclass"), Path)))
+			{
+				return;
+			}
+			// A class property's text export wraps the class path: "/Script/CoreUObject.Class'<ClassPath>'".
+			// The referenced StaticClass path is embedded — assert containment, not equality.
+			const FString ExpectedClassPath = UJsonObjectConverterTestObject::StaticClass()->GetPathName();
+			TestTrue("Exported path contains the referenced class path", Path.Contains(ExpectedClassPath, ESearchCase::CaseSensitive));
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestTrue("Target subclass matches", Target.TestSubclass == UJsonObjectConverterTestObject::StaticClass());
+		});
+
+		It("TSoftClassPtr round-trips its class path", [this]()
+		{
+			FJsonObjectConverterReferences Source;
+			Source.TestSoftClass = UJsonObjectConverterTestObject::StaticClass();
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			if (!TestTrue("testSoftClass is a JSON string", Json->TryGetStringField(TEXT("testSoftClass"), Path)))
+			{
+				return;
+			}
+			TestEqual("Soft class path matches StaticClass path", Path, UJsonObjectConverterTestObject::StaticClass()->GetPathName());
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestEqual("Target soft class path matches source", Target.TestSoftClass.ToString(), Source.TestSoftClass.ToString());
+		});
+
+		It("FSoftObjectPath round-trips its path string", [this]()
+		{
+			const FString ExpectedPath = TEXT("/Game/Fake/Path.Path");
+
+			FJsonObjectConverterReferences Source;
+			Source.TestSoftObjectPath = FSoftObjectPath(ExpectedPath);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			if (!TestTrue("testSoftObjectPath is a JSON string", Json->TryGetStringField(TEXT("testSoftObjectPath"), Path)))
+			{
+				return;
+			}
+			TestEqual("Exported path matches source", Path, ExpectedPath);
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestEqual("Target path matches source", Target.TestSoftObjectPath.ToString(), ExpectedPath);
+		});
+
+		It("FSoftClassPath round-trips its class path string", [this]()
+		{
+			const FString ExpectedPath = UJsonObjectConverterTestObject::StaticClass()->GetPathName();
+
+			FJsonObjectConverterReferences Source;
+			Source.TestSoftClassPath = FSoftClassPath(ExpectedPath);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterReferences::StaticStruct(), &Source, Json));
+
+			FString Path;
+			if (!TestTrue("testSoftClassPath is a JSON string", Json->TryGetStringField(TEXT("testSoftClassPath"), Path)))
+			{
+				return;
+			}
+			TestEqual("Exported path matches source", Path, ExpectedPath);
+
+			FJsonObjectConverterReferences Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterReferences::StaticStruct(), &Target));
+			TestEqual("Target class path matches source", Target.TestSoftClassPath.ToString(), ExpectedPath);
+		});
+	});
+}
+
+#endif

@@ -1,0 +1,211 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
+#include "Templates/SubclassOf.h"
+#include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
+
+#include "JsonObjectConverterTests.generated.h"
+
+/**
+ * A USTRUCT that wraps an instanced TArray<UObject*>. Used to verify that the converter
+ * keeps the top-level UObject as the Outer when allocating instanced array elements
+ * across an FStructProperty recursion.
+ */
+USTRUCT()
+struct FJsonObjectConverterInstancedArrayContainer
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Instanced)
+	TArray<TObjectPtr<class UJsonObjectConverterTestObject>> TestInstancedArray;
+};
+
+/**
+ * Test fixture for raw FJsonObjectConverter import/export of instanced subobjects.
+ * Has one direct instanced UObject*, one direct instanced TArray, and one USTRUCT
+ * member that itself owns an instanced TArray.
+ */
+UCLASS()
+class UJsonObjectConverterTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(Instanced)
+	TObjectPtr<UJsonObjectConverterTestObject> TestInstancedObject;
+
+	UPROPERTY(Instanced)
+	TArray<TObjectPtr<UJsonObjectConverterTestObject>> TestInstancedArray;
+
+	UPROPERTY()
+	FJsonObjectConverterInstancedArrayContainer TestInstancedObjectContainer;
+};
+
+/**
+ * Fixture covering the primitive property types the converter handles directly:
+ * bool, int32, int64, float, double, FString, FName, byte enum.
+ */
+UENUM()
+enum class EJsonObjectConverterTestEnum : uint8
+{
+	Alpha = 0,
+	Beta = 1,
+	Gamma = 2
+};
+
+USTRUCT()
+struct FJsonObjectConverterPrimitives
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool TestBool = false;
+
+	UPROPERTY()
+	int32 TestInt32 = 0;
+
+	UPROPERTY()
+	int64 TestInt64 = 0;
+
+	UPROPERTY()
+	float TestFloat = 0.0f;
+
+	UPROPERTY()
+	double TestDouble = 0.0;
+
+	UPROPERTY()
+	FString TestString;
+
+	UPROPERTY()
+	FName TestName;
+
+	UPROPERTY()
+	EJsonObjectConverterTestEnum TestEnum = EJsonObjectConverterTestEnum::Alpha;
+};
+
+/**
+ * Fixture covering the container property types (TArray, TSet, TMap with both FString
+ * and FName keys, and TOptional).
+ */
+USTRUCT()
+struct FJsonObjectConverterContainers
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<int32> TestIntArray;
+
+	UPROPERTY()
+	TSet<FString> TestStringSet;
+
+	UPROPERTY()
+	TMap<FString, int32> TestStringMap;
+
+	UPROPERTY()
+	TMap<FName, int32> TestNameMap;
+
+	UPROPERTY()
+	TOptional<int32> TestOptionalInt;
+};
+
+/**
+ * A payload struct that gets stored inside an FInstancedStruct to exercise the
+ * converter's polymorphic _structType discriminator branch.
+ */
+USTRUCT()
+struct FJsonObjectConverterInstancedPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	UPROPERTY()
+	FString Tag;
+};
+
+/**
+ * Holder for the polymorphic FInstancedStruct test.
+ */
+USTRUCT()
+struct FJsonObjectConverterInstancedStructHolder
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStruct Instance;
+};
+
+/**
+ * Holder for the FInstancedPropertyBag tests. The converter has a hard-coded special path
+ * for FInstancedPropertyBag (a sibling of its FInstancedStruct path), so we need the bag
+ * to live as a UPROPERTY inside a containing struct to exercise that branch.
+ */
+USTRUCT()
+struct FJsonObjectConverterPropertyBag
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedPropertyBag Bag;
+};
+
+/**
+ * Fixture for CheckFlags / SkipFlags filtering tests. Each field carries a different
+ * property-flag combination so the converter's filter behavior can be observed.
+ */
+USTRUCT()
+struct FJsonObjectConverterFiltered
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = None)
+	int32 EditableField = 1;
+
+	UPROPERTY(Transient)
+	int32 TransientField = 2;
+
+	UPROPERTY()
+	int32 PlainField = 3;
+};
+
+/**
+ * Fixture covering the reference / pointer property variants the raw converter
+ * handles via path-string export/import: hard TObjectPtr, TSoftObjectPtr,
+ * TWeakObjectPtr, TSubclassOf, TSoftClassPtr, and the two path structs
+ * (FSoftObjectPath, FSoftClassPath). Same set as FReferenceConverterTest in the
+ * toolset registry, so this characterises what the engine path produces before
+ * any custom callback rewrites the shape.
+ */
+USTRUCT()
+struct FJsonObjectConverterReferences
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UJsonObjectConverterTestObject> TestObject;
+
+	UPROPERTY()
+	TSoftObjectPtr<UJsonObjectConverterTestObject> TestSoftObject;
+
+	UPROPERTY()
+	TWeakObjectPtr<UJsonObjectConverterTestObject> TestWeakObject;
+
+	UPROPERTY()
+	TSubclassOf<UJsonObjectConverterTestObject> TestSubclass;
+
+	UPROPERTY()
+	TSoftClassPtr<UJsonObjectConverterTestObject> TestSoftClass;
+
+	UPROPERTY()
+	FSoftObjectPath TestSoftObjectPath;
+
+	UPROPERTY()
+	FSoftClassPath TestSoftClassPath;
+};

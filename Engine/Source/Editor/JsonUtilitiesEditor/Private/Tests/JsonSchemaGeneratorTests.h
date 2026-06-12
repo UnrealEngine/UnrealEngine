@@ -12,7 +12,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 
-#include "JsonUtilitiesTests.generated.h"
+#include "JsonSchemaGeneratorTests.generated.h"
 
 
 // NOTE_JSON_UTILITIES_EDITOR_TEST_BLUEPRINT_DEFAULTS
@@ -20,7 +20,7 @@
 // BlueprintType and a function is a Blueprint function.
 
 UENUM()
-enum class EJsonUtilitiesFakeEnum : uint8
+enum class EJsonSchemaGeneratorFakeEnum : uint8
 {
 	Zero = 0,
 	One = 1
@@ -30,7 +30,7 @@ enum class EJsonUtilitiesFakeEnum : uint8
  * TestNestedStructADesc
  */
 USTRUCT(BlueprintType) 
-struct FJsonUtilitiesFakeNestedStruct
+struct FJsonSchemaGeneratorFakeNestedStruct
 {
 	GENERATED_BODY()
 	
@@ -46,7 +46,7 @@ struct FJsonUtilitiesFakeNestedStruct
  * TestStructDesc
  */
 USTRUCT(BlueprintType)
-struct FJsonUtilitiesFakeStruct
+struct FJsonSchemaGeneratorFakeStruct
 {
 	GENERATED_BODY()
 	
@@ -84,7 +84,7 @@ struct FJsonUtilitiesFakeStruct
 	 * TestEnumDesc
 	 */ 
 	UPROPERTY(EditAnywhere, Category="Main")
-	EJsonUtilitiesFakeEnum TestEnum = EJsonUtilitiesFakeEnum::One;
+	EJsonSchemaGeneratorFakeEnum TestEnum = EJsonSchemaGeneratorFakeEnum::One;
 
 	/**
 	 * TestObjectDesc
@@ -114,7 +114,7 @@ struct FJsonUtilitiesFakeStruct
 	 * TestNestedStructDesc
 	 */
 	UPROPERTY(EditAnywhere, Category="Main")
-	FJsonUtilitiesFakeNestedStruct TestNestedStruct;
+	FJsonSchemaGeneratorFakeNestedStruct TestNestedStruct;
 
 	/**
 	 * TestArrayDesc
@@ -169,7 +169,7 @@ struct FJsonUtilitiesFakeStruct
  * A simple inner struct used as the concrete type inside FInstancedStruct tests.
  */
 USTRUCT()
-struct FJsonUtilitiesInstancedInnerStruct
+struct FJsonSchemaGeneratorInstancedInnerStruct
 {
 	GENERATED_BODY()
 
@@ -184,7 +184,7 @@ struct FJsonUtilitiesInstancedInnerStruct
  * Wrapper struct that holds an FInstancedStruct for converter and schema tests.
  */
 USTRUCT()
-struct FJsonUtilitiesInstancedStructWrapper
+struct FJsonSchemaGeneratorInstancedStructWrapper
 {
 	GENERATED_BODY()
 
@@ -199,7 +199,7 @@ struct FJsonUtilitiesInstancedStructWrapper
  * Wrapper struct that holds an FInstancedPropertyBag for converter and schema tests.
  */
 USTRUCT()
-struct FJsonUtilitiesPropertyBagWrapper
+struct FJsonSchemaGeneratorPropertyBagWrapper
 {
 	GENERATED_BODY()
 
@@ -214,7 +214,7 @@ struct FJsonUtilitiesPropertyBagWrapper
  * TestClassDesc
  */
 UCLASS(BlueprintType)
-class UJsonUtilitiesFakeClass : public UObject
+class UJsonSchemaGeneratorFakeClass : public UObject
 {
 	GENERATED_BODY()
 
@@ -243,7 +243,7 @@ class UJsonUtilitiesFakeClass : public UObject
 	 */
 	UFUNCTION(BlueprintCallable, Category="Main") 
 	float TestFunc(int RequiredParam, TOptional<float> OptionalParam, bool BoolParam = true, float FloatParam = 1.23f,
-		int32 IntParam = 123, EJsonUtilitiesFakeEnum EnumParam = EJsonUtilitiesFakeEnum::One,
+		int32 IntParam = 123, EJsonSchemaGeneratorFakeEnum EnumParam = EJsonSchemaGeneratorFakeEnum::One,
 		const FString& StringParam = "foo", const FName& NameParam = FName("bar"), const UObject* ObjectParam = nullptr,
 		FLinearColor LinearColorParam = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f), FColor ColorParam = FColor(10, 20, 30, 40),
 		FRotator RotatorParam = FRotator(20, 10, 30), FVector VectorParam = FVector(1.f, 2.f, 3.f))
@@ -260,7 +260,7 @@ class UJsonUtilitiesFakeClass : public UObject
 	 */
 	UFUNCTION(BlueprintCallable, Category="Main", meta=(		
 		CPP_Default_Transform="(Rotation=(X=0.1,Y=0.2,Z=0.3,W=0.4),Translation=(X=1,Y=2,Z=3),Scale3D=(X=10,Y=20,Z=30))"))
-	FJsonUtilitiesFakeNestedStruct TestEngineStructFunc(FTransform Transform)
+	FJsonSchemaGeneratorFakeNestedStruct TestEngineStructFunc(FTransform Transform)
 	{
 		// This function is for testing schema generation for a function with
 		// more complex struct parameters, with defaults.
@@ -270,7 +270,7 @@ class UJsonUtilitiesFakeClass : public UObject
 		// The real purpose of this function is for testing how these defaults end up looking in
 		// the generated JSON schema.
 
-		return FJsonUtilitiesFakeNestedStruct();
+		return FJsonSchemaGeneratorFakeNestedStruct();
 	}
 
 	/**
