@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 		/// How to treat module unsupported validation messages
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleUnsupportedWarningLevel=")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Warning)]
 		public WarningLevel ModuleUnsupportedWarningLevel
 		{
@@ -27,7 +27,7 @@ namespace UnrealBuildTool
 		/// How to treat plugin specific module unsupported validation messages
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-PluginModuleUnsupportedWarningLevel=")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel PluginModuleUnsupportedWarningLevel
 		{
@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 		/// How to treat general module include path validation messages
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleIncludePathWarningLevel=")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel ModuleIncludePathWarningLevel
 		{
@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 		/// How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleIncludePrivateWarningLevel=")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel ModuleIncludePrivateWarningLevel
 		{
@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 		/// How to treat unnecessary module sub-directory include path validation messages
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleIncludeSubdirectoryWarningLevel=")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel ModuleIncludeSubdirectoryWarningLevel
 		{
@@ -78,6 +78,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat conflicts when a disabled plugin is being enabled by another plugin referencing it
 		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Default)]
 		public WarningLevel DisablePluginsConflictWarningLevel
 		{
@@ -89,6 +91,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Enable warnings for when there are .gen.cpp files that could be inlined in a matching handwritten cpp file
 		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel NonInlinedGenCppWarningLevel
 		{
