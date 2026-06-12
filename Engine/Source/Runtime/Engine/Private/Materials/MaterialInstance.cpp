@@ -4818,9 +4818,6 @@ void UMaterialInstance::UpdateCachedData()
 {
 	// Overridden for MIC/MID
 #if WITH_EDITOR
-	// Editor-only path. All callers (PostLoad, PostEditChange, ForceRecompileForRendering, static-parameter
-	// updates) run on the game thread; CacheTexturesSamplingInfo asserts IsInGameThread() || IsInParallelGameThread()
-	// so this call inherits that invariant.
 	CacheTexturesSamplingInfo();
 #endif
 }

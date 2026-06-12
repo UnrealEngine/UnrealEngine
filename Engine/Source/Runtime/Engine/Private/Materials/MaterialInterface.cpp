@@ -2820,10 +2820,19 @@ TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCache
 
 void UMaterialInterface::CacheTexturesSamplingInfo()
 {
-	check(IsInGameThread() || IsInParallelGameThread());
-
 	if (!CanCacheTexturesSamplingInfo())
 	{
+		return;
+	}
+
+	/* Rebuilding the cache walks GetUsedTextures + CalculateTexturesSamplingInfo, which are only safe on
+	 * GT/parallel-GT. This can legitimately be reached from other threads, for example the async loading
+	 * thread. On those threads, drop the now-stale cache and let GetCachedTexturesSamplingInfo lazily
+	 * rebuild it on first game-thread use. */
+	if (!(IsInGameThread() || IsInParallelGameThread()))
+	{
+		UE::TWriteScopeLock<FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+		CachedTexturesSamplingInfo.Reset();
 		return;
 	}
 
