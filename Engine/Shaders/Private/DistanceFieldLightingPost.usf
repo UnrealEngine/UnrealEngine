@@ -132,6 +132,14 @@ void GeometryAwareUpsample(float4 UVAndScreenPos, out float4 OutBentNormal)
 
 	float4 FinalWeights = CornerWeights * PositionWeights * NormalWeights;
 
+	float WeightSum = dot(FinalWeights, 1);
+	if (WeightSum < 0.001)
+	{
+		// No valid low-res samples match this pixel's geometry, return original Normal
+		OutBentNormal = float4(WorldNormal, SceneDepth);
+		return;
+	}
+	
 	float InvSafeWeight = 1.0f / max(dot(FinalWeights, 1), .00001f);
 
 	float3 AverageBentNormal =
