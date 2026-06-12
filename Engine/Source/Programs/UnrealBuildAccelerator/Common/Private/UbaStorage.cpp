@@ -43,7 +43,7 @@ namespace uba
 		table.GetValueAsString(rootDir, TC("RootDir"));
 		table.GetValueAsBool(writeToDisk, TC("WriteToDisk"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
-		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
+		table.GetValueAsBytes(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
 		table.GetValueAsBool(skipCleanupOnShutdown, TC("SkipCleanupOnShutdown"));
@@ -53,9 +53,9 @@ namespace uba
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
 		table.GetValueAsU32(deleteCasBatchSize, TC("DeleteCasBatchSize"));
 
-		table.GetValueAsU64(sharedMemoryCapacity, TC("SharedMemoryCapacity"));
-		table.GetValueAsU64(sharedMemoryCommitSize, TC("SharedMemoryCommitSize"));
-		table.GetValueAsU64(sharedMemoryInitialCommit, TC("SharedMemoryInitialCommit"));
+		table.GetValueAsBytes(sharedMemoryCapacity, TC("SharedMemoryCapacity"));
+		table.GetValueAsBytes(sharedMemoryCommitSize, TC("SharedMemoryCommitSize"));
+		table.GetValueAsBytes(sharedMemoryInitialCommit, TC("SharedMemoryInitialCommit"));
 		table.GetValueAsString(sharedMemoryTempFile, TC("SharedMemoryTempFile"));
 		table.GetValueAsBool(sharedMemoryTempFileSparse, TC("SharedMemoryTempFileSparse"));
 
