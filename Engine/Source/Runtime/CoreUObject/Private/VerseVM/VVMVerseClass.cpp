@@ -723,8 +723,8 @@ static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* P
 
 struct FInitializedPropertyVisitor
 {
-	// Keep track of visited property-owner pairs to avoid referencing cycles.
-	TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+	// Keep track of visited property values to avoid referencing cycles.
+	TSet<void*> VisitedPropValues;
 	const UObject* CDO;
 
 	FInitializedPropertyVisitor(const UObject* InCDO)
@@ -738,9 +738,8 @@ struct FInitializedPropertyVisitor
 		const FPropertyVisitorData& Data = Context.Data;
 		const FProperty* Property = PropertyPath.Top().Property;
 		void* Owner = Data.ParentStructData;
-		TTuple<const FProperty*, void*> PropOwner(Property, Owner);
 
-		if (!Property || VisitedPropOwners.Contains(PropOwner))
+		if (!Property || VisitedPropValues.Contains(Data.PropertyData))
 		{
 			return EPropertyVisitorControlFlow::StepOver;
 		}
@@ -777,7 +776,7 @@ struct FInitializedPropertyVisitor
 			UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
 		}
 
-		VisitedPropOwners.Add(PropOwner);
+		VisitedPropValues.Add(Data.PropertyData);
 
 		if (bIsInCDO && bIsCreatedByCDO)
 		{
