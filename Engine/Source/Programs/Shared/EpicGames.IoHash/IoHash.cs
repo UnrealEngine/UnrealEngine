@@ -479,7 +479,7 @@ namespace EpicGames.Core
 	/// <summary>
 	/// Type converter for IoHash to and from JSON
 	/// </summary>
-	sealed class IoHashJsonConverter : JsonConverter<IoHash>
+	public sealed class IoHashJsonConverter : JsonConverter<IoHash>
 	{
 		/// <inheritdoc/>
 		public override IoHash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
