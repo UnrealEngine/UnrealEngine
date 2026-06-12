@@ -1170,8 +1170,8 @@ float2 NiagaraVertexFactoryExport_GetTexCoord(FVertexFactoryInput Input, FVertex
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 1
 		case 1:	return Intermediates.TexCoord.zw;
 	#endif
-		default: return float2(0,0);
 	}
+	return float2(0,0);
 }
 
 float4 NiagaraVertexFactoryExport_GetDynamicParameter(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint ParameterIndex)
@@ -1199,6 +1199,7 @@ float4 NiagaraVertexFactoryExport_GetDynamicParameter(FVertexFactoryInput Input,
 	}
 
 	uint MaskBit = ParameterIndex * 4u;
+	UNROLL
 	for ( int i=0; i < 4; ++i )
 	{
 		Value[i] = ((NiagaraRibbonVF.MaterialParamValidMask & (1u << MaskBit)) != 0u) ? Value[i] : 1.0f;
