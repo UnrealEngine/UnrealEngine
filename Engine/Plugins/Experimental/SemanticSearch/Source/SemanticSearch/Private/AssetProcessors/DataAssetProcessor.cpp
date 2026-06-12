@@ -12,6 +12,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "SemanticSearchModule.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/GarbageCollection.h"
@@ -57,6 +58,167 @@ TSharedPtr<FJsonObject> FDataAssetProcessor::GetMetadata(const TSharedRef<const 
 	return Metadata;
 }
 	
+static int32 LevenshteinDistance(const FString& A, const FString& B)
+{
+	const int32 M = A.Len(), N = B.Len();
+	TArray<int32> Row;
+	Row.SetNumUninitialized(N + 1);
+	for (int32 j = 0; j <= N; ++j) Row[j] = j;
+
+	for (int32 i = 1; i <= M; ++i)
+	{
+		int32 Prev = i - 1;
+		Row[0] = i;
+		for (int32 j = 1; j <= N; ++j)
+		{
+			const int32 Temp = Row[j];
+			Row[j] = A[i-1] == B[j-1]
+				? Prev
+				: 1 + FMath::Min3(Row[j], Row[j-1], Prev);
+			Prev = Temp;
+		}
+	}
+	return Row[N];
+}
+	
+static float LevenshteinSimilarity(const FString& A, const FString& B)
+{
+	const int32 MaxLen = FMath::Max(A.Len(), B.Len());
+	if (MaxLen == 0) return 1.f;
+	return 1.f - static_cast<float>(LevenshteinDistance(A, B)) / static_cast<float>(MaxLen);
+}
+
+// Json key classification functions
+
+static bool IsPathKey(const FString& Key)
+{
+	return Key.Len() > 1 && Key[0] == TEXT('/')
+		&& Key.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1) != INDEX_NONE;
+}
+
+static bool IsNumeralKey(const FString& Key)
+{
+	return Key.Len() > 0 && Key.IsNumeric();
+}
+
+static bool IsHashKey(const FString& Key)
+{
+	if (Key.Len() < 8) return false;
+	for (TCHAR Ch : Key)
+	{
+		if (!FChar::IsHexDigit(Ch)) return false;
+	}
+	return true;
+}
+
+// Truncation helper function
+
+static void RemoveExcessKeys(const TSharedRef<FJsonObject>& JsonObj, TArray<FString>& Keys, int32 Max)
+{
+	for (int32 i = Max; i < Keys.Num(); ++i)
+	{
+		JsonObj->RemoveField(Keys[i]);
+	}
+}
+
+// ---------- truncation ----------
+
+static TSharedPtr<FJsonValue> TruncateJsonValue(TSharedPtr<FJsonValue> Value, int32 MaxListElements, int32 MaxRedundantObjPairs);
+
+static void TruncateJsonobject(const TSharedRef<FJsonObject>& JsonObj, int32 MaxListElements, int32 MaxRedundantObjPairs)
+{
+	JsonObj->RemoveField(TEXT("assetBundleData"));
+
+	// Classify all keys in one pass, then cull excess per category.
+	TArray<FString> PathKeys, NumeralKeys, HashKeys;
+	for (const auto& Pair : JsonObj->Values)
+	{
+		const FString Key(Pair.Key);
+		if (IsPathKey(Key))    PathKeys.Add(Key);
+		if (IsNumeralKey(Key)) NumeralKeys.Add(Key);
+		if (IsHashKey(Key))    HashKeys.Add(Key);
+	}
+	RemoveExcessKeys(JsonObj, PathKeys,    /*Max=*/MaxRedundantObjPairs);
+	RemoveExcessKeys(JsonObj, NumeralKeys, /*Max=*/MaxRedundantObjPairs);
+	RemoveExcessKeys(JsonObj, HashKeys,    /*Max=*/MaxRedundantObjPairs);
+
+	// If all remaining keys are ≥50% Levenshtein-similar to the first, retain only 2.
+	constexpr float KeySimilarityThreshold = 0.5f;
+
+	TArray<FString> RemainingKeys;
+	RemainingKeys.Reserve(JsonObj->Values.Num());
+	for (const auto& Pair : JsonObj->Values)
+	{
+		RemainingKeys.Add(FString(Pair.Key));
+	}
+
+	if (RemainingKeys.Num() > MaxRedundantObjPairs)
+	{
+		bool bAllSimilar = true;
+		for (int32 i = 1; i < RemainingKeys.Num() && bAllSimilar; ++i)
+		{
+			bAllSimilar = LevenshteinSimilarity(RemainingKeys[0], RemainingKeys[i]) >= KeySimilarityThreshold;
+		}
+		if (bAllSimilar)
+		{
+			RemoveExcessKeys(JsonObj, RemainingKeys, MaxRedundantObjPairs);
+		}
+	}
+
+	for (auto& Pair : JsonObj->Values)
+	{
+		Pair.Value = TruncateJsonValue(Pair.Value, MaxListElements, MaxRedundantObjPairs);
+	}
+}
+
+static TSharedPtr<FJsonValue> TruncateJsonValue(TSharedPtr<FJsonValue> Value, int32 MaxListElements, int32 MaxRedundantObjPairs)
+{
+	if (!Value.IsValid())
+	{
+		return Value;
+	}
+
+	if (Value->Type == EJson::String)
+	{
+		const FString StrVal = Value->AsString();
+		if (StrVal.Len() > 1 && StrVal[0] == TEXT('/'))
+		{
+			TArray<FString> Segments;
+			StrVal.ParseIntoArray(Segments, TEXT("/"), /*bCullEmpty=*/true);
+			if (Segments.Num() > 3)
+			{
+				FString Truncated = TEXT("/") + Segments[0] + TEXT("/") + Segments[1] + TEXT("/.../") + Segments.Last();
+				return MakeShared<FJsonValueString>(MoveTemp(Truncated));
+			}
+		}
+		return Value;
+	}
+
+	if (Value->Type == EJson::Array)
+	{
+		TArray<TSharedPtr<FJsonValue>> Elements = Value->AsArray();
+		if (Elements.Num() > MaxListElements)
+		{
+			Elements.SetNum(MaxListElements);
+		}
+		for (TSharedPtr<FJsonValue>& Elem : Elements)
+		{
+			Elem = TruncateJsonValue(Elem, MaxListElements, MaxRedundantObjPairs);
+		}
+		return MakeShared<FJsonValueArray>(MoveTemp(Elements));
+	}
+
+	if (Value->Type == EJson::Object)
+	{
+		if (TSharedPtr<FJsonObject> Child = Value->AsObject())
+		{
+			TruncateJsonobject(Child.ToSharedRef(), MaxListElements, MaxRedundantObjPairs);
+		}
+	}
+
+	return Value;
+}
+
 void FDataAssetProcessor::GenerateCaptionRequest(
 	const TSharedRef<const FAssetData>& InAsset,
 	bool bUseSlowPath,
@@ -75,6 +237,7 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		OnRequestComplete(false, FCaptionRequest(), FString(TEXT("DataAsset processor requires slow path")), EAssetIndexFailureReason::PreProcessor);
 		return;
 	}
+	
 
 	// CanLoadAsset performs AR enumeration which is game-thread-only — wrap the completion in a
 	// shared ref so both the GT pre-load gate and the worker continuation can invoke it.
@@ -99,8 +262,12 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 			FJsonObjectConverter::UStructToJsonObject(Snapshot->GetClass(), Snapshot.Get(), JsonObject, /*CheckFlags=*/0, /*SkipFlags=*/ReflectionSkipFlags);
 		}
 
+		constexpr int32 MaxArrayElements = 4; // Truncate arrays
+		constexpr int32 MaxRedundantObjPairs = 2; // Truncate Object Pairs with similar key/value structure
+		TruncateJsonobject(JsonObject, MaxArrayElements, MaxRedundantObjPairs);
+
 		FString JsonString;
-		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
+		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonString);
 		FJsonSerializer::Serialize(JsonObject, Writer);
 
 		FAssetMedia Media;
@@ -115,6 +282,12 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		CaptionRequest.AssetType  = InAsset->AssetClassPath.ToString();
 		CaptionRequest.Metadata   = MoveTemp(Metadata);
 		CaptionRequest.AssetMedia.Add(MoveTemp(Media));
+		CaptionRequest.UserPrompt =
+		TEXT("Analyze the provided JSON data representing an object's attributes and write a clear, concise description of its functionality—specifically what it does, how it works, and its primary use case\n")
+		TEXT("\n")
+		TEXT("### Instructions:\n")
+		TEXT("1. 'Translate' technical key-value pairs into user-friendly, functional language. Do not just list the attributes; explain what they *mean* in practice.\n")
+		TEXT("2. Deduce the object's core purpose based on its constraints, states, and capabilities.\n");
 
 		UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (DataAsset): serialized %s (%d JSON bytes)"),
 			*CaptionRequest.AssetPath, JsonBytes);
