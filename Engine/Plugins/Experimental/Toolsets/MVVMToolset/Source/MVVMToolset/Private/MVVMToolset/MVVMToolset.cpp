@@ -8,16 +8,20 @@
 #include "BlueprintEditorLibrary.h"
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMConversionFunctionHelper.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
 #include "Editor/EditorEngine.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "Extensions/WidgetBlueprintGeneratedClassExtension.h"
 #include "Factories/BlueprintFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMViewModelBase.h"
@@ -26,6 +30,7 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMToolset)
 
@@ -59,22 +64,24 @@ namespace
 		return View;
 	}
 
-	FProperty* FindPropertyFromPath(UStruct* InStruct, const FString& Path, FString& OutError)
+	bool FindPropertyChainFromPath(UStruct* InStruct, const FString& Path, TArray<FProperty*>& OutChain, FString& OutError)
 	{
+		OutChain.Reset();
+
 		TArray<FString> Segments;
 		Path.ParseIntoArray(Segments, TEXT("."));
 
 		UStruct* CurrentStruct = InStruct;
-		FProperty* Found = nullptr;
 
 		for (const FString& Segment : Segments)
 		{
 			if (!CurrentStruct)
 			{
-				return nullptr;
+				OutChain.Reset();
+				return false;
 			}
 
-			Found = CurrentStruct->FindPropertyByName(FName(*Segment));
+			FProperty* Found = CurrentStruct->FindPropertyByName(FName(*Segment));
 			if (!Found)
 			{
 				if (Segment.Contains(":"))
@@ -94,8 +101,11 @@ namespace
 					}
 					OutError = FString::Printf(TEXT("Cannot find property '%s'. Valid alternatives: %s"), *Segment, *FString::Join(Fields, TEXT(", ")));
 				}
-				return nullptr;
+				OutChain.Reset();
+				return false;
 			}
+
+			OutChain.Add(Found);
 
 			if (FStructProperty* StructProp = CastField<FStructProperty>(Found))
 			{
@@ -107,11 +117,11 @@ namespace
 			}
 			else
 			{
-				CurrentStruct = nullptr; // leaf — only valid if this is the last segment
+				CurrentStruct = nullptr; // leaf 
 			}
 		}
 
-		return Found;
+		return !OutChain.IsEmpty();
 	}
 
 	FMVVMBlueprintPropertyPath GetPropertyPath(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath, FString& OutError)
@@ -124,8 +134,8 @@ namespace
 
 		if (Context == nullptr)
 		{
-			FProperty* Property = FindPropertyFromPath(WidgetBlueprint->GeneratedClass, PropertyPath, OutError);
-			if (Property == nullptr)
+			TArray<FProperty*> PropertyChain;
+			if (!FindPropertyChainFromPath(WidgetBlueprint->GeneratedClass, PropertyPath, PropertyChain, OutError))
 			{
 				if (OutError.IsEmpty())
 				{
@@ -137,14 +147,17 @@ namespace
 			// Get path to Widget Blueprint property
 			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
 			BlueprintPropertyPath.SetSelfContext();
-			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			for (FProperty* Property : PropertyChain)
+			{
+				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			}
 			return BlueprintPropertyPath;
 		}
 
 		if (UWidget* Widget = Cast<UWidget>(Context))
 		{
-			FProperty* Property = FindPropertyFromPath(Widget->GetClass(), PropertyPath, OutError);
-			if (Property == nullptr)
+			TArray<FProperty*> PropertyChain;
+			if (!FindPropertyChainFromPath(Widget->GetClass(), PropertyPath, PropertyChain, OutError))
 			{
 				if (OutError.IsEmpty())
 				{
@@ -156,14 +169,17 @@ namespace
 			// Get path to Widget property
 			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
 			BlueprintPropertyPath.SetWidgetName(Widget->GetFName());
-			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			for (FProperty* Property : PropertyChain)
+			{
+				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			}
 			return BlueprintPropertyPath;
 		}
 
 		if (UClass* ViewModelClass = Cast<UClass>(Context))
 		{
-			FProperty* Property = FindPropertyFromPath(ViewModelClass, PropertyPath, OutError);
-			if (Property == nullptr)
+			TArray<FProperty*> PropertyChain;
+			if (!FindPropertyChainFromPath(ViewModelClass, PropertyPath, PropertyChain, OutError))
 			{
 				if (OutError.IsEmpty())
 				{
@@ -198,7 +214,10 @@ namespace
 
 			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
 			BlueprintPropertyPath.SetViewModelId(ViewModelId);
-			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			for (FProperty* Property : PropertyChain)
+			{
+				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			}
 			return BlueprintPropertyPath;
 		}
 
@@ -297,6 +316,35 @@ namespace
 			MVVMEditorSubsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, SourceArgumentPin, SourcePath, true);
 		}
 	}
+
+	void BuildPropertyChains_Recursive(const UStruct* Struct, TArray<const FProperty*>& Property, TArray<TArray<const FProperty*>>& OutPropertyChain)
+      {
+          for (TFieldIterator<FProperty> It(Struct); It; ++It)
+          {
+              const FProperty* CurrentProperty = *It;
+              Property.Add(CurrentProperty);
+              OutPropertyChain.Add(Property);
+
+              if (const FStructProperty* StructProp = CastField<FStructProperty>(CurrentProperty))
+              {
+                  BuildPropertyChains_Recursive(StructProp->Struct, Property, OutPropertyChain);
+              }
+
+              Property.Pop();
+          }
+      }
+}
+
+void UMVVMToolset::FixupMVVMData(UWidgetBlueprint* WidgetBlueprint)
+{
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to Fixup MVVM data widget '%s'. Invalid MVVM View."), *WidgetBlueprint->GetPathName()));
+		return;
+	}
+		
+	View->RecreateGeneratedGraphs();
 }
 
 UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass)
@@ -537,14 +585,14 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 	const FMVVMBlueprintPropertyPath SourcePath = GetPropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
 	if(!SourcePath.IsValid())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. %s"), *Error));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Invalid SourcePropertyPath. Reason: %s"), *Error));
 		return FGuid();
 	}
 
 	const FMVVMBlueprintPropertyPath DestinationPath = GetPropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
 	if(!DestinationPath.IsValid())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. %s"), *Error));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Invalid DestinationPropertyPath. Reason: %s"), *Error));
 		return FGuid();
 	}
 
@@ -564,7 +612,7 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 
 	FMVVMBlueprintViewBinding& NewBinding = MVVMEditorSubsystem->AddBinding(WidgetBlueprint);
 	MVVMEditorSubsystem->SetSourcePathForBinding(WidgetBlueprint, NewBinding, SourcePath);
-	MVVMEditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, NewBinding, DestinationPath, false);
+	MVVMEditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, NewBinding, DestinationPath, true);
 
 	TryAutoConvertBindingFromSourceToDestination(WidgetBlueprint, NewBinding, ConversionName);
 	return NewBinding.BindingId;
@@ -681,4 +729,162 @@ TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunct
 		Description.ConversionNode = ConversionFunction.GetNode();
 	}
 	return Results;
+}
+
+UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, UObject* EventContext, const FString& EventPropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get Create view binding for null widget")));
+		return nullptr;
+	}
+
+	FString Error;
+	const FMVVMBlueprintPropertyPath EventPath = GetPropertyPath(WidgetBlueprint, EventContext, EventPropertyPath, Error);
+	if(!EventPath.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. %s"), *Error));
+		return nullptr;
+	}
+
+	const FMVVMBlueprintPropertyPath DestinationPath = GetPropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
+	if(!DestinationPath.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. %s"), *Error));
+		return nullptr;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
+		return nullptr;
+	}
+
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. Missing View.")));
+		return nullptr;
+	}
+
+	UMVVMBlueprintViewEvent* Event = MVVMEditorSubsystem->AddEvent(WidgetBlueprint);
+	if (!IsValid(Event))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add event binding to widget blueprint.")));
+		return nullptr;
+	}
+
+	Event->SetEventPath(EventPath);
+	Event->SetDestinationPath(DestinationPath);
+	return Event;
+}
+
+TArray<FString> UMVVMToolset::ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get available view events for null widget")));
+		return TArray<FString>();
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get available view events for widget %s. UMVVMEditorSubsystem not loaded."), *WidgetBlueprint->GetName()));
+		return TArray<FString>();
+	}
+
+	if (!IsValid(WidgetBlueprint->WidgetTree))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get available view events for invalid widget.")));
+		return TArray<FString>();
+	}
+
+	TArray<FString> OutEventProperties;
+
+	{
+		const UClass* RootClass = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
+		TArray<const FProperty*> Chain;
+		TArray<TArray<const FProperty*>> AllChains;
+		BuildPropertyChains_Recursive(RootClass, Chain, AllChains);
+
+		for (const TArray<const FProperty*>& WidgetChain : AllChains)
+		{
+			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
+			BlueprintPropertyPath.SetSelfContext();
+			for (const FProperty* Prop : WidgetChain)
+			{
+				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Prop));
+			}
+			if (UMVVMBlueprintViewEvent::Supports(WidgetBlueprint, BlueprintPropertyPath))
+			{
+				OutEventProperties.Add(BlueprintPropertyPath.ToString(WidgetBlueprint, false, false));
+			}
+		}
+	}
+
+	WidgetBlueprint->WidgetTree->ForEachWidget([WidgetBlueprint, &OutEventProperties](UWidget* Widget)
+	{
+		if (!Widget)
+		{
+			return;
+		}
+
+		TArray<const FProperty*> Chain;
+		TArray<TArray<const FProperty*>> AllChains;
+		BuildPropertyChains_Recursive(Widget->GetClass(), Chain, AllChains);
+
+		for (const TArray<const FProperty*>& WidgetChain : AllChains)
+		{
+			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
+			BlueprintPropertyPath.SetWidgetName(Widget->GetFName());
+			for (const FProperty* Prop : WidgetChain)
+			{
+				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Prop));
+			}
+			if (UMVVMBlueprintViewEvent::Supports(WidgetBlueprint, BlueprintPropertyPath))
+			{
+				OutEventProperties.Add(BlueprintPropertyPath.ToString(WidgetBlueprint, false, false));
+			}
+		}
+	});
+
+
+	// Add view model events
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set list ViewModels used by widget '%s'. Invalid MVVM View."), *GetPathNameSafe(WidgetBlueprint)));
+		return TArray<FString>();
+
+	}
+
+	TArray<UClass*> Results;
+	for(const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+	{
+		
+		if (UClass* Class = ViewModelContext.GetViewModelClass())
+		{
+			TArray<const FProperty*> Chain;
+			TArray<TArray<const FProperty*>> AllChains;
+			BuildPropertyChains_Recursive(Class, Chain, AllChains);
+
+			for (const TArray<const FProperty*>& WidgetChain : AllChains)
+			{
+				FMVVMBlueprintPropertyPath BlueprintPropertyPath;
+				BlueprintPropertyPath.SetViewModelId(ViewModelContext.GetViewModelId());
+				for (const FProperty* Prop : WidgetChain)
+				{
+					BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Prop));
+				}
+				if (UMVVMBlueprintViewEvent::Supports(WidgetBlueprint, BlueprintPropertyPath))
+				{
+					OutEventProperties.Add(BlueprintPropertyPath.ToString(WidgetBlueprint, false, false));
+				}
+			}
+		}
+	}
+
+	return OutEventProperties;
 }

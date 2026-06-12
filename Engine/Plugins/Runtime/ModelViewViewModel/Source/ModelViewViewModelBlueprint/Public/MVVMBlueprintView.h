@@ -204,6 +204,9 @@ public:
 
 	UE_API virtual void Serialize(FArchive& Ar) override;
 
+	UE_API void RecreateGeneratedGraphs();
+
+
 	DECLARE_EVENT(UMVVMBlueprintView, FOnBindingsUpdated);
 	FOnBindingsUpdated OnBindingsUpdated;
 
