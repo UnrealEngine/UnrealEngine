@@ -522,7 +522,7 @@ namespace UnrealBuildTool
 
 		private void AddText(string StringToWrite)
 		{
-			byte[] Info = new System.Text.UTF8Encoding(true).GetBytes(StringToWrite);
+			byte[] Info = System.Text.Encoding.Default.GetBytes(StringToWrite);
 			bffOutputMemoryStream!.Write(Info, 0, Info.Length);
 		}
 

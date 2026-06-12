@@ -1527,7 +1527,7 @@ namespace UnrealBuildTool
 			if (!FileItem.Exists)
 			{
 				DirectoryReference.CreateDirectory(Location.Directory);
-				FileReference.WriteAllText(Location, Contents, GetEncodingForString(Contents));
+				FileReference.WriteAllText(Location, Contents);
 				FileItem.ResetCachedInfo();
 
 				RecordWriteFileIfChanged(FileItem.Location, bNew: true, bChanged: true, Logger);
@@ -1549,7 +1549,7 @@ namespace UnrealBuildTool
 						Logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", FileItem, BackupFile);
 						Logger.LogDebug(Ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
 					}
-					FileReference.WriteAllText(Location, Contents, GetEncodingForString(Contents));
+					FileReference.WriteAllText(Location, Contents);
 					FileItem.ResetCachedInfo();
 
 					RecordWriteFileIfChanged(FileItem.Location, bNew: false, bChanged: true, Logger);
@@ -1583,20 +1583,6 @@ namespace UnrealBuildTool
 		{
 			string Contents = String.Join(Environment.NewLine, ContentLines);
 			WriteFileIfChanged(FileItem, Contents, Comparison, Logger);
-		}
-
-		/// <summary>
-		/// Determines the appropriate encoding for a string: either ASCII or UTF-8.
-		/// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
-		/// Don't write BOM as it messes with clang when loading response files.
-		/// </summary>
-		/// <param name="Str">The string to test.</param>
-		/// <returns>Either System.Text.Encoding.ASCII or System.Text.Encoding.UTF8, depending on whether or not the string contains non-ASCII characters.</returns>
-		private static Encoding GetEncodingForString(string Str)
-		{
-			// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
-			// Don't write BOM as it messes with clang when loading response files.
-			return (Encoding.UTF8.GetByteCount(Str) != Str.Length) ? new UTF8Encoding(false) : Encoding.ASCII;
 		}
 
 		/// <summary>

@@ -3344,7 +3344,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					Content.WriteLine(0, "}");
 
 					// finally write out the pbxproj file!
-					bSuccess = ProjectFileGenerator.WriteFileIfChanged(PBXFilePath.FullName, Content.ToString(), Logger, new UTF8Encoding()) && bSuccess;
+					bSuccess = ProjectFileGenerator.WriteFileIfChanged(PBXFilePath.FullName, Content.ToString(), Logger) && bSuccess;
 				}
 
 				bool bNeedScheme = !bAddStubEditor && XcodeUtils.ShouldIncludeProjectInWorkspace(this);

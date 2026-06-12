@@ -247,7 +247,7 @@ namespace UnrealBuildTool
 			WorkspaceSettingsContent.Append("\t<string>Default</string>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
-			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger, new UTF8Encoding());
+			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger);
 		}
 
 		private static bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 			WorkspaceSettingsContent.Append("\t<false/>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
-			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger, new UTF8Encoding());
+			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger);
 		}
 
 		private string PrimaryProjectNameForPlatform(UnrealTargetPlatform? Platform)
@@ -417,7 +417,7 @@ namespace UnrealBuildTool
 				string ProjectName = PrimaryProjectNameForPlatform(Platform);
 				string WorkspaceDataFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/contents.xcworkspacedata";
 				Logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(WorkspaceDataFilePath));
-				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger, new UTF8Encoding());
+				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger);
 				if (bSuccess)
 				{
 					string WorkspaceSettingsFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/xcuserdata/" + Environment.UserName + ".xcuserdatad/WorkspaceSettings.xcsettings";

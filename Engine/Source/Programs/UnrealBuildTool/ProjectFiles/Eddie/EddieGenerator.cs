@@ -83,7 +83,7 @@ namespace UnrealBuildTool
 			string ProjectName = PrimaryProjectName;
 			string FilePath = PrimaryProjectPath + "/" + ProjectName + ".wkst";
 
-			bSuccess = WriteFileIfChanged(FilePath, WorksetDataContent.ToString(), Logger, new UTF8Encoding());
+			bSuccess = WriteFileIfChanged(FilePath, WorksetDataContent.ToString(), Logger);
 
 			return bSuccess;
 		}

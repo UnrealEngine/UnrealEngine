@@ -524,7 +524,6 @@ namespace UnrealBuildTool
 			Settings.NewLineChars = "\n";
 			Settings.NewLineHandling = NewLineHandling.Replace;
 			Settings.OmitXmlDeclaration = true;
-			Settings.Encoding = new UTF8Encoding(false);
 
 			// Work around the fact that it embeds an empty declaration list to the document type which codesign dislikes...
 			// Replacing InternalSubset with null if it's empty.  The property is readonly, so we have to reconstruct it entirely

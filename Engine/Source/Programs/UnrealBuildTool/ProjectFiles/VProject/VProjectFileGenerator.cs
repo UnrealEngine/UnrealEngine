@@ -6,7 +6,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -383,7 +382,7 @@ namespace UnrealBuildTool
 				// Write vproject to disk
 				if (bAnyPackagesFound)
 				{
-					ProjectFileGenerator.WriteFileIfChanged(VProjectPath.FullName, Writer.ToString(), Logger, new UTF8Encoding());
+					ProjectFileGenerator.WriteFileIfChanged(VProjectPath.FullName, Writer.ToString(), Logger);
 				}
 			}
 
@@ -459,7 +458,7 @@ namespace UnrealBuildTool
 				// Write to disk
 				DirectoryReference ProjectDirectory = ProjectFile != null ? ProjectFile.BaseDir : PrimaryProjectPath;
 				string VSCodeWorkspacePath = FileReference.Combine(ProjectDirectory, ProjectName + "-Verse.code-workspace").FullName;
-				ProjectFileGenerator.WriteFileIfChanged(VSCodeWorkspacePath, Writer.ToString(), Logger, new UTF8Encoding());
+				ProjectFileGenerator.WriteFileIfChanged(VSCodeWorkspacePath, Writer.ToString(), Logger);
 			}
 
 			return bAnyPackagesFound;
