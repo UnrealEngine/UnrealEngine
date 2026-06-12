@@ -2762,6 +2762,20 @@ bool FMCPClientToolset::OnOAuthTimeout(float /*DeltaTime*/)
 
 void FMCPClientToolset::AllocateOAuthPort()
 {
+	if (UseFixedOAuthPort(Config.OAuthCallbackPort))
+	{
+		// Fixed port: bind exactly the allowlisted port. Leave OAuthLocalPort == 0 on failure so
+		// BeginBrowserAuthFlow's existing port check surfaces a legible error.
+		TSharedPtr<IHttpRouter> Router = FHttpServerModule::Get().GetHttpRouter(Config.OAuthCallbackPort);
+		if (Router.IsValid())
+		{
+			OAuthRouter    = Router;
+			OAuthLocalPort = Config.OAuthCallbackPort;
+		}
+
+		return;
+	}
+
 	for (int32 Port = 49152; Port <= 49162; ++Port)
 	{
 		TSharedPtr<IHttpRouter> Router = FHttpServerModule::Get().GetHttpRouter(Port);

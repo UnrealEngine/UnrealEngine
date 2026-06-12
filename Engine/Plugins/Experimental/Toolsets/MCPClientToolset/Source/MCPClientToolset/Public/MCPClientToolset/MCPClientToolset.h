@@ -82,6 +82,9 @@ public:
 		FString OAuthClientId;
 		/** OAuth 2.0 scope string, e.g. "read:me offline_access". */
 		FString OAuthScope;
+		/** Local port for the OAuth callback listener. 0 = auto-scan 49152-49162;
+		 *  non-zero = bind only that port (use when the OAuth app allowlists a fixed port). */
+		int32 OAuthCallbackPort = 0;
 
 		/** Executable path to launch. */
 		FString ExePath;
@@ -149,6 +152,12 @@ private:
 	static bool IsSessionExpired(int32 ResponseCode, int32 JsonRpcErrorCode)
 	{
 		return ResponseCode == 404 && JsonRpcErrorCode == -32000;
+	}
+
+	// True when Port is a fixed, caller-specified OAuth callback port (non-zero); 0 means auto-scan.
+	static bool UseFixedOAuthPort(int32 Port)
+	{
+		return Port != 0;
 	}
 
 	// Extract the JSON-RPC `error.code` field from a UTF-8 response body; 0 when absent or malformed.
