@@ -313,7 +313,7 @@ public:
 	 */
 	static ENGINE_API TMap<FName, FString> GatherDeviceProfileCVars(const FGatherCVarsContext& Context);
 
-	UE_DEPRECATED(6.0, "Use GatherDeviceProfileCVars(const FGatherCVarsContext&) instead.")
+	UE_DEPRECATED(5.9, "Use GatherDeviceProfileCVars(const FGatherCVarsContext&) instead.")
 	static TMap<FName, FString> GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode)
 	{
 		return GatherDeviceProfileCVars(FGatherCVarsContext(&DeviceProfileName, GatherMode));
