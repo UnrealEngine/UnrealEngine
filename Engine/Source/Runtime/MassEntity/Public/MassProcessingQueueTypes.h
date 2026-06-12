@@ -758,17 +758,12 @@ namespace UE::Mass
 		{
 			for (;;)
 			{
-				// @todo: optimize spincount and pause for 1 cycle in the loop
-				for (int32 SpinCount = 0; SpinCount < 128; ++SpinCount)
+				const T CurrentValue = ValueToTrack.load(std::memory_order_acquire);
+				if (CurrentValue != InitialValue)
 				{
-					const T CurrentValue = ValueToTrack.load(std::memory_order_acquire);
-					if (CurrentValue != InitialValue)
-					{
-						// caller might wait for changes again
-						InitialValue = CurrentValue;
-						return;
-					}
-					FPlatformProcess::YieldCycles(1);
+					// caller might wait for changes again
+					InitialValue = CurrentValue;
+					return;
 				}
 				FPlatformProcess::YieldThread();
 			}
@@ -899,14 +894,6 @@ namespace UE::Mass
 		void InitWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other);
 		void InitCrossChunkWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other, int32 OtherQueryIndex);
 		void InitChunkWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other, int32 OtherQueryIndex);
-
-		/**
-		 * Force-inline mode: aggregate every conflict type (subsystem, direct & indirect fragment,
-		 * processor-level and query-level entity creation, cross-query archetype matching) onto the
-		 * processor-level ContentionIndex. Used in place of the per-query / per-chunk Init*Contention
-		 * methods when chunks execute inline and the chunk/query contention matrices are unused.
-		 */
-		void InitForceInlineContention(FContentionMatrix& ContentionMatrix, FQueuedProcessor& Other);
 
 		explicit FQueuedProcessor(TNotNull<UMassProcessor*> InProcessor);
 
