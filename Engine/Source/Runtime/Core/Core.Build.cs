@@ -157,6 +157,7 @@ public class Core : ModuleRules
 			if (Target.Platform == UnrealTargetPlatform.VisionOS)
 			{
 				PublicFrameworks.Add("CoreMotion");
+				PrivateIncludePathModuleNames.Add("MarketplaceKit");
 			}
 
 			if (Target.bCompileAgainstApplicationCore)
