@@ -203,6 +203,8 @@ private:
 		FIntPoint DiffuseRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint SpecularRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint ShadowHatchingPatternTextureCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint SpecularIndirectReflectionCubemapTextureCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint SpecularIndirectReflection2DTextureCachedResolution = FIntPoint::ZeroValue;
 	};
 	TArray<FToonProfileEntry> ToonProfileEntries;
 	const FTextureReference* Texture = nullptr;
@@ -390,9 +392,11 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			}
 		};
 
-		CheckIfTextureHasStreamedIn(Data.DiffuseRampOffsetTexture		? Data.DiffuseRampOffsetTexture->GetResource()		: nullptr, Entry.DiffuseRampOffsetTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.SpecularRampOffsetTexture		? Data.SpecularRampOffsetTexture->GetResource()		: nullptr, Entry.SpecularRampOffsetTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture	? Data.ShadowHatchingPatternTexture->GetResource()	: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.DiffuseRampOffsetTexture					? Data.DiffuseRampOffsetTexture->GetResource()						: nullptr, Entry.DiffuseRampOffsetTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularRampOffsetTexture					? Data.SpecularRampOffsetTexture->GetResource()						: nullptr, Entry.SpecularRampOffsetTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture				? Data.ShadowHatchingPatternTexture->GetResource()					: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflectionCubemapTexture	? Data.SpecularIndirectReflectionCubemapTexture->GetResource()		: nullptr, Entry.SpecularIndirectReflectionCubemapTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflection2DTexture		? Data.SpecularIndirectReflection2DTexture->GetResource()			: nullptr, Entry.SpecularIndirectReflection2DTextureCachedResolution);
 	}
 
 	if (bForceUpdate)
