@@ -1410,6 +1410,8 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 
 						// We shouldn't need to log IncomingAddress, as the UNetConnection should dump it with it's description.
 						UE_LOGF(LogNet, Log, "Updated IP address for connection. Connection = %ls, Old Address = %ls", *FoundConn->Describe(), *OldAddress);
+
+						OnConnectionRemoteAddrUpdated.Broadcast(FoundConn);
 					}
 					else
 					{
@@ -1485,6 +1487,8 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 
 			AddClientConnection(ReturnVal);
 			RemoveFromNewIPTracking(*Address.Get());
+
+			OnConnectionRemoteAddrUpdated.Broadcast(ReturnVal);
 		}
 
 		if (StatelessConnect.IsValid())
