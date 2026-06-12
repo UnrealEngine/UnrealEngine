@@ -2557,6 +2557,21 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The located type of null if not found</returns>
 		public UhtType? FindTypeInternal(UhtType? startingType, UhtFindOptions options, string name)
 		{
+			if (options.HasAnyFlags(UhtFindOptions.PathName))
+			{
+				if (UhtUtilities.IsLongPathName(name) && UhtUtilities.ExtractLongPathParts(name, out StringView moduleName, out StringView engineName))
+				{
+					UhtModule? module = Modules.FirstOrDefault(x => x.ShortName == moduleName);
+					if (module != null)
+					{
+						return _engineNameSymbolTable.FindTypeInPackage(module.ScriptPackage, options & ~UhtFindOptions.PathName, engineName.ToString());
+					}
+					return null;
+				}
+				// Not a valid long path — strip the flag and fall through to a normal name search
+				options &= ~UhtFindOptions.PathName;
+			}
+
 			if (options.HasAnyFlags(UhtFindOptions.EngineName))
 			{
 				if (options.HasAnyFlags(UhtFindOptions.CaseCompare))

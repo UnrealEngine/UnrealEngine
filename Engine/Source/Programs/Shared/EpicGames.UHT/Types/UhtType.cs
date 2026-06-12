@@ -399,6 +399,11 @@ namespace EpicGames.UHT.Types
 		CaselessCompare = 1 << 22,
 
 		/// <summary>
+		/// Support long path /Script/MyModule.MyAsset
+		/// </summary>
+		PathName = 1 << 23,
+
+		/// <summary>
 		/// Mask of name flags
 		/// </summary>
 		NamesMask = EngineName | SourceName,
