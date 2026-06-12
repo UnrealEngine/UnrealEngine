@@ -82,7 +82,7 @@ public class MetaHumanSDKEditor : ModuleRules
 		// for MH cloud service request format
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Protobuf");
 
-		if (Target.Type == TargetType.Editor)
+		if (Target.bCompileAgainstEditor)
 			// for authentication
 			PrivateDependencyModuleNames.AddRange(
 				new[]
