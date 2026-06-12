@@ -165,53 +165,48 @@ public:
 	void CancelDelegatesForHandle(TSharedPtr<FStreamableHandle> AssociatedHandle)
 	{
 		FPendingDelegateList PendingDelegatesToDelete;
-
 		{
 			UE::TScopeLock _(DataLock);
 
-			FPendingDelegateList* DelegatesForHandle = PendingDelegatesByHandle.Find(AssociatedHandle);
-			if (!DelegatesForHandle)
+			if (FPendingDelegateList* DelegatesForHandle = PendingDelegatesByHandle.Find(AssociatedHandle))
 			{
-				return;
-			}
-
-			FPendingDelegate* CurrentNode = DelegatesForHandle->Head;
-			while (CurrentNode)
-			{
-				FPendingDelegate* NextNode = CurrentNode->NextByHandle;
-				if (CurrentNode->CancelDelegate.IsBound())
+				FPendingDelegate* CurrentNode = DelegatesForHandle->Head;
+				while (CurrentNode)
 				{
-					// Replace with cancel delegate
-					CurrentNode->Delegate = CurrentNode->CancelDelegate;
-					CurrentNode->CancelDelegate.Unbind();
-					CurrentNode->bCanceled = true;
-				}
-				else
-				{
-					// Remove entirely
-					FPendingDelegateList::Unlink(CurrentNode, PendingDelegates, *DelegatesForHandle);
-					if (PendingDelegatesToDelete.Tail)
+					FPendingDelegate* NextNode = CurrentNode->NextByHandle;
+					if (CurrentNode->CancelDelegate.IsBound())
 					{
-						PendingDelegatesToDelete.Tail->Next = CurrentNode;
-						PendingDelegatesToDelete.Tail = CurrentNode;
+						// Replace with cancel delegate
+						CurrentNode->Delegate = CurrentNode->CancelDelegate;
+						CurrentNode->CancelDelegate.Unbind();
+						CurrentNode->bCanceled = true;
 					}
 					else
 					{
-						PendingDelegatesToDelete.Head = PendingDelegatesToDelete.Tail = CurrentNode;
+						// Remove entirely
+						FPendingDelegateList::Unlink(CurrentNode, PendingDelegates, *DelegatesForHandle);
+						if (PendingDelegatesToDelete.Tail)
+						{
+							PendingDelegatesToDelete.Tail->Next = CurrentNode;
+							PendingDelegatesToDelete.Tail = CurrentNode;
+						}
+						else
+						{
+							PendingDelegatesToDelete.Head = PendingDelegatesToDelete.Tail = CurrentNode;
+						}
+						CurrentNode->Next = nullptr;
 					}
-					CurrentNode->Next = nullptr;
+					CurrentNode = NextNode;
 				}
-				CurrentNode = NextNode;
-			}
-			if (!DelegatesForHandle->Head)
-			{
-				RemovePendingDelegateInternal(AssociatedHandle);
+				if (!DelegatesForHandle->Head)
+				{
+					RemovePendingDelegateInternal(AssociatedHandle);
+				}
 			}
 		}
 
 		for (FPendingDelegate* CurrentNode = CallList.Head; CurrentNode; CurrentNode = CurrentNode->Next)
 		{
-			FPendingDelegate* NextNode = CurrentNode->Next;
 			if (!CurrentNode->bCanceled && CurrentNode->RelatedHandle == AssociatedHandle)
 			{
 				if (CurrentNode->CancelDelegate.IsBound())
