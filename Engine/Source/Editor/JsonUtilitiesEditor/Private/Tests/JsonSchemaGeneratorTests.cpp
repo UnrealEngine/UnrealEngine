@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 
-#include "JsonUtilitiesTests.h"
+#include "JsonSchemaGeneratorTests.h"
 
 #include "Modules/ModuleManager.h"
 
@@ -23,9 +23,9 @@
 #define DEBUG_PRINT_JSONS_TO_LOG 0
 
 
-BEGIN_DEFINE_SPEC(FJsonUtilitiesEditorSpec, "System.Promotion.Editor.JsonUtilities",
+BEGIN_DEFINE_SPEC(FJsonSchemaGeneratorSpec, "System.Engine.JsonUtilities.JsonSchemaGenerator",
 	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
-END_DEFINE_SPEC(FJsonUtilitiesEditorSpec)
+END_DEFINE_SPEC(FJsonSchemaGeneratorSpec)
 
 void TestBasics(
 	FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Type, const FString& Description,
@@ -500,7 +500,7 @@ bool TestCustomCallback(const FProperty* Property, const FString& ParameterDefau
 	return false;
 }
 
-void FJsonUtilitiesEditorSpec::Define()
+void FJsonSchemaGeneratorSpec::Define()
 {	
 	BeforeEach([this]() -> void
 		{
@@ -508,122 +508,122 @@ void FJsonUtilitiesEditorSpec::Define()
 			static const TCHAR* JsonUtilitiesEditorModuleName = TEXT("JsonUtilitiesEditor");
 			const IModuleInterface* Module = FModuleManager::Get().LoadModule(JsonUtilitiesEditorModuleName);
 			TestTrue(
-				FString::Printf(TEXT("Load module '%s'."), JsonUtilitiesEditorModuleName), 
+				FString::Printf(TEXT("Load module '%s'"), JsonUtilitiesEditorModuleName), 
 				LIKELY(Module));
 		});
 	
 	Describe(
-		"Should generate JSON schemas from UClasses/UStructs/UProperties/UFunctions.", 
+		"Should generate JSON schemas from UClasses/UStructs/UProperties/UFunctions", 
 		[this]() -> void
 		{
 			It(
-				"Should generate valid JSON schema from float property.",
+				"Should generate valid JSON schema from float property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestFloat");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestFloat(*this, Schema, "TestFloatDesc", -101.f, 102.f);
 				});
 
 			It(
-				"Should generate valid JSON schema from int property.",
+				"Should generate valid JSON schema from int property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestInt");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestInteger(*this, Schema, "TestIntDesc", -201, 202);
 				});
 
 			It(
-				"Should generate valid JSON schema from bool property.",
+				"Should generate valid JSON schema from bool property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestBool");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBoolean(*this, Schema, "TestBoolDesc");
 				});
 
 			It(
-				"Should generate valid JSON schema from string property.",
+				"Should generate valid JSON schema from string property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestString");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestString(*this, Schema, "TestStringDesc");
 				});
 
 			It(
-				"Should generate valid JSON schema from name property.",
+				"Should generate valid JSON schema from name property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestName");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestString(*this, Schema, "TestNameDesc");
 				});
 
 			It(
-				"Should generate valid JSON schema from enum property.",
+				"Should generate valid JSON schema from enum property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEnum");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestEnum(*this, Schema, "TestEnumDesc", "EJsonUtilitiesFakeEnum", TArray<FString>({"Zero", "One"}));
+					TestEnum(*this, Schema, "TestEnumDesc", "EJsonSchemaGeneratorFakeEnum", TArray<FString>({"Zero", "One"}));
 				});
 
 			It(
-				"Should generate valid JSON schema from UObject property.",
+				"Should generate valid JSON schema from UObject property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestObject");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestObjectRef(*this, Schema, "TestObjectDesc", FString(TEXT("Actor")), false);
 				});
 
 			It(
-				"Should generate valid JSON schema from SoftObject property.",
+				"Should generate valid JSON schema from SoftObject property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestSoftObject");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestObjectRef(*this, Schema, "TestSoftObjectDesc", FString(TEXT("Actor")), false);
 				});
 
 			It(
-				"Should generate valid JSON schema from UClass property.",
+				"Should generate valid JSON schema from UClass property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestClass");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestClassRef(*this, Schema, "TestClassDesc", false);
 				});
 
 			It(
-				"Should generate valid JSON schema from SoftClass property.",
+				"Should generate valid JSON schema from SoftClass property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestSoftClass");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestClassRef(*this, Schema, "TestSoftClassDesc", false);
 				});
 
 			It(
-				"Should generate valid JSON schema from Struct property.",
+				"Should generate valid JSON schema from Struct property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestNestedStruct");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "TestNestedStructDesc", FString("JsonUtilitiesFakeNestedStruct"));
+					TestBasics(*this, Schema, "object", "TestNestedStructDesc", FString("JsonSchemaGeneratorFakeNestedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -639,10 +639,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from an Array property.",
+				"Should generate valid JSON schema from an Array property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestArray");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "array", "TestArrayDesc");
@@ -655,10 +655,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from a fixed-size array property.",
+				"Should generate valid JSON schema from a fixed-size array property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestFixedArray");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "array", "TestFixedArrayDesc");
@@ -677,12 +677,12 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from an EditFixedSize array property with instance memory.",
+				"Should generate valid JSON schema from an EditFixedSize array property with instance memory",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedArray");
-					FJsonUtilitiesFakeStruct Instance;
+					FJsonSchemaGeneratorFakeStruct Instance;
 					Instance.TestEditFixedArray.Add(1.0f);
 					Instance.TestEditFixedArray.Add(2.0f);
 					Instance.TestEditFixedArray.Add(3.0f);
@@ -704,12 +704,12 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should not emit min/maxItems for an EditFixedSize array property with an empty instance.",
+				"Should not emit min/maxItems for an EditFixedSize array property with an empty instance",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedArray");
-					FJsonUtilitiesFakeStruct Instance;  // TestEditFixedArray is empty
+					FJsonSchemaGeneratorFakeStruct Instance;  // TestEditFixedArray is empty
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &Instance.TestEditFixedArray);
 					TestBasics(*this, Schema, "array", "TestEditFixedArrayDesc");
@@ -719,12 +719,12 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from an EditFixedSize Set property with instance memory.",
+				"Should generate valid JSON schema from an EditFixedSize Set property with instance memory",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedSet");
-					FJsonUtilitiesFakeStruct Instance;
+					FJsonSchemaGeneratorFakeStruct Instance;
 					Instance.TestEditFixedSet.Add(1.0f);
 					Instance.TestEditFixedSet.Add(2.0f);
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
@@ -748,12 +748,12 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from an EditFixedSize Map property with instance memory.",
+				"Should generate valid JSON schema from an EditFixedSize Map property with instance memory",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedMap");
-					FJsonUtilitiesFakeStruct Instance;
+					FJsonSchemaGeneratorFakeStruct Instance;
 					Instance.TestEditFixedMap.Add(TEXT("KeyA"), 1.0f);
 					Instance.TestEditFixedMap.Add(TEXT("KeyB"), 2.0f);
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
@@ -774,10 +774,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from a Set property.",
+				"Should generate valid JSON schema from a Set property",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestSet");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "array", "TestSetDesc");
@@ -793,10 +793,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from a Map property w/ String key.",
+				"Should generate valid JSON schema from a Map property w/ String key",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestMap");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "TestMapDesc");
@@ -809,10 +809,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from a Map property w/ Name key.",
+				"Should generate valid JSON schema from a Map property w/ Name key",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestNameMap");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "TestNameMapDesc");
@@ -825,12 +825,12 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from structs.",
+				"Should generate valid JSON schema from structs",
 				[this]() -> void
 				{
-					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct);
-					TestBasics(*this, Schema, "object", "TestStructDesc", FString("JsonUtilitiesFakeStruct"));
+					TestBasics(*this, Schema, "object", "TestStructDesc", FString("JsonSchemaGeneratorFakeStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -921,7 +921,7 @@ void FJsonUtilitiesEditorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestNestedStruct"), Property));
 							if (Property)
 							{
-								TestBasics(*this, *Property, "object", "TestNestedStructDesc", FString("JsonUtilitiesFakeNestedStruct"));
+								TestBasics(*this, *Property, "object", "TestNestedStructDesc", FString("JsonSchemaGeneratorFakeNestedStruct"));
 							}
 						}
 
@@ -964,11 +964,11 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from a UClass.",
+				"Should generate valid JSON schema from a UClass",
 				[this]() -> void
 				{
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<UJsonUtilitiesFakeClass>();
-					TestBasics(*this, Schema, "object", "TestClassDesc", FString("JsonUtilitiesFakeClass"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<UJsonSchemaGeneratorFakeClass>();
+					TestBasics(*this, Schema, "object", "TestClassDesc", FString("JsonSchemaGeneratorFakeClass"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -983,10 +983,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate JSON schema from a basic UFunction.",
+				"Should generate JSON schema from a basic UFunction",
 				[this]() -> void
 				{
-					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestFunc");
+					UFunction* FunctionPtr = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName("TestFunc");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
 					TestTrue("Schema", Schema.IsValid());
 					TestBasics(*this, Schema, "", "TestFuncDesc");
@@ -1053,7 +1053,7 @@ void FJsonUtilitiesEditorSpec::Define()
 								if (Property)
 								{
 									TestEnum(
-										*this, *Property, "TestEnumDesc", "EJsonUtilitiesFakeEnum",
+										*this, *Property, "TestEnumDesc", "EJsonSchemaGeneratorFakeEnum",
 										TArray<FString>({"Zero", "One"}), FString("One"));
 								}
 							}
@@ -1147,10 +1147,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate JSON schema from a UFunction with custom structs with defaults.",
+				"Should generate JSON schema from a UFunction with custom structs with defaults",
 				[this]() -> void
 				{
-					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestEngineStructFunc");
+					UFunction* FunctionPtr = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName("TestEngineStructFunc");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
 					TestTrue("Schema", Schema.IsValid());
 					TestBasics(*this, Schema, "", "TestEngineStructFuncDesc");
@@ -1194,7 +1194,7 @@ void FJsonUtilitiesEditorSpec::Define()
 								TestEqual("Output", ReturnValue->Get()->Values.Num(), 5);
 								TestBasics(
 									*this, *ReturnValue, "object", "TestEngineStructFuncReturnValueDesc",
-									FString("JsonUtilitiesFakeNestedStruct"));
+									FString("JsonSchemaGeneratorFakeNestedStruct"));
 								TestRequired(*this, *ReturnValue, TArray<FString>({ "testNestedStructFloat" }));
 								TestTrue("Output", ReturnValue->Get()->TryGetObjectField(TEXT("properties"), Properties));
 								if (Properties)
@@ -1213,11 +1213,11 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should not generate JSON schema from an UFunction with non-Json-able params.",
+				"Should not generate JSON schema from an UFunction with non-Json-able params",
 				[this]() -> void
 				{									
-					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestIllegalFunc");
-					if (!TestTrue("Found named function.", LIKELY(FunctionPtr)))
+					UFunction* FunctionPtr = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName("TestIllegalFunc");
+					if (!TestTrue("Found named function", LIKELY(FunctionPtr)))
 					{
 						return;
 					}
@@ -1226,14 +1226,14 @@ void FJsonUtilitiesEditorSpec::Define()
 						EAutomationExpectedErrorFlags::Contains, INDEX_NONE);
 						
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
-					TestFalse("Schema is invalid.", Schema.IsValid());					
+					TestFalse("Schema is invalid", Schema.IsValid());					
 			});
 
 			It(
-				"Should generate a fallback FInstancedStruct schema with _structType without instance memory.",
+				"Should generate a fallback FInstancedStruct schema with _structType without instance memory",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
@@ -1246,16 +1246,16 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate full FInstancedStruct schema when instance memory is provided.",
+				"Should generate full FInstancedStruct schema when instance memory is provided",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
 					FInstancedStruct InstancedStruct;
-					InstancedStruct.InitializeAs<FJsonUtilitiesInstancedInnerStruct>();
+					InstancedStruct.InitializeAs<FJsonSchemaGeneratorInstancedInnerStruct>();
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &InstancedStruct);
-					TestBasics(*this, Schema, "object", "", FString("JsonUtilitiesInstancedInnerStruct"));
+					TestBasics(*this, Schema, "object", "", FString("JsonSchemaGeneratorInstancedInnerStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -1277,10 +1277,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a FInstancedPropertyBag fallback schema without instance memory.",
+				"Should generate a FInstancedPropertyBag fallback schema without instance memory",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorPropertyBagWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("PropertyBagField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
@@ -1288,10 +1288,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate full FInstancedPropertyBag schema when instance memory is provided.",
+				"Should generate full FInstancedPropertyBag schema when instance memory is provided",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorPropertyBagWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("PropertyBagField");
 					FInstancedPropertyBag Bag;
 					Bag.AddProperty(FName("TestFloat"), EPropertyBagPropertyType::Float);
@@ -1326,10 +1326,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a fallback TOptional<FInstancedStruct> schema with _structType without instance memory.",
+				"Should generate a fallback TOptional<FInstancedStruct> schema with _structType without instance memory",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
@@ -1342,17 +1342,17 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate full TOptional<FInstancedStruct> schema when instance memory is provided and the optional is set.",
+				"Should generate full TOptional<FInstancedStruct> schema when instance memory is provided and the optional is set",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
 					TOptional<FInstancedStruct> OptionalField;
 					OptionalField.Emplace();
-					OptionalField->InitializeAs<FJsonUtilitiesInstancedInnerStruct>();
+					OptionalField->InitializeAs<FJsonSchemaGeneratorInstancedInnerStruct>();
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
-					TestBasics(*this, Schema, "object", "", FString("JsonUtilitiesInstancedInnerStruct"));
+					TestBasics(*this, Schema, "object", "", FString("JsonSchemaGeneratorInstancedInnerStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -1374,10 +1374,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a fallback TOptional<FInstancedStruct> schema with _structType when instance memory is provided but the optional is not set.",
+				"Should generate a fallback TOptional<FInstancedStruct> schema with _structType when instance memory is provided but the optional is not set",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
 					TOptional<FInstancedStruct> OptionalField; // not set
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
@@ -1392,10 +1392,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a fallback TOptional<FInstancedPropertyBag> schema without instance memory.",
+				"Should generate a fallback TOptional<FInstancedPropertyBag> schema without instance memory",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorPropertyBagWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalPropertyBagField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
@@ -1403,10 +1403,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate full TOptional<FInstancedPropertyBag> schema when instance memory is provided and the optional is set.",
+				"Should generate full TOptional<FInstancedPropertyBag> schema when instance memory is provided and the optional is set",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorPropertyBagWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalPropertyBagField");
 					TOptional<FInstancedPropertyBag> OptionalField;
 					OptionalField.Emplace();
@@ -1442,10 +1442,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a fallback TOptional<FInstancedPropertyBag> schema when instance memory is provided but the optional is not set.",
+				"Should generate a fallback TOptional<FInstancedPropertyBag> schema when instance memory is provided but the optional is not set",
 				[this]() -> void
 				{
-					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					UStruct* WrapperStruct = FJsonSchemaGeneratorPropertyBagWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalPropertyBagField");
 					TOptional<FInstancedPropertyBag> OptionalField; // not set
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
@@ -1455,10 +1455,10 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should support custom callbacks.",
+				"Should support custom callbacks",
 				[this]() -> void
 				{
-					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestEngineCustomizedFunc");
+					UFunction* FunctionPtr = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName("TestEngineCustomizedFunc");
 					FJsonSchemaPropertyFilter::CustomCallback CustomCallback;
 					CustomCallback.BindStatic(TestCustomCallback);
 					FJsonSchemaPropertyFilter PropertyFilter;
