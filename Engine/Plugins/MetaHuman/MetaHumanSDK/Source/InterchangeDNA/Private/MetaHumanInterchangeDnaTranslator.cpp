@@ -741,6 +741,15 @@ bool FDnaMeshPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNAReader> InD
 			OutJointNames.Add(JointName);
 		}
 
+		// Recompute smooth normals from geometry.
+		// DNA stores per-face-corner normals which produce flat shading when used
+		// directly. We derive smooth normals here so the built skeletal mesh
+		// matches the expected smooth result. Edge hardnesses default to all-soft
+		// (FStaticMeshAttributes::Register sets IsHard=false), so all faces
+		// average together into smooth vertex normals.
+		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(OutMeshDescription, SMALL_NUMBER);
+		FStaticMeshOperations::ComputeTangentsAndNormals(OutMeshDescription, EComputeNTBsFlags::Normals);
+
 		return true;
 	}
 
