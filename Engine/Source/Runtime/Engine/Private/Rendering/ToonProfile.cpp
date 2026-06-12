@@ -85,8 +85,8 @@ public:
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bDiffuseRampIncludeShadow)
 		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
-		SHADER_PARAMETER(float, SpecularIndirectReflectionAdditive)
-		SHADER_PARAMETER(float, SpecularIndirectReflectionScale)
+		SHADER_PARAMETER(float, SpecularIndirectReflectionTextureAdditive)
+		SHADER_PARAMETER(FLinearColor, SpecularIndirectReflectionTextureColor)
 		SHADER_PARAMETER(uint32, SpecularIndirectReflectionMode)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
@@ -496,8 +496,8 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->bDiffuseRampIncludeShadow = Data.bDiffuseRampIncludeShadow ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
-			PassParameters->SpecularIndirectReflectionAdditive = Data.SpecularIndirectReflectionTextureAdditive;
-			PassParameters->SpecularIndirectReflectionScale = Data.SpecularIndirectReflectionTextureScale;
+			PassParameters->SpecularIndirectReflectionTextureAdditive = Data.SpecularIndirectReflectionTextureAdditive;
+			PassParameters->SpecularIndirectReflectionTextureColor = Data.SpecularIndirectReflectionTextureColor;
 			PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_DISABLED;
 			if(bHasSpecularIndirectReflectionCubemapTexture || bHasSpecularIndirectReflection2DTexture)
 			{
@@ -689,7 +689,7 @@ FToonProfileStruct::FToonProfileStruct()
 	SpecularIndirectReflectionCubemapTextureMode = EToonProfileSpecularIndirectReflectionCubemapTextureMode::World;
 	SpecularIndirectReflection2DTexture = nullptr;
 	SpecularIndirectReflectionTextureAdditive = 0.0f;
-	SpecularIndirectReflectionTextureScale = 1.0f;
+	SpecularIndirectReflectionTextureColor = FLinearColor::White;
 
 	bDiffuseRampIncludeShadow = 0;
 
@@ -827,7 +827,7 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTexture)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureAdditive)
-		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureScale))
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureColor))
 	{
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture))
 		{
