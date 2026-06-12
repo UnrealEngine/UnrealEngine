@@ -161,7 +161,7 @@ namespace UnrealBuildTool
 
 			CompilerWarningsToolChainContext toolChainContext = new CompilerWarningsToolChainContext(compileEnvironment, BuildContextProvider, toolChainType, toolChainVersion, analyzer); //pull out into request?
 			List<string> warningArguments = [];
-			List<ValueTuple<ApplyWarningsAttribute, WarningLevel>> warningAttributesBuffer = [];
+			List<(ApplyWarningsAttribute Attribute, WarningLevel Level, string Name)> warningAttributesBuffer = [];
 
 			foreach ((MemberInfo mi, List<ApplyWarningsAttribute> miAttr) in s_membersWithApplyWarningsAttribute.Value)
 			{
@@ -193,15 +193,16 @@ namespace UnrealBuildTool
 				if (applyWarningsAttribute != null)
 				{
 					WarningLevel instanceWarningLevel = GetCurrentWarningLevel(mi, this);
-					warningAttributesBuffer.Add(new ValueTuple<ApplyWarningsAttribute, WarningLevel>(applyWarningsAttribute, instanceWarningLevel));
+					warningAttributesBuffer.Add((applyWarningsAttribute, instanceWarningLevel, mi.Name));
 				}
 			}
 
-			warningAttributesBuffer.SortBy(x => x.Item1.Position);
-
-			foreach (ValueTuple<ApplyWarningsAttribute, WarningLevel> activeAttribute in warningAttributesBuffer)
+			// Order by ArgPosition, then by member name. Member names are unique, so this is a total order,
+			// making the emitted argument sequence deterministic and independent of reflection/source-file layout.
+			foreach ((ApplyWarningsAttribute attribute, WarningLevel level, string _) in
+				warningAttributesBuffer.OrderBy(static x => x.Attribute.Position).ThenBy(static x => x.Name, StringComparer.Ordinal))
 			{
-				activeAttribute.Item1.ApplyWarningsToArguments(activeAttribute.Item2, toolChainContext, warningArguments);
+				attribute.ApplyWarningsToArguments(level, toolChainContext, warningArguments);
 			}
 
 			return warningArguments;

@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel ShortenSizeTToIntWarningLevel
 		{
-			get => ResolveWarning(ParentCppCompileWarnings?.UnsafeTypeCastWarningLevel, _shortenSizeTToIntWarningLevel);
+			get => ResolveWarning(ParentCppCompileWarnings?.ShortenSizeTToIntWarningLevel, _shortenSizeTToIntWarningLevel);
 			set => _shortenSizeTToIntWarningLevel = value;
 		}
 		private WarningLevel _shortenSizeTToIntWarningLevel;
