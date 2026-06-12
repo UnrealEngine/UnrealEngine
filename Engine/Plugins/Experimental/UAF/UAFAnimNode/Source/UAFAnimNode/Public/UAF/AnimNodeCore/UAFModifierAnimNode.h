@@ -19,18 +19,12 @@ namespace UE::UAF
 	 */
 	struct FUAFModifierAnimNode : public FUAFAnimNode
 	{
-		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("FUAFModifierAnimNode"));
-		
 		// Returns whether or not this modifier has a valid child
 		bool HasChild() const;
 
 		// Returns the modifier child, can be an invalid pointer if no child has been initialized
 		const FUAFAnimNodePtr& GetChild() const;
-		
-		// Public accessor to dynamically assign the child of this modifier after the modifier was constructed
-		// Nodes may want to override this if they need to update internal state when their child changes
-		UE_API virtual void SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child);
-		
+
 	protected:
 		UE_API explicit FUAFModifierAnimNode(FUAFAnimGraphUpdateContext& Context);
 
@@ -38,8 +32,6 @@ namespace UE::UAF
 		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData);
 		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& Child);
 		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child);
-		
-		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 
 		// Sets the modifier child
 		void SetChild(const FUAFAnimNodePtr& NewChild);

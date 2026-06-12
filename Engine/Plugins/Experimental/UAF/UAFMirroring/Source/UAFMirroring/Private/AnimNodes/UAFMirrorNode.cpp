@@ -13,11 +13,6 @@ namespace UE::UAF
 
 	FUAFAnimNodePtr FUAFMirrorNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		if (bShouldMirror.HasBinding() == false && bShouldMirror.GetConstantValue() == false && Input.IsValid())
-		{
-			return Input.Get().CreateInstance(Context);
-		}
-		
 		return MakeAnimNode<FUAFMirrorNode>(Context, *this);
 	}
 
@@ -45,6 +40,10 @@ namespace UE::UAF
 			MirrorAnimOp.SetDebugOwner(this);
 
 			SetPostAnimOp(&MirrorAnimOp);
+		}
+		else
+		{
+			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
 	}
 	

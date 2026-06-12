@@ -25,7 +25,7 @@ namespace UE::UAF
 
 		// Registers the provided anim node with the GC system
 		// Once registered, TUAFAnimNode<T>::AddReferencedObjects will be called on it during GC
-		UE_API void RegisterWithGC(FUAFAnimNode* AnimNode, bool bReplace, AddReferencedObjectsFn GCFn);
+		UE_API void RegisterWithGC(FUAFAnimNode* AnimNode, AddReferencedObjectsFn GCFn);
 
 		// Unregisters the provided anim node from the GC system
 		UE_API void UnregisterWithGC(FUAFAnimNode* AnimNode);

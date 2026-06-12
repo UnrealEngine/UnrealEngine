@@ -30,21 +30,21 @@ namespace UE::UAF
 		}
 	}
 	
-	FUAFSequencePlayerNode::FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerNodeDesc& InData)
+	FUAFSequencePlayerNode::FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerNodeDesc* InData)
 		: FUAFAnimNode(Context)
 	{
 		InitializeAs<FUAFSequencePlayerNode>(Context);
 	
-		if (InData.Sequence)
+		if (InData->Sequence)
 		{
-			const bool bIsLooping = ShouldLoopSequence(InData.Sequence, InData.LoopMode);
+			const bool bIsLooping = ShouldLoopSequence(InData->Sequence, InData->LoopMode);
 
 			constexpr bool bInterpolate = true;
 			constexpr bool bExtractTrajectory = true;
-			DecompressAnimOp.Initialize(InData.Sequence, InData.StartTime, bIsLooping, bInterpolate, bExtractTrajectory);
+			DecompressAnimOp.Initialize(InData->Sequence, InData->StartTime, bIsLooping, bInterpolate, bExtractTrajectory);
 			DecompressAnimOp.SetDebugOwner(this);
 			
-			SyncData = InData.Sequence->FindMetaDataByClass<UUAFSynchronizationData>();
+			SyncData = InData->Sequence->FindMetaDataByClass<UUAFSynchronizationData>();
 			if (SyncData)
 			{
 				if (SyncData->PhaseTracks.Num() == 0)
@@ -294,10 +294,9 @@ namespace UE::UAF
 
 		return FTransform::Identity;
 	}
-	
 	FUAFAnimNodePtr FUAFSequencePlayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		return MakeAnimNode<FUAFSequencePlayerNode>(Context, *this);
+		return MakeAnimNode<FUAFSequencePlayerNode>(Context, this);
 	}
 
 	void* FUAFSequencePlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
