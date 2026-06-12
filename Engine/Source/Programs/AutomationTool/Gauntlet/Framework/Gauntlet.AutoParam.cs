@@ -131,6 +131,8 @@ namespace Gauntlet
 			{
 				Param += "=";
 			}
+
+			object ParsedValue = null;
 			foreach (string Arg in Args)
 			{
 				string StringArg = Arg;
@@ -154,16 +156,15 @@ namespace Gauntlet
 							throw new AutomationException("AutoParam could not convert param {0} to enum of type {1}", StringVal, ParamType);
 						}
 
-						return Enums.First();
+						ParsedValue = Enums.First();
 					}
 					else
 					{
-						return Convert.ChangeType(StringVal, ParamType);
+						ParsedValue = Convert.ChangeType(StringVal, ParamType);
 					}
 				}
 			}
-
-			return null;
+			return ParsedValue;
 		}
 
 		/// <summary>
