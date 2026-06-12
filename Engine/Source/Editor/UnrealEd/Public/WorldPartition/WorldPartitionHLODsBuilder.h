@@ -69,7 +69,7 @@ protected:
 	UNREALED_API TArray<FHLODWorkload> GetHLODWorkloads(int32 NumWorkloads, bool bShouldConsiderExternalHLODActors) const;
 	UNREALED_API bool ValidateWorkload(const FHLODWorkload& Workload, bool bShouldConsiderExternalHLODActors) const;
 
-	UNREALED_API bool CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& ModifiedFiles, const FString& WorkingDir, TArray<FString>& BuildProducts);
+	UNREALED_API bool CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& ModifiedFiles, const FString& WorkingDir, TArray<FString>& BuildProducts, bool bWriteFileManifest = false);
 	UNREALED_API bool CopyFilesFromWorkingDir(const FString& SourceDir);
 
 	UNREALED_API bool ShouldRunStep(const EHLODBuildStep BuildStep) const;

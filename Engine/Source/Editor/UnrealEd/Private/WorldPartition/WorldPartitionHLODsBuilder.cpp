@@ -64,6 +64,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionHLODsBuilder, Log, All);
 static const FString DistributedBuildWorkingDirName = TEXT("HLODTemp");
 static const FString DistributedBuildManifestName = TEXT("HLODBuildManifest.ini");
 static const FString BuildProductsFileName = TEXT("BuildProducts.txt");
+static const FString WorkingDirFileManifestName = TEXT("HLODWorkingDirFileManifest.txt");
 
 // Temporary mitigation for distributed HLOD builds running against stale agent workspaces. When a parent HLOD's
 // persisted child list references a child HLOD that no longer exists in the world partition, the Build step drops
@@ -673,7 +674,7 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 
 				for (int32 Idx = 0; Idx < BuilderCount; Idx++)
 				{
-					if (!CopyFilesToWorkingDir(GetHLODBuilderFolderName(Idx), BuildersFilesPerWorld[WorldIndex][Idx], WorkingDir, BuildProducts))
+					if (!CopyFilesToWorkingDir(GetHLODBuilderFolderName(Idx), BuildersFilesPerWorld[WorldIndex][Idx], WorkingDir, BuildProducts, /*bWriteFileManifest=*/true))
 					{
 						return false;
 					}
@@ -1559,19 +1560,23 @@ const FName FileAction_Add(TEXT("Add"));
 const FName FileAction_Edit(TEXT("Edit"));
 const FName FileAction_Delete(TEXT("Delete"));
 
-bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& Files, const FString& WorkingDir, TArray<FString>& BuildProducts)
+bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& Files, const FString& WorkingDir, TArray<FString>& BuildProducts, bool bWriteFileManifest)
 {
 	const FString AbsoluteTargetDir = WorkingDir / TargetDir / TEXT("");
 	const FString BaseDir = GetDistributedBuildBaseDir();
 
 	bool bSuccess = true;
+	TArray<FString> StagedRelativeFiles;
 
 	auto CopyFileToWorkingDir = [&](const FString& SourceFilename, const FName FileAction)
 	{
 		FString SourceFilenameRelativeToProject = SourceFilename;
 		FPaths::MakePathRelativeTo(SourceFilenameRelativeToProject, *FPaths::ProjectDir());
 
-		FString TargetFilename = AbsoluteTargetDir / FileAction.ToString() / SourceFilenameRelativeToProject;
+		const FString RelativeToTargetDir = FileAction.ToString() / SourceFilenameRelativeToProject;
+		StagedRelativeFiles.Add(RelativeToTargetDir);
+
+		FString TargetFilename = AbsoluteTargetDir / RelativeToTargetDir;
 
 		// Store path relative to HLODTemp base directory for portability
 		FString RelativeTargetFilename = TargetFilename;
@@ -1609,6 +1614,22 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 	if (!bSuccess)
 	{
 		return false;
+	}
+
+	// Record exactly which files were staged into this folder, so the consuming step can reconcile against it and
+	// ignore strays left by a previous job on a reused agent.
+	if (bWriteFileManifest)
+	{
+		const FString FileManifestFilename = AbsoluteTargetDir / WorkingDirFileManifestName;
+		if (!FFileHelper::SaveStringArrayToFile(StagedRelativeFiles, *FileManifestFilename))
+		{
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to write working dir file manifest \"%ls\"", *FileManifestFilename);
+			return false;
+		}
+
+		FString RelativeFileManifestFilename = FileManifestFilename;
+		FPaths::MakePathRelativeTo(RelativeFileManifestFilename, *BaseDir);
+		BuildProducts.Add(RelativeFileManifestFilename);
 	}
 
 	// Revert any file changes
@@ -1658,6 +1679,29 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 	TArray<FString> Files;
 	IFileManager::Get().FindFilesRecursive(Files, *AbsoluteSourceDir, TEXT("*.*"), true, false);
 
+	// Load the manifest of files the Setup step staged into this folder. Any file present that isn't listed is a
+	// stray left by a previous job on a reused agent; it gets removed below rather than checked out, which would
+	// otherwise collide with the builder that legitimately owns that package this run. If the manifest is absent
+	// (e.g. the ToSubmit folder, which isn't reconciled), fall back to processing every file as before.
+	TSet<FString> StagedRelativeFiles;
+	bool bHasFileManifest = false;
+	{
+		TArray<FString> ManifestEntries;
+		if (FFileHelper::LoadFileToStringArray(ManifestEntries, *(AbsoluteSourceDir / WorkingDirFileManifestName)))
+		{
+			bHasFileManifest = true;
+			for (FString& Entry : ManifestEntries)
+			{
+				Entry.ReplaceInline(TEXT("\\"), TEXT("/"));
+				Entry.TrimStartAndEndInline();
+				if (!Entry.IsEmpty())
+				{
+					StagedRelativeFiles.Add(Entry);
+				}
+			}
+		}
+	}
+
 	TMap<FString, FString>	FilesToAdd;
 	TMap<FString, FString>	FilesToEdit;
 	TArray<FString>			FilesToDelete;
@@ -1668,6 +1712,24 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 	{
 		FString PathRelativeToWorkingDir = File;
 		FPaths::MakePathRelativeTo(PathRelativeToWorkingDir, *AbsoluteSourceDir);
+
+		// The manifest file itself isn't a staged package - never process or remove it.
+		FString NormalizedRelative = PathRelativeToWorkingDir;
+		NormalizedRelative.ReplaceInline(TEXT("\\"), TEXT("/"));
+		if (NormalizedRelative == WorkingDirFileManifestName)
+		{
+			continue;
+		}
+
+		// Reconcile against the manifest: remove any file the Setup step did not stage this run.
+		if (bHasFileManifest && !StagedRelativeFiles.Contains(NormalizedRelative))
+		{
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "Removing stray working dir file not staged by this run's setup: \"%ls\"", *File);
+			const bool bRequireExists = false;
+			const bool bEvenIfReadOnly = true;
+			IFileManager::Get().Delete(*File, bRequireExists, bEvenIfReadOnly);
+			continue;
+		}
 
 		FString FileActionString;
 		const int32 SlashIndex = PathRelativeToWorkingDir.Find(TEXT("/"));
