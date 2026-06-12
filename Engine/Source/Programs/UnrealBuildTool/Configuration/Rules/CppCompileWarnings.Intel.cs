@@ -89,7 +89,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
-		[WarningsIntelCompiler(["-Wno-range-loop-construct"], ["-Wrange-loop-construct", "-Wno-error=Wrange-loop-construct"], ["-Wrange-loop-construct"])]
+		[WarningsIntelCompiler(["-Wno-range-loop-construct"], ["-Wrange-loop-construct", "-Wno-error=range-loop-construct"], ["-Wrange-loop-construct"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel RangeLoopConstructWarningLevel
 		{
@@ -104,7 +104,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
-		[WarningsIntelCompiler(["-Wno-pragma-once-outside-header"], ["-Wpragma-once-outside-header", "-Wno-error=Wpragma-once-outside-header"], ["-Wpragma-once-outside-header"])]
+		[WarningsIntelCompiler(["-Wno-pragma-once-outside-header"], ["-Wpragma-once-outside-header", "-Wno-error=pragma-once-outside-header"], ["-Wpragma-once-outside-header"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel PragmaOnceOutsideHeaderWarningLevel
 		{
@@ -119,7 +119,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
-		[WarningsIntelCompiler(["-Wno-logical-not-parentheses"], ["-Wlogical-not-parentheses", "-Wno-error=Wlogical-not-parentheses"], ["-Wlogical-not-parentheses"])]
+		[WarningsIntelCompiler(["-Wno-logical-not-parentheses"], ["-Wlogical-not-parentheses", "-Wno-error=logical-not-parentheses"], ["-Wlogical-not-parentheses"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel LogicalNotParenthesesWarningLevel
 		{
