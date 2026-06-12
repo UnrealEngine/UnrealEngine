@@ -27,6 +27,14 @@ namespace UE::Mutable::Private
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
 			const ASTOpConstantScalar* other = static_cast<const ASTOpConstantScalar*>(&OtherUntyped);
+
+			// HACK: We encode an invalid value (Nan) for table option "None".
+			// This nan comparison is needed because some compilers will return that 0.0f is equal to Nan...
+			if (FMath::IsNaN(Value) || FMath::IsNaN(other->Value))
+			{
+				return FMath::IsNaN(Value) == FMath::IsNaN(other->Value);
+			}
+
 			return Value == other->Value;
 		}
 		return false;

@@ -423,7 +423,15 @@ namespace UE::Mutable::Private
 			[this,&Options](const NodeScalarTable& Node, int32 colIndex, int32 row, FErrorLog*)
 			{
 				Ptr<NodeScalarConstant> Cell = new NodeScalarConstant();
-				Cell->Value = Node.Table->GetPrivate()->Rows[row].Values[colIndex].Scalar;
+				float Value = Node.Table->GetPrivate()->Rows[row].Values[colIndex].Scalar;
+
+				// Break the NaN codification for scalars that will end up generating an image
+				if (Options.bIsImage && FMath::IsNaN(Value))
+				{
+					Value = 0.0f;
+				}
+
+				Cell->Value = Value;
 
 				FScalarGenerationResult ParamResult;
 				GenerateScalar(ParamResult, Options, Cell);

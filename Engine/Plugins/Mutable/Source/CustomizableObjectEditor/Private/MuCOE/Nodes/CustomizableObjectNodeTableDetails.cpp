@@ -69,10 +69,12 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 		CustomizableObjectCategory.AddProperty("ParameterName");
 		TSharedRef<IPropertyHandle> AddNoneOptionProperty = DetailBuilder->GetProperty("bAddNoneOption");
 		TSharedRef<IPropertyHandle> UseMaterialColorProperty = DetailBuilder->GetProperty("bUseMaterialColor");
+		TSharedRef<IPropertyHandle> UseMaterialFloatProperty = DetailBuilder->GetProperty("bUseMaterialFloat");
 
 		IDetailGroup& AddNoneGroup = CustomizableObjectCategory.AddGroup(TEXT("TableNode_NoneOptionGroup"), LOCTEXT("TableNode_NoneOptionGroup", "Add None Option"), false, true);
 		AddNoneGroup.HeaderProperty(AddNoneOptionProperty);
 		AddNoneGroup.AddPropertyRow(UseMaterialColorProperty);
+		AddNoneGroup.AddPropertyRow(UseMaterialFloatProperty);
 
 		CompilationRestrictionsCategory.AddCustomRow(LOCTEXT("VersionColumn_Selector", "VersionColumn"))
 			.NameContent()

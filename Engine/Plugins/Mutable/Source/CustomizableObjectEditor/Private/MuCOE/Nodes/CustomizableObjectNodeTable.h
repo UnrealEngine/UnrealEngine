@@ -285,6 +285,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bAddNoneOption", EditCondition = "bAddNoneOption==true", EditConditionHides))
 	bool bUseMaterialColor = false;
 
+	/** If true, the "None" floats will use the value of the material parameter.
+		If false, the "None" floats will be zero.
+		Note: if this option is true and the floats are used to generate textures, "None" option floats will be set to zero.*/
+	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bUseMaterialColor", EditCondition = "bAddNoneOption==true", EditConditionHides))
+	bool bUseMaterialFloat = false;
+
 	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
 	TArray<FTableNodeCompilationFilter> CompilationFilterOptions;
 

@@ -4183,7 +4183,17 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		{
 			if (Parameter.Key.LayerIndex == INDEX_NONE)
 			{
-				MaterialInstance->SetScalarParameterValue(Parameter.Key.ParameterName, Parameter.Value);
+				float Value = Parameter.Value;
+
+				// HACK: We encode an invalid value (Nan) for table option "None".
+				// Decoding "None" scalar parameters that use the material float
+				if (FMath::IsNaN(Value))
+				{
+					FMaterialParameterInfo ParameterInfo(Parameter.Key.ParameterName);
+					MaterialTemplate->GetScalarParameterValue(ParameterInfo, Value);
+				}
+
+				MaterialInstance->SetScalarParameterValue(Parameter.Key.ParameterName, Value);
 			}
 			else
 			{
