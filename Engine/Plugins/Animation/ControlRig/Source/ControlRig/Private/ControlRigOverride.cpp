@@ -284,7 +284,7 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		// classes) keep the FSoftObjectPath so their legitimate dependency is still recorded.
 		bool bOwnerStructIsTransient = OwnerStruct && (OwnerStruct->HasAnyFlags(RF_Transient) || OwnerStruct->IsInPackage(GetTransientPackage()));
 		Ar << bOwnerStructIsTransient;
-		if (bOwnerStructIsTransient)
+		if (bOwnerStructIsTransient && OwnerStruct)
 		{
 			// OwnerStruct is guaranteed non-null here (bOwnerStructIsTransient requires it above).
 			FString OwnerStructPathString = OwnerStruct->GetPathName();
