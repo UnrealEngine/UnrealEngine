@@ -13,7 +13,7 @@ namespace UE::UAF::StateTree
 {
 
 // Checks whether a bindable transform is within threshold of a compare value (location and rotation).
-USTRUCT(MinimalAPI, DisplayName = "UAF Transform Threshold")
+USTRUCT(MinimalAPI, DisplayName = "UAF Transform Threshold", meta = (Category = "Animation"))
 struct FUAFTransformThresholdCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

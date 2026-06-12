@@ -14,7 +14,7 @@ namespace UE::UAF::StateTree
 
 // Checks whether a bindable float angle is within a tolerance of a compare angle,
 // with wrap-around awareness (359 and 1 in degrees are 2 apart, not 358).
-USTRUCT(MinimalAPI, DisplayName = "UAF Angle Threshold")
+USTRUCT(MinimalAPI, DisplayName = "UAF Angle Threshold", meta = (Category = "Animation"))
 struct FUAFAngleThresholdCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

@@ -14,7 +14,7 @@ namespace UE::UAF::StateTree
 
 // Checks whether a bindable object reference is valid (non-null).
 // When Operator is NotEqual, checks for null instead.
-USTRUCT(MinimalAPI, DisplayName = "UAF Object Is Valid")
+USTRUCT(MinimalAPI, DisplayName = "UAF Object Is Valid", meta = (Category = "Animation"))
 struct FUAFObjectIsValidCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

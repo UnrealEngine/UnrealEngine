@@ -13,7 +13,7 @@ namespace UE::UAF::StateTree
 {
 
 // Checks whether a bindable vector is within a distance tolerance of a compare value.
-USTRUCT(MinimalAPI, DisplayName = "UAF Distance Threshold")
+USTRUCT(MinimalAPI, DisplayName = "UAF Distance Threshold", meta = (Category = "Animation"))
 struct FUAFDistanceThresholdCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

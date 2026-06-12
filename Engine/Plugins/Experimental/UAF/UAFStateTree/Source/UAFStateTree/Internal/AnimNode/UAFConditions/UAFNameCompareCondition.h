@@ -13,7 +13,7 @@ namespace UE::UAF::StateTree
 {
 
 // Compares a bindable name value against a constant or bound value.
-USTRUCT(MinimalAPI, DisplayName = "UAF Name Compare")
+USTRUCT(MinimalAPI, DisplayName = "UAF Name Compare", meta = (Category = "Animation"))
 struct FUAFNameCompareCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()
