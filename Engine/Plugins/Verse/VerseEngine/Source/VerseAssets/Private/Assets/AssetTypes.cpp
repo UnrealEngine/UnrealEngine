@@ -1171,24 +1171,41 @@ FDelegateHandle verse::material::ObjectsReInstantiatedHandle;
 
 void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
-	TSet<UMaterialInterface*> NewMaterialInterface;
+	// Ignore paths off the game thread, as it is safe to run this code (i.e. from async loading).
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	auto GetMaterialInterface =
+		[](UObject* InObject) -> UMaterialInterface*
+		{
+			if (material* Material = Cast<material>(InObject))
+			{
+				if (Material->MID && Material->MID->IsInitialized())
+				{
+					return Material->MID;
+				}
+				return Cast<UMaterialInterface>(Material->Get(false));
+			}
+			return nullptr;
+		};
+
+	TSet<UMaterialInterface*> NewMaterialInterfaces;
 	FObjectCacheContextScope ObjectCacheScope;
 	for (const auto& ReplacedPair : OldToNewInstanceMap)
 	{
 		UObject* NewObject = ReplacedPair.Value;
 		UObject* OldObject = ReplacedPair.Key;
 
-		if (material* NewMaterial = Cast<material>(NewObject))
+		if (UMaterialInterface* NewMaterial = GetMaterialInterface(NewObject))
 		{
-			NewMaterialInterface.Add(NewMaterial->GetMaterialInterface());
-			if (material* OldVerseMaterial = static_cast<material*>(OldObject))
+			NewMaterialInterfaces.Add(NewMaterial);
+			if (UMaterialInterface* OldMaterial = GetMaterialInterface(OldObject))
 			{
-				if (UMaterialInterface* MaterialInterface = OldVerseMaterial->GetMaterialInterface())
+				for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(OldMaterial))
 				{
-					for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(MaterialInterface))
-					{
-						PrimitiveComponent->MarkRenderStateDirty();
-					}
+					PrimitiveComponent->MarkRenderStateDirty();
 				}
 			}
 		}
@@ -1197,7 +1214,7 @@ void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>
 	// Ideally the decal would also use the FObjectCache, but just to unblock this problem we are looping on all decals here directly
 	for (UDecalComponent* DecalComp : TObjectRange<UDecalComponent>())
 	{
-		if (NewMaterialInterface.Contains(DecalComp->GetDecalMaterial()))
+		if (NewMaterialInterfaces.Contains(DecalComp->GetDecalMaterial()))
 		{
 			DecalComp->MarkRenderStateDirty();
 		}
