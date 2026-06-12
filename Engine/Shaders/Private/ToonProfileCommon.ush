@@ -214,7 +214,6 @@ struct FToonProfileGISettings
 	float SpecularIndirectScale;
 	float SpecularIndirectRampRepetition;
 	float SpecularIndirectReflectionAdditive;
-	float SpecularIndirectReflectionScale;
 	uint  SpecularIndirectReflectionMode;
 };
 
@@ -237,7 +236,6 @@ FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 
 	float4 Data2 = View.ToonProfileTexture.Load(int4(TOON_PROFILE_GIREFL_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 	Ret.SpecularIndirectReflectionAdditive = Data2.x;
-	Ret.SpecularIndirectReflectionScale    = Data2.y;
 
 	return Ret;
 }
@@ -346,7 +344,7 @@ float3 SubstrateToonReflectionIndirect(
 			ToonProfileCoord = float3(UVs, ToonProfileId);
 		}
 				
-		const float3 ToonSpecInd = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).rgb * ToonProfileGISettings.SpecularIndirectReflectionScale;
+		const float3 ToonSpecInd = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).rgb;
 				
 		return lerp(InSpecularLighting * ToonSpecInd, InSpecularLighting + ToonSpecInd, ToonProfileGISettings.SpecularIndirectReflectionAdditive);
 	}

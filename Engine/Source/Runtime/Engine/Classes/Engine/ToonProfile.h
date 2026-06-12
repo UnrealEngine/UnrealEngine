@@ -143,8 +143,8 @@ struct FToonProfileStruct
 	float SpecularIndirectReflectionTextureAdditive;
 
 	/** Scale the Specular Indirect Reflection Texture contribution.*/
-	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Texture Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
-	float SpecularIndirectReflectionTextureScale;
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Texture Color", UIMin = 0.0, ClampMin = 0.0))
+	FLinearColor SpecularIndirectReflectionTextureColor;
 
 	/**
 	* Defines the specular global illumination ramp that can be used to quantise the specular indirect reflections. Requires r.Substrate.Experimental.ToonGIReflection=1.
