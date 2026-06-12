@@ -312,6 +312,11 @@ namespace UE::UAF
 			return;
 		}
 
+		if (IsEngineExitRequested())
+		{
+			return;	// On app exit, node template registry may have already been destroyed, so we cant release the node instance
+		}
+		
 		FNodeInstance* NodeInstance = NodePtr.GetNodeInstance();
 
 		if (!ensureMsgf(IsBoundTo(NodeInstance->GetOwner()), TEXT("FExecutionContext::ReleaseNodeInstance: The execution context isn't bound to the right graph instance")))
