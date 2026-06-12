@@ -183,7 +183,7 @@ void FPackagePreloader::GatherUnloadedImports()
 			{
 				continue;
 			}
-			ImportPreloader = ImportData->CreatePackagePreloader();
+			ImportPreloader = ImportData->CreatePackagePreloader(&PackageData /* InPreloadReferencer */);
 		}
 		else
 		{
@@ -265,10 +265,12 @@ bool FPackagePreloader::TryPreload(FString* OutFailReason)
 
 		if (!AsyncRequest.IsValid())
 		{
-			// Declare the package as being referenced by the NAME_EnginePackage; we look for this in
+			// If we're preloading for a PreloadReferencer, declare that referencer to the PackageTracker. Otherwise,
+			// declare the package as being referenced by the NAME_EnginePackage; we look for this in
 			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
 			// referencer.
-			UE_TRACK_REFERENCING_PACKAGE_SCOPED(NAME_EnginePackage, PackageAccessTrackingOps::NAME_Load);
+			FName ReferencerName = PreloadReferencer ? PreloadReferencer->GetPackageName() : NAME_EnginePackage;
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ReferencerName, PackageAccessTrackingOps::NAME_Load);
 
 			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, true);
 			AsyncRequest = MakeShared<FAsyncRequest>();

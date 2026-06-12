@@ -1199,11 +1199,12 @@ private:
 	 * @param BuildFilename long package name of the package to load 
 	 * @param OutPackage UPackage of the package loaded, non-null on success, may be non-null on failure if
 	 *        the UPackage existed but had another failure
-	 * @param ReportingPackageData PackageData which caused the load, for e.g. generated packages
+	 * @param PreloadReferencer PackageData which references this package and directed us to preload it, or nullptr if
+	 *        we're loading it per se because we need to save it.
 	 * @return Whether LoadPackage was completely successful and the package can be cooked
 	 */
 	bool LoadPackageForCooking(UE::Cook::FPackageData& PackageData, UPackage*& OutPackage,
-		UE::Cook::FPackageData* ReportingPackageData = nullptr);
+		UE::Cook::FPackageData* PreloadReferencer = nullptr);
 
 	/**
 	 * Read information about the previous cook from disk and set whether the current cook is incremental based on

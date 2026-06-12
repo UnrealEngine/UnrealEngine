@@ -22,10 +22,17 @@ namespace UE::Cook
 class FPackagePreloader : public FRefCountedObject
 {
 public:
-	FPackagePreloader(FPackageData& InPackageData);
+	FPackagePreloader(FPackageData& InPackageData, FPackageData* InReferencer);
 	~FPackagePreloader();
 
+	/** The package being preloaded. */
 	FPackageData& GetPackageData();
+	/**
+	 * The package (first encountered, if multiple) that referenced this package and caused it to be preloaded.
+	 * Null if the package was requested directly by the cooker rather than by the preloader's dependency search
+	 * from a referencer package.
+	 */
+	FPackageData* GetPreloadReferencer();
 
 	EPreloaderState GetState() const;
 
@@ -192,6 +199,7 @@ private:
 	FTrackedPreloadableFilePtr PreloadableFile;
 	FOpenPackageResult PreloadableFileOpenResult;
 	FPackageData& PackageData;
+	FPackageData* PreloadReferencer = nullptr;
 	TRefCountPtr<FPackagePreloader> SelfReference;
 	TSharedPtr<FAsyncRequest> AsyncRequest;
 	TArray<TRefCountPtr<FPackagePreloader>> UnloadedImports;
@@ -224,8 +232,9 @@ private:
 namespace UE::Cook
 {
 
-inline FPackagePreloader::FPackagePreloader(FPackageData& InPackageData)
+inline FPackagePreloader::FPackagePreloader(FPackageData& InPackageData, FPackageData* InReferencer)
 : PackageData(InPackageData)
+, PreloadReferencer(InReferencer)
 {
 	if (!bConfigInitialized)
 	{
@@ -236,6 +245,11 @@ inline FPackagePreloader::FPackagePreloader(FPackageData& InPackageData)
 inline FPackageData& FPackagePreloader::GetPackageData()
 {
 	return PackageData;
+}
+
+inline FPackageData* FPackagePreloader::GetPreloadReferencer()
+{
+	return PreloadReferencer;
 }
 
 inline EPreloaderState FPackagePreloader::GetState() const
