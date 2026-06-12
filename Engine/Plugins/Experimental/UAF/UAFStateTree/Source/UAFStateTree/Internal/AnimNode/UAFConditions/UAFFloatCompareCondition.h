@@ -15,7 +15,7 @@ namespace UE::UAF::StateTree
 
 // Compares a bindable double value against a constant or bound value.
 // Type promotion handles float-to-double conversion automatically.
-USTRUCT(MinimalAPI, DisplayName = "UAF Float Compare")
+USTRUCT(MinimalAPI, DisplayName = "UAF Float Compare", meta = (Category = "Animation"))
 struct FUAFFloatCompareCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

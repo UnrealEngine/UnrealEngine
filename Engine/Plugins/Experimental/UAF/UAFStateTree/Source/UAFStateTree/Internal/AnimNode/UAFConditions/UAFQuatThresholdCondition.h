@@ -13,7 +13,7 @@ namespace UE::UAF::StateTree
 {
 
 // Checks whether a bindable quaternion is within an angular tolerance of a compare value.
-USTRUCT(MinimalAPI, DisplayName = "UAF Quat Threshold")
+USTRUCT(MinimalAPI, DisplayName = "UAF Quat Threshold", meta = (Category = "Animation"))
 struct FUAFQuatThresholdCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

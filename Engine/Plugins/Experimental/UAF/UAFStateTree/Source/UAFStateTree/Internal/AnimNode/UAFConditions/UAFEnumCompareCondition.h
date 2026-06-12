@@ -13,7 +13,7 @@ namespace UE::UAF::StateTree
 {
 
 // Compares a bindable enum value against a constant or bound value.
-USTRUCT(MinimalAPI, DisplayName = "UAF Enum Compare")
+USTRUCT(MinimalAPI, DisplayName = "UAF Enum Compare", meta = (Category = "Animation"))
 struct FUAFEnumCompareCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

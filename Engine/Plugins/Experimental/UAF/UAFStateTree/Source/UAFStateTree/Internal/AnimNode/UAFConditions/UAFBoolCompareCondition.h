@@ -13,7 +13,7 @@ namespace UE::UAF::StateTree
 {
 
 // Compares a bindable bool value against a constant or bound bool.
-USTRUCT(MinimalAPI, DisplayName = "UAF Bool Compare")
+USTRUCT(MinimalAPI, DisplayName = "UAF Bool Compare", meta = (Category = "Animation"))
 struct FUAFBoolCompareCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()

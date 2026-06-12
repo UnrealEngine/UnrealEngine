@@ -14,7 +14,7 @@ namespace UE::UAF::StateTree
 {
 
 // Compares a bindable integer value against a constant or bound value.
-USTRUCT(MinimalAPI, DisplayName = "UAF Integer Compare")
+USTRUCT(MinimalAPI, DisplayName = "UAF Integer Compare", meta = (Category = "Animation"))
 struct FUAFIntegerCompareCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()
