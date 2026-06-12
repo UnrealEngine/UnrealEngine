@@ -232,14 +232,8 @@ ENGINE_API FRHITexture* GetToonProfileTextureAtlasWithFallback();
 // Profile - Initializes or updates the contents of the toon profile texture.
 ENGINE_API int32 AddOrUpdateProfile(const UToonProfile* InProfile, const FGuid& InGuid, const FToonProfileStruct InSettings);
 
-// Profile - Returns the toon profile ID shader parameter name
-ENGINE_API FName GetToonProfileParameterName(const UToonProfile* InProfile);
-
 // Profile - Returns the toon profile ID for a given toon Profile object in [0, 255]
 ENGINE_API float GetToonProfileId(const UToonProfile* In);
-
-// Profile - Returns the shader parameter name for a toon profile.
-ENGINE_API FName CreateToonProfileParameterName(UToonProfile* InProfile);
 
 struct FToonProfileAtlasVisualizationData
 {

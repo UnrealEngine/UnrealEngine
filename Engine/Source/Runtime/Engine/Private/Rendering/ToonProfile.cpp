@@ -173,9 +173,6 @@ public:
 	// @param Data receives the visualisation data, useful for debugging and testing.
 	void FillUpVisualizationData(ToonProfile::FToonProfileAtlasVisualizationData& Data);
 
-	// return the parameter name for a given profile
-	FName GetParameterName(const UToonProfile* InProfile) const;
-
 	// @return can be nullptr if there is no ToonProfile
 	IPooledRenderTarget* GetAtlasTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
 	IPooledRenderTarget* GetAtlasTexture();
@@ -196,8 +193,7 @@ private:
 	struct FToonProfileEntry
 	{
 		FToonProfileStruct Settings;
-		const UToonProfile* Profile = nullptr; // Game thread pointer! Do not dereference, only for comparison.
-		FName ParameterName;
+		const UToonProfile* ProfileGT = nullptr; // Game thread pointer! Do not dereference, only for comparison.
 	#if WITH_EDITOR
 		FString DebugAssetName; // A copy of the asset name because Profile cannot be accessed from render thread later.
 	#endif
@@ -226,7 +222,7 @@ FToonProfileTextureManager::FToonProfileTextureManager()
 	// add element 0, it is used as default profile
 	FToonProfileEntry& Entry = ToonProfileEntries.AddDefaulted_GetRef();
 	Entry.Settings = FToonProfileStruct();
-	Entry.Profile = nullptr;
+	Entry.ProfileGT = nullptr;
 #if WITH_EDITOR
 	Entry.DebugAssetName = TEXT("DefaultProfile");
 #endif
@@ -260,16 +256,15 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 	{
 		for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
 		{
-			if (ToonProfileEntries[i].Profile == nullptr)
+			if (ToonProfileEntries[i].ProfileGT == nullptr)
 			{
 				ToonProfileIdQuery.bFound = true;
 				ToonProfileIdQuery.AllocationId = i;
 
 				FToonProfileEntry& Entry= ToonProfileEntries[ToonProfileIdQuery.AllocationId];
-				Entry.Profile 		= InProfile;
-				Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+				Entry.ProfileGT			= InProfile;
 			#if WITH_EDITOR
-				Entry.DebugAssetName = InProfile->GetName();
+				Entry.DebugAssetName	= InProfile->GetName();
 			#endif
 				break;
 			}
@@ -281,10 +276,9 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 			ToonProfileIdQuery.AllocationId = ToonProfileEntries.Num();
 
 			FToonProfileEntry& Entry= ToonProfileEntries.AddDefaulted_GetRef();
-			Entry.Profile 		= InProfile;
-			Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+			Entry.ProfileGT			= InProfile;
 		#if WITH_EDITOR
-			Entry.DebugAssetName = InProfile->GetName();
+			Entry.DebugAssetName	= InProfile->GetName();
 		#endif
 		}
 	}
@@ -302,12 +296,11 @@ void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
 	{
 		// >0 as 0 is used as default profile which should never be removed
 		check(ToonProfileIdQuery.AllocationId > 0);
-		check(ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile == InProfile);
+		check(ToonProfileEntries[ToonProfileIdQuery.AllocationId].ProfileGT == InProfile);
 
 		// make it available for reuse
-		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile = nullptr;
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ProfileGT = nullptr;
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings.Invalidate();
-		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName = FName();
 
 		// Re-render the freed slice so it reflects the default (invalidated) settings.
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].bRequestAtlasUpdateOnGPU = true;
@@ -352,17 +345,6 @@ void FToonProfileTextureManager::FillUpVisualizationData(ToonProfile::FToonProfi
 
 		SliceIndex++;
 	}
-}
-
-FName FToonProfileTextureManager::GetParameterName(const UToonProfile* InProfile) const
-{
-	FToonProfileIdQuery ToonProfileIdQuery = FindAllocationId(InProfile);
-	if (ToonProfileIdQuery.bFound)
-	{
-		// make it available for reuse
-		return ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName;
-	}
-	return FName();
 }
 
 IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture()
@@ -662,7 +644,7 @@ FToonProfileIdQuery FToonProfileTextureManager::FindAllocationId(const UToonProf
 	// we start at 1 because [0] is the default profile and always [0].Profile = 0 so we don't need to iterate that one
 	for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
 	{
-		if (ToonProfileEntries[i].Profile == InProfile)
+		if (ToonProfileEntries[i].ProfileGT == InProfile)
 		{
 			ToonProfileIdQuery.bFound = true;
 			ToonProfileIdQuery.AllocationId = i;
@@ -913,11 +895,6 @@ void UToonProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 namespace ToonProfile
 {
-	FName GetToonProfileParameterName(const UToonProfile* In)
-	{
-		return GToonProfileTextureManager.GetParameterName(In);
-	}
-
 	float GetToonProfileId(const UToonProfile* In)
 	{
 		// No profile specified means we use the default one (constant one)
@@ -948,17 +925,6 @@ namespace ToonProfile
 	void UpdateToonProfileTextureAtlas(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
 	{
 		GToonProfileTextureManager.GetAtlasTexture(GraphBuilder, ShaderPlatform);
-	}
-
-	
-	static FName CreateToonProfileParameterName(const FGuid& InGuid)
-	{
-		return FName(TEXT("__ToonProfile") + InGuid.ToString());
-	}
-
-	FName CreateToonProfileParameterName(UToonProfile* InProfile)
-	{
-		return InProfile ? CreateToonProfileParameterName(InProfile->Guid) : FName();
 	}
 
 	FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData()
