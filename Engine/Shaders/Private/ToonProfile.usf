@@ -2,7 +2,8 @@
 
 #include "Common.ush" 
 #include "ToonProfileCommon.ush"
-
+#include "OctahedralCommon.ush"
+#include "PackUnpack.ush"
 
 #ifdef ToonProfileUpdateAtlasTileCS
 
@@ -25,6 +26,10 @@ float SpecularIndirectScale;
 float bDiffuseRampIncludeShadow;
 float SpecularIndirectRampRepetition;
 
+float SpecularIndirectReflectionAdditive;
+float SpecularIndirectReflectionScale;
+uint  SpecularIndirectReflectionMode;
+
 RWTexture2DArray<float4>	ToonProfileTexture;
 
 Texture2D<float4>			DiffuseRampOffsetTexture;
@@ -35,6 +40,12 @@ SamplerState				SpecularRampOffsetTextureSampler;
 
 Texture2D<float4>			ShadowHatchingPatternTexture;
 SamplerState				ShadowHatchingPatternTextureSampler;
+
+TextureCube<float4>			SpecularIndirectReflectionCubemapTexture;
+SamplerState				SpecularIndirectReflectionCubemapTextureSampler;
+
+Texture2D<float4>			SpecularIndirectReflection2DTexture;
+SamplerState				SpecularIndirectReflection2DTextureSampler;
 
 Buffer<float4>				DiffuseRampBufferSRV;
 Buffer<float4>				SpecularRampBufferSRV;
@@ -84,7 +95,11 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 			else if (PixelPos.x == TOON_PROFILE_GI_PARAMS_X)
 			{
-				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseIndirectScale, SpecularIndirectScale, SpecularIndirectRampRepetition, 0.0f);
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseIndirectScale, SpecularIndirectScale, SpecularIndirectRampRepetition, SpecularIndirectReflectionMode);
+			}
+			else if (PixelPos.x == TOON_PROFILE_GIREFL_PARAMS_X)
+			{
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(SpecularIndirectReflectionAdditive, SpecularIndirectReflectionScale, 0.0f, 0.0f);
 			}
 			else
 			{
@@ -143,6 +158,52 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 			const float4 ShadowHatchingPatternValues = ShadowHatchingPatternTexture.SampleLevel(ShadowHatchingPatternTextureSampler, FullUVs, 0.0f).rgba;
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = ShadowHatchingPatternValues;
+		}
+		else if (PixelPos.y >= uint(TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX * ProfileResolution) && PixelPos.y < uint(TOON_PROFILE_TEXTURES_Y + (TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX + 1) * ProfileResolution))
+		{
+			if (SpecularIndirectReflectionMode != TOON_PROFILE_INDREFLECTION_MODE_DISABLED)
+			{
+				if (SpecularIndirectReflectionMode == TOON_PROFILE_INDREFLECTION_MODE_2DVIEW)
+				{
+					// 2D texture mat cap.
+					// 
+					// This texture is stored with an edge for filtering similarly to TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX
+					const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX * ProfileResolution);
+					const float2 BakeOrigin = FullOrigin + 1.0f;
+
+					const float  BakeResolution = ProfileResolution - 2.0f;
+					const float  BakeResolutionInv = 1.0f / BakeResolution;
+
+					const float2 FullCoord = float2(PixelPos.xy) + 0.5f.xx;
+					const float2 FullUVs = (FullCoord - BakeOrigin) * BakeResolutionInv;
+
+					const float4 SpecularIndirectReflection2D = SpecularIndirectReflection2DTexture.SampleLevel(SpecularIndirectReflection2DTextureSampler, FullUVs, 0.0f).rgba;
+					ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = SpecularIndirectReflection2D;
+				}
+				else
+				{
+					// Cube texture as octahedral
+
+					float2 OctCoord = float2(PixelPos) - float2(0, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX * ProfileResolution);
+
+					OctCoord = OctahedralMapWrapBorder(OctCoord, ProfileResolution.x, 1);
+
+					OctCoord += 1.5f; // align input with 1 texel border + half texel center
+
+					float2 OctUVs = OctCoord * ProfileResolutionInv;
+					OctUVs = OctUVs * 2.0f - 1.0f;
+
+
+					float3 OctDirection = OctahedronToUnitVector(OctUVs);
+
+					float3 SpecularIndirectReflectionCube = SpecularIndirectReflectionCubemapTexture.SampleLevel(SpecularIndirectReflectionCubemapTextureSampler, OctDirection, 1.0).rgb;
+					ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(SpecularIndirectReflectionCube, 0.5);
+				}
+			}
+			else
+			{
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DefaultColor;
+			}
 		}
 		else
 		{

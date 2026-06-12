@@ -2167,10 +2167,10 @@ static TAutoConsoleVariable<int32> CVarSubstrateSimpleTiledLightingPasses(
 	TEXT("Enabling simple tiled lighting passes when greater than 0, can help performance on low end platforms not supporting Rect primitives. Only stencil marking will be tiled. And tiled passes will use larger tiles. Not compatible with Lumen nor MegaLight."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonReflectionQuantizationEnabled(
-	TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"),
+static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonGIReflection(
+	TEXT("r.Substrate.Experimental.ToonGIReflection"),
 	0,
-	TEXT("Enable experimental toon reflection quantization."),
+	TEXT("Enable experimental toon reflection quantization and shaping."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonUnifiedDiffuse(

@@ -213,35 +213,46 @@ struct FToonProfileGISettings
 	float DiffuseIndirectScale;
 	float SpecularIndirectScale;
 	float SpecularIndirectRampRepetition;
+	float SpecularIndirectReflectionAdditive;
+	float SpecularIndirectReflectionScale;
+	uint  SpecularIndirectReflectionMode;
 };
 
 FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 {
-	const float3 ToonProfileCoord = float3(
-		(TOON_PROFILE_GI_PARAMS_X  + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
-		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
-		ToonProfileId																		// Slice index
-	);
-	float4 Data = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).xyzw;
+//	const float3 ToonProfileCoord = float3(
+//		(TOON_PROFILE_GI_PARAMS_X  + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
+//		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
+//		ToonProfileId																		// Slice index
+//	);
+//	float4 Data = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).xyzw;
+
+	float4 Data = View.ToonProfileTexture.Load(int4(TOON_PROFILE_GI_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 
 	FToonProfileGISettings Ret;
 	Ret.DiffuseIndirectScale = Data.x;
 	Ret.SpecularIndirectScale = Data.y;
 	Ret.SpecularIndirectRampRepetition = Data.z;
+	Ret.SpecularIndirectReflectionMode = Data.w;
+
+	float4 Data2 = View.ToonProfileTexture.Load(int4(TOON_PROFILE_GIREFL_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
+	Ret.SpecularIndirectReflectionAdditive = Data2.x;
+	Ret.SpecularIndirectReflectionScale    = Data2.y;
+
 	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 
 float3 SubstrateToonQuantize(
+	in FToonProfileGISettings ToonProfileGISettings,
 	in float ToonProfileId,
 	in float3 InSpecularLighting)
 {
 	if (ToonProfileId >= 0.0f)
 	{
-		FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
 		const float RampScale = ToonProfileGISettings.SpecularIndirectRampRepetition;
 		if (RampScale <= 0.0)
 		{
@@ -268,4 +279,83 @@ float3 SubstrateToonQuantize(
 	return InSpecularLighting;
 }
 
+
+
+float3 SubstrateToonReflectionIndirect(
+	in FToonProfileGISettings ToonProfileGISettings,
+	in float ToonProfileId,
+	in float3 InSpecularLighting,
+	in float3 V,
+	in float3 N)
+{
+	BRANCH
+	if(ToonProfileGISettings.SpecularIndirectReflectionMode != TOON_PROFILE_INDREFLECTION_MODE_DISABLED)
+	{
+		float3 ToonProfileCoord = 0.0f;
+				
+		BRANCH
+		if (ToonProfileGISettings.SpecularIndirectReflectionMode == TOON_PROFILE_INDREFLECTION_MODE_2DVIEW)
+		{
+			float3 R = N;
+
+			// Align to view / ray space if specified by user.
+			float3 CubeLocalForward = V;
+			float3 CubeLocalUp = View.ViewUp;
+			float3 CubeLocalRight = normalize(cross(CubeLocalForward, CubeLocalUp));
+					CubeLocalUp    = normalize(cross(CubeLocalRight, CubeLocalForward));
+			R = (float3(dot(R, CubeLocalRight), dot(R, -CubeLocalUp), dot(R, CubeLocalForward)));
+					
+			const float EdgeTexelSize = 1.42; // sqrt(1x1 + 1x1x) => in the diagonal, we need to reduce a bit more
+			const float ScaleToRemoveEdgeTexel = ((View.ToonProfileTextureSizeAndInvSize.x - EdgeTexelSize) * (View.ToonProfileTextureSizeAndInvSize.z));
+			float2 UVs = 0.5 + R.xy * 0.5 * ScaleToRemoveEdgeTexel;
+
+			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX * View.ToonProfileTextureSizeAndInvSize.x);
+			const float2 BakeOrigin = FullOrigin + 1.0f;
+
+			const float2 BakeCoords = BakeOrigin + UVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
+
+			ToonProfileCoord = float3(
+				BakeCoords.xy * View.ToonProfileTextureSizeAndInvSize.zw,
+				ToonProfileId);
+		}
+		else
+		{
+			// Compute reflection in world space for TOON_PROFILE_INDREFLECTION_MODE_OCTWORLD by default
+			float3 R = reflect(-V, N);
+				 
+			// 
+			if (ToonProfileGISettings.SpecularIndirectReflectionMode == TOON_PROFILE_INDREFLECTION_MODE_OCTVIEW)
+			{
+				// Align to view / ray space if specified by user.
+				float3 CubeLocalForward = V;
+				float3 CubeLocalUp = View.ViewUp;
+				float3 CubeLocalRight = normalize(cross(CubeLocalForward, CubeLocalUp));
+						CubeLocalUp    = normalize(cross(CubeLocalRight, CubeLocalForward));
+				R = normalize(float3(dot(R, CubeLocalRight), dot(R, CubeLocalUp), dot(R, CubeLocalForward)));
+			}
+				
+			float2 OctCoord = UnitVectorToOctahedron(R);
+				
+			OctCoord = (OctCoord * 0.5f + 0.5f) * View.ToonProfileTextureSizeAndInvSize.xx;
+				
+			OctCoord = OctCoord * (View.ToonProfileTextureSizeAndInvSize.xx - 2.0f) * View.ToonProfileTextureSizeAndInvSize.zz + 1.0;
+				
+			float2 UVs = OctCoord + float2(0, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SPEC_IND_CUBE_IDX * View.ToonProfileTextureSizeAndInvSize.x);
+			UVs *= View.ToonProfileTextureSizeAndInvSize.zw;
+				
+			ToonProfileCoord = float3(UVs, ToonProfileId);
+		}
+				
+		const float3 ToonSpecInd = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).rgb * ToonProfileGISettings.SpecularIndirectReflectionScale;
+				
+		return lerp(InSpecularLighting * ToonSpecInd, InSpecularLighting + ToonSpecInd, ToonProfileGISettings.SpecularIndirectReflectionAdditive);
+	}
+
+	return InSpecularLighting;
+}
+
+
 #endif
+
+
+

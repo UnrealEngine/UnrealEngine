@@ -3,6 +3,7 @@
 #include "Engine/ToonProfile.h"
 #include "ToonProfileDefinitions.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
@@ -84,6 +85,9 @@ public:
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bDiffuseRampIncludeShadow)
 		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
+		SHADER_PARAMETER(float, SpecularIndirectReflectionAdditive)
+		SHADER_PARAMETER(float, SpecularIndirectReflectionScale)
+		SHADER_PARAMETER(uint32, SpecularIndirectReflectionMode)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
 
@@ -97,6 +101,12 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowHatchingPatternTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowHatchingPatternTextureSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, SpecularIndirectReflectionCubemapTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularIndirectReflectionCubemapTextureSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SpecularIndirectReflection2DTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularIndirectReflection2DTextureSampler)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
@@ -437,6 +447,17 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			FRHITexture* ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource ? ShadowHatchingPatternTextureResource->GetTexture2DRHI() : nullptr;
 			bool bHasShadowHatchingPatternTexture = ShadowHatchingPatternTexture2DRHI != nullptr;
 			ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTexture2DRHI ? ShadowHatchingPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
+
+			FTextureResource* SpecularIndirectReflectionCubemapTextureResource = Data.SpecularIndirectReflectionCubemapTexture ? Data.SpecularIndirectReflectionCubemapTexture->GetResource() : nullptr;
+			FRHITexture* SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureResource ? SpecularIndirectReflectionCubemapTextureResource->GetTextureRHI() : nullptr;
+			bool bHasSpecularIndirectReflectionCubemapTexture = SpecularIndirectReflectionCubemapTextureRHI != nullptr;
+			SpecularIndirectReflectionCubemapTextureRHI = SpecularIndirectReflectionCubemapTextureRHI ? SpecularIndirectReflectionCubemapTextureRHI : GWhiteTextureCube->TextureRHI->GetTextureCube();
+
+			// Cube texture is prioritised over 2D.
+			FTextureResource* SpecularIndirectReflection2DTextureResource = !bHasSpecularIndirectReflectionCubemapTexture && Data.SpecularIndirectReflection2DTexture ? Data.SpecularIndirectReflection2DTexture->GetResource() : nullptr;
+			FRHITexture* SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureResource ? SpecularIndirectReflection2DTextureResource->GetTextureRHI() : nullptr;
+			bool bHasSpecularIndirectReflection2DTexture = SpecularIndirectReflection2DTextureRHI != nullptr;
+			SpecularIndirectReflection2DTextureRHI = SpecularIndirectReflection2DTextureRHI ? SpecularIndirectReflection2DTextureRHI : GWhiteTexture->TextureRHI->GetTexture2D();
 			
 			FToonProfileUpdateAtlasTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FToonProfileUpdateAtlasTileCS::FParameters>();
 			PassParameters->ToonProfileTexture = ToonProfileUAVSkipBarrier;
@@ -454,6 +475,28 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
 			PassParameters->bDiffuseRampIncludeShadow = Data.bDiffuseRampIncludeShadow ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
+
+			PassParameters->SpecularIndirectReflectionAdditive = Data.SpecularIndirectReflectionTextureAdditive;
+			PassParameters->SpecularIndirectReflectionScale = Data.SpecularIndirectReflectionTextureScale;
+			PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_DISABLED;
+			if(bHasSpecularIndirectReflectionCubemapTexture || bHasSpecularIndirectReflection2DTexture)
+			{
+				if (bHasSpecularIndirectReflectionCubemapTexture)
+				{
+					if(Data.SpecularIndirectReflectionCubemapTextureMode == EToonProfileSpecularIndirectReflectionCubemapTextureMode::World)
+					{
+						PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_OCTWORLD;
+					}
+					else
+					{
+						PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_OCTVIEW;
+					}
+				}
+				else
+				{
+					PassParameters->SpecularIndirectReflectionMode = TOON_PROFILE_INDREFLECTION_MODE_2DVIEW;
+				}
+			}
 
 			auto CreateBufferFromColorCurve = [&](const FRuntimeCurveLinearColor& ColorCurve)
 			{
@@ -520,6 +563,12 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			PassParameters->ShadowHatchingPatternTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")));
 			PassParameters->ShadowHatchingPatternTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+
+			PassParameters->SpecularIndirectReflectionCubemapTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflectionCubemapTextureRHI, TEXT("SpecularIndirectReflectionCubemap")));
+			PassParameters->SpecularIndirectReflectionCubemapTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+
+			PassParameters->SpecularIndirectReflection2DTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflection2DTextureRHI, TEXT("SpecularIndirectReflection2DTexture")));
+			PassParameters->SpecularIndirectReflection2DTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp>::GetRHI();
 
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
 			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
@@ -615,6 +664,12 @@ FToonProfileStruct::FToonProfileStruct()
 	DiffuseIndirectScale = 1.0f;
 	SpecularIndirectScale = 1.0f;
 	SpecularIndirectRampRepetition = 0.0f;
+
+	SpecularIndirectReflectionCubemapTexture = nullptr;
+	SpecularIndirectReflectionCubemapTextureMode = EToonProfileSpecularIndirectReflectionCubemapTextureMode::World;
+	SpecularIndirectReflection2DTexture = nullptr;
+	SpecularIndirectReflectionTextureAdditive = 0.0f;
+	SpecularIndirectReflectionTextureScale = 1.0f;
 
 	bDiffuseRampIncludeShadow = 0;
 
@@ -747,9 +802,25 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 	}
 	
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRamp)
-		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition))
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTexture)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureAdditive)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureScale))
 	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture))
+		{
+			// Cube texture is prioritised over 2D.
+			return Settings.SpecularIndirectReflectionCubemapTexture == nullptr;
+		}
+
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode))
+		{
+			return Settings.SpecularIndirectReflectionCubemapTexture != nullptr;
+		}
+
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonGIReflection"));
 		return CVar && CVar->GetInt() > 0;
 	}
 

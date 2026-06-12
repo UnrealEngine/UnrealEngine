@@ -2549,11 +2549,11 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 
 		{
-			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonGIReflection"));
 			if (CVar && CVar->GetInt() > 0)
 			{
 				KeyGen.AppendSeparator();
-				KeyGen.Append(TEXT("EXPTOONRQ"));
+				KeyGen.Append(TEXT("EXPTOONGIR"));
 			}
 		}
 
