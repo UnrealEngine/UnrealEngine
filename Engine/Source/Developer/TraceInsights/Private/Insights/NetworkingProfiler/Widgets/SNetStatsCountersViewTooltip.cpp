@@ -113,130 +113,130 @@ TSharedPtr<SToolTip> SNetStatsCountersViewTooltip::GetRowTooltip(const TSharedPt
 			SAssignNew(HBox, SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SVerticalBox)
+			.AutoWidth()
+			[
+				SNew(SVerticalBox)
 
-			+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SNew(SSeparator)
-			.Orientation(Orient_Horizontal)
-		]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+				]
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SNew(SGridPanel)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SNew(SGridPanel)
 
-			// Id: [Id]
-		+ SGridPanel::Slot(0, 0)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("TT_Id", "Id:"))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
-		]
-	+ SGridPanel::Slot(1, 0)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::AsNumber(NetStatsCounterNodePtr->GetCounterTypeIndex()))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
-		]
+					// Id: [Id]
+					+ SGridPanel::Slot(0, 0)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("TT_Id", "Id:"))
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+					]
+					+ SGridPanel::Slot(1, 0)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(FText::AsNumber(NetStatsCounterNodePtr->GetCounterTypeIndex()))
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
+					]
 
-	// Name: [Name]
-	+ SGridPanel::Slot(0, 1)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("TT_Name", "Name:"))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
-		]
-	+ SGridPanel::Slot(1, 1)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.WrapTextAt(512.0f)
-		.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-		.Text(FText::FromName(NetStatsCounterNodePtr->GetName()))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
-		]
+					// Name: [Name]
+					+ SGridPanel::Slot(0, 1)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("TT_Name", "Name:"))
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+					]
+					+ SGridPanel::Slot(1, 1)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.WrapTextAt(512.0f)
+						.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+						.Text(NetStatsCounterNodePtr->GetDisplayName())
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
+					]
 
-	// Counter Type: [Type]
-	+ SGridPanel::Slot(0, 3)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("TT_Type", "Node Type:"))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
-		]
-	+ SGridPanel::Slot(1, 3)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(NetStatsCounterNodeTypeHelper::ToText(NetStatsCounterNodePtr->GetType()))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
-		]
-		]
+					// Item Type: [Type]
+					+ SGridPanel::Slot(0, 3)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("TT_Type", "Item Type:"))
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+					]
+					+ SGridPanel::Slot(1, 3)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(NetStatsCounterNodeTypeHelper::ToText(NetStatsCounterNodePtr->GetType()))
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
+					]
+				]
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SNew(SSeparator)
-			.Orientation(Orient_Horizontal)
-		]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+				]
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SNew(SGridPanel)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SNew(SGridPanel)
 
-			+ SGridPanel::Slot(0, 0)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("TT_NumInstances", "Num Instances:"))
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
-		]
-	+ SGridPanel::Slot(1, 0)
-		.Padding(2.0f)
-		[
-			SNew(STextBlock)
-			.Text(InstanceCountText)
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
-		]
-		]
+					+ SGridPanel::Slot(0, 0)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("TT_NumInstances", "Num Instances:"))
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+					]
+					+ SGridPanel::Slot(1, 0)
+					.Padding(2.0f)
+					[
+						SNew(STextBlock)
+						.Text(InstanceCountText)
+						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
+					]
+				]
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SNew(SSeparator)
-			.Orientation(Orient_Horizontal)
-		]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+				]
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SAssignNew(GridPanel, SGridPanel)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SAssignNew(GridPanel, SGridPanel)
 
-			// Aggregated stats are added here.
-		]
+					// Aggregated stats are added here.
+				]
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(2.0f)
-		[
-			SNew(SSeparator)
-			.Orientation(Orient_Horizontal)
-		]
-		]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(2.0f)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+				]
+			]
 		];
 
 	int32 Row = 1;
@@ -257,7 +257,7 @@ void SNetStatsCountersViewTooltip::AddAggregatedStatsRow(TSharedPtr<SGridPanel> 
 		[
 			SNew(STextBlock)
 			.Text(Name)
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+			.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
 		];
 
 	Grid->AddSlot(1, Row)
@@ -266,8 +266,8 @@ void SNetStatsCountersViewTooltip::AddAggregatedStatsRow(TSharedPtr<SGridPanel> 
 		[
 			SNew(STextBlock)
 			.Text(Value)
-		.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
-		.ColorAndOpacity(Row == 1 ? FLinearColor::Gray : FLinearColor::White)
+			.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
+			.ColorAndOpacity(Row == 1 ? FLinearColor::Gray : FLinearColor::White)
 		];
 
 	Row++;

@@ -8,14 +8,14 @@
 // TraceInsights
 #include "Insights/NetworkingProfiler/ViewModels/NetEventNodeHelper.h"
 
-#define LOCTEXT_NAMESPACE "UE::Insights::NetworkingProfiler::FNetEventNode"
-
 #define INSIGHTS_ENSURE ensure
 //#define INSIGHTS_ENSURE(...)
  
 // Sort by name (ascending).
-#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetName().LexicalLess(B->GetName());
+#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return (A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0);
 //#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetDefaultSortOrder() < B->GetDefaultSortOrder();
+
+#define LOCTEXT_NAMESPACE "UE::Insights::NetworkingProfiler::FNetEventNode"
 
 namespace UE::Insights::NetworkingProfiler
 {
@@ -284,6 +284,6 @@ void FNetEventNodeSortingByTotalExclusiveSize::Sort(TArray<FBaseTreeNodePtr>& No
 
 } // namespace UE::Insights::NetworkingProfiler
 
+#undef LOCTEXT_NAMESPACE
 #undef INSIGHTS_DEFAULT_SORTING_NODES
 #undef INSIGHTS_ENSURE
-#undef LOCTEXT_NAMESPACE

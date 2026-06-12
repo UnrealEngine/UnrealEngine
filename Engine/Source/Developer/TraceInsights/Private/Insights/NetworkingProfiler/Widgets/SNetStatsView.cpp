@@ -247,7 +247,7 @@ TSharedPtr<SWidget> SNetStatsView::TreeView_GetMenuContent()
 	}
 	else if (NumSelectedNodes == 1)
 	{
-		FString ItemName = SelectedNode->GetName().ToString();
+		FString ItemName = SelectedNode->GetDisplayName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -662,7 +662,7 @@ void SNetStatsView::ApplyFiltering()
 
 void SNetStatsView::HandleItemToStringArray(const FNetEventNodePtr& FNetEventNodePtr, TArray<FString>& OutSearchStrings) const
 {
-	OutSearchStrings.Add(FNetEventNodePtr->GetName().GetPlainNameString());
+	OutSearchStrings.Add(FNetEventNodePtr->GetDisplayName().ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -893,8 +893,7 @@ void SNetStatsView::CreateGroups()
 	{
 		GroupNodes.Reset();
 
-		const FName GroupName(TEXT("All"));
-		FNetEventNodePtr GroupPtr = MakeShared<FNetEventNode>(GroupName);
+		FNetEventNodePtr GroupPtr = MakeShared<FNetEventNode>(LOCTEXT("GroupName_All", "All"));
 		GroupNodes.Add(GroupPtr);
 
 		for (const FNetEventNodePtr& NodePtr : NetEventNodes)
@@ -913,7 +912,7 @@ void SNetStatsView::CreateGroups()
 			FNetEventNodePtr GroupPtr = GroupNodeSet.FindRef(NodeType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *NetEventNodeTypeHelper::ToText(NodeType).ToString();
+				const FText GroupName = NetEventNodeTypeHelper::ToText(NodeType);
 				GroupPtr = GroupNodeSet.Add(NodeType, MakeShared<FNetEventNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -928,12 +927,12 @@ void SNetStatsView::CreateGroups()
 		TMap<TCHAR, FNetEventNodePtr> GroupNodeSet;
 		for (const FNetEventNodePtr& NodePtr : NetEventNodes)
 		{
-			FString FirstLetterStr(NodePtr->GetName().GetPlainNameString().Left(1).ToUpper());
-			const TCHAR FirstLetter = FirstLetterStr[0];
+			FString FirstLetterStr(NodePtr->GetDisplayName().ToString().Left(1).ToUpper());
+			const TCHAR FirstLetter = FirstLetterStr.Len() > 0 ? FirstLetterStr[0] : TEXT('\0');
 			FNetEventNodePtr GroupPtr = GroupNodeSet.FindRef(FirstLetter);
 			if (!GroupPtr)
 			{
-				const FName GroupName(FirstLetterStr);
+				const FText GroupName = FText::FromString(FirstLetterStr);
 				GroupPtr = GroupNodeSet.Add(FirstLetter, MakeShared<FNetEventNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -951,7 +950,7 @@ void SNetStatsView::CreateGroups()
 			FNetEventNodePtr GroupPtr = GroupNodeSet.FindRef(Level);
 			if (!GroupPtr)
 			{
-				const FName GroupName(*FString::Printf(TEXT("Level %d"), Level));
+				const FText GroupName = FText::Format(LOCTEXT("GroupName_LevelFmt", "Level {0}"), FText::AsNumber(Level));
 				GroupPtr = GroupNodeSet.Add(Level, MakeShared<FNetEventNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1439,14 +1438,20 @@ void SNetStatsView::RebuildTree(bool bResync)
 					{
 						const TraceServices::FNetProfilerEventType& NetEvent = NetEvents[Index];
 						ensure(NetEvent.EventTypeIndex == Index);
-						const TCHAR* NamePtr = nullptr;
-						NetProfilerProvider->ReadName(NetEvent.NameIndex, [&NamePtr](const TraceServices::FNetProfilerName& InName)
+
+						FText DisplayName;
+						NetProfilerProvider->ReadName(NetEvent.NameIndex,
+							[&DisplayName](const TraceServices::FNetProfilerName& InName)
+							{
+								DisplayName = FText::FromString(InName.Name);
+							});
+						if (DisplayName.IsEmpty())
 						{
-							NamePtr = InName.Name;
-						});
-						const FName Name(NamePtr);
-						const ENetEventNodeType Type = ENetEventNodeType::NetEvent;
-						FNetEventNodePtr NetEventNodePtr = MakeShared<FNetEventNode>(NetEvent.EventTypeIndex, Name, Type, NetEvent.Level);
+							DisplayName = FText::FromString(FString::Printf(TEXT("Event_%u"), NetEvent.EventTypeIndex));
+						}
+
+						constexpr ENetEventNodeType Type = ENetEventNodeType::NetEvent;
+						FNetEventNodePtr NetEventNodePtr = MakeShared<FNetEventNode>(NetEvent.EventTypeIndex, DisplayName, Type, NetEvent.Level);
 						NetEventNodes.Add(NetEventNodePtr);
 					}
 					ensure(NetEventNodes.Num() == NetEventCount);

@@ -100,7 +100,7 @@ void SNetStatsCountersView::Construct(const FArguments& InArgs, TSharedPtr<SNetw
 				SNew(SHorizontalBox)
 
 				// Search box
-				+ SHorizontalBox::Slot()				
+				+ SHorizontalBox::Slot()
 				.Padding(2.0f)
 				.FillWidth(1.0f)
 				.VAlign(VAlign_Center)
@@ -245,7 +245,7 @@ TSharedPtr<SWidget> SNetStatsCountersView::TreeView_GetMenuContent()
 	}
 	else if (NumSelectedNodes == 1)
 	{
-		FString ItemName = SelectedNode->GetName().ToString();
+		FString ItemName = SelectedNode->GetDisplayName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -704,7 +704,7 @@ void SNetStatsCountersView::ApplyFiltering()
 
 void SNetStatsCountersView::HandleItemToStringArray(const FNetStatsCounterNodePtr& FNetStatsCounterNodePtr, TArray<FString>& OutSearchStrings) const
 {
-	OutSearchStrings.Add(FNetStatsCounterNodePtr->GetName().GetPlainNameString());
+	OutSearchStrings.Add(FNetStatsCounterNodePtr->GetDisplayName().ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -905,8 +905,7 @@ void SNetStatsCountersView::CreateGroups()
 	{
 		GroupNodes.Reset();
 
-		const FName GroupName(TEXT("All"));
-		FNetStatsCounterNodePtr GroupPtr = MakeShared<FNetStatsCounterNode>(GroupName);
+		FNetStatsCounterNodePtr GroupPtr = MakeShared<FNetStatsCounterNode>(LOCTEXT("GroupName_All", "All"));
 		GroupNodes.Add(GroupPtr);
 
 		for (const FNetStatsCounterNodePtr& NodePtr : NetStatsCounterNodes)
@@ -925,7 +924,7 @@ void SNetStatsCountersView::CreateGroups()
 			FNetStatsCounterNodePtr GroupPtr = GroupNodeSet.FindRef(NodeType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *NetStatsCounterNodeTypeHelper::ToText(NodeType).ToString();
+				const FText GroupName = NetStatsCounterNodeTypeHelper::ToText(NodeType);
 				GroupPtr = GroupNodeSet.Add(NodeType, MakeShared<FNetStatsCounterNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -940,12 +939,12 @@ void SNetStatsCountersView::CreateGroups()
 		TMap<TCHAR, FNetStatsCounterNodePtr> GroupNodeSet;
 		for (const FNetStatsCounterNodePtr& NodePtr : NetStatsCounterNodes)
 		{
-			FString FirstLetterStr(NodePtr->GetName().GetPlainNameString().Left(1).ToUpper());
-			const TCHAR FirstLetter = FirstLetterStr[0];
+			FString FirstLetterStr(NodePtr->GetDisplayName().ToString().Left(1).ToUpper());
+			const TCHAR FirstLetter = FirstLetterStr.Len() > 0 ? FirstLetterStr[0] : TEXT('\0');
 			FNetStatsCounterNodePtr GroupPtr = GroupNodeSet.FindRef(FirstLetter);
 			if (!GroupPtr)
 			{
-				const FName GroupName(FirstLetterStr);
+				const FText GroupName = FText::FromString(FirstLetterStr);
 				GroupPtr = GroupNodeSet.Add(FirstLetter, MakeShared<FNetStatsCounterNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -965,7 +964,7 @@ void SNetStatsCountersView::CreateGroupByOptionsSources()
 	GroupByOptionsSource.Add(MakeShared<ENetStatsCounterGroupingMode>(ENetStatsCounterGroupingMode::ByType));
 	GroupByOptionsSource.Add(MakeShared<ENetStatsCounterGroupingMode>(ENetStatsCounterGroupingMode::Flat));
 	GroupByOptionsSource.Add(MakeShared<ENetStatsCounterGroupingMode>(ENetStatsCounterGroupingMode::ByName));
-	
+
 	ENetStatsCounterGroupingModePtr* GroupingModePtrPtr = GroupByOptionsSource.FindByPredicate([&](const ENetStatsCounterGroupingModePtr InGroupingModePtr) { return *InGroupingModePtr == GroupingMode; });
 	if (GroupingModePtrPtr != nullptr)
 	{
@@ -1428,13 +1427,19 @@ void SNetStatsCountersView::RebuildTree(bool bResync)
 					{
 						const TraceServices::FNetProfilerStatsCounterType& NetStatsCounterType = NetStatsCounterTypes[Index];
 						ensure(NetStatsCounterType.StatsCounterTypeIndex == Index);
-						const TCHAR* NamePtr = nullptr;
-						NetProfilerProvider->ReadName(NetStatsCounterType.NameIndex, [&NamePtr](const TraceServices::FNetProfilerName& InName)
+
+						FText DisplayName;
+						NetProfilerProvider->ReadName(NetStatsCounterType.NameIndex,
+							[&DisplayName](const TraceServices::FNetProfilerName& InName)
+							{
+								DisplayName = FText::FromString(InName.Name);
+							});
+						if (DisplayName.IsEmpty())
 						{
-							NamePtr = InName.Name;
-						});
-						const FName Name(NamePtr);
-						FNetStatsCounterNodePtr NetEventNodePtr = MakeShared<FNetStatsCounterNode>(NetStatsCounterType.StatsCounterTypeIndex, Name, NetStatsCounterType.Type);
+							DisplayName = FText::FromString(FString::Printf(TEXT("Counter_%u"), NetStatsCounterType.StatsCounterTypeIndex));
+						}
+
+						FNetStatsCounterNodePtr NetEventNodePtr = MakeShared<FNetStatsCounterNode>(NetStatsCounterType.StatsCounterTypeIndex, DisplayName, NetStatsCounterType.Type);
 						NetStatsCounterNodes.Add(NetEventNodePtr);
 					}
 				}

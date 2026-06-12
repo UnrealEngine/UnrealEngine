@@ -59,8 +59,9 @@ public:
 
 public:
 	/** Initialization constructor for the NetEvent node. */
-	FNetEventNode(uint32 InEventTypeIndex, const FName InName, ENetEventNodeType InType, uint32 InLevel)
-		: FBaseTreeNode(InName, InType == ENetEventNodeType::Group)
+	FNetEventNode(uint32 InEventTypeIndex, const FText& InDisplayName, ENetEventNodeType InType, uint32 InLevel)
+		: FBaseTreeNode(InType == ENetEventNodeType::Group)
+		, DisplayName(InDisplayName)
 		, EventTypeIndex(InEventTypeIndex)
 		, Type(InType)
 		, Level(InLevel)
@@ -69,13 +70,19 @@ public:
 	}
 
 	/** Initialization constructor for the group node. */
-	explicit FNetEventNode(const FName InGroupName)
-		: FBaseTreeNode(InGroupName, true)
+	explicit FNetEventNode(const FText& InGroupName)
+		: FBaseTreeNode(true)
+		, DisplayName(InGroupName)
 		, EventTypeIndex(InvalidEventTypeIndex)
 		, Type(ENetEventNodeType::Group)
 		, Level(0)
 	{
 		ResetAggregatedStats();
+	}
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
 	}
 
 	uint32 GetEventTypeIndex() const { return EventTypeIndex; }
@@ -85,7 +92,9 @@ public:
 	 */
 	ENetEventNodeType GetType() const { return Type; }
 
-	void SetLevel(uint32 InLevel) const { return ; }
+	/**
+	 * @return the level of this NetEvent node or 0 for group nodes.
+	 */
 	uint32 GetLevel() const { return Level; }
 
 	/**
@@ -97,6 +106,9 @@ public:
 	void SetAggregatedStats(const TraceServices::FNetProfilerAggregatedStats& AggregatedStats);
 
 private:
+	/** The display name of the node. */
+	FText DisplayName;
+
 	/** The NetEvent type index. */
 	const uint32 EventTypeIndex;
 
