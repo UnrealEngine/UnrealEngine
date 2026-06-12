@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IPhysicsComponent.h"
 #include "Engine/HitResult.h"
+#include "PhysicsEngine/BodyInstance.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCharacterMovementBase, Log, All);
 
@@ -17,6 +18,13 @@ namespace MovementBaseInterfaceCVars
 		TEXT("If true, FMovementBaseInterfaceData::IsValid() also verifies the UObject backing the body instance owner ")
 		TEXT("has not been destroyed (guards against dangling IPhysicsBodyInstanceOwner, e.g. a GC'd verse::rigid_body). ")
 		TEXT("Set to 0 to disable and restore legacy behavior."),
+		ECVF_Default);
+
+	static bool bVerifyPhysicsActorForMovementBaseIsValidChecks = true;
+	FAutoConsoleVariableRef CVarVerifyPhysicsActorForMovementBaseIsValidChecks(
+		TEXT("p.MovementBase.VerifyPhysicsActorForMovementBaseIsValidChecks"),
+		bVerifyPhysicsActorForMovementBaseIsValidChecks,
+		TEXT("If true, FMovementBaseInterfaceData::IsValid() will validate physics actor in addition to movement base data. Note: This is some extra safety for a bug workaround. There are no anticipated cases where this should be turned off."),
 		ECVF_Default);
 }
 
@@ -71,7 +79,22 @@ bool FMovementBaseInterfaceData::IsValid() const
 		|| BodyInstanceOwnerObject.IsExplicitlyNull()
 		|| BodyInstanceOwnerObject.IsValid();
 
-	return PhysicsObjectOwner.IsValid() && BodyInstanceOwner != nullptr && bBodyInstanceOwnerObjectValid;
+	const bool bHasValidMovementBaseData = PhysicsObjectOwner.IsValid() && BodyInstanceOwner != nullptr && bBodyInstanceOwnerObjectValid;
+	
+	if (MovementBaseInterfaceCVars::bVerifyPhysicsActorForMovementBaseIsValidChecks)
+	{
+		if (bHasValidMovementBaseData)
+		{
+			if (const FBodyInstance* MovementBaseBodyInstance = BodyInstanceOwner->GetBodyInstance())
+			{
+ 				return MovementBaseBodyInstance->IsValidBodyInstance();
+			}
+		}
+		
+		return false;
+	}
+	
+	return bHasValidMovementBaseData;
 }
 
 void FMovementBaseInterfaceData::Clear()
