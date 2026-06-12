@@ -12,6 +12,7 @@
 #include "MeshPartitionSeparateWorldBuilder.h"	// MeshPartition::FSeparateWorldBuilder
 #include "MeshPartitionCompilerInterface.h"
 #include "MeshPartitionEditorUtils.h"			// MeshPartition::EditorUtils::FPIEPathFixer
+#include "IPIEAuthorizer.h"
 
 #include "MeshPartitionEditorSubsystem.generated.h"
 
@@ -64,7 +65,7 @@ struct FOnChangedEventInfo
 };
 
 UCLASS(MinimalAPI)
-class UMeshPartitionEditorSubsystem : public UEditorSubsystem, public FTickableEditorObject, public MeshPartition::IMeshPartitionCompilerInterface
+class UMeshPartitionEditorSubsystem : public UEditorSubsystem, public FTickableEditorObject, public MeshPartition::IMeshPartitionCompilerInterface, public IPIEAuthorizer
 {
 	GENERATED_BODY()
 public:
@@ -146,7 +147,6 @@ public:
 	UE_API TSharedPtr<FMeshPartitionWorldUpdater> GetPIEWorldUpdaterForWorld(UWorld* World);
 	
 	UE_API void OnStartPIE(const bool bIsSimulating);
-	UE_API void OnPostPIEStarted(const bool bIsSimulating);
 
 	UE_API void OnPrepareEditorGameWorldForPIE(UWorldPartition* WorldPartition);
 	UE_API void OnShutdownEditorGameWorldForPIE(UWorldPartition* WorldPartition);
@@ -159,6 +159,10 @@ public:
 
 	void TrackGarbagePreviewSection(MeshPartition::APreviewSection* InPreviewSectionToDestroy);
 	void OnPostGC();
+
+protected:
+	// IPIEAuthorizer implementation
+	virtual TValueOrError<bool, FText> IsPIEAuthorizedInternal(bool bIsSimulateInEditor) const override;
 
 private:
 	MeshPartition::FModifierDescriptorCache DescriptorCache;
