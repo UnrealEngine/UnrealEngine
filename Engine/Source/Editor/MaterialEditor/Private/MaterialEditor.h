@@ -439,6 +439,16 @@ public:
 	/** call this to notify the editor that the edited material changed from outside */
 	virtual void NotifyExternalMaterialChange() override;
 
+private:
+	/**
+	 * Recompiles the working material (regenerating its FMaterialInsights) and repaints wire colors, in response to
+	 * an external dependency change (e.g. a material function this material uses was re-Applied).  Runs from Tick via
+	 * bPendingInsightRefresh so multiple notifications coalesce.
+	 */
+	void RefreshInsightsFromDependencyChange();
+
+public:
+
 	/** Called to bring focus to the details panel */
 	void FocusDetailsPanel();
 
@@ -465,6 +475,9 @@ public:
 
 	/** Set to true when modifications have been made to the material */
 	bool bMaterialDirty;
+
+	/** Set by NotifyExternalMaterialChange; consumed on the next Tick to refresh insights/wire colors from a dependency change. */
+	bool bPendingInsightRefresh = false;
 
 	/** Set to true if stats should be displayed from the preview material. */
 	bool bStatsFromPreviewMaterial;

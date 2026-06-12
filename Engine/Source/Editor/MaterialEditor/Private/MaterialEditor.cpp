@@ -2030,6 +2030,12 @@ FLinearColor FMaterialEditor::GetWorldCentricTabColorScale() const
 
 void FMaterialEditor::Tick( float InDeltaTime )
 {
+	if (bPendingInsightRefresh)
+	{
+		bPendingInsightRefresh = false;
+		RefreshInsightsFromDependencyChange();
+	}
+
 	UpdateMaterialPlatformStats();
 	UpdateMaterialInfoLog();
 	UpdateGraphNodeStates();
@@ -9008,6 +9014,21 @@ void FMaterialEditor::UpdateStatsMaterials()
 void FMaterialEditor::NotifyExternalMaterialChange()
 {
 	MaterialStatsManager->SignalMaterialChanged();
+
+	// A dependency (e.g. a material function this material uses) changed.  Queue an insight refresh next Tick,
+	// to avoid redundant recompiles where multiple notifications occur.
+	bPendingInsightRefresh = true;
+}
+
+void FMaterialEditor::RefreshInsightsFromDependencyChange()
+{
+	if (!Material)
+	{
+		return;
+	}
+
+	// Recompile the working material so its FMaterialInsights are regenerated.
+	UpdatePreviewMaterial();
 }
 
 void FMaterialEditor::RefreshGraphFromOriginal()
