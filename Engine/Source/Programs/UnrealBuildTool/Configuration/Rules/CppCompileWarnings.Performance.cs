@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 		/// Indicates what warning/error level to treat potential PCH performance issues.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-PCHPerformanceIssueWarningLevel=")]
+		[CommandLine]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel PCHPerformanceIssueWarningLevel
 		{

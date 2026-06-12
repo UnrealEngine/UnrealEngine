@@ -22,7 +22,9 @@ namespace UnrealBuildTool
 		///	Clang - 
 		///		 https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
 		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-ShadowVariableErrors", Value = nameof(WarningLevel.Error))]
+		[CommandLine]
 		[WarningsMSCV(["/wd4456", "/wd4458", "/wd4459"], null, ["/we4456", "/we4458", "/we4459"])]
 		[ShadowVariableWarningsClangToolChain(["-Wno-shadow"], ["-Wshadow", "-Wno-error=shadow"], ["-Wshadow"])]
 		[VersionWarningLevelDefault(WarningLevel.Warning, BuildSettingsVersion.V1, BuildSettingsVersion.Latest, InitializationContext.Constructor)]
@@ -57,6 +59,7 @@ namespace UnrealBuildTool
 		/// <remarks>This should be kept in sync with PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS in ClangPlatformCompilerPreSetup.h</remarks>
 		/// <remarks>Clang: "shorten-64-to-32"; too many hits right now, probably want it *soon*; "sign-conversion"; too many hits right now, probably want it eventually</remarks>
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
 		[UnsafeTypeCastWarningsVCToolChain(["/wd4244", "/wd4838"], ["/w44244", "/w44838"], ["/we4244", "/we4838"])]
 		[WarningsClangToolChain(
 			["-Wno-float-conversion", "-Wno-implicit-float-conversion", "-Wno-implicit-int-conversion", "-Wno-c++11-narrowing"],
@@ -80,7 +83,7 @@ namespace UnrealBuildTool
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wundef
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-UndefinedIdentifierWarningLevel=")]
+		[CommandLine]
 		[UndefinedIdentifierWarningsVCToolChain(null, ["/w44668"], ["/we4668"])]
 		[WarningsClangToolChain(null, ["-Wundef", "-Wno-error=undef"], ["-Wundef"])]
 		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V5, InitializationContext.Any)]
@@ -102,7 +105,7 @@ namespace UnrealBuildTool
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wunreachable-code-aggressive
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-UnreachableCodeWarningLevel=")]
+		[CommandLine]
 		[WarningsVCToolChain(null, ["/w44702"], ["/we4702"])]
 		[WarningsClangToolChain(null, ["-Wunreachable-code-aggressive", "-Wno-error=unreachable-code-aggressive"], ["-Wunreachable-code-aggressive"])]
 		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V6, InitializationContext.Any)]
@@ -123,7 +126,7 @@ namespace UnrealBuildTool
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch-enum
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-SwitchUnhandledEnumeratorWarningLevel=")]
+		[CommandLine]
 		[WarningsVCToolChain(null, ["/w44061"], ["/we4061"])]
 		[WarningsClangToolChain(null, ["-Wswitch-enum", "-Wno-error=switch-enum"], ["-Wswitch-enum"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
@@ -141,6 +144,7 @@ namespace UnrealBuildTool
 		///		4267 - 'var' : conversion from 'size_t' to 'type', possible loss of data
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
 		[WarningsVCToolChain(["/wd4267"], ["/w4267"], ["/we4267"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel ShortenSizeTToIntWarningLevel
@@ -155,6 +159,8 @@ namespace UnrealBuildTool
 		/// Clang -
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wcast-function-type-mismatch
 		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
 		[WarningsClangToolChain(["-Wno-cast-function-type-mismatch"], ["-Wcast-function-type-mismatch", "-Wno-error=cast-function-type-mismatch"], ["-Wcast-function-type-mismatch"], [nameof(SpecializedFilters.AndroidNDKR28ToolChainVersionExclusion)])]
 		[WarningsVCToolChain(null, ["/w44191"], ["/we4191"])]
 		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V6, InitializationContext.Any)]
@@ -175,6 +181,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <remarks>Disable needed for wxWidgets.</remarks>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = nameof(DeprecationWarningLevel))]
+		[CommandLine]
 		[WarningsClangToolChain(["-Wno-deprecated-declarations"], ["-Wdeprecated-declarations", "-Wno-error=deprecated-declarations"], ["-Wdeprecated-declarations"])]
 		[WarningsVCToolChain(["/wd4996"], null, ["/we4996"])]
 		[BasicWarningLevelDefault(WarningLevel.Warning)]
@@ -190,6 +197,8 @@ namespace UnrealBuildTool
 		/// Clang -
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wdate-time
 		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
 		[WarningsClangToolChain(["-Wno-date-time"], ["-Wdate-time", "-Wno-error=date-time"], ["-Wdate-time"], [nameof(StandardFilters.DeterministcFlagSetFilter)])]
 		[WarningsMSCV(["/wd5048"], null, ["/we5048"], [nameof(StandardFilters.DeterministcFlagSetFilter)])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
