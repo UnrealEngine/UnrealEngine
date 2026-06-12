@@ -1499,7 +1499,10 @@ void FJsonUtilitiesEditorSpec::Define()
 		{
 			const UEnum* EnumDef = StaticEnum<EJsonUtilitiesFakeEnum>();
 			TestTrue("Enum reflection found", EnumDef != nullptr);
-			TestEqual("MakeSchemaTitle matches GetName", FJsonSchemaGenerator::MakeSchemaTitle(EnumDef), EnumDef->GetName());
+			if (EnumDef != nullptr)
+			{
+				TestEqual("MakeSchemaTitle matches GetName", FJsonSchemaGenerator::MakeSchemaTitle(EnumDef), EnumDef->GetName());
+			}
 		});
 
 		It("Matches the `title` field stamped on a generated struct schema.", [this]() -> void
@@ -1507,9 +1510,12 @@ void FJsonUtilitiesEditorSpec::Define()
 			const UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
 			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct);
 			TestTrue("Schema valid", Schema.IsValid());
-			FString Title;
-			TestTrue("Schema has title field", Schema->TryGetStringField(TEXT("title"), Title));
-			TestEqual("Title matches MakeSchemaTitle", Title, FJsonSchemaGenerator::MakeSchemaTitle(Struct));
+			if (Schema.IsValid())
+			{
+				FString Title;
+				TestTrue("Schema has title field", Schema->TryGetStringField(TEXT("title"), Title));
+				TestEqual("Title matches MakeSchemaTitle", Title, FJsonSchemaGenerator::MakeSchemaTitle(Struct));
+			}
 		});
 
 		It("Matches the `title` field stamped on a generated enum-property schema.", [this]() -> void
@@ -1518,17 +1524,21 @@ void FJsonUtilitiesEditorSpec::Define()
 			FProperty* Prop = Struct->FindPropertyByName("TestEnum");
 			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 			TestTrue("Schema valid", Schema.IsValid());
-			FString Title;
-			TestTrue("Schema has title field", Schema->TryGetStringField(TEXT("title"), Title));
-			const UEnum* EnumDef = StaticEnum<EJsonUtilitiesFakeEnum>();
-			TestEqual("Title matches MakeSchemaTitle", Title, FJsonSchemaGenerator::MakeSchemaTitle(EnumDef));
+			if (Schema.IsValid())
+			{
+				FString Title;
+				TestTrue("Schema has title field", Schema->TryGetStringField(TEXT("title"), Title));
+				const UEnum* EnumDef = StaticEnum<EJsonUtilitiesFakeEnum>();
+				TestEqual("Title matches MakeSchemaTitle", Title, FJsonSchemaGenerator::MakeSchemaTitle(EnumDef));
+			}
 		});
 
 		It("FProperty overload dispatches `FEnumProperty` to its `UEnum`.", [this]() -> void
 		{
 			UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
 			FProperty* Prop = Struct->FindPropertyByName("TestEnum");
-			if (TestTrue("Enum property found", Prop != nullptr))
+			TestTrue("Enum property found", Prop != nullptr);
+			if (Prop != nullptr)
 			{
 				const UEnum* EnumDef = StaticEnum<EJsonUtilitiesFakeEnum>();
 				TestEqual("FProperty overload matches UField overload", FJsonSchemaGenerator::MakeSchemaTitle(Prop), FJsonSchemaGenerator::MakeSchemaTitle(EnumDef));
@@ -1541,7 +1551,8 @@ void FJsonUtilitiesEditorSpec::Define()
 			FProperty* Prop = Struct->FindPropertyByName("TestObject");
 			TestTrue("Object property found", Prop != nullptr);
 			const FObjectPropertyBase* ObjectProp = CastField<FObjectPropertyBase>(Prop);
-			if (TestTrue("Property is FObjectPropertyBase", ObjectProp != nullptr))
+			TestTrue("Property is FObjectPropertyBase", ObjectProp != nullptr);
+			if (Prop != nullptr && ObjectProp != nullptr)
 			{
 				TestEqual("FProperty overload matches UField overload", FJsonSchemaGenerator::MakeSchemaTitle(Prop), FJsonSchemaGenerator::MakeSchemaTitle(ObjectProp->PropertyClass));
 			}
