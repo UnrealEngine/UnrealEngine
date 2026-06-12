@@ -3,6 +3,8 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "MCPClientToolset/MCPClientToolset.h"
+#include "MCPClientToolset/MCPClientToolsetSubsystem.h"
+#include "MCPClientToolset/MCPToolsetSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -123,6 +125,23 @@ void FMCPClientToolsetSpec::Define()
 		{
 			TestFalse(TEXT("0 + 0"),        FMCP::IsSessionExpired(0, 0));
 			TestFalse(TEXT("401 + 0"),      FMCP::IsSessionExpired(401, 0));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// OAuth callback port selection. Non-zero = bind the one allowlisted port;
+	// zero = auto-scan the ephemeral range.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("UseFixedOAuthPort"), [this]()
+	{
+		It(TEXT("treats a non-zero port as fixed"), [this]()
+		{
+			TestTrue(TEXT("allowlisted port"), FMCP::UseFixedOAuthPort(53682));
+		});
+
+		It(TEXT("treats zero as auto-scan"), [this]()
+		{
+			TestFalse(TEXT("auto-scan"), FMCP::UseFixedOAuthPort(0));
 		});
 	});
 
@@ -647,6 +666,122 @@ void FMCPClientToolsetSpec::Define()
 			TestEqual(TEXT("known vector"),
 				HashHex(Input),
 				TEXT("ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"));
+		});
+	});
+}
+
+// ---------------------------------------------------------------------------
+// Subsystem refresh diff. ComputeRefreshActions is the pure core of the live
+// settings-refresh: given desired settings and the subsystem-tracked configs,
+// it returns the minimal unregister/register set, with no editor or registry.
+// ---------------------------------------------------------------------------
+BEGIN_DEFINE_SPEC(FMCPClientToolsetSubsystemSpec,
+	"Editor.Plugins.MCPClientToolset.Subsystem",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+	// A minimal enabled HTTP server config; each test overrides only the fields it exercises.
+	static FMCPServerConfig MakeConfig(const FString& Name, const FString& Url)
+	{
+		FMCPServerConfig Cfg;
+		Cfg.Name      = Name;
+		Cfg.ServerUrl = Url;
+		Cfg.bEnabled  = true;
+		return Cfg;
+	}
+END_DEFINE_SPEC(FMCPClientToolsetSubsystemSpec)
+
+void FMCPClientToolsetSubsystemSpec::Define()
+{
+	using FSub = UMCPClientToolsetSubsystem;
+
+	Describe(TEXT("ComputeRefreshActions"), [this]()
+	{
+		It(TEXT("registers a new enabled server absent from the live set"), [this]()
+		{
+			TArray<FMCPServerConfig> Desired = { MakeConfig(TEXT("A"), TEXT("http://a")) };
+			TMap<FString, FMCPServerConfig> Live;
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			TestEqual(TEXT("nothing to unregister"), Actions.ToUnregister.Num(), 0);
+			if (TestEqual(TEXT("one to register"), Actions.ToRegister.Num(), 1))
+			{
+				TestEqual(TEXT("registers A"), Actions.ToRegister[0].Name, TEXT("A"));
+			}
+		});
+
+		It(TEXT("unregisters a live server dropped from settings"), [this]()
+		{
+			TArray<FMCPServerConfig> Desired;
+			TMap<FString, FMCPServerConfig> Live = { { TEXT("A"), MakeConfig(TEXT("A"), TEXT("http://a")) } };
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			TestEqual(TEXT("nothing to register"), Actions.ToRegister.Num(), 0);
+			if (TestEqual(TEXT("one to unregister"), Actions.ToUnregister.Num(), 1))
+			{
+				TestEqual(TEXT("unregisters A"), Actions.ToUnregister[0], TEXT("A"));
+			}
+		});
+
+		It(TEXT("unregisters a live server disabled in settings, without re-registering"), [this]()
+		{
+			FMCPServerConfig Disabled = MakeConfig(TEXT("A"), TEXT("http://a"));
+			Disabled.bEnabled = false;
+			TArray<FMCPServerConfig> Desired = { Disabled };
+			TMap<FString, FMCPServerConfig> Live = { { TEXT("A"), MakeConfig(TEXT("A"), TEXT("http://a")) } };
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			TestEqual(TEXT("one to unregister"),   Actions.ToUnregister.Num(), 1);
+			TestEqual(TEXT("nothing to register"), Actions.ToRegister.Num(), 0);
+		});
+
+		It(TEXT("reconnects a server whose URL changed"), [this]()
+		{
+			TArray<FMCPServerConfig> Desired = { MakeConfig(TEXT("A"), TEXT("http://new")) };
+			TMap<FString, FMCPServerConfig> Live = { { TEXT("A"), MakeConfig(TEXT("A"), TEXT("http://old")) } };
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			if (TestEqual(TEXT("one to unregister"), Actions.ToUnregister.Num(), 1) &&
+				TestEqual(TEXT("one to register"),   Actions.ToRegister.Num(), 1))
+			{
+				TestEqual(TEXT("unregisters A"),        Actions.ToUnregister[0],          TEXT("A"));
+				TestEqual(TEXT("re-registers new URL"), Actions.ToRegister[0].ServerUrl,  TEXT("http://new"));
+			}
+		});
+
+		It(TEXT("reconnects a server whose OAuth callback port changed"), [this]()
+		{
+			FMCPServerConfig Old = MakeConfig(TEXT("A"), TEXT("http://a"));
+			FMCPServerConfig New = Old;
+			New.OAuthCallbackPort = 53682;
+			TArray<FMCPServerConfig> Desired = { New };
+			TMap<FString, FMCPServerConfig> Live = { { TEXT("A"), Old } };
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			TestEqual(TEXT("one to unregister"), Actions.ToUnregister.Num(), 1);
+			TestEqual(TEXT("one to register"),   Actions.ToRegister.Num(), 1);
+		});
+
+		It(TEXT("leaves an unchanged server alone"), [this]()
+		{
+			TArray<FMCPServerConfig> Desired = { MakeConfig(TEXT("A"), TEXT("http://a")) };
+			TMap<FString, FMCPServerConfig> Live = { { TEXT("A"), MakeConfig(TEXT("A"), TEXT("http://a")) } };
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			TestEqual(TEXT("no unregister"), Actions.ToUnregister.Num(), 0);
+			TestEqual(TEXT("no register"),   Actions.ToRegister.Num(), 0);
+		});
+
+		It(TEXT("collapses duplicate desired names to a single registration"), [this]()
+		{
+			TArray<FMCPServerConfig> Desired =
+			{
+				MakeConfig(TEXT("A"), TEXT("http://a")),
+				MakeConfig(TEXT("A"), TEXT("http://a2"))
+			};
+			TMap<FString, FMCPServerConfig> Live;
+
+			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
+			TestEqual(TEXT("one registration for the duplicate name"), Actions.ToRegister.Num(), 1);
 		});
 	});
 }

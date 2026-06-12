@@ -77,6 +77,12 @@ struct FMCPServerConfig
 		meta = (EditCondition = "Transport != EMCPTransport::Stdio && Auth == EMCPAuth::OAuth2", EditConditionHides))
 	FString OAuthScope;
 
+	/** Local port for the OAuth callback listener. 0 = auto-scan 49152-49162;
+	 *  non-zero = bind only that port (use when the OAuth app allowlists a fixed port). */
+	UPROPERTY(EditAnywhere, Config, Category = "MCP Server", meta = (ClampMin = "0", ClampMax = "65535",
+		EditCondition = "Transport != EMCPTransport::Stdio && Auth == EMCPAuth::OAuth2", EditConditionHides))
+	int32 OAuthCallbackPort = 0;
+
 	/** Absolute path to the executable to launch as a local MCP server. The process must speak
 	 *  MCP JSON-RPC 2.0 as newline-delimited JSON over stdin/stdout. */
 	UPROPERTY(EditAnywhere, Config, Category = "MCP Server",
@@ -118,4 +124,11 @@ public:
 	virtual FName GetContainerName() const override { return FName("Editor"); }
 	virtual FName GetCategoryName() const override { return FName("Plugins"); }
 	virtual FName GetSectionName() const override { return FName("MCP Toolset Servers"); }
+
+#if WITH_EDITOR
+	/** Triggers a live refresh of MCP server connections when the MCPServers array changes, from
+	 *  the Editor Preferences UI or a programmatic config edit, so enables/disables/URL changes
+	 *  take effect without a restart. */
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 };
