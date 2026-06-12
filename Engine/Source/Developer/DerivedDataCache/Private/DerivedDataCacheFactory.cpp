@@ -38,7 +38,6 @@ namespace UE::DerivedData
 {
 
 ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
-ICacheEx* TryCreateCacheStoreReplay(ICacheEx* InnerCache, ICacheStoreOwner& Owner);
 
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
@@ -89,12 +88,6 @@ public:
 
 	ICacheEx* DetachCache()
 	{
-		// Create a Replay node when requested on the command line.
-		if (ICacheEx* ReplayNode = TryCreateCacheStoreReplay(Cache, *Owner))
-		{
-			Cache = ReplayNode;
-		}
-
 		ON_SCOPE_EXIT { Cache = nullptr; };
 		return Cache;
 	}
@@ -443,6 +436,19 @@ public:
 		return InnerCache->GetCacheStoreOwner();
 	}
 
+	void StartReplay(
+		TNotNull<TUniquePtr<ICacheReplayWriter>> Writer,
+		const FCacheKeyFilter& KeyFilter,
+		const FCacheMethodFilter& MethodFilter) final
+	{
+		InnerCache->StartReplay(MoveTemp(Writer), KeyFilter, MethodFilter);
+	}
+
+	TNotNull<TUniquePtr<ICacheReplayWriter>> StopReplay() final
+	{
+		return InnerCache->StopReplay();
+	}
+
 	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final
 	{
 		InnerCache->Verify(Filter, Policy, DumpDirectory);
@@ -457,13 +463,120 @@ protected:
 	TUniquePtr<ICacheEx> InnerCache;
 };
 
+static FCacheKeyFilter ParseReplayKeyFilter(const TCHAR* const CommandLine)
+{
+	const bool bDefaultMatch =
+		String::FindFirst(CommandLine, TEXT("-DDC-ReplayTypes="), ESearchCase::IgnoreCase) == INDEX_NONE &&
+		String::FindFirst(CommandLine, TEXT("-DDC-ReplayKeys="), ESearchCase::IgnoreCase) == INDEX_NONE;
+	float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
+	FParse::Value(CommandLine, TEXT("-DDC-ReplayRate="), DefaultRate);
+
+	FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-ReplayTypes="), TEXT("-DDC-ReplayKeys="), DefaultRate);
+
+	uint32 Salt;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplaySalt="), Salt))
+	{
+		if (Salt == 0)
+		{
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"Replay: Ignoring salt of 0. The salt must be a positive integer.");
+		}
+		else
+		{
+			KeyFilter.SetSalt(Salt);
+		}
+	}
+
+	UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
+		"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
+
+	return KeyFilter;
+}
+
+static FCacheMethodFilter ParseReplayMethodFilter(const TCHAR* const CommandLine)
+{
+	FCacheMethodFilter MethodFilter;
+	FString MethodNames;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayMethods="), MethodNames))
+	{
+		MethodFilter = FCacheMethodFilter::Parse(MethodNames);
+	}
+	return MethodFilter;
+}
+
+static void ParseReplayPolicyTransform(const TCHAR* const CommandLine, FCacheReplayReader& Reader)
+{
+	ECachePolicy FlagsToAdd = ECachePolicy::None;
+	FString FlagNamesToAdd;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadAddPolicy="), FlagNamesToAdd))
+	{
+		TryLexFromString(FlagsToAdd, FlagNamesToAdd);
+	}
+
+	ECachePolicy FlagsToRemove = ECachePolicy::None;
+	FString FlagNamesToRemove;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadRemovePolicy="), FlagNamesToRemove))
+	{
+		TryLexFromString(FlagsToRemove, FlagNamesToRemove);
+	}
+
+	Reader.SetPolicyTransform(FlagsToAdd, FlagsToRemove);
+}
+
 /** A temporary wrapper that adds the replay command(s) for the lifetime of the cache. */
 class FReplayCommandProxy : public FRequireOnCompleteProxy
 {
 public:
-	using FRequireOnCompleteProxy::FRequireOnCompleteProxy;
+	explicit FReplayCommandProxy(TNotNull<ICacheEx*> InInnerCache)
+		: FRequireOnCompleteProxy(InInnerCache)
+	{
+		LoadReplaysFromCommandLine();
+	}
 
 private:
+	/** Load every cache replay file requested by -DDC-ReplayLoad on the command line. */
+	void LoadReplaysFromCommandLine()
+	{
+		const TCHAR* const CommandLine = FCommandLine::Get();
+		if (String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) == INDEX_NONE)
+		{
+			return;
+		}
+
+		FCacheReplayReader Reader(InnerCache.Get());
+		Reader.SetKeyFilter(ParseReplayKeyFilter(CommandLine));
+		Reader.SetMethodFilter(ParseReplayMethodFilter(CommandLine));
+		ParseReplayPolicyTransform(CommandLine, Reader);
+
+		EPriority ReplayLoadPriority = EPriority::Lowest;
+		FString ReplayLoadPriorityName;
+		if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadPriority="), ReplayLoadPriorityName) &&
+			TryLexFromString(ReplayLoadPriority, ReplayLoadPriorityName))
+		{
+			Reader.SetPriorityOverride(ReplayLoadPriority);
+		}
+
+		const TCHAR* Tokens = CommandLine;
+		for (FString Token; FParse::Token(Tokens, Token, /*bUseEscape*/ false);)
+		{
+			FString ReplayLoadPath;
+			if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
+			{
+				UE_LOGF(LogDerivedDataCache, Display, "Replay: Loading cache replay from '%ls'", *ReplayLoadPath);
+				Reader.ReadFromFileAsync(*ReplayLoadPath, InnerCache->GetCacheStoreOwner());
+			}
+		}
+
+		if (FParse::Param(CommandLine, TEXT("DDC-ReplayLoadSync")))
+		{
+			Reader.WaitForAsyncReads();
+		}
+		else
+		{
+			Replays.Add(MoveTemp(Reader));
+		}
+	}
+
 	void LoadReplayCommandHandler(const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)
@@ -553,6 +666,34 @@ private:
 };
 
 /**
+ * Configure replay recording on the supplied cache by parsing the command line.
+ *
+ * Recognized flags:
+ *   -DDC-ReplaySave=<Path>                          Record a replay of cache requests to Path.
+ *   -DDC-ReplayNoCompress                           Disable compression of the replay file.
+ *   -DDC-ReplayMethods=Method1[+Method2...]         Restrict recording to these methods.
+ *   -DDC-ReplayTypes / -DDC-ReplayKeys / -DDC-ReplayRate / -DDC-ReplaySalt   Filter recorded keys.
+ *
+ * Calls ICacheEx::StartReplay on Cache when -DDC-ReplaySave is set; does nothing otherwise.
+ */
+static void ConfigureReplayFromCommandLine(ICacheEx& Cache)
+{
+	const TCHAR* const CommandLine = FCommandLine::Get();
+
+	FString ReplaySavePath;
+	if (!FParse::Value(CommandLine, TEXT("-DDC-ReplaySave="), ReplaySavePath))
+	{
+		return;
+	}
+
+	const FCacheKeyFilter KeyFilter = ParseReplayKeyFilter(CommandLine);
+	const FCacheMethodFilter MethodFilter = ParseReplayMethodFilter(CommandLine);
+
+	const uint64 BlockSize = FParse::Param(CommandLine, TEXT("DDC-ReplayNoCompress")) ? 0 : 256 * 1024;
+	Cache.StartReplay(CreateReplayFileWriter(*ReplaySavePath, BlockSize), KeyFilter, MethodFilter);
+}
+
+/**
  * Configure determinism verification on the supplied cache by parsing the command line.
  *
  * Recognized flags:
@@ -617,6 +758,7 @@ ICacheEx* CreateStaticCache(FSharedString& OutGraphName)
 	FCacheFactory Factory;
 	if (ICacheEx* Cache = TryCreateStaticGraph(Factory, OutGraphName))
 	{
+		ConfigureReplayFromCommandLine(*Cache);
 		ConfigureVerifyFromCommandLine(*Cache);
 		return new Private::FReplayCommandProxy(Cache);
 	}

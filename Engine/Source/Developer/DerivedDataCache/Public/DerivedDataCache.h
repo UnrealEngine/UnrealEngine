@@ -16,13 +16,17 @@
 #include "Math/NumericLimits.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/NotNull.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API DERIVEDDATACACHE_API
 
 struct FDerivedDataCacheVerificationStats;
 
 namespace UE::DerivedData { class FCacheKeyFilter; }
+namespace UE::DerivedData { class FCacheMethodFilter; }
+namespace UE::DerivedData { class ICacheReplayWriter; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreOwner; }
 namespace UE::DerivedData { class IRequestOwner; }
@@ -427,6 +431,26 @@ class ICacheEx : public ICache
 public:
 	/** Returns the cache store owner for the cache. */
 	UE_INTERNAL virtual ICacheStoreOwner& GetCacheStoreOwner() = 0;
+
+	/**
+	 * Starts recording a replay of every request using the provided writer.
+	 *
+	 * Takes ownership of the replay writer and returns ownership from StopReplay().
+	 * Stops automatically when the cache is destroyed, or when StopReplay() is called.
+	 * At most one replay may be active at any time.
+	 */
+	UE_INTERNAL virtual void StartReplay(
+		TNotNull<TUniquePtr<ICacheReplayWriter>> Writer,
+		const FCacheKeyFilter& KeyFilter,
+		const FCacheMethodFilter& MethodFilter) = 0;
+
+	/**
+	 * Stops replay recording and returns ownership of the replay writer.
+	 *
+	 * The caller may ignore the return value and allow the writer to be destroyed.
+	 * The writer will not receive any in-flight requests. Call WaitForIdle() first if important.
+	 */
+	UE_INTERNAL virtual TNotNull<TUniquePtr<ICacheReplayWriter>> StopReplay() = 0;
 
 	/**
 	 * Configure determinism verification on the cache.
