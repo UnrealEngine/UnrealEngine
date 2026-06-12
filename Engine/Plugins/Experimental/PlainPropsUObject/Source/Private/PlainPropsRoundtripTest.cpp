@@ -2033,7 +2033,11 @@ int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPa
 ////////////////////////////////////////////////////////////////////////////////
 
 #if PP_WITH_ENGINE_HOOKS
-static FLinkerSandbox GTestPackageSandbox;
+FLinkerSandbox& GetTestPackageSandbox()
+{
+	static FLinkerSandbox GTestPackageSandbox;
+	return GTestPackageSandbox;
+}
 #endif
 
 bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
@@ -2043,7 +2047,7 @@ bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePack
 #if PP_WITH_ENGINE_HOOKS
 	check(Package);
 
-	FScopedSaveHooks SaveScope(&GTestPackageSandbox);
+	FScopedSaveHooks SaveScope(&GetTestPackageSandbox());
 
 	// We need a valid path to be set on the package for when we load it back.
 	SetLoadedPath(Package, Filename);
@@ -2063,12 +2067,13 @@ UPackage* LoadTestPackage(const FString& Filename)
 	UPackage* Package = nullptr;
 
 #if PP_WITH_ENGINE_HOOKS
-	FScopedLoadHooks LoadScope(&GTestPackageSandbox);
+	FLinkerSandbox& LinkerSandbox = GetTestPackageSandbox();
+	FScopedLoadHooks LoadScope(&LinkerSandbox);
 
 	FName PackageName = FName(*Filename);
 
-	Package = GTestPackageSandbox.MountPlainPropsPackage(PackageName, /*bClone*/false);
-	GTestPackageSandbox.LoadPlainPropsPackage(Package);
+	Package = LinkerSandbox.MountPlainPropsPackage(PackageName, /*bClone*/false);
+	LinkerSandbox.LoadPlainPropsPackage(Package);
 #endif
 
 	return Package;
