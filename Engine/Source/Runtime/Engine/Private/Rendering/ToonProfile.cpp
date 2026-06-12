@@ -190,6 +190,7 @@ public:
 	// @return INDEX_NONE if not found
 	FToonProfileIdQuery FindAllocationId(const UToonProfile* InProfile) const;
 
+	uint32 GetToonProfileCountUpdateThisFrame() const { return ToonProfileCountUpdateThisFrame; }
 private:
 
 	struct FToonProfileEntry
@@ -200,6 +201,7 @@ private:
 	#if WITH_EDITOR
 		FString DebugAssetName; // A copy of the asset name because Profile cannot be accessed from render thread later.
 	#endif
+		bool bRequestAtlasUpdateOnGPU = true;
 		FIntPoint DiffuseRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint SpecularRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint ShadowHatchingPatternTextureCachedResolution = FIntPoint::ZeroValue;
@@ -208,6 +210,7 @@ private:
 	};
 	TArray<FToonProfileEntry> ToonProfileEntries;
 	const FTextureReference* Texture = nullptr;
+	uint32 ToonProfileCountUpdateThisFrame = 0;
 };
 
 // Global resources - lives on the render thread
@@ -305,6 +308,10 @@ void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile = nullptr;
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings.Invalidate();
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName = FName();
+
+		// Re-render the freed slice so it reflects the default (invalidated) settings.
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].bRequestAtlasUpdateOnGPU = true;
+
 	#if WITH_EDITOR
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].DebugAssetName = TEXT("Deleted");
 	#endif
@@ -324,7 +331,8 @@ void FToonProfileTextureManager::UpdateProfile(FToonProfileIdQuery ToonProfileId
 	{
 		check(ToonProfileIdQuery.AllocationId < uint32(ToonProfileEntries.Num()));
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings = Settings;
-		GToonProfileTextureAtlas.SafeRelease();
+		// Only this profile's slice needs to be re-rendered; the atlas itself is kept so the other slices are preserved.
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].bRequestAtlasUpdateOnGPU = true;
 	}
 }
 
@@ -368,6 +376,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 	{
 		return nullptr;
 	}
+	ToonProfileCountUpdateThisFrame = 0;
 
 	const uint32 ToonProfileCount = ToonProfileEntries.Num();
 	check(ToonProfileCount);
@@ -375,7 +384,18 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 	// Force update if cvars have changed.
 	bool bForceUpdate = ForceUpdateToonProfile();
 
-	// Force update if a texture has been streamed in and thus has changed. That is done by tracking change in resolution.
+	// A cvar/resolution-format change forces a full rebuild.
+	if (bForceUpdate)
+	{
+		GToonProfileTextureAtlas.SafeRelease();
+	}
+
+	// Reallocate the atlas only when it does not have enough slices for all profiles.
+	const uint32 CurrentAtlasSliceCount = GToonProfileTextureAtlas ? GToonProfileTextureAtlas->GetDesc().ArraySize : 0u;
+	const bool bNeedsAllocation = (GToonProfileTextureAtlas == nullptr) || (CurrentAtlasSliceCount < ToonProfileCount);
+
+	// Parse all profiles: mark a slice for re-render if one of its textures has streamed in (tracked via resolution change), and accumulate whether any slice needs rendering this frame.
+	bool bAnyProfileRequestAtlasUpdateOnGPU = bNeedsAllocation;
 	for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
 	{
 		FToonProfileEntry& Entry = ToonProfileEntries[LayerIt];
@@ -388,7 +408,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			if (TextureSizeX != CachedResolution.X || TextureSizeY != CachedResolution.Y)
 			{
 				CachedResolution = FIntPoint(TextureSizeX, TextureSizeY);
-				bForceUpdate = true;
+				Entry.bRequestAtlasUpdateOnGPU = true; // only this profile's slice is affected
 			}
 		};
 
@@ -397,15 +417,11 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture				? Data.ShadowHatchingPatternTexture->GetResource()					: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
 		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflectionCubemapTexture	? Data.SpecularIndirectReflectionCubemapTexture->GetResource()		: nullptr, Entry.SpecularIndirectReflectionCubemapTextureCachedResolution);
 		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflection2DTexture		? Data.SpecularIndirectReflection2DTexture->GetResource()			: nullptr, Entry.SpecularIndirectReflection2DTextureCachedResolution);
+
+		bAnyProfileRequestAtlasUpdateOnGPU |= Entry.bRequestAtlasUpdateOnGPU;
 	}
 
-	if (bForceUpdate)
-	{
-		GToonProfileTextureAtlas.SafeRelease();
-		GToonProfileTextureAtlas = nullptr;
-	}
-
-	if (GToonProfileTextureAtlas == nullptr)
+	if (bAnyProfileRequestAtlasUpdateOnGPU)
 	{
 		FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
@@ -417,11 +433,15 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		const uint32 ResolutionX = ToonProfileResolution;
 		const uint32 ResolutionY = TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_COUNT * ToonProfileResolution; // row for ramps, parameters and textures.
 
-		// 1. Create atlas texture
+		// 1. Create atlas texture (only when it needs (re)allocation; otherwise keep the existing one so non-dirty slices are preserved)
 		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, ResolutionY);
 		const EPixelFormat Format = PF_FloatRGBA;
-		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(ToonProfileResolution2D, Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, ToonProfileCount));
-		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
+		if (bNeedsAllocation)
+		{
+			// FindFreeElement replaces the old (too-small) target because the desc's ArraySize differs, so no explicit SafeRelease is needed.
+			FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(ToonProfileResolution2D, Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, ToonProfileCount));
+			GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
+		}
 		const auto GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 		FRDGTextureRef ToonProfileTexture = GraphBuilder.RegisterExternalTexture(GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
 		
@@ -435,7 +455,16 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		FRDGTextureUAVRef ToonProfileUAVSkipBarrier = GraphBuilder.CreateUAV(ToonProfileTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
 		{
-			const FToonProfileStruct& Data = ToonProfileEntries[LayerIt].Settings;
+			FToonProfileEntry& Entry = ToonProfileEntries[LayerIt];
+
+			// On a partial update, only re-render slices that are pending; leave the others' data untouched.
+			const bool bRenderThisProfile = bNeedsAllocation || Entry.bRequestAtlasUpdateOnGPU;
+			if (!bRenderThisProfile)
+			{
+				continue;
+			}
+
+			const FToonProfileStruct& Data = Entry.Settings;
 
 			FTextureResource* DiffuseRampOffsetTextureResource = Data.DiffuseRampOffsetTexture ? Data.DiffuseRampOffsetTexture->GetResource() : nullptr;
 			FRHITexture* DiffuseRampOffsetTexture2DRHI = nullptr;
@@ -605,6 +634,12 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 					FMath::DivideAndRoundUp(PassParameters->ToonProfileTextureResolution.Y, FToonProfileUpdateAtlasTileCS::GetThreadGroupSize()), 
 					1)
 			);
+
+			// This profile update request has been processed.
+			Entry.bRequestAtlasUpdateOnGPU = false;
+
+			// Account for this frame update count for debug.
+			ToonProfileCountUpdateThisFrame++;
 		}
 
 		// Transit texture to SRV for letting the non-RDG resource to be bound later by the various passes
@@ -931,6 +966,7 @@ namespace ToonProfile
 		FToonProfileAtlasVisualizationData Data;
 
 		Data.ToonProfileAtlasTexture = GToonProfileTextureAtlas;
+		Data.ToonProfileCountUpdateThisFrame = GToonProfileTextureManager.GetToonProfileCountUpdateThisFrame();
 
 		GToonProfileTextureManager.FillUpVisualizationData(Data);
 

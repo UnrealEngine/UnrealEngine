@@ -202,7 +202,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 			else
 			{
-				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DefaultColor;
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(0.0f, 0.0f, 0.0f, 0.0f);
 			}
 		}
 		else
