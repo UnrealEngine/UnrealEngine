@@ -428,6 +428,7 @@ public:
 	bool IsParametric() const { return (SolClassFlags & VCLASS_Parametric) != VCLASS_None; }
 	bool IsPersonaConstructible() const { return (SolClassFlags & VCLASS_PersonaConstructible) != VCLASS_None; }
 	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
+	bool IsDeprecated() const { return (SolClassFlags & VCLASS_Deprecated) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }

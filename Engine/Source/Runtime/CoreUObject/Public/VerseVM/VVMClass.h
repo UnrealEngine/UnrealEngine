@@ -202,6 +202,7 @@ struct VClass : VNamedType
 		Unique = 1 << 11,
 		EmulateCaseInsensitiveOverrides = 1 << 12,
 		RequiresNativeProperties = 1 << 13,
+		Deprecated = 1 << 14,
 	};
 
 	EKind GetKind() const { return Kind; }

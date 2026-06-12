@@ -4699,6 +4699,11 @@ public:
 		VClass::EKind Kind;
 		VClass::EFlags Flags = VClass::EFlags::None;
 
+		if (Definition.IsDeprecated())
+		{
+			EnumAddFlags(Flags, VClass::EFlags::Deprecated);
+		}
+
 		// The following flags are more editor than cooked runtime.  If the BPVM is never eliminated, then we might can remove these.
 		const bool bIsPublicScope = uLang::IsPublicScope(Definition._EnclosingScope.GetPackage()->_VerseScope);
 		uLang::SAccessibilityScope AccessibilityScope = GetAccessibilityScope(Definition);

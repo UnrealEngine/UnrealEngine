@@ -874,6 +874,7 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseClass& InitOr
 		InitOrValidate.ForceVerseClassFlags(VCLASS_Parametric, FQuery::IsParametric(SemanticType));
 		InitOrValidate.ForceVerseClassFlags(VCLASS_PersonaConstructible, FQuery::IsPersonaConstructible(SemanticType));
 		InitOrValidate.ForceVerseClassFlags(VCLASS_HasVar, FQuery::HasVars(SemanticType));
+		InitOrValidate.ForceVerseClassFlags(VCLASS_Deprecated, Definition->IsDeprecated());
 
 		if constexpr (FQuery::bIsClass)
 		{
