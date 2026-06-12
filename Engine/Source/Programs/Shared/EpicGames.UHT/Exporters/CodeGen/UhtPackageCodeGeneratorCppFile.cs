@@ -138,7 +138,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				List<UhtObject> linkableObjectsOrdered = [.. Module.Linking!.LinkableObjects
+				ref UhtCodeGenerator.ModuleInfo moduleInfo = ref ModuleInfos[Module.ModuleIndex];
+				List<UhtObject> linkableObjectsOrdered = [.. moduleInfo.LinkableObjects!
 					.Select((int order, UhtObject obj) (p) => (p.Value, p.Key))
 					.OrderBy(p => p.order)
 					.Select(p => p.obj)];
@@ -152,7 +153,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit));
 					}
-					foreach ((UhtObject obj, int index) in Module.Linking!.LinkableObjects)
+					foreach ((UhtObject obj, int index) in moduleInfo.LinkableObjects!)
 					{
 						builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit));
 					}
@@ -203,7 +204,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							""");
 					}
 
-					List<UhtModule> orderedLinkedModules = [.. Module.Linking!.ReferencedModules
+					List<UhtModule> orderedLinkedModules = [.. moduleInfo.ReferencedModules!
 						.Select((int Index, UhtModule M) (p) => (p.Value, p.Key))
 						.OrderBy(p => p.Index)
 						.Select(p => p.M)
@@ -214,16 +215,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.AppendLine("#if !IS_MONOLITHIC");
 						foreach (UhtModule otherModule in orderedLinkedModules)
 						{
-							builder.AppendLine($"extern {otherModule.Api}UObject* const {ModuleLinkableObjects(otherModule)}[{otherModule.Linking!.LinkableObjects.Count}];");
+							builder.AppendLine($"extern {otherModule.Api}UObject* const {ModuleLinkableObjects(otherModule)}[{ModuleInfos[otherModule.ModuleIndex].LinkableObjects!.Count}];");
 						}
 
 						builder.AppendLine($$"""
 							const TConstArrayView<UObject* const> {{ModuleLinkedModules(Module)}}[{{orderedLinkedModules.Count}}] = 
 							{
 							""");
-						foreach (UhtModule module in orderedLinkedModules)
+						foreach (UhtModule otherModule in orderedLinkedModules)
 						{
-							builder.AppendLine($"\tMakeArrayView({ModuleLinkableObjects(module)}, {module.Linking!.LinkableObjects.Count}), ");
+							builder.AppendLine($"\tMakeArrayView({ModuleLinkableObjects(otherModule)}, {ModuleInfos[otherModule.ModuleIndex].LinkableObjects!.Count}), ");
 						}
 						builder.AppendLine($$"""
 							};	
@@ -233,7 +234,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				builder.AppendLinkingMacros(Session, Module.Linking!.ReferencedModules.Keys);
+				builder.AppendLinkingMacros(Session, moduleInfo.ReferencedModules!.Keys);
 
 				foreach (UhtPackage package in Module.Packages)
 				{
@@ -363,7 +364,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("}\r\n");
 				}
 
-				builder.AppendLinkingMacrosUndef(Session, Module.Linking!.ReferencedModules.Keys);
+				builder.AppendLinkingMacrosUndef(Session, moduleInfo.ReferencedModules!.Keys);
 
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");
 
@@ -405,7 +406,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		private static SimpleExpression ModuleLinkableObjects(UhtModule module) => new("Z_LinkableObjects_", module.ShortName);
-		private static SimpleExpression ModuleLinkedModules(UhtModule module) => module.Linking!.ReferencedModules.Count == 0
+		private SimpleExpression ModuleLinkedModules(UhtModule module) => ModuleInfos[module.ModuleIndex].ReferencedModules!.Count == 0
 			? new SimpleExpression("", "{}")
 			: new SimpleExpression("Z_LinkedModules_", module.ShortName);
 	}
