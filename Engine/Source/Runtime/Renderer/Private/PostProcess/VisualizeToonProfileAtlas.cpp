@@ -70,6 +70,9 @@ FScreenPassTexture AddToonProfileAtlasVisualizationPasses(FRDGBuilder& GraphBuil
 
 			Canvas.DrawShadowedString(180.0f, 90.0f, TEXT("TOON PROFILE ATLAS"), GEngine->GetLargeFont(), FLinearColor::White);
 
+			Text = FString::Printf(TEXT("Toon Profile Count Updated This Frame = %d"), VizData.ToonProfileCountUpdateThisFrame);
+			Canvas.DrawShadowedString(500.0f, 90.0f, Text, GEngine->GetLargeFont(), FLinearColor::White);
+
 			for (auto& AtlasEntry : VizData.ToonProfileEntries)
 			{
 				const FIntPoint EntryPixelOrigin = FIntPoint(EntryStart.X + EntryOffset * AtlasEntry.SliceIndex, EntryStart.Y - 15);

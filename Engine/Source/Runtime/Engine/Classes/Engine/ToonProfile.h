@@ -250,6 +250,7 @@ struct FToonProfileAtlasVisualizationData
 	};
 	TArray<FToonProfileAtlasEntry> ToonProfileEntries;
 	TRefCountPtr<IPooledRenderTarget> ToonProfileAtlasTexture;
+	uint32 ToonProfileCountUpdateThisFrame = 0;
 };
 ENGINE_API FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData();
 
