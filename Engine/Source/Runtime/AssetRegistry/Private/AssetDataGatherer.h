@@ -21,7 +21,7 @@
 #include "HAL/Runnable.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
-#include "NonBufferingReadOnlyArchive.h"
+#include "AssetRegistry/NonBufferingReadOnlyArchive.h"
 #include "PackageDependencyData.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
 #include "Templates/UniquePtr.h"
