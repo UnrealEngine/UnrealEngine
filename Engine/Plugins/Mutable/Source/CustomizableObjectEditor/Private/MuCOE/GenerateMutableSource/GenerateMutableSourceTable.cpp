@@ -724,9 +724,9 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 	check(Schema);
 
 	// At some point we may want more default values types
-	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_Material });
-	
-	// Only set the "None" value of Material and Color columns
+	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_Material, Schema->PC_Float });
+
+	// Only set the "None" value of Material, Color and Float columns
 	if (ValidNonePinTypes.Contains(Pin->PinType.PinCategory))
 	{
 		bCellGenerated = GenerateNoneRow(*TableNode, Pin, DataTableColumnName, MutableTable, GenerationContext);
@@ -1166,6 +1166,21 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 		// It's checked in the moment that the material of the COI is generated.
 		FLinearColor InvalidColor(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
 		MutableTable->SetCell(ColumnId, RowId, TableNode.bUseMaterialColor ? InvalidColor : FLinearColor::Black);
+	}
+	else if (Pin->PinType.PinCategory == Schema->PC_Float)
+	{
+		// Add a scalar column if it has not been added yet
+		if (ColumnId == INDEX_NONE)
+		{
+			ColumnId = MutableTable->AddColumn(ColumnName, UE::Mutable::Private::ETableColumnType::Scalar);
+		}
+
+		// HACK: Encoding an invalid value (Nan) for table option "None".
+		// Using Nan avoids that scalar operations modify this encoded number since any operation returns Nan.
+		// Also, QuietNaNs do not trigger errors nor checks.
+		// It's checked in the moment that the material of the COI is generated.
+		float InvalidScalar = std::numeric_limits<float>::quiet_NaN();
+		MutableTable->SetCell(ColumnId, RowId, TableNode.bUseMaterialFloat ? InvalidScalar : 0.0f);
 	}
 
 	return true;
