@@ -273,7 +273,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine("   </ArchiveAction>");
 				Content.WriteLine("</Scheme>");
 
-				File.WriteAllText(SchemeFilePath.FullName, Content.ToString(), new UTF8Encoding());
+				File.WriteAllText(SchemeFilePath.FullName, Content.ToString());
 				Content.Clear();
 			}
 
@@ -328,7 +328,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				DirectoryReference.CreateDirectory(ManagementFile.Directory);
 			}
 
-			File.WriteAllText(ManagementFile.FullName, Content.ToString(), new UTF8Encoding());
+			File.WriteAllText(ManagementFile.FullName, Content.ToString());
 		}
 
 		public static void CleanSchemeFile(UnrealData UnrealData, UnrealTargetPlatform? Platform)

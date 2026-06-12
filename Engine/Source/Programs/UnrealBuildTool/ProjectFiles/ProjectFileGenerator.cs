@@ -4090,13 +4090,8 @@ namespace UnrealBuildTool
 				try
 				{
 					Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-					// When WriteAllText is passed Encoding.UTF8 it likes to write a BOM marker
-					// at the start of the file (adding two bytes to the file length).  For most
-					// files this is only mildly annoying but for Makefiles it can actually make
-					// them un-useable.
-					// To fix this we explicitly define UTF8 Encoding without BOM for all platform
-					// if another encoding is not specified in the call
-					File.WriteAllText(FileName, NewFileContents, InEncoding ?? new UTF8Encoding(false));
+					// Encoding.Default is UTF8 without bom
+					File.WriteAllText(FileName, NewFileContents, InEncoding ?? Encoding.Default);
 					Logger.LogDebug("Saved {Path}", Path.GetFileName(FileName));
 				}
 				catch (Exception ex)

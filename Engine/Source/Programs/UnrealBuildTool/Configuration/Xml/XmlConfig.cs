@@ -856,7 +856,6 @@ namespace UnrealBuildTool
 			StringBuilder output = new StringBuilder();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
 			XmlWriterSettings xmlSettings = new XmlWriterSettings();
-			xmlSettings.Encoding = new UTF8Encoding(false);
 			xmlSettings.Indent = true;
 			xmlSettings.OmitXmlDeclaration = true;
 			using (XmlWriter writer = XmlWriter.Create(output, xmlSettings))

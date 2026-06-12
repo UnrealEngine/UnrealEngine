@@ -104,7 +104,7 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 		solution.DistillProjectConfigurations();
 
 		using MemoryStream memoryStream = new();
-		UTF8Encoding encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+		Encoding encoding = Encoding.Default;
 		if (forSlnx)
 		{
 			SolutionSerializers.SlnXml.SaveAsync(memoryStream, solution, CancellationToken.None).Wait();

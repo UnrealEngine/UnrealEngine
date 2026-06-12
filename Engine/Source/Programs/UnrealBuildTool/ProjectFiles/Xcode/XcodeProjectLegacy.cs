@@ -1713,7 +1713,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("   </ArchiveAction>" + ProjectFileGenerator.NewLine);
 			Content.Append("</Scheme>" + ProjectFileGenerator.NewLine);
 
-			File.WriteAllText(SchemeFilePath.FullName, Content.ToString(), new UTF8Encoding());
+			File.WriteAllText(SchemeFilePath.FullName, Content.ToString());
 
 			Content.Clear();
 
@@ -1756,7 +1756,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				DirectoryReference.CreateDirectory(ManagementFile.Directory);
 			}
 
-			File.WriteAllText(ManagementFile.FullName, Content.ToString(), new UTF8Encoding());
+			File.WriteAllText(ManagementFile.FullName, Content.ToString());
 		}
 
 		public static IEnumerable<UnrealTargetConfiguration> GetSupportedConfigurations()
@@ -1910,7 +1910,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			if (bSuccess)
 			{
 				FileReference PBXProjFilePath = ProjectFilePath + "/project.pbxproj";
-				bSuccess = ProjectFileGenerator.WriteFileIfChanged(PBXProjFilePath.FullName, ProjectFileContent.ToString(), Logger, new UTF8Encoding());
+				bSuccess = ProjectFileGenerator.WriteFileIfChanged(PBXProjFilePath.FullName, ProjectFileContent.ToString(), Logger);
 			}
 
 			bool bNeedScheme = CanBuildProjectLocally();

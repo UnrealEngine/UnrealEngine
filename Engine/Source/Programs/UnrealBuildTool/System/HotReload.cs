@@ -1241,7 +1241,7 @@ namespace UnrealBuildTool
 					}
 
 					// Write out the updated file location
-					FileReference.WriteAllText(Item.Value, FileContents, new System.Text.UTF8Encoding(false));
+					FileReference.WriteAllText(Item.Value, FileContents);
 				}
 			}
 
