@@ -1394,9 +1394,65 @@ void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateCont
 	}
 
 	// Notify material editor for any materials that we are updating
+	TSet<IMaterialEditor*> NotifiedEditors;
 	for (UMaterialInterface* CurrentMaterial : UpdateContext.GetUpdatedMaterials())
 	{
-		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(CurrentMaterial);
+		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(CurrentMaterial))
+		{
+			MaterialEditor->NotifyExternalMaterialChange();
+			NotifiedEditors.Add(MaterialEditor);
+		}
+	}
+
+	// The update context above only collects persistent in-memory materials.  An open material editor (material or
+	// material-function) edits a transient working UMaterial that isn't reached that way, so its wire-coloring
+	// insights wouldn't refresh.  Notify all open material editors whose working material uses the applied function.
+	if (GEditor)
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			for (UObject* EditedAsset : AssetEditorSubsystem->GetAllEditedAssets())
+			{
+				IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(EditedAsset, /*bFocusIfOpen=*/false);
+				if (!EditorInstance || EditorInstance->GetEditorName() != "MaterialEditor")
+				{
+					continue;
+				}
+
+				IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(EditorInstance);
+				if (NotifiedEditors.Contains(MaterialEditor))
+				{
+					continue;
+				}
+
+				// GetMaterialInterface() returns the editor's working material (also the wrapper material for a
+				// material function editor, whose expressions are the function's).
+				UMaterial* WorkingMaterial = Cast<UMaterial>(MaterialEditor->GetMaterialInterface());
+				if (!WorkingMaterial)
+				{
+					continue;
+				}
+
+				// Search for material function usage (also handles recursively referenced material functions).
+				bool bUsesFunction = false;
+				WorkingMaterial->IterateDependentFunctions(
+					[MaterialFunction, &bUsesFunction](UMaterialFunctionInterface* InFunction)
+					{
+						if (InFunction == MaterialFunction)
+						{
+							bUsesFunction = true;
+							return false;
+						}
+						return true;
+					});
+
+				if (bUsesFunction)
+				{
+					MaterialEditor->NotifyExternalMaterialChange();
+					NotifiedEditors.Add(MaterialEditor);
+				}
+			}
+		}
 	}
 
 	UMaterialFunction* BaseFunction = MaterialFunction->GetBaseFunction();
