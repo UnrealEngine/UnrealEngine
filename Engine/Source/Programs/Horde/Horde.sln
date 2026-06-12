@@ -101,7 +101,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "UnrealBuildTool", "..\Unrea
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "AutomationTool.Tests", "..\AutomationTool.Tests\AutomationTool.Tests.csproj", "{69106534-1F69-4373-956E-3C4B5D0B7DF0}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "AutomationTool", "..\AutomationTool\AutomationTool.csproj", "{6734EB63-7062-40FD-BF61-6F342C72C578}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "AutomationTool", "..\AutomationTool\AutomationTool\AutomationTool.csproj", "{6734EB63-7062-40FD-BF61-6F342C72C578}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Automation", "Automation", "{0A774EFE-C8C3-4240-B94B-F4A7F6939D6E}"
 EndProject
