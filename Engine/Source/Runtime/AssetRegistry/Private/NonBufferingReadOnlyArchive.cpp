@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NonBufferingReadOnlyArchive.h"
+#include "AssetRegistry/NonBufferingReadOnlyArchive.h"
 
 #include "AssetRegistryPrivate.h"
 #include "HAL/FileManager.h"

@@ -17,8 +17,8 @@
 class FNonBufferingReadOnlyArchive : public FArchive
 {
 public:
-	FNonBufferingReadOnlyArchive(int64 InBufferSize = 4096, uint32 InFlags = 0);
-	~FNonBufferingReadOnlyArchive();
+	ASSETREGISTRY_API FNonBufferingReadOnlyArchive(int64 InBufferSize = 4096, uint32 InFlags = 0);
+	ASSETREGISTRY_API ~FNonBufferingReadOnlyArchive();
 
 	// FArchive API
 	virtual void Seek(int64 InPos) override final;
@@ -30,7 +30,7 @@ public:
 	{
 		return Size;
 	}
-	virtual bool Close() override final;
+	ASSETREGISTRY_API virtual bool Close() override final;
 	virtual void Serialize(void* V, int64 Length) override final;
 	virtual FString GetArchiveName() const override
 	{
@@ -40,7 +40,7 @@ public:
 	//End FArchive API
 
 	/** Open a new file to read with this archive. Any existing open file is closed and the archive is reset. */
-	bool OpenFile(const TCHAR* InFilename);
+	ASSETREGISTRY_API bool OpenFile(const TCHAR* InFilename);
 
 protected:
 	/** Populates the internal buffer to read from during Serialize. */
