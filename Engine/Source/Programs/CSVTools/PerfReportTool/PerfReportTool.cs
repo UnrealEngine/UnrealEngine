@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.280.2";
+		private static string VersionString = "4.281.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -239,6 +239,8 @@ namespace PerfReportTool
 			"     Optional label to include on all telemetry emissions.\n" +
 			"  -telemetryTestIdentity <testIdentity>: \n" +
 			"     Optional data source to include on all telemetry emissions.\n" +
+			"  -telemetryPayloadMetadata <x=y;p=q;>: \n" +
+			"     Optional key=value metadata folded into every telemetry emission. Entries are separated by ',' or ';'.\n" +
 			"\n" +
 			"Variable dumping\n" +
 			"  -dumpVariables | -dumpVariablesAll : dumps variables to the log for each CSV (all includes metadata)\n" +
@@ -489,6 +491,23 @@ namespace PerfReportTool
 			bool summaryTableDataToTelemetry = GetBoolArg("summaryTableDataToTelemetry") || summaryTableDataToTelemetryVerbose;
 			string telemetrySessionLabel = GetArg("telemetrySessionLabel", null);
 			string telemetryTestIdentity = GetArg("telemetryTestIdentity", null);
+
+			// Parse -telemetryPayloadMetadata "x=y;p=q;" into a dictionary folded into every telemetry emission.
+			// Accepts ',' or ';' separators (GetArg also maps spaces to semicolons).
+			Dictionary<string, string> telemetryPayloadMetadata = null;
+			string payloadMetadataArg = GetArg("telemetryPayloadMetadata", null);
+			if (!String.IsNullOrEmpty(payloadMetadataArg))
+			{
+				telemetryPayloadMetadata = new Dictionary<string, string>();
+				foreach (string entry in payloadMetadataArg.Split(',', ';'))
+				{
+					string[] data = entry.Split('=', 2);
+					if (data.Length == 2 && data[0].Length > 0)
+					{
+						telemetryPayloadMetadata[data[0]] = data[1];
+					}
+				}
+			}
 
 			if (summaryJsonOutPath != null)
 			{
@@ -795,7 +814,7 @@ namespace PerfReportTool
 							// Emit telemetry if enabled
 							if (summaryTableDataToTelemetryVerbose)
 							{
-								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData, telemetrySessionLabel, telemetryTestIdentity);
+								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData, telemetrySessionLabel, telemetryTestIdentity, telemetryPayloadMetadata);
 							}
 
 							perfLog.LogTiming("  AddRowData");
@@ -874,11 +893,11 @@ namespace PerfReportTool
 				SummaryTableInfo tableInfo = GetTableInfo(summaryTableName, customSummaryTableFilter, customSummaryTableRowSort);
 				if (!bCollateTableOnly)
 				{
-					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, outputFormats, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel, telemetryTestIdentity);
+					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, outputFormats, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel, telemetryTestIdentity, telemetryPayloadMetadata);
 				}
 				if (bCollateTable)
 				{
-					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, outputFormats, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel, telemetryTestIdentity);
+					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, outputFormats, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel, telemetryTestIdentity, telemetryPayloadMetadata);
 				}
 
 				// EmailTable is hardcoded to use the condensed type
@@ -952,7 +971,7 @@ namespace PerfReportTool
 			WriteSummaryTableReport(outputDir, filenameWithoutExtension, table, tableInfo, bCollated, outputFormats, bSpreadsheetFriendlyStrings, weightByColumnName);
 		}
 
-		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, SummaryTableOutputFormat outputFormats, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null, string telemetryTestIdentity = null)
+		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, SummaryTableOutputFormat outputFormats, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null, string telemetryTestIdentity = null, IReadOnlyDictionary<string, string> telemetryPayloadMetadata = null)
 		{
 			string weightByColumnName = weightByColumnNameOverride != null ? weightByColumnNameOverride : tableInfo.weightByColumn;
 			if (GetBoolArg("noWeightedAvg"))
@@ -1074,7 +1093,7 @@ namespace PerfReportTool
 				}
 
 				string summaryTableName = GetArg("summaryTable", null);
-				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated, telemetrySessionLabel, telemetryTestIdentity);
+				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated, telemetrySessionLabel, telemetryTestIdentity, telemetryPayloadMetadata);
 			}
 		}
 
