@@ -379,6 +379,10 @@ protected:
 
 private:
 
+	/** Keep the pinned/main tree slot sizing in sync with whether any unpinned items remain.
+	 * Driven from UpdateLayoutTree() since that is the only path that can change the pinned/unpinned split. */
+	void UpdatePinnedAreaLayout();
+
 	static constexpr float CommonPadding = 3.f;
 
 	TSharedRef<SWidget> ConstructToolBar();
@@ -804,6 +808,12 @@ private:
 	/** Exposing these slots so the equivalent track areas can match their height */
 	SVerticalBox::FSlot* OutlinerSearchAndFilterSlot = nullptr;
 	SVerticalBox::FSlot* OutlinerPinnedSlot = nullptr;
+
+	/** The main (unpinned) tree slot, flipped between fill and auto by UpdatePinnedAreaLayout(). */
+	SVerticalBox::FSlot* OutlinerTreeSlot = nullptr;
+
+	/** True while the pinned area is set to fill the main area (i.e. there are pinned but no unpinned items). */
+	bool bPinnedAreaFillsMainArea = false;
 
 	/** Width of the outliner tree. Mainly used while sizing so we don't need to SaveConfig() and query settings, which causes a performance hit */
 	mutable float TreeViewWidth = 0.f;

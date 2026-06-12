@@ -1030,6 +1030,11 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 
 TSharedRef<SWidget> SSequencer::ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer)
 {
+	// The slots below are (re)created with their default size rules (pinned: auto, tree: fill), so any
+	// previously-applied fill state is no longer in effect. Reset the tracking flag so the next
+	// UpdatePinnedAreaLayout() re-applies the correct rules if needed.
+	bPinnedAreaFillsMainArea = false;
+
 	return SAssignNew(MainSequencerArea, SVerticalBox)
 
 		// Pinned Tree View
@@ -1048,6 +1053,7 @@ TSharedRef<SWidget> SSequencer::ConstructMainTreeView(const TSharedRef<FSequence
 
 		// Tree View
 		+ SVerticalBox::Slot()
+		.Expose(OutlinerTreeSlot)
 		[
 			SNew(SOverlay)
 
@@ -2745,6 +2751,10 @@ void SSequencer::UpdateLayoutTree()
 		// track lanes that should no longer exist.
 		TreeView->Refresh();
 
+		// TreeView->Refresh() also refreshes the pinned tree, so both root-node sets are now current.
+		// Update the pinned/main slot sizing in case pinning (or a structural change) emptied the main area.
+		UpdatePinnedAreaLayout();
+
 		if (!NodePathToRename.IsEmpty())
 		{
 			TArray<TSharedPtr<FViewModel>> AllNodes;
@@ -3477,13 +3487,64 @@ float SSequencer::GetPinnedAreaMaxHeight() const
 		return 0.0f;
 	}
 
-	// Allow the pinned area to use up to 2/3rds of the sequencer area
-	return MainSequencerArea->GetCachedGeometry().GetLocalSize().Y * 0.666f;
+	const float TotalHeight = MainSequencerArea->GetCachedGeometry().GetLocalSize().Y;
+
+	// When there are no unpinned items the main tree area has nothing to show, so let the pinned area
+	// expand into the whole sequencer area rather than leaving an empty band below it. Otherwise cap
+	// it at 2/3rds so the (scrollable) main tree always remains usable. (The main tree always has a
+	// default spacer root node, so use HasContentRootNodes() rather than GetNumRootNodes().)
+	if (TreeView.IsValid() && !TreeView->HasContentRootNodes())
+	{
+		return TotalHeight;
+	}
+
+	return TotalHeight * 0.666f;
+}
+
+void SSequencer::UpdatePinnedAreaLayout()
+{
+	if (!OutlinerPinnedSlot || !OutlinerTreeSlot)
+	{
+		return;
+	}
+
+	// The trees always carry a default spacer root node, so test for real content rather than a raw
+	// root-node count (an empty main tree still reports one spacer node).
+	const bool bHasPinned   = PinnedTreeView.IsValid() && PinnedTreeView->HasContentRootNodes();
+	const bool bHasUnpinned = TreeView.IsValid()       && TreeView->HasContentRootNodes();
+
+	// With pinned items and nothing left in the main area, let the pinned area fill the space so the
+	// pinned items "take as much room as they can" instead of leaving a dead band beneath them. The
+	// track-area side mirrors this via its HeightOverride lambda and the shared GetPinnedAreaMaxHeight
+	// cap, so only the outliner slots need flipping here.
+	const bool bShouldFill = bHasPinned && !bHasUnpinned;
+	if (bShouldFill == bPinnedAreaFillsMainArea)
+	{
+		return;
+	}
+
+	bPinnedAreaFillsMainArea = bShouldFill;
+
+	if (bShouldFill)
+	{
+		OutlinerPinnedSlot->SetFillHeight(1.0f);
+		OutlinerTreeSlot->SetAutoHeight();
+	}
+	else
+	{
+		OutlinerPinnedSlot->SetAutoHeight();
+		OutlinerTreeSlot->SetFillHeight(1.0f);
+	}
+
+	if (MainSequencerArea.IsValid())
+	{
+		MainSequencerArea->Invalidate(EInvalidateWidgetReason::Layout);
+	}
 }
 
 EVisibility SSequencer::GetPinnedAreaVisibility() const
 {
-	return PinnedTreeView->GetNumRootNodes() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+	return PinnedTreeView->HasContentRootNodes() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SSequencer::GetBreadcrumbTextForSection(TWeakObjectPtr<UMovieSceneSubSection> SubSection) const

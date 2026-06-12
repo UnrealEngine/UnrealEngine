@@ -95,6 +95,9 @@ public:
 	/** @return the number of root nodes this tree contains */
 	int32 GetNumRootNodes() const { return RootNodes.Num(); }
 
+	/** @return true if this tree contains any root node other than a default outliner spacer */
+	UE_API bool HasContentRootNodes() const;
+
 	UE_API float GetVirtualTop() const;
 
 	UE_API void GetVisibleItems(TArray<TViewModelPtr<IOutlinerExtension>>& OutItems) const;
