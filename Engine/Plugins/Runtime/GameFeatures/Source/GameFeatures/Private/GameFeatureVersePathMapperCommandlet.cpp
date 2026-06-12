@@ -716,22 +716,18 @@ namespace GameFeatureVersePathMapper
 		// cooked editor assumed all plugins will be file type.
 		if (TargetPlatform == nullptr && bHasCookedData)
 		{
-			static FGameFeatureVersePathLookup BinaryLookup = []()
+			FGameFeatureVersePathLookup BinaryLookup;
+			const FString BinaryPath = GetVerseLookupBinaryPath();
+			TArray<uint8> FileData;
+			if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
+			{
+				FMemoryReader MemoryReader(FileData, true);
+				if (SerializeLookupBinary(MemoryReader, BinaryLookup))
 				{
-					FGameFeatureVersePathLookup ReturnBinaryLookup;
-					const FString BinaryPath = GetVerseLookupBinaryPath();
-					TArray<uint8> FileData;
-					if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
-					{
-						FMemoryReader MemoryReader(FileData, true);
-						if (SerializeLookupBinary(MemoryReader, ReturnBinaryLookup))
-						{
-							UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
-						}
-						UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
-					}
-					return ReturnBinaryLookup;
-				}();
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
+				}
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+			}
 			if (BinaryLookup.GfpInfoMap.Num() > 0)
 			{
 				return BinaryLookup;
