@@ -30,6 +30,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
+#include "Compression/CompressedBuffer.h"
+#include "IO/IoHash.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/EditorBulkData.h"
 #include "Templates/Tuple.h"
@@ -1323,6 +1325,36 @@ private:
 #if WITH_EDITORONLY_DATA
 
 /**
+ * Content-addressed identity for a committed mesh description, composed of the same ingredients
+ * as FMeshDescriptionBulkData::GetUnversionedIdString so identity semantics match the derived
+ * data keys that already consume the string form. Invalid (zero) when the bulk data is empty.
+ * Typed distinctly from a raw payload FIoHash so cache-key composition cannot confuse the two.
+ */
+struct FMeshDescriptionCacheId
+{
+	FIoHash Hash;
+
+	bool IsValid() const { return !Hash.IsZero(); }
+	FString ToString() const { return LexToString(Hash); }
+
+	friend bool operator==(const FMeshDescriptionCacheId& A, const FMeshDescriptionCacheId& B) { return A.Hash == B.Hash; }
+	friend bool operator!=(const FMeshDescriptionCacheId& A, const FMeshDescriptionCacheId& B) { return A.Hash != B.Hash; }
+};
+
+/**
+ * Everything required to store a committed mesh description payload outside the package and
+ * deserialize it later: the serialized bytes plus the archive versioning captured at
+ * SaveMeshDescription time (the payload is not self-describing).
+ */
+struct FMeshDescriptionCachePayload
+{
+	FCompressedBuffer Payload;
+	FPackageFileVersion UEVersion;
+	int32 LicenseeUEVersion = INDEX_NONE;
+	FCustomVersionContainer CustomVersions;
+};
+
+/**
  * Bulk data storage for FMeshDescription
  */
 struct FMeshDescriptionBulkData
@@ -1356,7 +1388,7 @@ public:
 	}
 
 	/** Return unique ID string for this bulk data that also includes current versioning info for
-	 *  FMeshDescription serialization. 
+	 *  FMeshDescription serialization.
 	 *  Use this for constructing IDs that are required for serializing the FMeshDescription
 	 *  bulk data to disk, such as storing FMeshDescription archives in a shared DDC storage.
 	 */
@@ -1364,6 +1396,17 @@ public:
 	{
 		return GetIdStringFromVersionList(FMeshDescription::GetSerializationFormatVersions());
 	}
+
+	/** Typed equivalent of GetUnversionedIdString for derived data cache key composition.
+	 *  Hashes exactly the same ingredients, so the two identities must stay in lockstep.
+	 */
+	MESHDESCRIPTION_API FMeshDescriptionCacheId GetUnversionedCacheId() const;
+
+	/** Fetches the committed payload together with the versioning captured at SaveMeshDescription
+	 *  time, as required to deserialize it without this bulk data. May read the payload from
+	 *  disk or virtualized storage if it is not resident. Returns false when there is no payload.
+	 */
+	MESHDESCRIPTION_API bool TryGetCachePayload(FMeshDescriptionCachePayload& OutPayload) const;
 
 	UE_DEPRECATED(5.8, "Use GetVersionedIdString or GetUnversionedIdString instead, depending on requirements")
 	FString GetIdString() const
@@ -1395,7 +1438,7 @@ private:
 	
 #if WITH_EDITOR
 	/** Protects simultaneous access to BulkData */
-	FRWLock       BulkDataLock;
+	mutable FRWLock BulkDataLock;
 #endif
 	/** Internally store bulk data as bytes */
 	UE::Serialization::FEditorBulkData BulkData;

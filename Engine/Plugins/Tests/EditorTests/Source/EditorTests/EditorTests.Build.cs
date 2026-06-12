@@ -55,7 +55,8 @@ public class EditorTests : ModuleRules
 				"AutomationController",
 				"Blutility",
 				"UMGEditor",
-				"UMG"
+				"UMG",
+				"DerivedDataCache"
 			}
 		);
 	}

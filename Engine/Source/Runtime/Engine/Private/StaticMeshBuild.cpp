@@ -407,6 +407,11 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 
 	PreMeshBuild.Broadcast(this);
 
+	// Regenerating UVs for lightmaps, use the latest version. The lightmap UV version feeds the
+	// derived data key, so set it here on the game thread before the build starts rather than on
+	// the build worker: no key input may change once CacheDerivedData has begun.
+	SetLightmapUVVersion((int32)ELightmapUVVersion::Latest);
+
 	if (!HasCachedNaniteAssemblyReferences())
 	{
 		RecacheNaniteAssemblyReferences(false);
@@ -486,9 +491,6 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 
 	// Remember the derived data key of our current render data if any.
 	FString ExistingDerivedDataKey = GetRenderData() ? GetRenderData()->DerivedDataKey : TEXT("");
-
-	// Regenerating UVs for lightmaps, use the latest version
-	SetLightmapUVVersion((int32)ELightmapUVVersion::Latest);
 
 	// Free existing render data and recache.
 	CacheDerivedData();

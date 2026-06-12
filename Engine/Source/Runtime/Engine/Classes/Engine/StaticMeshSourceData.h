@@ -148,6 +148,14 @@ public:
 	ENGINE_API void CommitMeshDescription(bool bUseHashAsGuid);
 
 	/**
+	 * Populates CacheMeshDescriptionTrianglesCount/CacheMeshDescriptionVerticesCount if they have
+	 * not been computed yet (legacy assets serialized before the counts existed). Must be called
+	 * before derived data key computation so reduction decisions consuming the counts are
+	 * deterministic; the build itself must not populate them.
+	 */
+	ENGINE_API void EnsureMeshDescriptionCountCache();
+
+	/**
 	 * Clears the cached mesh description
 	 */
 	ENGINE_API void ClearMeshDescription();

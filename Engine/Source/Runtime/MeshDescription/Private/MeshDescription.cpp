@@ -9,6 +9,7 @@
 #include "Serialization/EditorBulkDataReader.h"
 #include "Serialization/EditorBulkDataWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/NameAsStringProxyArchive.h"
@@ -2354,6 +2355,56 @@ FString FMeshDescriptionBulkData::GetIdStringFromVersionList(TConstArrayView<TPa
 		GuidString += TEXT("X");
 	}
 	return GuidString;
+}
+
+FMeshDescriptionCacheId FMeshDescriptionBulkData::GetUnversionedCacheId() const
+{
+	if (!Guid.IsValid())
+	{
+		return FMeshDescriptionCacheId();
+	}
+
+	// Hashes exactly the ingredients of GetUnversionedIdString (via GetIdStringFromVersionList
+	// with the frozen version list); the bGuidIsHash byte is the typed equivalent of the "X"
+	// suffix. The two identities must stay in lockstep — update both or neither.
+	FMemoryHasherBlake3 Hasher;
+	FGuid ContentGuid = Guid;
+	FPackageFileVersion PackageFileUEVersion = GPackageFileUEVersion;
+	int32 PackageFileLicenseeUEVersion = GPackageFileLicenseeUEVersion;
+	Hasher << ContentGuid;
+	Hasher << PackageFileUEVersion;
+	Hasher << PackageFileLicenseeUEVersion;
+	for (const TPair<FGuid, int32>& Version : GetFrozenVersions())
+	{
+		FGuid VersionKey = Version.Key;
+		int32 VersionValue = Version.Value;
+		Hasher << VersionKey;
+		Hasher << VersionValue;
+	}
+	uint8 GuidIsHash = bGuidIsHash ? 1 : 0;
+	Hasher << GuidIsHash;
+
+	return FMeshDescriptionCacheId{ FIoHash(Hasher.Finalize()) };
+}
+
+bool FMeshDescriptionBulkData::TryGetCachePayload(FMeshDescriptionCachePayload& OutPayload) const
+{
+	if (!BulkData.HasPayloadData())
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	// TODO: Remove this once VirtualizedBulkData can be shown to be thread safe
+	FRWScopeLock ScopeLock(BulkDataLock, SLT_Write);
+#endif
+
+	OutPayload.Payload = BulkData.GetCompressedPayload().Get();
+	OutPayload.UEVersion = UEVersion;
+	OutPayload.LicenseeUEVersion = LicenseeUEVersion;
+	OutPayload.CustomVersions = CustomVersions;
+
+	return !OutPayload.Payload.IsNull();
 }
 
 FGuid FMeshDescriptionBulkData::GetHash() const
