@@ -164,6 +164,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, MinQualityLevelLOD(0)
 	, DisableBelowMinLodStripping(FPerPlatformBool(false))
 	, MinLod(0)
+    , bSupportRayTracing(true)
+    , RayTracingMinLOD(0)
 {
 
 	// Add the LODInfo for the default LOD 0
