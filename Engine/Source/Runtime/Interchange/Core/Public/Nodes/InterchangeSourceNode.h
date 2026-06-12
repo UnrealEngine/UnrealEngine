@@ -216,12 +216,12 @@ public:
 	*		false:=glTF
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	UE_DEPRECATED(6.0, "Use apropriate SKM Instancing instead via UInterchangeMeshLODContainerNodes, and SetCustomRespectsSKMInstantiations.")
+	UE_DEPRECATED(5.9, "Use apropriate SKM Instancing instead via UInterchangeMeshLODContainerNodes, and SetCustomRespectsSKMInstantiations.")
 	INTERCHANGECORE_API bool GetCustomAlignSkeletalMeshInScene(bool& AlignSkeletalMeshInScene) const;
 
 	/** Sets, if SkeletalMeshes requires the Scene Transforms to be aligned with the Skeleton. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	UE_DEPRECATED(6.0, "Use apropriate SKM Instancing instead via UInterchangeMeshLODContainerNodes, and SetCustomRespectsSKMInstantiations.")
+	UE_DEPRECATED(5.9, "Use apropriate SKM Instancing instead via UInterchangeMeshLODContainerNodes, and SetCustomRespectsSKMInstantiations.")
 	INTERCHANGECORE_API bool SetCustomAlignSkeletalMeshInScene(const bool& AlignSkeletalMeshInScene);
 
 
@@ -236,11 +236,11 @@ public:
 	*		(if RespectsSKMInstantiations==false then GetCustomAlignSkeletalMeshInScene is used.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	UE_DEPRECATED(6.0, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
+	UE_DEPRECATED(5.9, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
 	INTERCHANGECORE_API bool GetCustomRespectsSKMInstantiations(bool& RespectsSKMInstantiations) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	UE_DEPRECATED(6.0, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
+	UE_DEPRECATED(5.9, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
 	INTERCHANGECORE_API bool SetCustomRespectsSKMInstantiations(const bool& RespectsSKMInstantiations);
 
 

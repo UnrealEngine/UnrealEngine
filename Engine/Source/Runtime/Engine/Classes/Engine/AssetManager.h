@@ -149,9 +149,9 @@ public:
 	 */
 	ENGINE_API virtual int32 ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, const FPrimaryAssetTypeInfo* InputInfo = nullptr, bool bForceSynchronousScan = true);
 
-	UE_DEPRECATED(6.0, "Use ScanPathsForPrimaryAssets taking const FPrimaryAssetTypeInfo* instead")
+	UE_DEPRECATED(5.9, "Use ScanPathsForPrimaryAssets taking const FPrimaryAssetTypeInfo* instead")
 	ENGINE_API virtual int32 ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly = false, bool bForceSynchronousScan = true);
-	UE_DEPRECATED(6.0, "Call ScanPathsForPrimaryAssets with { Path } and InputInfo instead.")
+	UE_DEPRECATED(5.9, "Call ScanPathsForPrimaryAssets with { Path } and InputInfo instead.")
 	ENGINE_API virtual int32 ScanPathForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const FString& Path, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly = false, bool bForceSynchronousScan = true);
 
 	/** Call before many calls to ScanPaths to improve load performance. Match each call with PopBulkScanning(). */

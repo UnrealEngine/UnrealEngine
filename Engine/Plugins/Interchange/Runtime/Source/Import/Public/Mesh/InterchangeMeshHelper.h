@@ -113,7 +113,7 @@ namespace UE::Interchange::Private::MeshHelper
 		const bool bBakeMeshes, const bool bBakePivotMeshes,
 		const FTransform& GlobalOffsetTransform);
 
-	UE_DEPRECATED(6.0, "Use GetCompleteSceneNodeTransform(...) function instead")
+	UE_DEPRECATED(5.9, "Use GetCompleteSceneNodeTransform(...) function instead")
 	INTERCHANGEIMPORT_API FTransform CalculateCompleteSceneNodeTransform(
 		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode,
 		const bool bBakeMeshes, const bool bBakePivotMeshes,
