@@ -42,8 +42,11 @@
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 #include <AdSupport/ASIdentifierManager.h>
-#include "MarketplaceKit.h"
 #endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
+
+#if !PLATFORM_TVOS 
+#include "MarketplaceKit.h"
+#endif // !PLATFORM_TVOS 
 
 #import <DeviceCheck/DeviceCheck.h>
 #import <Foundation/Foundation.h>
