@@ -64,6 +64,7 @@ namespace UE::UAF
 	struct FUAFMirrorNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline
 	{
 	public:
+		typedef FUAFMirrorNodeDesc DescType;
 
 		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData);
 
