@@ -612,6 +612,11 @@ private:
 		{
 			OwnerLayout = nullptr;
 			bIsComposing = false;
+
+			// Release the (document-sized) flattened cache promptly; it is never read again once OwnerLayout is null.
+			bHasCachedFlatText = false;
+			CachedFlatText.Empty();
+			CachedFlatOffsets = FTextLayout::FTextOffsetLocations();
 		}
 
 		inline FTextRange GetCompositionRange() const
@@ -646,6 +651,13 @@ private:
 
 	private:
 		FTextInputMethodContext(FSlateEditableTextLayout& InOwnerLayout);
+
+		/**
+		 * Rebuilds CachedFlatText/CachedFlatOffsets from the owning text layout if its content has changed since
+		 * the cache was last built.
+		 */
+		void UpdateFlatTextCacheIfNeeded();
+
 		FSlateEditableTextLayout* OwnerLayout;
 		TWeakPtr<SWindow> CachedParentWindow;
 
@@ -653,6 +665,12 @@ private:
 		bool bIsComposing;
 		int32 CompositionBeginIndex;
 		uint32 CompositionLength;
+
+		/** Cached flattened ACP text + offset map for the IME/TSF read path */
+		FString CachedFlatText;
+		FTextLayout::FTextOffsetLocations CachedFlatOffsets;
+		uint32 CachedFlatChangeCounter = 0;
+		bool bHasCachedFlatText = false;
 	};
 
 private:
