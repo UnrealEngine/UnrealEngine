@@ -8,8 +8,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// FClassProperty
 	/// </summary>
@@ -151,15 +149,15 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
-			AppendParamsDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
+			AppendParamsDefRef(builder, context, Class, UhtSingletonType.Unregistered);
+			AppendParamsDefRef(builder, context, MetaClass, UhtSingletonType.Unregistered);
 			return builder;
 		}
 
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, {ConstInitSingletonRef(context, MetaClass, true)}, ");
+			return builder.Append($"{context.ConstInitSingletonRef(Class)}, {context.ConstInitSingletonRef(MetaClass)}, ");
 		}
 
 		/// <inheritdoc/>

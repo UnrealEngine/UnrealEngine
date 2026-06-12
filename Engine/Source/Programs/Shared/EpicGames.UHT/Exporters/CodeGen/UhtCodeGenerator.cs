@@ -12,102 +12,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	/// <summary>
-	/// Type of singleton to retrieve a name or declaration for
-	/// </summary>
-	public enum UhtSingletonType
-	{
-		/// <summary>
-		/// Function that returns a fully constructed object - the distinction between this and Unregistered is only important for classes.
-		/// </summary>
-		Registered = 0,
-
-		/// <summary>
-		/// Function that returns a partially constructed object
-		/// </summary>
-		Unregistered = 1,
-
-		/// <summary>
-		/// Constinit variable (C++20 feature)
-		/// </summary>
-		ConstInit = 2,
-
-		/// <summary>
-		/// Struct containing initialization data for the object 
-		/// </summary>
-		Statics = 3,
-	}
-
-	/// <summary>
-	/// Mirror of UhtSingletonType as flags for storing sets of singleton types
-	/// </summary>
-	[Flags]
-	public enum UhtSingletonTypeFlag
-	{
-		/// <summary>
-		/// Flag matching nothing
-		/// </summary>
-		None = 0,
-		/// <summary>
-		/// Flag for UhtSingletonType.Registered
-		/// </summary>
-		Registered = 1 << UhtSingletonType.Registered,
-		/// <summary>
-		/// Flag for UhtSingletonType.Unregistered
-		/// </summary>
-		Unregistered = 1 << UhtSingletonType.Unregistered,
-		/// <summary>
-		/// Flag for UhtSingletonType.ConstInit
-		/// </summary>
-		ConstInit = 1 << UhtSingletonType.ConstInit,
-		/// <summary>
-		/// Flag for UhtSingletonType.Statics
-		/// </summary>
-		Statics = 1 << UhtSingletonType.Statics,
-	}
-
-	/// <summary>
-	/// Interface to provide singleton names during code generation. 
-	/// </summary>
-	public interface IUhtSingletonNameProvider
-	{
-		/// <summary>
-		/// Return the singleton name for the given object
-		/// </summary>
-		/// <param name="obj">Object in question - may be a struct, function, class etc or a package</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <returns>Singleton function name</returns>
-		public string GetSingletonName(UhtObject? obj, UhtSingletonType type);
-	}
-
-	/// <summary>
-	/// Interface to link objects together in generated code by initialization expressions such as
-	/// address-of or initializing encoded pointers for runtime linking
-	/// </summary>
-	public interface IUhtObjectLinker : IUhtSingletonNameProvider
-	{
-		/// <summary>
-		/// Used by code generation to determine how a reference should be linked, i.e. by direct pointer or by encoded pointe requiring runtime fixup.
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <returns>True if the object should be linked as a cross-module reference</returns>
-		public bool IsCrossModuleRef(UhtObject obj);
-
-		/// <summary>
-		/// 
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <returns></returns>
-		public int GetModuleIndex(UhtModule obj);
-
-		/// <summary>
-		/// 
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <returns></returns>
-		public int GetObjectIndex(UhtObject obj);
-	}
-
 	[UnrealHeaderTool]
 	sealed class UhtCodeGenerator : IUhtSingletonNameProvider
 	{
@@ -528,16 +432,5 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return sortedHeaders;
 		}
 		#endregion
-	}
-
-	static class UhtCodeGeneratorExtensions
-	{
-		/// <summary>
-		/// Convenience function so allow use of ?. operator on objects to determine if they are cross-module references according to the given linker.
-		/// </summary>
-		/// <param name="obj"></param>
-		/// <param name="linker"></param>
-		/// <returns></returns>
-		public static bool IsCrossModuleRef(this UhtObject obj, IUhtObjectLinker linker) => linker.IsCrossModuleRef(obj);
 	}
 }

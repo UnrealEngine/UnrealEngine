@@ -21,6 +21,21 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public static StringView SpacesString = new(new string(' ', 128));
 
+		extension(int tabs)
+		{
+			public ReadOnlySpan<char> Tabs
+			{
+				get
+				{
+					if (tabs < 0 || tabs > TabsString.Length)
+					{
+						throw new ArgumentOutOfRangeException($"Number of tabs specified must be between 0 and {TabsString.Length - 1} inclusive");
+					}
+					return TabsString.Span[..tabs];
+				}
+			}
+		}
+
 		/// <summary>
 		/// Append tabs to the builder
 		/// </summary>
@@ -30,15 +45,7 @@ namespace EpicGames.UHT.Utils
 		/// <exception cref="ArgumentOutOfRangeException">Thrown if the number of tabs is out of range</exception>
 		public static StringBuilder AppendTabs(this StringBuilder builder, int tabs)
 		{
-			if (tabs < 0 || tabs > TabsString.Length)
-			{
-				throw new ArgumentOutOfRangeException($"Number of tabs specified must be between 0 and {TabsString.Length - 1} inclusive");
-			}
-			else if (tabs > 0)
-			{
-				builder.Append(TabsString.Span[..tabs]);
-			}
-			return builder;
+			return builder.Append(tabs.Tabs);
 		}
 
 		/// <summary>

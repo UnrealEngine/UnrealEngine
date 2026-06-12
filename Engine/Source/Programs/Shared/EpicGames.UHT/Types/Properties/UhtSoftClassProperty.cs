@@ -2,14 +2,11 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// FSoftClassProperty
 	/// </summary>
@@ -83,7 +80,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, Session.UClass, true)}, {ConstInitSingletonRef(context, MetaClass, true)}, ");
+			return builder.Append($"{context.ConstInitSingletonRef(Session.UClass)}, {context.ConstInitSingletonRef(MetaClass)}, ");
 		}
 
 		#region Keyword
