@@ -4,7 +4,7 @@ import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLa
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
-import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, isTestIssueProxy, testIssueHandler } from "./testIssue";
+import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { EditableTextField, getPhaseOutcomeColor, getStatusColors, phaseFiltersContext } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
@@ -127,9 +127,33 @@ class TestIssueContext {
         }
     }
 
-    setSession(sessionId: string, meta: MetadataRef)
-    {
+    setSession(sessionId: string, meta: MetadataRef) {
         this._selectedSession = this.testStatus.sessions.get(meta)?.history.find(s => s.id == sessionId)
+    }
+
+    walkAllLatestPhaseOutcomes(callback: (phaseChain: TestPhaseOutcomeChain, chainEntry: TestPhaseOutcomeEntry) => void, phaseIds: string[], streamId?: string) {
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(phaseIds, streamId);
+        outcomes?.forEach((outcomeChains, ) => {
+            outcomeChains.forEach(chain => {
+                chain.chain.forEach(entry => callback(chain, entry));
+            })
+        });
+    }
+
+    findFromLatestPhaseOutcomes(callback: (phaseChain: TestPhaseOutcomeChain, chainEntry: TestPhaseOutcomeEntry) => boolean, phaseIds: string[], streamId?: string) {
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(phaseIds, streamId);
+        let foundEntry: TestPhaseOutcomeEntry | undefined;
+        outcomes?.forEach((outcomeChains, ) => {
+            if (!!foundEntry) return;
+            outcomeChains.some(chain => {
+                chain.chain.some(entry => {
+                    if (callback(chain, entry)) foundEntry = entry;
+                    return !!foundEntry;
+                });
+                return !!foundEntry;
+            })
+        });
+        return foundEntry;
     }
 
     async findAllPhaseStatus(issue: TestIssueType) {
@@ -678,7 +702,7 @@ const TestIssueSummary: React.FC<{ issue: TestIssueType, statusContext: TestIssu
 });
 
 const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext: TestIssueContext }> = observer(({ container, statusContext }) => {
-    const [phaseOutcomes, setPhaseOutcomes] = useState<Map<string, TestPhaseOutcomeChain[]> | undefined>();
+    const [outcome, setOutcome] = useState<TestPhaseOutcome | undefined>();
 
     const issue = container.item;
 
@@ -695,31 +719,15 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
 
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            setPhaseOutcomes(testIssueHandler.getAllLatestPhaseOutcomes(Array.from(statusContext.phasesWithError).map(p => p.id)));
+            const fingerprints = issue.errorFingerprints;
+            const outcomeFound = statusContext.findFromLatestPhaseOutcomes((_, entry) => {
+                return !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)
+            }, issue.phases?.map(p => p.phaseId) ?? [])?.outcome;
+            setOutcome(outcomeFound ?? TestPhaseOutcome.Unknown);
         }
-    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext])
+    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
-
-    const outcome = useMemo(() => {
-        const fingerprints = issue.errorFingerprints;
-        let outcomeFound: TestPhaseOutcome | undefined;
-        phaseOutcomes?.forEach((outcomeChains, ) => {
-            if (!!outcomeFound) return;
-            outcomeChains.some(outcome => {
-                outcome.chain.some(stream => {
-                    if (!!stream.errorFingerprint
-                        && fingerprints.some(f => f === stream.errorFingerprint)) {
-                        outcomeFound = stream.outcome;
-                    }
-                    return !!outcomeFound;
-                });
-                return !!outcomeFound;
-            })
-        });
-
-        return outcomeFound;
-    }, [phaseOutcomes, issue]);
 
     return <Stack verticalFill>
             <Stack horizontal verticalAlign="start" verticalFill>
@@ -788,48 +796,39 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
         </Stack>
 });
 
-const onRenderStreamsCard = (props: {streams: Set<StreamData>, project: string}): JSX.Element => {
+const onRenderStreamsCard = (props: {streams?: Set<StreamData>, project: string}): JSX.Element => {
     const {streams, project} = props;
     return <Stack style={{pointerEvents: 'none', padding: 10, maxWidth: 600}} tokens={{childrenGap: 5}}>
-                {project}: {Array.from(streams.values().map(s => s.name)).join(', ')}
+                {project}: {Array.from(streams?.values().map(s => s.name) ?? []).join(', ')}
             </Stack>
 }
 
 const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
-    const [phaseOutcomes, setPhaseOutcomes] = useState<Map<string, TestPhaseOutcomeChain[]> | undefined>();
+    const [streams, setStreams] = useState<MapSet<StreamData> | undefined>();
 
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            setPhaseOutcomes(testIssueHandler.getAllLatestPhaseOutcomes(Array.from(statusContext.phasesWithError).map(p => p.id)));
+            const fingerprints = issue.errorFingerprints;
+            const streamSet = new MapSet<StreamData>();
+            statusContext.walkAllLatestPhaseOutcomes((_, entry) => {
+                if (!!entry.errorFingerprint
+                    && fingerprints.some(f => f === entry.errorFingerprint)) {
+                    const streamData = projectStore.streamById(entry.streamId);
+                    if (!!streamData) {
+                        streamSet.get(streamData.project?.name ?? "").add(streamData);
+                    }
+                }
+            }, issue.phases?.map(p => p.phaseId) ?? []);
+            setStreams(streamSet);
         }
-    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext])
+    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
     statusContext.subscribeUpdate();
 
-    const streams = useMemo(() => {
-        const fingerprints = issue.errorFingerprints;
-        const streamSet = new MapSet<StreamData>();
-        phaseOutcomes?.forEach((outcomeChains, ) => {
-            outcomeChains.forEach(outcome => {
-                outcome.chain.forEach(stream => {
-                    if (!!stream.errorFingerprint
-                        && fingerprints.some(f => f === stream.errorFingerprint)) {
-                        const streamData = projectStore.streamById(stream.streamId);
-                        if (!!streamData) {
-                            streamSet.get(streamData.project?.name ?? "").add(streamData);
-                        }
-                    }
-                });
-            })
-        });
+    const projects = useMemo(() => Array.from(streams?.entries().map(([key, ]) => key) ?? []).sort((a, b) => a.localeCompare(b)), [streams]);
 
-        return streamSet;
-    }, [phaseOutcomes, issue]);
-
-    const projects = useMemo(() => Array.from(streams.entries().map(([key, ]) => key)).sort((a, b) => a.localeCompare(b)), [streams]);
-
-    const DetailsCardProps = (item: {streams: Set<StreamData>, project: string}): IPlainCardProps => ({
+    const DetailsCardProps = (item: {streams?: Set<StreamData>, project: string}): IPlainCardProps => ({
         onRenderPlainCard: onRenderStreamsCard,
         renderData: item,
         directionalHint: DirectionalHint.bottomLeftEdge,
@@ -839,12 +838,12 @@ const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssu
     return <>
             { !testIssueHandler.queryPhaseOutcomesLoading && projects.map(p =>
                 <HoverCard key={`p-${p}`}
-                    plainCardProps={DetailsCardProps({streams: streams.get(p), project: p})}
+                    plainCardProps={DetailsCardProps({streams: streams?.get(p), project: p})}
                     type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
                     <Stack style={{paddingTop: 4, paddingBottom: 4}}>
                         <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
                             {projects.length > 1 && !!p && `${p}: `}
-                            {Array.from(streams.get(p).values().map(s => s.name)).join(', ')}
+                            {Array.from(streams?.get(p).values().map(s => s.name) ?? []).join(', ')}
                         </Text>
                     </Stack>
                 </HoverCard>
@@ -862,38 +861,29 @@ const onRenderMetasCard = (metas: string[]): JSX.Element => {
 }
 
 const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
-    const [phaseOutcomes, setPhaseOutcomes] = useState<Map<string, TestPhaseOutcomeChain[]> | undefined>();
+    const [metas, setMetas] = useState<MetadataRef[] | undefined>();
 
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            setPhaseOutcomes(testIssueHandler.getAllLatestPhaseOutcomes(Array.from(statusContext.phasesWithError).map(p => p.id)));
+            const fingerprints = issue.errorFingerprints;
+            const metaSet = new Set<MetadataRef>();
+            statusContext.walkAllLatestPhaseOutcomes((chain, entry) => {
+                    if (!!entry.errorFingerprint
+                        && fingerprints.some(f => f === entry.errorFingerprint)) {
+                        metaSet.add(chain.meta);
+                    }
+            }, issue.phases?.map(p => p.phaseId) ?? []);
+            setMetas(Array.from(metaSet));
         }
-    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext])
+    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
     statusContext.subscribeUpdate();
 
-    const metas = useMemo(() => {
-        const fingerprints = issue.errorFingerprints;
-        const metaSet = new Set<MetadataRef>();
-        phaseOutcomes?.forEach((outcomeChains, ) => {
-            outcomeChains.forEach(outcome => {
-                outcome.chain.forEach(stream => {
-                    if (!!stream.errorFingerprint
-                        && fingerprints.some(f => f === stream.errorFingerprint)) {
-                        metaSet.add(outcome.meta);
-                    }
-                });
-            })
-        });
-
-        return Array.from(metaSet);
-    }, [phaseOutcomes, issue]);
-
-    const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(metas), [metas]);
+    const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(metas ?? []), [metas]);
     const isSamePlatform = useMemo(() => commonKeys.includes('Platform'), [metas]);
-    const platformValues = useMemo(() => Array.from(new Set(metas.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
-    const metaValues = useMemo(() => isSamePlatform? Array.from(new Set(metas.map(m =>  m.getValuesExcept(commonKeys).at(0) || m.getValues().findLast(() => true)))): platformValues, [metas]);
+    const platformValues = useMemo(() => Array.from(new Set(metas?.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
+    const metaValues = useMemo(() => isSamePlatform? Array.from(new Set(metas?.map(m =>  m.getValuesExcept(commonKeys).at(0) || m.getValues().findLast(() => true)))): platformValues, [metas]);
 
     const DetailsCardProps: IPlainCardProps = ({
         onRenderPlainCard: onRenderMetasCard,

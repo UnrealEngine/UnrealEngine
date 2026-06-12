@@ -9,7 +9,7 @@ type TestIssueId = string;
 type TestId = string;
 type PhaseId = string;
 
-class TestPhaseOutcomeEntry {
+export class TestPhaseOutcomeEntry {
     constructor(streamId: string, outcome: TestPhaseOutcome, fingerprint?: string, commitId?: string) {
         this.streamId = streamId;
         this.outcome = outcome;
