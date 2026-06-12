@@ -227,7 +227,7 @@ public:
 		if (!bUseJsonRpcFormat)
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
-			OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(Struct));
+			OutputSchema->SetStringField(TEXT("title"), Struct->GetName());
 		}
 
 		// Special case handling for FJsonObjectWrapper, where we know this must be a Json object.   
@@ -412,7 +412,7 @@ private:
 		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
-		OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(EnumDef));
+		OutputSchema->SetStringField(TEXT("title"), EnumDef->GetName());
 		OutputSchema->SetField(TEXT("enum"), EnumNames.AsJsonValue());
 		return true;
 	}
@@ -511,7 +511,7 @@ private:
 			PropertyFilter,
 			OutputSchema,
 			InstanceMemory);
-		OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(&StructProperty));
+		OutputSchema->SetStringField(TEXT("title"), StructProperty.Struct->GetName());
 		return true;
 	}
 
@@ -653,7 +653,7 @@ private:
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
 		}
-		OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(&ObjectProperty));
+		OutputSchema->SetStringField(TEXT("title"), ObjectProperty.PropertyClass.GetName());
 		return true;
 	}
 
@@ -702,32 +702,6 @@ private:
 // Editor context, no metadata can be collected, and the Modular Feature will not be
 // registered.)
 //
-
-/*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const UField*> Field)
-{
-	return Field->GetName();
-}
-
-/*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const FProperty*> Property)
-{
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-	{
-		return StructProperty->Struct ? MakeSchemaTitle(StructProperty->Struct) : FString();
-	}
-	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-	{
-		return EnumProperty->GetEnum() ? MakeSchemaTitle(EnumProperty->GetEnum()) : FString();
-	}
-	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property); ByteProperty && ByteProperty->Enum)
-	{
-		return MakeSchemaTitle(ByteProperty->Enum);
-	}
-	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-	{
-		return ObjectProperty->PropertyClass ? MakeSchemaTitle(ObjectProperty->PropertyClass) : FString();
-	}
-	return FString();
-}
 
 /*static*/ TSharedPtr<FJsonObject> FJsonSchemaGenerator::FPropertyToJsonSchemaObject(TNotNull<const FProperty*> Property,
 	const FJsonSchemaPropertyFilter& PropertyFilter, const FJsonSchemaEditorMetadata* CachedEditorMetadata,

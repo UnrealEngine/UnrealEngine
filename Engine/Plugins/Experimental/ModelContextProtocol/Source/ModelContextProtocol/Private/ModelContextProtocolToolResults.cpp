@@ -37,7 +37,13 @@ namespace UE::ModelContextProtocol::Private
 	}
 }
 
-TSharedRef<FJsonObject> UE::ModelContextProtocol::MakeImageContentObject(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience)
+FModelContextProtocolToolResult UE::ModelContextProtocol::MakeImageResult(const FString& MimeType, TArrayView<uint8> Data, EModelContextProtocolAudience Audience)
+{
+	FString Base64EncodedData = FBase64::Encode(Data.GetData(), Data.NumBytes());
+	return MakeImageResult(MimeType, MoveTemp(Base64EncodedData), Audience);
+}
+
+FModelContextProtocolToolResult UE::ModelContextProtocol::MakeImageResult(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience)
 {
 	FJsonDomBuilder::FObject ImageContentObject;
 	ImageContentObject.Set(TEXT("type"), TEXT("image"));
@@ -54,21 +60,12 @@ TSharedRef<FJsonObject> UE::ModelContextProtocol::MakeImageContentObject(const F
 	}
 	if (Audiences.Num() > 0)
 	{
-		ImageContentObject.Set(TEXT("annotations"), FJsonDomBuilder::FObject().Set(TEXT("audience"), Audiences));
+		ImageContentObject.Set(TEXT("annotations"), FJsonDomBuilder::FObject()
+			.Set(TEXT("audience"), Audiences));
 	}
-	return ImageContentObject.AsJsonObject();
-}
-
-FModelContextProtocolToolResult UE::ModelContextProtocol::MakeImageResult(const FString& MimeType, TArrayView<uint8> Data, EModelContextProtocolAudience Audience)
-{
-	FString Base64EncodedData = FBase64::Encode(Data.GetData(), Data.NumBytes());
-	return MakeImageResult(MimeType, MoveTemp(Base64EncodedData), Audience);
-}
-
-FModelContextProtocolToolResult UE::ModelContextProtocol::MakeImageResult(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience)
-{
+	
 	FJsonDomBuilder::FArray ContentArray;
-	ContentArray.Add(MakeImageContentObject(MimeType, MoveTemp(Base64EncodedData), Audience));
+	ContentArray.Add(ImageContentObject);
 
 	FJsonDomBuilder::FObject ResultObject;
 	ResultObject.Set(TEXT("content"), ContentArray);
@@ -84,13 +81,13 @@ FModelContextProtocolToolResult UE::ModelContextProtocol::MakeAudioResult(const 
 
 FModelContextProtocolToolResult UE::ModelContextProtocol::MakeAudioResult(const FString& MimeType, FString&& Base64EncodedData)
 {
-	FJsonDomBuilder::FObject AudioContentObject;
-	AudioContentObject.Set(TEXT("type"), TEXT("audio"));
-	AudioContentObject.Set(TEXT("mimeType"), MimeType);
-	AudioContentObject.Set(TEXT("data"), MoveTemp(Base64EncodedData));
-
+	FJsonDomBuilder::FObject ImageContentObject;
+	ImageContentObject.Set(TEXT("type"), TEXT("audio"));
+	ImageContentObject.Set(TEXT("mimeType"), MimeType);
+	ImageContentObject.Set(TEXT("data"), MoveTemp(Base64EncodedData));
+	
 	FJsonDomBuilder::FArray ContentArray;
-	ContentArray.Add(AudioContentObject);
+	ContentArray.Add(ImageContentObject);
 
 	FJsonDomBuilder::FObject ResultObject;
 	ResultObject.Set(TEXT("content"), ContentArray);
