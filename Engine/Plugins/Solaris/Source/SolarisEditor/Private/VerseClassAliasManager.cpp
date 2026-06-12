@@ -133,7 +133,7 @@ void FVerseClassAliasManager::OnContentBrowserAliasDataSourceRebuildAliases()
 
 void FVerseClassAliasManager::RebuildAliases()
 {
-	if (bAwaitingOnPostEngineInit || bAwaitingOnAssetGatherFinished)
+	if (bAwaitingOnPostEngineInit || bAwaitingOnAssetGatherFinished || IsEngineExitRequested())
 	{
 		// Skip building aliases during initialization to avoid churn as classes are compiled during module load
 		// Also wait until the asset gather has finished to ensure that the asset registry is up-to-date
