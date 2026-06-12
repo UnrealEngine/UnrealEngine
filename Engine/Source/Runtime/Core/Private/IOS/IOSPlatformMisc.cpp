@@ -1072,10 +1072,13 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& O
 void FIOSPlatformMisc::RequestStoreReview()
 {
 #if UE_WITH_STORE_KIT && !PLATFORM_TVOS
+#if UE_BUILD_SHIPPING
+	// Allow testing in non-Shipping builds via local dev builds
 	if (FMarketplaceKitModule::GetCurrentTypeStatic() != EMarketplaceType::AppStore)
 	{
 		return;
 	}
+#endif
 
 	// iOS 17+ / visionOS 2+: route through the Swift framework (StoreKit.RequestReviewAction).
 	// SKStoreReviewController:requestReviewInScene: was deprecated in iOS 18.0 / visionOS 2.0 (UE-228925).
