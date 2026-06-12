@@ -5,6 +5,7 @@
 #include "AI/NavigationSystemBase.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavRelevantInterface.h"
+#include "HAL/ThreadSafeCounter.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "UObject/Object.h"
 #include "Templates/TypeHash.h"
@@ -31,6 +32,7 @@ const FNavigationElementHandle FNavigationElementHandle::Invalid = FNavigationEl
 
 FNavigationElement::FNavigationElement(const UObject& Object, const uint64 SubElementId /*= INDEX_NONE*/)
 	: OwnerUObject(&Object)
+	, CachedOwnerName(Object.GetFName())
 	, SubElementId(SubElementId)
 	, GeometryExportType(EHasCustomNavigableGeometry::No)
 	, GeometryGatheringMode(ENavDataGatheringMode::Default)
@@ -41,6 +43,7 @@ FNavigationElement::FNavigationElement(const UObject& Object, const uint64 SubEl
 
 FNavigationElement::FNavigationElement(FPrivateToken, const UObject* Object, uint64 SubElementId /*= INDEX_NONE*/)
 	: OwnerUObject(Object)
+	, CachedOwnerName(Object ? Object->GetFName() : NAME_None)
 	, SubElementId(SubElementId)
 	, GeometryExportType(EHasCustomNavigableGeometry::No)
 	, GeometryGatheringMode(ENavDataGatheringMode::Default)
@@ -53,14 +56,22 @@ FNavigationElement::FNavigationElement(const INavRelevantInterface& NavRelevant,
 	: SubElementId(SubElementId)
 	, GeometryExportType(EHasCustomNavigableGeometry::No)
 	, GeometryGatheringMode(ENavDataGatheringMode::Default)
-
 {
 	if (const UObject* Object = Cast<UObject>(&NavRelevant))
 	{
 		OwnerUObject = Object;
+		CachedOwnerName = Object->GetFName();
 		bIsInBaseNavigationData = FNavigationSystem::IsInBaseNavmesh(Object);
 		bIsFromLevelVisibilityChange = FNavigationSystem::IsLevelVisibilityChanging(Object);
 	}
+	else
+	{
+		// Rare: not a UObject, so there is no resolvable owner (OwnerUObject stays explicitly null).
+		// Tag with a process-unique id so distinct non-UObject elements stay identifiable in logs.
+		static FThreadSafeCounter NonUObjectElementCounter;
+		CachedOwnerName = FName(*FString::Printf(TEXT("NonUObjectNavElement_%d"), NonUObjectElementCounter.Increment()));
+	}
+
 	InitializeFromInterface(&NavRelevant);
 }
 
@@ -154,35 +165,47 @@ FNavigationElementHandle FNavigationElement::GetHandle() const
 	return FNavigationElementHandle(OwnerUObject, SubElementId);
 }
 
+FString FNavigationElement::GetUnresolvedOwnerName() const
+{
+	if (CachedOwnerName.IsNone())
+	{
+		return TEXT("None");
+	}
+
+	// A weak pointer that was never assigned an object means the source was never a UObject; otherwise the owner has been destroyed.
+	if (OwnerUObject.IsExplicitlyNull())
+	{
+		return CachedOwnerName.ToString();
+	}
+
+	return FString::Printf(TEXT("%s (destroyed)"), *CachedOwnerName.ToString());
+}
+
+FString FNavigationElement::AppendSubElementId(FString OwnerName) const
+{
+	if (SubElementId != INDEX_NONE)
+	{
+		return FString::Printf(TEXT("%s - %llu"), *OwnerName, SubElementId);
+	}
+	return OwnerName;
+}
+
 FString FNavigationElement::GetName() const
 {
 	const UObject* Owner = OwnerUObject.Get();
-
-	if (SubElementId != INDEX_NONE)
-	{
-		return FString::Printf(TEXT("%s - %llu"), *GetNameSafe(Owner), SubElementId);
-	}
-	return FString::Printf(TEXT("%s"), *GetNameSafe(Owner));
+	return AppendSubElementId(Owner ? GetNameSafe(Owner) : GetUnresolvedOwnerName());
 }
 
 FString FNavigationElement::GetPathName() const
 {
 	const UObject* Owner = OwnerUObject.Get();
-	if (SubElementId != INDEX_NONE)
-	{
-		return FString::Printf(TEXT("%s - %llu"), *GetPathNameSafe(Owner), SubElementId);
-	}
-	return FString::Printf(TEXT("%s"), *GetPathNameSafe(Owner));
+	return AppendSubElementId(Owner ? GetPathNameSafe(Owner) : GetUnresolvedOwnerName());
 }
 
 FString FNavigationElement::GetFullName() const
 {
 	const UObject* Owner = OwnerUObject.Get();
-	if (SubElementId != INDEX_NONE)
-	{
-		return FString::Printf(TEXT("%s - %llu"), *GetFullNameSafe(Owner), SubElementId);
-	}
-	return FString::Printf(TEXT("%s"), *GetFullNameSafe(Owner));
+	return AppendSubElementId(Owner ? GetFullNameSafe(Owner) : GetUnresolvedOwnerName());
 }
 
 uint32 GetTypeHash(const FNavigationElement& Element)
