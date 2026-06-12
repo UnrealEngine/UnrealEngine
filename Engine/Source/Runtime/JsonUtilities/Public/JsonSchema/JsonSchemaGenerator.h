@@ -17,7 +17,19 @@
 class FJsonSchemaGenerator
 {
 public:
-	
+
+	/**
+	 * Returns the string this generator stamps in the schema `title` field for `Field` (a `UStruct`, `UClass`, or `UEnum`). Consumers that pattern-match on the title should call this rather than reproduce the convention locally.
+	 *
+	 * Contract: the value is `UField::GetName()` -- a leaf name, not a fully-qualified path. Consumers pattern-matching on the title must guarantee leaf-name engine-uniqueness for any type they intend to discriminate by title, since two unrelated `USTRUCT`s sharing a leaf name will produce identical titles.
+	 */
+	JSONUTILITIES_API static FString MakeSchemaTitle(TNotNull<const UField*> Field);
+
+	/**
+	 * Returns the schema `title` for `Property` by dispatching on its type (struct, enum, object). Empty `FString` for property types that do not stamp a title.
+	 */
+	JSONUTILITIES_API static FString MakeSchemaTitle(TNotNull<const FProperty*> Property);
+
 	/**
 	 * Derives a JSON Schema definition for Property's type.
 	 *
