@@ -1818,10 +1818,14 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 		if (It->Value.BlockId == BlockId)
 		{
 			const FCasAddr& CasAddr = It->Key;
-			const FCasMetadata* ChunkMetadata =
-				IsChunkCreationTimeEnabled() ? MetadataLookup.Find(CasAddr) : nullptr;
 
-			OutAddrs(CasAddr, ChunkMetadata ? *ChunkMetadata : FCasMetadata{});
+			FCasMetadata ChunkMetadata;
+			if (IsChunkCreationTimeEnabled())
+			{
+				MetadataLookup.RemoveAndCopyValue(CasAddr, ChunkMetadata);
+			}
+
+			OutAddrs(CasAddr, ChunkMetadata);
 			It.RemoveCurrent();
 		}
 	}
