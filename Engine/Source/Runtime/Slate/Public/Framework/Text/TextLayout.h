@@ -720,6 +720,13 @@ public:
 
 	SLATE_API int32 GetLineCount() const;
 
+	/**
+	 * Returns a counter that increments whenever the line-model text content changes (insert/remove/split/join/
+	 * add/clear). Callers that cache a flattened view of the document (e.g. the IME/TSF text-input context) can
+	 * compare this against the value they cached to cheaply detect staleness without re-flattening. See ModelChangeCounter.
+	 */
+	uint32 GetModelChangeCounter() const { return ModelChangeCounter; }
+
 	SLATE_API void GetAsText(FString& DisplayText, FTextOffsetLocations* const OutTextOffsetLocations = nullptr) const;
 
 	SLATE_API void GetAsText(FText& DisplayText, FTextOffsetLocations* const OutTextOffsetLocations = nullptr) const;
@@ -1058,6 +1065,12 @@ protected:
 	TUniquePtr<TextBiDi::ITextBiDi> TextBiDiDetection;
 
 	int32 CachedLayoutGeneration = 0;
+
+	/**
+	 * Counter bumped whenever the text content of the line models changes (insert/remove/split/join/
+	 * add/clear).
+	 */
+	uint32 ModelChangeCounter = 0;
 
 	/** The scale to draw the text at */
 	float Scale;

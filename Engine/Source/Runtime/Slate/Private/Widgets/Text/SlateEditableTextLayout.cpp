@@ -4162,6 +4162,28 @@ bool FSlateEditableTextLayout::FTextInputMethodContext::IsReadOnly()
 	return !OwnerLayout || OwnerLayout->OwnerWidget->IsTextReadOnly();
 }
 
+void FSlateEditableTextLayout::FTextInputMethodContext::UpdateFlatTextCacheIfNeeded()
+{
+	// Caller has validated OwnerLayout.
+	const uint32 ChangeCounter = OwnerLayout->TextLayout->GetModelChangeCounter();
+	if (bHasCachedFlatText && ChangeCounter == CachedFlatChangeCounter)
+	{
+		return;
+	}
+
+	// Build into fresh locals: GetAsTextAndOffsets appends to the offset array rather than clearing it.
+	// We flatten with the single-character (\n) line terminator the rest of the IME path uses, so the cached
+	// ACP indices line up 1:1 with what TSF expects across line breaks.
+	FString NewFlatText;
+	FTextLayout::FTextOffsetLocations NewOffsets;
+	OwnerLayout->TextLayout->GetAsTextAndOffsets(&NewFlatText, &NewOffsets, GIMETSFLineTerminator);
+
+	CachedFlatText = MoveTemp(NewFlatText);
+	CachedFlatOffsets = MoveTemp(NewOffsets);
+	CachedFlatChangeCounter = ChangeCounter;
+	bHasCachedFlatText = true;
+}
+
 uint32 FSlateEditableTextLayout::FTextInputMethodContext::GetTextLength()
 {
 	if (!OwnerLayout)
@@ -4169,9 +4191,8 @@ uint32 FSlateEditableTextLayout::FTextInputMethodContext::GetTextLength()
 		return 0;
 	}
 
-	FTextLayout::FTextOffsetLocations OffsetLocations;
-	OwnerLayout->TextLayout->GetAsTextAndOffsets(nullptr, &OffsetLocations, GIMETSFLineTerminator);
-	return OffsetLocations.GetTextLength();
+	UpdateFlatTextCacheIfNeeded();
+	return CachedFlatOffsets.GetTextLength();
 }
 
 void FSlateEditableTextLayout::FTextInputMethodContext::GetSelectionRange(uint32& BeginIndex, uint32& Length, ECaretPosition& OutCaretPosition)
@@ -4187,8 +4208,7 @@ void FSlateEditableTextLayout::FTextInputMethodContext::GetSelectionRange(uint32
 	const FTextLocation CursorInteractionPosition = OwnerLayout->CursorInfo.GetCursorInteractionLocation();
 	const FTextLocation SelectionLocation = OwnerLayout->SelectionStart.Get(CursorInteractionPosition);
 
-	FTextLayout::FTextOffsetLocations OffsetLocations;
-	OwnerLayout->TextLayout->GetAsTextAndOffsets(nullptr, &OffsetLocations, GIMETSFLineTerminator);
+	UpdateFlatTextCacheIfNeeded();
 
 	const bool bHasSelection = SelectionLocation != CursorInteractionPosition;
 	if (bHasSelection)
@@ -4197,10 +4217,10 @@ void FSlateEditableTextLayout::FTextInputMethodContext::GetSelectionRange(uint32
 		const FTextSelection Selection(SelectionLocation, CursorInteractionPosition);
 
 		const FTextLocation& BeginningOfSelectionInDocumentSpace = Selection.GetBeginning();
-		const int32 BeginningOfSelectionInEditableTextSpace = OffsetLocations.TextLocationToOffset(BeginningOfSelectionInDocumentSpace);
+		const int32 BeginningOfSelectionInEditableTextSpace = CachedFlatOffsets.TextLocationToOffset(BeginningOfSelectionInDocumentSpace);
 
 		const FTextLocation& EndOfSelectionInDocumentSpace = Selection.GetEnd();
-		const int32 EndOfSelectionInEditableTextSpace = OffsetLocations.TextLocationToOffset(EndOfSelectionInDocumentSpace);
+		const int32 EndOfSelectionInEditableTextSpace = CachedFlatOffsets.TextLocationToOffset(EndOfSelectionInDocumentSpace);
 
 		BeginIndex = BeginningOfSelectionInEditableTextSpace;
 		Length = EndOfSelectionInEditableTextSpace - BeginningOfSelectionInEditableTextSpace;
@@ -4211,7 +4231,7 @@ void FSlateEditableTextLayout::FTextInputMethodContext::GetSelectionRange(uint32
 	else
 	{
 		// We need to translate the cursor position into "editable text" space
-		const int32 CursorInteractionPositionInEditableTextSpace = OffsetLocations.TextLocationToOffset(CursorInteractionPosition);
+		const int32 CursorInteractionPositionInEditableTextSpace = CachedFlatOffsets.TextLocationToOffset(CursorInteractionPosition);
 
 		BeginIndex = CursorInteractionPositionInEditableTextSpace;
 		Length = 0;
@@ -4270,11 +4290,8 @@ void FSlateEditableTextLayout::FTextInputMethodContext::GetTextInRange(const uin
 		return;
 	}
 
-	// Use the same single-character (\n) line-terminator ACP space the rest of the IME path uses,
-	// so BeginIndex/Length coming from TSF index into the correct characters across line breaks.
-	FString FullText;
-	OwnerLayout->TextLayout->GetAsTextAndOffsets(&FullText, nullptr, GIMETSFLineTerminator);
-	OutString = FullText.Mid(BeginIndex, Length);
+	UpdateFlatTextCacheIfNeeded();
+	OutString = CachedFlatText.Mid(BeginIndex, Length);
 }
 
 void FSlateEditableTextLayout::FTextInputMethodContext::SetTextInRange(const uint32 BeginIndex, const uint32 Length, const FString& InString)
@@ -4313,10 +4330,8 @@ int32 FSlateEditableTextLayout::FTextInputMethodContext::GetCharacterIndexFromPo
 
 	const FTextLocation CharacterPosition = OwnerLayout->TextLayout->GetTextLocationAt(Point * OwnerLayout->TextLayout->GetScale());
 
-	FTextLayout::FTextOffsetLocations OffsetLocations;
-	OwnerLayout->TextLayout->GetAsTextAndOffsets(nullptr, &OffsetLocations, GIMETSFLineTerminator);
-
-	return OffsetLocations.TextLocationToOffset(CharacterPosition);
+	UpdateFlatTextCacheIfNeeded();
+	return CachedFlatOffsets.TextLocationToOffset(CharacterPosition);
 }
 
 bool FSlateEditableTextLayout::FTextInputMethodContext::GetTextBounds(const uint32 BeginIndex, const uint32 Length, FVector2D& Position, FVector2D& Size)
@@ -4328,11 +4343,10 @@ bool FSlateEditableTextLayout::FTextInputMethodContext::GetTextBounds(const uint
 		return false;
 	}
 
-	FTextLayout::FTextOffsetLocations OffsetLocations;
-	OwnerLayout->TextLayout->GetAsTextAndOffsets(nullptr, &OffsetLocations, GIMETSFLineTerminator);
+	UpdateFlatTextCacheIfNeeded();
 
-	const FTextLocation BeginLocation = OffsetLocations.OffsetToTextLocation(BeginIndex);
-	const FTextLocation EndLocation = OffsetLocations.OffsetToTextLocation(BeginIndex + Length);
+	const FTextLocation BeginLocation = CachedFlatOffsets.OffsetToTextLocation(BeginIndex);
+	const FTextLocation EndLocation = CachedFlatOffsets.OffsetToTextLocation(BeginIndex + Length);
 
 	const FVector2D BeginPosition = OwnerLayout->TextLayout->GetLocationAt(BeginLocation, false);
 	const FVector2D EndPosition = OwnerLayout->TextLayout->GetLocationAt(EndLocation, false);

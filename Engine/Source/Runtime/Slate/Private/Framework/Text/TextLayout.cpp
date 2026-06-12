@@ -2263,6 +2263,8 @@ UE::Slate::FDeprecateVector2DResult FTextLayout::GetLocationAt( const FTextLocat
 
 bool FTextLayout::InsertAt(const FTextLocation& Location, TCHAR Character)
 {
+	++ModelChangeCounter;
+
 	const int32 InsertLocation = Location.GetOffset();
 	const int32 LineModelIndex = Location.GetLineIndex();
 
@@ -2333,6 +2335,8 @@ bool FTextLayout::InsertAt(const FTextLocation& Location, TCHAR Character)
 
 bool FTextLayout::InsertAt(const FTextLocation& Location, const FString& Text)
 {
+	++ModelChangeCounter;
+
 	const int32 InsertLocation = Location.GetOffset();
 	const int32 LineModelIndex = Location.GetLineIndex();
 
@@ -2404,6 +2408,8 @@ bool FTextLayout::InsertAt(const FTextLocation& Location, const FString& Text)
 
 bool FTextLayout::InsertAt(const FTextLocation& Location, const TSharedRef<IRun>& InRun, const bool bAlwaysKeepRightRun)
 {
+	++ModelChangeCounter;
+
 	const int32 InsertLocation = Location.GetOffset();
 	const int32 LineModelIndex = Location.GetLineIndex();
 
@@ -2506,6 +2512,8 @@ bool FTextLayout::InsertAt(const FTextLocation& Location, const TSharedRef<IRun>
 
 bool FTextLayout::JoinLineWithNextLine(int32 LineModelIndex)
 {
+	++ModelChangeCounter;
+
 	if (!LineModels.IsValidIndex(LineModelIndex) || !LineModels.IsValidIndex(LineModelIndex + 1))
 	{
 		return false;
@@ -2558,6 +2566,8 @@ bool FTextLayout::JoinLineWithNextLine(int32 LineModelIndex)
 
 bool FTextLayout::SplitLineAt(const FTextLocation& Location)
 {
+	++ModelChangeCounter;
+
 	int32 BreakLocation = Location.GetOffset();
 	int32 LineModelIndex = Location.GetLineIndex();
 
@@ -2672,6 +2682,8 @@ bool FTextLayout::SplitLineAt(const FTextLocation& Location)
 
 bool FTextLayout::RemoveAt( const FTextLocation& Location, int32 Count )
 {
+	++ModelChangeCounter;
+
 	int32 RemoveLocation = Location.GetOffset();
 	int32 LineModelIndex = Location.GetLineIndex();
 
@@ -2764,6 +2776,8 @@ bool FTextLayout::RemoveAt( const FTextLocation& Location, int32 Count )
 
 bool FTextLayout::RemoveLine(int32 LineModelIndex)
 {
+	++ModelChangeCounter;
+
 	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
@@ -2787,6 +2801,8 @@ bool FTextLayout::RemoveLine(int32 LineModelIndex)
 
 void FTextLayout::AddLine( const FNewLineData& NewLine )
 {
+	++ModelChangeCounter;
+
 	{
 		FLineModel LineModel( NewLine.Text );
 		TransformLineText(LineModel);
@@ -2807,6 +2823,8 @@ void FTextLayout::AddLine( const FNewLineData& NewLine )
 
 void FTextLayout::AddLines( const TArray<FNewLineData>& NewLines )
 {
+	++ModelChangeCounter;
+
 	LineModels.Reserve(LineModels.Num() + NewLines.Num());
 	for (const FNewLineData& NewLine : NewLines)
 	{
@@ -2833,6 +2851,8 @@ void FTextLayout::AddLines( const TArray<FNewLineData>& NewLines )
 
 void FTextLayout::ClearLines()
 {
+	++ModelChangeCounter;
+
 	LineModels.Empty();
 	ClearView();
 	DirtyFlags |= ETextLayoutDirtyState::Layout;
@@ -2883,6 +2903,27 @@ void FTextLayout::GetAsTextAndOffsets(FString* const OutDisplayText, FTextOffset
 	// flat-string offsets (ACP) use a single-character line break, keeping them in sync with what the IME expects.
 	const TCHAR* const ActualLineTerminator = LineTerminatorOverride ? LineTerminatorOverride : LINE_TERMINATOR;
 	const int32 LineTerminatorLength = FCString::Strlen(ActualLineTerminator);
+
+	// Pre-size the output buffer in a single integer-only pass so the appends below don't trigger repeated
+	// reallocations
+	if (OutDisplayText)
+	{
+		int32 TotalLength = 0;
+		for (int32 LineModelIndex = 0; LineModelIndex < LineModels.Num(); LineModelIndex++)
+		{
+			if (LineModelIndex > 0)
+			{
+				TotalLength += LineTerminatorLength;
+			}
+
+			for (const FRunModel& Run : LineModels[LineModelIndex].Runs)
+			{
+				TotalLength += Run.GetTextRange().Len();
+			}
+		}
+
+		OutDisplayText->Reserve(OutDisplayText->Len() + TotalLength);
+	}
 
 	for (int32 LineModelIndex = 0; LineModelIndex < LineModels.Num(); LineModelIndex++)
 	{
