@@ -30,6 +30,8 @@ namespace UE::UAF
 	// Anim node instance for scaling the play rate of a child
 	struct FUAFScalePlayRateNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline
 	{
+		typedef FUAFScalePlayRateNodeDesc DescType;
+		
 		UE_API FUAFScalePlayRateNode(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateNodeDesc& InData);
 
 		// Sets the play rate
@@ -47,8 +49,8 @@ namespace UE::UAF
 		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
 
 #if UAF_TRACE_ENABLED
-		virtual FString GetDebugName() const override;
-		virtual UStruct* GetDebugStruct() const override;
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 	private:
 		FBindableFloat PlayRateMultiplier = 1.0f;
