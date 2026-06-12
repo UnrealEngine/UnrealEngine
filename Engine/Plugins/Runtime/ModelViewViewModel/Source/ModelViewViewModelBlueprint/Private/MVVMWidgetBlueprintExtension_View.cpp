@@ -223,31 +223,31 @@ void UMVVMWidgetBlueprintExtension_View::RenameWidgetExtensions(FName OldWidgetN
 
 void UMVVMWidgetBlueprintExtension_View::HandlePreloadObjectsForCompilation(UBlueprint* OwningBlueprint)
 {
-	if (IsInGameThread() && BlueprintView)
+	if (BlueprintView)
 	{
-		BlueprintView->ConditionalPostLoad();
+		BlueprintView->ConditionalPreload();
 
 		for (const FMVVMBlueprintViewModelContext& AvailableViewModel : BlueprintView->GetViewModels())
 		{
 			if (AvailableViewModel.InstancedViewModel)
 			{
-				UBlueprint::ForceLoad(AvailableViewModel.InstancedViewModel);
+				AvailableViewModel.InstancedViewModel->ConditionalPreload();
 				AvailableViewModel.InstancedViewModel->GenerateClass(true);
 			}
 			if (AvailableViewModel.GetViewModelClass())
 			{
-				UBlueprint::ForceLoad(AvailableViewModel.GetViewModelClass());
+				AvailableViewModel.GetViewModelClass()->ConditionalPreload();
 			}
 		}
 		for (FMVVMBlueprintViewBinding& Binding : BlueprintView->GetBindings())
 		{
 			if (Binding.Conversion.DestinationToSourceConversion)
 			{
-				UBlueprint::ForceLoad(Binding.Conversion.DestinationToSourceConversion);
+				Binding.Conversion.DestinationToSourceConversion->ConditionalPreload();
 			}
 			if (Binding.Conversion.SourceToDestinationConversion)
 			{
-				UBlueprint::ForceLoad(Binding.Conversion.SourceToDestinationConversion);
+				Binding.Conversion.SourceToDestinationConversion->ConditionalPreload();
 			}
 		}
 	}
