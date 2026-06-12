@@ -1720,8 +1720,9 @@ struct FSubstrateEnvLightResult
 	// This can vary depending if the simple clear coat is used.
 	float3 SSRSpecularWeight;
 
-#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	float ToonProfileID;
+	FToonProfileGISettings ToonProfileGISettings;
 #endif
 
 	bool   bPostProcessSubsurface; // True if we need to separate the subsurface light contribution for the screen space diffusion process.
@@ -1730,7 +1731,7 @@ struct FSubstrateEnvLightResult
 FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDFContext, bool bEnableSpecular, FSubstrateIntegrationSettings Settings)
 {
 	FSubstrateEnvLightResult SubstrateEnvLightResult = (FSubstrateEnvLightResult)0;
-#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	SubstrateEnvLightResult.ToonProfileID = -1.0f;
 #endif
 	const uint BSDFType = BSDF_GETTYPE(BSDFContext.BSDF);
@@ -2118,10 +2119,6 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			const float ToonProfileId = TOON_PROFILEID(BSDFContext.BSDF);
 			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
 
-		#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
-			SubstrateEnvLightResult.ToonProfileID			= TOON_PROFILEID(BSDFContext.BSDF);
-		#endif
-
 			float3 DiffEnvBRDF = 0.0f;
 			float3 SpecEnvBRDF = 0.0f;
 			float DirectionalAlbedo_SpecularTransmission = 1.0f;
@@ -2135,6 +2132,11 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			DiffEnvBRDF = 1.0f;
 
 			FToonProfileGISettings ToonProfileGISettings	= GetToonProfileGISettings(ToonProfileId);
+
+		#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+			SubstrateEnvLightResult.ToonProfileID			= TOON_PROFILEID(BSDFContext.BSDF);
+			SubstrateEnvLightResult.ToonProfileGISettings	= ToonProfileGISettings;
+		#endif
 
 			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
 			SubstrateEnvLightResult.bPostProcessSubsurface	= false;

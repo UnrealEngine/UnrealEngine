@@ -580,10 +580,23 @@ void ReflectionEnvironmentSkyLighting(
 				GetSSSRContribution(SubstrateEnvLight, SubstrateBSDFContext.BSDF, BSDFThroughput, SSRContribution);
 			}
 		#endif
+				
+		#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+			BRANCH
+			if (SubstrateEnvLight.ToonProfileID >= 0.0f)
+			{
+				// Simple reflection quantization.
+				SpecularLighting = SubstrateToonQuantize(SubstrateEnvLight.ToonProfileGISettings, SubstrateEnvLight.ToonProfileID, SpecularLighting * View.OneOverPreExposure) * View.PreExposure;
 
-		#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
-			SpecularLighting = SubstrateToonQuantize(SubstrateEnvLight.ToonProfileID, SpecularLighting);
-		#endif
+				// Reflection control.
+				SpecularLighting = SubstrateToonReflectionIndirect(
+					SubstrateEnvLight.ToonProfileGISettings,
+					SubstrateEnvLight.ToonProfileID,
+					SpecularLighting,
+					V,
+					SubstrateBSDFContext.N);
+			}
+		#endif 
 
 			FLightAccumulator Out = (FLightAccumulator)0;
 			LightAccumulator_AddSplit(Out, DiffuseLighting, SpecularLighting, DiffuseLighting, 1.f /*CommonMultiplier*/, SubstrateEnvLight.bPostProcessSubsurface);

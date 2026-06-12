@@ -617,21 +617,6 @@ void MainPS(
 					DiffuseColor += ClothFuzz * GBuffer.CustomData.a;
 				}
 
-			#if SUBSTRATE_ENABLED
-				float ToonProfileId = 0.0f;
-				// This path is not calling SubstrateEvaluateForEnvLight so we need to add that specialised code here.
-				BRANCH
-				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
-				{
-					float2 PatternUVs = 0.0;
-					UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
-
-					FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
-					DiffuseColor *= ToonProfileGISettings.DiffuseIndirectScale;
-					SpecularColor *= ToonProfileGISettings.SpecularIndirectScale;
-				}
-			#endif
-
 			#if USE_ENERGY_CONSERVATION
 				FBxDFEnergyTerms SpecularEnergyTerms = ComputeGGXSpecEnergyTerms(GBuffer.Roughness, NoV, SpecularColor);
 				float3 EnvBRDFValue = SpecularEnergyTerms.E; // EnvBRDF accounting for multiple scattering when enabled
@@ -652,10 +637,34 @@ void MainPS(
 				#else
 					IndirectLighting.Specular = AddContrastAndSpecularScale(SpecularIndirectLighting.xyz) * EnvBRDFValue;
 				#endif
+					
+			#if SUBSTRATE_ENABLED 
+				// This path is not calling SubstrateEvaluateForEnvLight so we need to add that specialised code here.
+				BRANCH
+				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+				{
+					float ToonProfileId = -1.0f;
+					float2 PatternUVs = 0.0f;
+					UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
 
-			#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
-				IndirectLighting.Specular = SubstrateToonQuantize(ToonProfileId, IndirectLighting.Specular * View.OneOverPreExposure) * View.PreExposure;
-			#endif
+					FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
+					IndirectLighting.Diffuse *= ToonProfileGISettings.DiffuseIndirectScale;
+					IndirectLighting.Specular *= ToonProfileGISettings.SpecularIndirectScale;
+
+				#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+					// Simple reflection quantization.
+					IndirectLighting.Specular = SubstrateToonQuantize(ToonProfileGISettings, ToonProfileId, IndirectLighting.Specular * View.OneOverPreExposure) * View.PreExposure;
+
+					// Reflection control.
+					IndirectLighting.Specular = SubstrateToonReflectionIndirect(
+						ToonProfileGISettings,
+						ToonProfileId,
+						IndirectLighting.Specular,
+						V,
+						N);
+				#endif // SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+				}
+			#endif // SUBSTRATE_ENABLED
 			}
 			}
 			#endif // SUBSTRATE_GBUFFER_FORMAT==1
