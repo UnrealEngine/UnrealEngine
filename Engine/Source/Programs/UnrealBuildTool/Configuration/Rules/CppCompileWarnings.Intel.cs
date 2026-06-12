@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 		private WarningLevel _implicitIntConversionWarningLevel;
 
 		/// <summary>
-		/// Indicates what warning/error level to treat instances where a command line argument is provided, but not used for anything.
+		/// Indicates what warning/error level to treat assignment of a constant value to a bit-field too narrow to represent it (e.g. a single-bit bit-field).
 		/// </summary>
 		[WarningsIntelCompiler(["-Wno-single-bit-bitfield-constant-conversion"], ["-Wsingle-bit-bitfield-constant-conversion", "-Wno-error=single-bit-bitfield-constant-conversion"], ["-Wsingle-bit-bitfield-constant-conversion"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
