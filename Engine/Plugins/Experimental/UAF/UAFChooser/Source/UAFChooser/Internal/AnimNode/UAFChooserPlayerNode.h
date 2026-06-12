@@ -41,10 +41,9 @@ public:
 	UAFCHOOSER_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 	// helper function for creating an instance from a Chooser.
-	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this function will evaluate the chooser immediately, and create an instance for the selected result
+	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this functuin will evaluate the chooser immediately, and create an instance for the selected result
 	UAFCHOOSER_API static FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context,
 		TObjectPtr<const UUAFAnimChooserTable> Chooser,
-		TObjectPtr<UMirrorDataTable> MirrorTable,
 		EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate,
 		const TInstancedStruct<FUAFTransitionDesc>* Transition = nullptr);
 		
@@ -54,12 +53,6 @@ public:
 #endif
 
 private:
-	static FUAFAnimNodePtr CreateChildInstance(FUAFAnimGraphUpdateContext& Context, UObject* Result,
-										FUAFChooserPlayerNodeSettings& Settings, TObjectPtr<UMirrorDataTable> MirrorTable);
-	static FUAFAnimNodePtr EvaluateChooser(FUAFAnimGraphUpdateContext& Context, TObjectPtr<const UUAFAnimChooserTable> Chooser,
-									TObjectPtr<UMirrorDataTable> MirrorTable,
-									EChooserEvaluationFrequency EvaluationFrequency);
-	
 	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);
 
 	// properties for determining if a new selection is actually new
@@ -72,7 +65,6 @@ private:
 
 	float CachedCurrentTime = 0;
 	TObjectPtr<const UUAFAnimChooserTable> Chooser;
-	TObjectPtr<UMirrorDataTable> MirrorTable;
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 	TInstancedStruct<FUAFTransitionDesc> Transition;
 
@@ -96,10 +88,6 @@ struct FUAFChooserPlayerNodeDesc : public FUAFAnimNodeDesc
 	// (see GetAssetPropertyName).
 	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UUAFAnimChooserTable> Chooser;
-	
-	// Mirror Data Table to use when mirrored playback is requested by Settings.Mirror
-	UPROPERTY(EditAnywhere, Category = Properties)
-	TObjectPtr<UMirrorDataTable> MirrorDataTable;
 
 	// How often the chooser should be evaluated
 	UPROPERTY(EditAnywhere, Category = Properties)

@@ -19,8 +19,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Chooser",
 					"UAFAnimGraph",
-					"UAFAnimNode", 
-					"UAFMirroring",
+					"UAFAnimNode",
 				}
 			);
 			

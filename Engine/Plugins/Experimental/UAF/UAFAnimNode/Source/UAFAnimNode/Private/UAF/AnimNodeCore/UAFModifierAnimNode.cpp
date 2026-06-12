@@ -37,42 +37,11 @@ namespace UE::UAF
 		}
 	}
 
-	void* FUAFModifierAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
-	{
-		if (Id == FUAFModifierAnimNode::InterfaceId)
-		{
-			return this;
-		}
-		
-		if (HasChild())
-		{
-			VisitorStack.Add(GetChild());
-		}
-		
-		return nullptr;
-	}
-
 	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
 	{
 		if (Child)
 		{
 			SetChild(Child);
-		}
-		else
-		{
-			SetPostAnimOp(FUAFNullAnimOp::Get());
-		}
-	}
-	
-	void FUAFModifierAnimNode::SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
-	{
-#if DO_CHECK
-		checkf(!HasUpdatedOnce(), TEXT("SetChild(..) can only be used after node construction but before any updates."));
-#endif
-		if (Child)
-		{
-			SetChild(Child);
-			SetPostAnimOp(nullptr);
 		}
 		else
 		{

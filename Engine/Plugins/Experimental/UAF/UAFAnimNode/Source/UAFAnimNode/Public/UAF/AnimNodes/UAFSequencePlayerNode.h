@@ -53,9 +53,7 @@ namespace UE::UAF
 	// Anim node instance for playing an AnimSequence 
 	struct FUAFSequencePlayerNode : public FUAFAnimNode, public IUAFAnimNodeTimeline, public IUAFRootMotionProvider
 	{
-		typedef FUAFSequencePlayerNodeDesc DescType;
-
-		UE_API explicit FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerNodeDesc& InData);
+		UE_API explicit FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerNodeDesc* InData);
 		UE_API explicit FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
 
 		// FUAFAnimNode impl

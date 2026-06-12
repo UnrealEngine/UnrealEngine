@@ -66,13 +66,13 @@ public:
 		FUAFAnimNodeFactory::RegisterAsset(UUAFAnimChooserTable::StaticClass(), [](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 			{
 				UUAFAnimChooserTable* Chooser = CastChecked<UUAFAnimChooserTable>(Object);
-				return FUAFChooserPlayerNode::CreateInstance(Context, Chooser, nullptr);
+				return FUAFChooserPlayerNode::CreateInstance(Context, Chooser);
 			});
 
 		ChooserStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Chooser::StaticStruct(), [](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
 			{
 				FUAFGraphFactoryAsset_Chooser ChooserData = Struct.Get<FUAFGraphFactoryAsset_Chooser>();
-				return FUAFChooserPlayerNode::CreateInstance(Context, ChooserData.ChooserTable, nullptr, ChooserData.EvaluationFrequency);
+				return FUAFChooserPlayerNode::CreateInstance(Context, ChooserData.ChooserTable, ChooserData.EvaluationFrequency);
 			});
 	}
 
