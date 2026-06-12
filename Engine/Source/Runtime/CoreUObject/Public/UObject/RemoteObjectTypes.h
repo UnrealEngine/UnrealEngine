@@ -221,7 +221,7 @@ private:
 			uint64 SerialNumber : REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE;
 			uint64 ServerId : REMOTE_OBJECT_SERVER_ID_BIT_SIZE;
 		};
-		uint64 Id = 0;
+		uint64 Id;
 	};
 
 	static_assert((REMOTE_OBJECT_RESERVED_BIT_SIZE + REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE + REMOTE_OBJECT_SERVER_ID_BIT_SIZE) <= (sizeof(Id) * 8), "FRemoteObjectId component bit sizes must fit within the Id member");
@@ -254,7 +254,15 @@ public:
 		RemoteObjectSupportCompiledIn = UE_WITH_REMOTE_OBJECT_HANDLE
 	};
 
-	FRemoteObjectId() = default;
+	constexpr FRemoteObjectId() 
+		: Id(0) 
+	{
+	}
+
+	// Leaves the id uninitialized so an id already written to the object's memory survives a second construction (see UObjectBase()).
+	explicit FRemoteObjectId(ENoInit) 
+	{
+	}
 
 	static FRemoteObjectId CreateFromInt(uint64 InRawId)
 	{
@@ -358,6 +366,7 @@ public:
 	friend struct UE::Net::FRemoteObjectIdNetSerializer;
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct FUObjectItem;
+	friend class UObjectBase;
 	friend class FNetGUIDCache;
 	friend class URemoteObjectNetRefHandleGenerator;
 private:

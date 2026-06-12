@@ -991,7 +991,7 @@ namespace UE::CoreUObject::Private
 		// ObjectItem may not exist when the UObject system hasn't been initialized yet but theoretically this function should only get called when
 		// something attempts to re-construct a default subobject that already exists so ObjectItem should always be valid
 		checkf(ObjectItem, TEXT("Attempting to change remote ID for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
-		ObjectItem->SetRemoteId(Id);
+		Object->SetRemoteId(Id);
 		HashObject(Object);
 	}
 

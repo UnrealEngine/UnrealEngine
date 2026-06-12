@@ -29,19 +29,11 @@ namespace UE::CoreUObject::Private
 		FORCEINLINE static FRemoteObjectId GetRemoteId(const UObjectBase* Object)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (Object)
-			{
-				if (UNLIKELY(Object->InternalIndex < 0))
-				{
-					return Object->GetPendingRegistrantRemoteId();
-				}
-				else
-				{
-					return GUObjectArray.GetRemoteId(Object->InternalIndex);
-				}
-			}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+			// The id lives on the object for its whole lifetime, so it's valid even before the object is registered in GUObjectArray.
+			return Object ? Object->GetRemoteId() : FRemoteObjectId();
+#else
 			return FRemoteObjectId();
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		}
 	};
 }

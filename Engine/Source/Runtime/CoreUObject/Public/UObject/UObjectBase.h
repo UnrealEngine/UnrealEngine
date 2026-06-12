@@ -96,6 +96,9 @@ class UObjectBase
 
 protected:
 	UObjectBase() :
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		RemoteIdPrivate(NoInit),  // preserve the id already assigned to this object's memory by StaticAllocateObject
+#endif
 		ClassPrivate(NoInit),
 		NamePrivate(NoInit),  // screwy, but the name was already set and we don't want to set it again
 		OuterPrivate(NoInit)
@@ -168,11 +171,7 @@ protected:
 	 *
 	 * @param UClassStaticClass Now that it is known, fill in UClass::StaticClass() as the class
 	 */
-	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId InRemoteId
-#endif
-	);
+	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name);
 
 private:
 	/**
@@ -190,10 +189,6 @@ private:
 	 * @return true if this appears to be a valid object
 	 */
 	COREUOBJECT_API bool IsValidLowLevelForDestruction() const;
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	FRemoteObjectId GetPendingRegistrantRemoteId() const;
-#endif
 
 public:
 	/**
@@ -219,6 +214,20 @@ public:
 	{
 		return (uint32)InternalIndex;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Returns the globally unique remote id of this object */
+	UE_REWRITE FRemoteObjectId GetRemoteId() const
+	{
+		return RemoteIdPrivate;
+	}
+
+	/** Sets the globally unique remote id of this object (stored in localized form) */
+	UE_REWRITE void SetRemoteId(FRemoteObjectId Id)
+	{
+		RemoteIdPrivate = Id.GetLocalized();
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Returns the UClass that defines the fields of this object */
 	FORCEINLINE UClass* GetClass() const
@@ -401,6 +410,11 @@ private:
 
 	/** Index into GObjectArray...very private. */
 	int32							InternalIndex;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Globally unique id of this object. Owned by the object for its entire lifetime. */
+	FRemoteObjectId					RemoteIdPrivate;
+#endif
 
 	/** Class the object belongs to. */
 	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UClass>							ClassPrivate;
