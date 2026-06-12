@@ -342,6 +342,8 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 	FVector PriorVelocity = StepDefaultSyncState->GetVelocity_WorldSpace();
 	FRotator PriorOrientation = StepDefaultSyncState->GetOrientation_WorldSpace();
 
+	RollbackBlackboard->BeginPrediction();
+
 	for (int32 i = 0; i < NumSteps + 1; ++i)
 	{
 		RollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
