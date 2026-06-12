@@ -1116,7 +1116,7 @@ void FPackageData::OnExitAssignedToWorker()
 
 void FPackageData::OnEnterLoad()
 {
-	TRefCountPtr<FPackagePreloader> Local = CreatePackagePreloader();
+	TRefCountPtr<FPackagePreloader> Local = CreatePackagePreloader(nullptr /* InPreloadReferencer */);
 	Local->SetSelfReference();
 	check(PackagePreloader);
 }
@@ -1268,13 +1268,13 @@ TRefCountPtr<FPackagePreloader> FPackageData::GetPackagePreloader() const
 	return TRefCountPtr<FPackagePreloader>(PackagePreloader);
 }
 
-TRefCountPtr<FPackagePreloader> FPackageData::CreatePackagePreloader()
+TRefCountPtr<FPackagePreloader> FPackageData::CreatePackagePreloader(FPackageData* InPreloadReferencer)
 {
 	if (PackagePreloader)
 	{
 		return TRefCountPtr<FPackagePreloader>(PackagePreloader);
 	}
-	TRefCountPtr<FPackagePreloader> Result(new FPackagePreloader(*this));
+	TRefCountPtr<FPackagePreloader> Result(new FPackagePreloader(*this, InPreloadReferencer));
 	PackagePreloader = Result.GetReference();
 	return Result;
 }

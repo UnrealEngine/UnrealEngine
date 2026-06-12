@@ -710,7 +710,7 @@ public:
 	/** Return the PackagePreloader if it already exists, otherwise return nullptr. */
 	TRefCountPtr<FPackagePreloader> GetPackagePreloader() const;
 	/** Create the PackagePreloader if it does not already exist and return a non-null TRefCountPtr to it. */
-	TRefCountPtr<FPackagePreloader> CreatePackagePreloader();
+	TRefCountPtr<FPackagePreloader> CreatePackagePreloader(FPackageData* InPreloadReferencer);
 	/** Helper function for ~FPackagePreloader: clear the pointer this->PackagePreloader. */
 	void OnPackagePreloaderDestroyed(FPackagePreloader& InPackagePreloader);
 

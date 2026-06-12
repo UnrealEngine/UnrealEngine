@@ -3199,7 +3199,7 @@ void UCookOnTheFlyServer::PumpLoads(UE::Cook::FTickStackData& StackData, uint32 
 						LexToString(Preloader->GetState()), Preloader->GetCountFromRequestedLoads());
 				}
 				UPackage* UnusedPackage;
-				LoadPackageForCooking(PackageData, UnusedPackage);
+				LoadPackageForCooking(PackageData, UnusedPackage, Preloader->GetPreloadReferencer());
 				Preloader->PumpLoadsMarkLoadAttemptComplete();
 			}
 
@@ -3258,13 +3258,13 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 
 	UPackage* LoadedPackage = nullptr;
 	OutNumPushed = 0;
-	TRefCountPtr<FPackagePreloader> Preloader = PackageData.CreatePackagePreloader();
+	TRefCountPtr<FPackagePreloader> Preloader = PackageData.CreatePackagePreloader(nullptr /* InPreloadReferencer */);
 	check(Preloader->GetState() == EPreloaderState::ReadyForLoad);
 
 	FName PackageFileName(PackageData.GetFileName());
 	if (!PackageData.IsGenerated())
 	{
-		bool bLoadFullySuccessful = LoadPackageForCooking(PackageData, LoadedPackage);
+		bool bLoadFullySuccessful = LoadPackageForCooking(PackageData, LoadedPackage, Preloader->GetPreloadReferencer());
 		// Mark the load attempt complete before we do any state transition of the PackageData.
 		Preloader->PumpLoadsMarkLoadAttemptComplete();
 		if (!bLoadFullySuccessful)
@@ -4745,7 +4745,7 @@ void UCookOnTheFlyServer::TickCancels()
 }
 
 bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageData, UPackage*& OutPackage,
-	UE::Cook::FPackageData* ReportingPackageData)
+	UE::Cook::FPackageData* PreloadReferencer)
 {
 	UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(LoadPackageForCooking, DetailedCookStats::TickCookOnTheSideLoadPackagesTimeSec);
 	UE::Cook::FScopedCookActivePackage ScopedActivePackage(PackageData.GetPackageName(), NAME_None);
@@ -4754,9 +4754,8 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	OutPackage = FindObject<UPackage>(nullptr, *PackageName);
 
 	FString FileName(PackageData.GetFileName().ToString());
-	FString ReportingFileName(ReportingPackageData ? ReportingPackageData->GetFileName().ToString() : FileName);
 #if DEBUG_COOKONTHEFLY
-	UE_LOGF(LogCook, Display, "Processing request %ls", *ReportingFileName);
+	UE_LOGF(LogCook, Display, "Processing request %ls", *FileName);
 #endif
 	TOptional<TInheritedGuardValueAccessors<GetOutputCookingWarnings, SetOutputCookingWarnings>> OutputCookingWarningsGuard;
 	if (!PackageData.HasBeenLoadedForCooking())
@@ -4777,10 +4776,12 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 #if ENABLE_COOK_STATS
 			++DetailedCookStats::NumRequestedLoads;
 #endif
-			// Declare the package as being referenced by the NAME_EnginePackage; we look for this in
-			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
-			// referencer.
-			UE_TRACK_REFERENCING_PACKAGE_SCOPED(NAME_EnginePackage, PackageAccessTrackingOps::NAME_Load);
+			// If we're loading for a PreloadReferencer, declare that referencer to the PackageTracker. Otherwise, we
+			// are loading the package per se to save it, so declare the package as being referenced by the
+			// NAME_EnginePackage; we look for this in ProcessUnsolicitedPackages so we can avoid adding an error
+			// for the package being loaded without a referencer.
+			FName ReferencerName = PreloadReferencer ? PreloadReferencer->GetPackageName() : NAME_EnginePackage;
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ReferencerName, PackageAccessTrackingOps::NAME_Load);
 			LoadedPackage = LoadPackage(nullptr, *FileName, LOAD_None);
 		}
 		if (IsValid(LoadedPackage) && LoadedPackage->IsFullyLoaded())
@@ -4804,7 +4805,7 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 #if DEBUG_COOKONTHEFLY
 	else
 	{
-		UE_LOGF(LogCook, Display, "Package already loaded %ls avoiding reload", *ReportingFileName);
+		UE_LOGF(LogCook, Display, "Package already loaded %ls avoiding reload", *FileName);
 	}
 #endif
 
@@ -4812,7 +4813,7 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	{
 		if ((!IsCookOnTheFlyMode()) || (!IsCookingInEditor()))
 		{
-			LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *ReportingFileName), EMessageSeverity::Error);
+			LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *FileName), EMessageSeverity::Error);
 		}
 	}
 	return bSuccess;
