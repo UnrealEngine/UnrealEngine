@@ -84,14 +84,6 @@ float3 ModulatedShadowBlendOp(float3 Source)
 	return Source.rgb*Dest.rgb;
 }
 
-// PCF falloff is overly blurry, apply to get
-// a more reasonable look artistically. Should not be applied to
-// other passes that target pbr (e.g., raytracing and denoising).
-float ApplyPCFOverBlurCorrection(float Shadow)
-{
-	return Square(Shadow);
-}
-
 #if SUBPIXEL_SHADOW
 #include "HairStrands/HairStrandsVisibilityCommon.ush"
 float2 ShadowNearAndFarDepth;
@@ -285,7 +277,7 @@ void Main(
 			bIsToon						= SubstrateHeader.ClosureCount == 1 && SubstrateHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_TOON;
 			bIsEyeOrHair				= SubstrateHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_HAIR || SubstrateHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_EYE;
 			bHasSubsurface				= SubstrateHeader.HasSubsurface() || bIsEyeOrHair;
-			bHasSubsurfaceTransmission	= SubstrateHeader.HasSubsurface();
+			bHasSubsurfaceTransmission	= SubstrateHeader.HasSubsurface() && !bIsToon;
 		}
 	#else // SUBSTRATE_GBUFFER_FORMAT==0
 		FGBufferData GBufferData = GetGBufferData(ScreenUV);

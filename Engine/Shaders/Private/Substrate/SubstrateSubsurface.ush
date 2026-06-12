@@ -237,15 +237,17 @@ void SubstrateStoreSubsurfaceExtras(RWTexture2DArray<uint> SubstrateBuffer, uint
 // A structure that can be used to transfert Legacy/substrate data for light transmission.
 struct FSubsurfaceOpacityMFP
 {
-	bool  bDataIsOpacity;	// If false, Data is a mean free path
-	float Data;				// MFP or Opacity
-	float Density;			// Must be stored separately from Opacity, because Opacity is used for some tests
+	bool  bDataIsOpacity;					// If false, Data is a mean free path
+	bool  bApplyPCFOverBlurCorrection;		// Artistic squaring of the shadow curve, but this also breaks transmittance by squaring it when true.
+	float Data;								// MFP or Opacity
+	float Density;							// Must be stored separately from Opacity, because Opacity is used for some tests
 };
 
 FSubsurfaceOpacityMFP GetInitialisedSubsurfaceOpacityMFP()
 {
 	FSubsurfaceOpacityMFP SubsurfaceOpacityMFP;
 	SubsurfaceOpacityMFP.bDataIsOpacity = true;
+	SubsurfaceOpacityMFP.bApplyPCFOverBlurCorrection = true;
 	SubsurfaceOpacityMFP.Data = 1.0;
 	SubsurfaceOpacityMFP.Density = 0.0f;
 	return SubsurfaceOpacityMFP;
