@@ -2419,6 +2419,8 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 				FRotator PriorOrientation = StepSyncState->GetOrientation_WorldSpace();
 				FVector PriorVelocity = StepSyncState->GetVelocity_WorldSpace();
 
+				Simulation->RollbackBlackboard->BeginPrediction();
+
 				for (int32 i = 0; i < PredictionParams.NumPredictionSamples; ++i)
 				{
 					Simulation->RollbackBlackboard->BeginPredictionFrame(FutureTimeStep);

@@ -127,6 +127,7 @@ TEST_CASE_NAMED(FRollbackBlackboardTest, "Mover::RollbackBlackboard::TestOperati
 
 		int32 LastWrittenPredictValue = LastNonPredictedValue;
 
+		RBBB->BeginPrediction();
 
 		for (int32 i=0; i < NumFramesToPredict; ++i)
 		{
