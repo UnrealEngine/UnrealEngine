@@ -2508,6 +2508,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	// Also need to do this before custom render passes (included in AllViews), as base pass rendering may bind LFV data.
 	SetDummyLocalFogVolumeForViews(GraphBuilder, AllViews);
 
+	// Same for ambient lighting volume — keep its uniform buffer bind-safe everywhere prior to InitAmbientLightingVolumesForViews.
+	SetDummyAmbientLightingVolumeForViews(GraphBuilder, AllViews);
+
 	if (CustomRenderPassInfos.Num() > 0)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_CustomRenderPasses);
@@ -2839,6 +2842,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// Run local fog volume culling before base pass and after HZB generation to benefit from more culling.
 		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, bShouldRenderVolumetricFog, false /*bool bUseHalfResLocalFogVolume*/);
+
+		// Run ambient lighting volume culling alongside the fog volume culling so the per-view tile data is ready for the base pass.
+		InitAmbientLightingVolumesForViews(Scene, Views, ViewFamily, GraphBuilder);
 
 		if (bShouldRenderVolumetricCloudBase)
 		{

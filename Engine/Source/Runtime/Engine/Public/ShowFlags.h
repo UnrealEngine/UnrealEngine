@@ -399,6 +399,7 @@ private:
 		SetVisualizeHDR(false);
 		SetVisualizeSkyLightIlluminance(false);
 		SetVisualizeLocalFogVolumes(false);
+		SetVisualizeAmbientLightingVolumes(false);
 		SetVisualizeLocalExposure(false);
 		SetVisualizeShadingModels(false);
 		SetOverrideDiffuseAndSpecular(false);

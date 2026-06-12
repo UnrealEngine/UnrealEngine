@@ -7013,6 +7013,10 @@ public:
 	virtual void RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override {}
 	virtual bool HasAnyLocalFogVolume() const override { return false; }
 
+	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
+	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
+	virtual bool HasAnyAmbientLightingVolume() const override { return false; }
+
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override {}
 	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override {}
 	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return nullptr; }

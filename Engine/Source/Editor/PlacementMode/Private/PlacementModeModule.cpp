@@ -24,6 +24,7 @@
 #include "ActorFactories/ActorFactoryPawn.h"
 #include "ActorFactories/ActorFactoryExponentialHeightFog.h"
 #include "ActorFactories/ActorFactoryLocalFogVolume.h"
+#include "ActorFactories/ActorFactoryAmbientLightingVolume.h"
 #include "ActorFactories/ActorFactorySkyAtmosphere.h"
 #include "ActorFactories/ActorFactoryVolumetricCloud.h"
 #include "ActorFactories/ActorFactoryPlayerStart.h"
@@ -195,6 +196,7 @@ void FPlacementModeModule::StartupModule()
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactorySpotLight::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryRectLight::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactorySkyLight::StaticClass(), SortOrder += 10));
+		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryAmbientLightingVolume::StaticClass(), SortOrder += 10));
 	}
 
 	{

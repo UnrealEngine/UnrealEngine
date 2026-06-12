@@ -31,6 +31,7 @@ ActorFactory.cpp:
 #include "ActorFactories/ActorFactoryPawn.h"
 #include "ActorFactories/ActorFactoryExponentialHeightFog.h"
 #include "ActorFactories/ActorFactoryLocalFogVolume.h"
+#include "ActorFactories/ActorFactoryAmbientLightingVolume.h"
 #include "ActorFactories/ActorFactoryNote.h"
 #include "ActorFactories/ActorFactoryPhysicsAsset.h"
 #include "ActorFactories/ActorFactoryPlaneReflectionCapture.h"
@@ -79,6 +80,7 @@ ActorFactory.cpp:
 #include "Atmosphere/AtmosphericFog.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/LocalFogVolume.h"
+#include "Engine/AmbientLightingVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PointLight.h"
@@ -1688,8 +1690,18 @@ UActorFactoryLocalFogVolume
 UActorFactoryLocalFogVolume::UActorFactoryLocalFogVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	DisplayName = LOCTEXT("LocalFogVolumeDisplayName", "Local Height Fog");
+	DisplayName = LOCTEXT("LocalFogVolumeDisplayName", "Local Fog Volume");
 	NewActorClass = ALocalFogVolume::StaticClass();
+}
+
+/*-----------------------------------------------------------------------------
+UActorFactoryAmbientLightingVolume
+-----------------------------------------------------------------------------*/
+UActorFactoryAmbientLightingVolume::UActorFactoryAmbientLightingVolume(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	DisplayName = LOCTEXT("AmbientLightingVolumeDisplayName", "Ambient Lighting Volume");
+	NewActorClass = AAmbientLightingVolume::StaticClass();
 }
 
 /*-----------------------------------------------------------------------------

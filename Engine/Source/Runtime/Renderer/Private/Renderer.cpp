@@ -50,6 +50,7 @@
 #include "PrimitiveSceneShaderData.h"
 #include "MeshDrawCommandStats.h"
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "PathTracing.h"
 #include "LightFunctionAtlas.h"
@@ -527,6 +528,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		View.ForwardLightingResources.SetUniformBuffer(CreateDummyForwardLightUniformBuffer(GraphBuilder, View.GetShaderPlatform()));
 		View.ForwardLightingResources.SetShadowUniformBuffer(CreateDummyForwardDirLightShadowUniformBuffer(GraphBuilder));
 		SetDummyLocalFogVolumeForView(GraphBuilder, View);
+		SetDummyAmbientLightingVolumeForView(GraphBuilder, View);
 
 		// Create a disabled LightFunctionAtlas to be able to render base pass.
 		LightFunctionAtlas::FLightFunctionAtlas LightFunctionAtlas;

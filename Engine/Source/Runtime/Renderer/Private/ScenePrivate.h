@@ -2024,6 +2024,8 @@ public:
 
 	TArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
 
+	TArray<class FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes;
+
 	TArray<FSparseVolumeTextureViewerSceneProxy*> SparseVolumeTextureViewers;
 
 	/** Global Field Manager */
@@ -2235,6 +2237,10 @@ public:
 	virtual void AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override;
 	virtual void RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override;
 	virtual bool HasAnyLocalFogVolume() const override;
+
+	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
+	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
+	virtual bool HasAnyAmbientLightingVolume() const override;
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override;
 	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override;

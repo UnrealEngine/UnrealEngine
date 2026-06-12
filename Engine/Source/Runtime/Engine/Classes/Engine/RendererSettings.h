@@ -599,6 +599,12 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip="Dynamic Global Illumination Method"))
 	TEnumAsByte<EDynamicGlobalIlluminationMethod::Type> DynamicGlobalIllumination;
 
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.SupportAmbientLightingVolumes", DisplayName = "Support Ambient Lighting Volumes",
+		ToolTip = "Enable ambient lighting volume components rendering support. Disable that setting if ambient lighting volumes are not used in a project for increased performance.",
+		ConfigRestartRequired = true))
+	uint32 bSupportAmbientLightingVolumes : 1;
+
 	UPROPERTY(config, EditAnywhere, Category=Reflections, meta=(
 		ConsoleVariable="r.ReflectionMethod",DisplayName="Reflection Method",
 		ToolTip="Reflection Method"))

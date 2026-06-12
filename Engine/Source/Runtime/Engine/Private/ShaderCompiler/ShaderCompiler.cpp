@@ -4052,6 +4052,13 @@ void GlobalBeginCompileShader(
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_MOBILE_DISABLE_VERTEX_FOG, CVar ? (CVar->GetInt() != 0) : 0);
 	}
 
+	bool bSupportAmbientLightingVolumes = false;
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SupportAmbientLightingVolumes"));
+		bSupportAmbientLightingVolumes = CVar && CVar->GetBool();
+		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME, (bSupportAmbientLightingVolumes ? 1 : 0));
+	}
+
 	bool bSupportLocalFogVolumes = false;
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SupportLocalFogVolumes"));
