@@ -1130,7 +1130,81 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 			}
 		});
 
-	// Http stats
+	// Overall IAX http stats
+	{
+		static uint32 RateKiBps = 0;
+		static uint32 DownKiB = 0;
+		static uint32 TtfbMs = 0;
+		if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
+		{
+			double Time = FPlatformTime::Seconds();
+			if (static double LastSampleTime = Time; Time - LastSampleTime > 0.5)
+			{
+				LastSampleTime -= 0.5;
+				if (LastSampleTime > 0.5)
+				{
+					LastSampleTime = Time;
+				}
+
+				static FOnDemandHttpStats Stats;
+				Store->GetHttpStats(Stats);
+				RateKiBps = Stats.GetRecvKiBps();
+				DownKiB = Stats.GetTotalRecvKiB();
+				TtfbMs = Stats.GetTimeToFirstByteMs();
+			}
+		}
+
+		TStringBuilder<32> RateLimit;
+		const int32 RateLimitKiBPerSecond = GetHttpRateLimitKiBPerSecond();
+		if (RateLimitKiBPerSecond > 0)
+		{
+			RateLimit << RateLimitKiBPerSecond;
+		}
+		else
+		{
+			RateLimit << TEXT("\u221E");
+		}
+
+		TStringBuilder<256> Builder;
+		Builder << TEXT("IAX Http:");
+		Builder << TEXT(" Downloaded: ") << FText::AsMemory(uint64(DownKiB) << 10).ToString();
+		Builder << TEXT(" - Rate/limit: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
+		Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
+
+		const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
+		const int32 MaxConcurrentRequests = CalculateRequestQueueLengthMax();
+		Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << MaxConcurrentRequests;
+		if (NumConcurrentRequests > MaxConcurrentRequests)
+		{
+			Builder << TEXT("(saturated)");
+		}
+
+		AddInfo(FString(Builder.ToView()));
+	}
+
+	// IAX CDN cache rates
+#if UE_TRACK_CDN_HIT_STATUS
+	{
+		TStringBuilder<256> Builder;
+		Builder << TEXT("IAX CDN: Hit/Miss/??: ");
+		Builder << GHttpCdnCacheHit;
+		Builder << TEXT("/") << GHttpCdnCacheMiss;
+		Builder << TEXT("/") << GHttpCdnCacheUnknown;
+
+		if (uint32 Total = GHttpCdnCacheHit + GHttpCdnCacheMiss + GHttpCdnCacheUnknown; Total)
+		{
+			auto AsPercent = [Total](uint32 Value) { return (Value * 100 + (Total >> 1)) / Total; };
+			Builder << TEXT(" - ") << AsPercent(GHttpCdnCacheHit);
+			Builder << TEXT("%/") << AsPercent(GHttpCdnCacheMiss);
+			Builder << TEXT("%/") << AsPercent(GHttpCdnCacheUnknown);
+			Builder << TEXT("%");
+		}
+
+		AddInfo(FString(Builder.ToView()));
+	}
+#endif // UE_TRACK_CDN_HIT_STATUS
+
+	// Http stats per request type
 	{
 		auto HttpStats = [&AddInfo](const TCHAR* Title, EHttpRequestType Type)
 			{
@@ -1154,82 +1228,9 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 				AddInfo(FString(Builder.ToView()));
 			};
 
-		{
-			static uint32 RateKiBps = 0;
-			static uint32 DownKiB = 0;
-			static uint32 TtfbMs = 0;
-			if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
-			{
-				double Time = FPlatformTime::Seconds();
-				if (static double LastSampleTime = Time; Time - LastSampleTime > 0.5)
-				{
-					LastSampleTime -= 0.5;
-					if (LastSampleTime > 0.5)
-					{
-						LastSampleTime = Time;
-					}
-
-					static FOnDemandHttpStats Stats;
-					Store->GetHttpStats(Stats);
-					RateKiBps = Stats.GetRecvKiBps();
-					DownKiB = Stats.GetTotalRecvKiB();
-					TtfbMs = Stats.GetTimeToFirstByteMs();
-				}
-			}
-
-			TStringBuilder<32> RateLimit;
-			const int32 RateLimitKiBPerSecond = GetHttpRateLimitKiBPerSecond();
-			if (RateLimitKiBPerSecond > 0)
-			{
-				RateLimit << RateLimitKiBPerSecond;
-			}
-			else
-			{
-				RateLimit << TEXT("\u221E");
-			}
-
-			TStringBuilder<256> Builder;
-			Builder << TEXT("IAX Http:");
-			Builder << TEXT(" - Downloaded: ") << FText::AsMemory(uint64(DownKiB) << 10).ToString();
-			Builder << TEXT(" - Rate/limit: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
-			Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
-
-			const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
-			const int32 MaxConcurrentRequests = CalculateRequestQueueLengthMax();
-			Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << MaxConcurrentRequests;
-			if (NumConcurrentRequests > MaxConcurrentRequests)
-			{
-				Builder << TEXT("(saturated)");
-			}
-
-			AddInfo(FString(Builder.ToView()));
-		}
-
 		HttpStats(TEXT("IAS"), EHttpRequestType::Streaming);
 		HttpStats(TEXT("IAD"), EHttpRequestType::Installed);
 	}
-
-	// CDN cache rates
-#if UE_TRACK_CDN_HIT_STATUS
-	{
-		TStringBuilder<256> Builder;
-		Builder << TEXT("IAX CDN: Hit/Miss/NoHdr: ");
-		Builder << GHttpCdnCacheHit;
-		Builder << TEXT("/") << GHttpCdnCacheMiss;
-		Builder << TEXT("/") << GHttpCdnCacheUnknown;
-
-		if (uint32 Total = GHttpCdnCacheHit + GHttpCdnCacheMiss + GHttpCdnCacheUnknown; Total)
-		{
-			auto AsPercent = [Total](uint32 Value) { return (Value * 100 + (Total >> 1)) / Total; };
-			Builder << TEXT(" - ") << AsPercent(GHttpCdnCacheHit);
-			Builder << TEXT("%/") << AsPercent(GHttpCdnCacheMiss);
-			Builder << TEXT("%/") << AsPercent(GHttpCdnCacheUnknown);
-			Builder << TEXT("%");
-		}
-
-		AddInfo(FString(Builder.ToView()));
-	}
-#endif // UE_TRACK_CDN_HIT_STATUS
 
 	// Streaming cache
 	{
@@ -1240,7 +1241,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 			const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
 			CachingText.Appendf(TEXT(" (%.1f%%) "), CacheUsagePercent);
 			CachingText << FText::AsMemory(GCacheCachedBytes.Get()).ToString();
-			CachingText << TEXT(" - (") << GCacheGetCount.Get() << TEXT(")");
+			CachingText << TEXT(" (") << GCacheGetCount.Get() << TEXT(")");
 			CachingText << TEXT(" | Write: ") << FText::AsMemory(GCacheWrittenBytes.Get()).ToString();
 			CachingText << TEXT(" | Read: ") << FText::AsMemory(GCacheReadBytes.Get()).ToString();
 			CachingText << TEXT(" | Evict: ") << FText::AsMemory(GCacheEvictedBytes.Get()).ToString();
@@ -1293,7 +1294,12 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 			TStringBuilder<256> Sb;
 			Sb << LexToString(CasType);
 			Sb << TEXT(" Install Cache: ");
-			Sb << TEXT(" Memory: ") << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
+			if(InstallCacheCounters.CacheSize.Get() > 0)
+			{
+				const float CacheUsagePercent = 100.f * (float(InstallCacheCounters.InMemoryBytes.Get()) / float(InstallCacheCounters.CacheSize.Get()));
+				Sb.Appendf(TEXT(" (%.1f%%) "), CacheUsagePercent);
+			}
+			Sb << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
 			Sb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
 			Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
 			Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
