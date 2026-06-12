@@ -122,6 +122,7 @@ public:
 	UE_API virtual void PostEditUndo() override;
 
 	UE_API virtual bool SetMeshComponent(UDynamicMeshComponent* DynamicMeshComponent);
+	UE_API virtual UDynamicMeshComponent* GetMeshComponent() const;
 
 	UE_API virtual void SetMeshSourceMode(const MeshPartition::EModifierMeshSourceMode InModifierMeshSourceMode);
 	UE_API virtual MeshPartition::EModifierMeshSourceMode GetMeshSourceMode() const;
