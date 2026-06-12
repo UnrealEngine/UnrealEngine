@@ -3745,27 +3745,35 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 					.SizeRule(SSplitter::SizeToContent)
 					.OnSlotResized(this, &SContentBrowser::OnPathViewBoxColumnResized)
 					[
-						SNew(SBox)
-						.Padding(0.0f)
-						.Visibility(this, &SContentBrowser::GetSourcesViewVisibility)
-						.WidthOverride(this, &SContentBrowser::GetPathViewBoxWidthOverride)
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+						SNew(SInvalidationPanel)
+						.UseDynamicInvalidation(true)
 						[
-							SNew(SBorder)
-							.Padding(SourceTreeSectionPadding)
-							.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+#endif
+							SNew(SBox)
+							.Padding(0.0f)
+							.Visibility(this, &SContentBrowser::GetSourcesViewVisibility)
+							.WidthOverride(this, &SContentBrowser::GetPathViewBoxWidthOverride)
 							[
-								// Panel background, seen between items
 								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-								.BorderBackgroundColor(FStyleColors::Panel)
-								.HAlign(HAlign_Fill)
-								.VAlign(VAlign_Fill)
-								.Padding(0.0f)
+								.Padding(SourceTreeSectionPadding)
+								.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 								[
-									LegacyContentSourceWidgets->SourceTreePtr.ToSharedRef()
+									// Panel background, seen between items
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+									.BorderBackgroundColor(FStyleColors::Panel)
+									.HAlign(HAlign_Fill)
+									.VAlign(VAlign_Fill)
+									.Padding(0.0f)
+									[
+										LegacyContentSourceWidgets->SourceTreePtr.ToSharedRef()
+									]
 								]
 							]
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 						]
+#endif
 					]
 
 					// Asset View
