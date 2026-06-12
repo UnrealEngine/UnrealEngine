@@ -425,6 +425,23 @@ public:
 	virtual bool HasAnyLocalFogVolume() const = 0;
 
 	/**
+	 * Adds a new ambient lighting volume component to the scene
+	 *
+	 * @param VolumeProxy - ambient lighting volume proxy to add
+	 */
+	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
+	/**
+	 * Removes a ambient lighting volume component from the scene
+	 *
+	 * @param VolumeProxy - ambient lighting volume proxy to remove
+	 */
+	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
+	/**
+	 * @return True if there are any ambient lighting volume potentially enabled in the scene
+	 */
+	virtual bool HasAnyAmbientLightingVolume() const = 0;
+
+	/**
 	 * Adds the unique volumetric cloud component to the scene
 	 *
 	 * @param SkyAtmosphereSceneProxy - the sky atmosphere proxy

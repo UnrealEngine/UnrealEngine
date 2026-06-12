@@ -2,6 +2,7 @@
 
 #include "IndirectLightRendering.h"
 #include "CoreMinimal.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "AmbientCubemapParameters.h"
 #include "BasePassRendering.h"
 #include "BlueNoise.h"
@@ -551,6 +552,8 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+
+		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 }; // FReflectionEnvironmentSkyLightingPS
 
@@ -2038,6 +2041,8 @@ static void AddSkyReflectionPass(
 		}
 
 		LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, PassParameters->PS.ReflectionsCompositeParameters);
+
+		PassParameters->PS.ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
 	}
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);

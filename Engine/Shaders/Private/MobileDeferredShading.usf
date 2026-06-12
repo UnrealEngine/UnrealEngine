@@ -37,6 +37,8 @@
 #include "DistanceFieldAOShared.ush"
 #endif
 
+#include "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
+
 #ifndef RADIAL_LIGHT_TYPE
 #define RADIAL_LIGHT_TYPE 0
 #endif
@@ -170,6 +172,11 @@ void ReflectionEnvironmentSkyLighting(
 
 		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 		LightAccumulator_Add(DirectLighting, SkyLighting, SkyLighting, 1.0f, bNeedsSeparateSubsurfaceLightAccumulation);
+
+	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+		// TotalLight is the general output for diffuse and specular used by mobile renderer. So we keep it simple and only affect that member here.
+		DirectLighting.TotalLight *= SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
+	#endif
 	}
 #endif
 }

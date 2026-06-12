@@ -38,6 +38,7 @@
 #include "LightFunctionAtlas.h"
 #include "LightSceneProxy.h"
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenTranslucencyVolumeLighting.h"
 #include "MaterialShared.h"
@@ -1429,6 +1430,8 @@ public:
 	FSubstrateViewData& SubstrateViewData = *Allocator.Create<FSubstrateViewData>();
 
 	FLocalFogVolumeViewData& LocalFogVolumeViewData = *Allocator.Create<FLocalFogVolumeViewData>();
+
+	FAmbientLightingVolumeViewData& AmbientLightingVolumeViewData = *Allocator.Create<FAmbientLightingVolumeViewData>();
 
 	FHairStrandsViewData& HairStrandsViewData = *Allocator.Create<FHairStrandsViewData>();
 

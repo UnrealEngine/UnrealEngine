@@ -48,6 +48,7 @@
 #include "ReflectionEnvironmentComposite.ush"
 #include "/Engine/Private/Substrate/SubstrateEvaluation.ush"
 #include "/Engine/Private/Substrate/SubstrateLightingCommon.ush"
+#include "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
 #include "Lumen/LumenReflectionsCombine.ush"
 #include "PostProcessSubsurfaceDiffuse.ush"
 
@@ -501,6 +502,15 @@ void ReflectionEnvironmentSkyLighting(
 		const bool bPixelMayHaveSSR = REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE || TopLayerSpecularContributionFactor < 1.0f;
 		const bool bEnableSpecular = ReflectionStruct.SkyLightParameters.y > 0.0f || NumCulledReflectionCaptures > 0 || bPixelMayHaveSSR;
 
+	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+		const float3 AmbientLightingVolumesTint = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
+
+		// Commented out for first version of ALV.
+		//#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
+		//SSRReflection.rgb *= AmbientLightingVolumesTint; // Affects SSR.
+		//#endif
+	#endif
+
 	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 		Substrate_for (uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
 	#else
@@ -597,6 +607,15 @@ void ReflectionEnvironmentSkyLighting(
 					SubstrateBSDFContext.N);
 			}
 		#endif 
+
+		#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+			DiffuseLighting *= AmbientLightingVolumesTint; // 0 when Lumen diffuse GI is used
+
+			// Commented out for first version of ALV.
+			//#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
+			//SpecularLighting *= AmbientLightingVolumesTint; // Affects sky reflections.
+			//#endif
+		#endif
 
 			FLightAccumulator Out = (FLightAccumulator)0;
 			LightAccumulator_AddSplit(Out, DiffuseLighting, SpecularLighting, DiffuseLighting, 1.f /*CommonMultiplier*/, SubstrateEnvLight.bPostProcessSubsurface);

@@ -18,6 +18,7 @@
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ClearQuad.h"
+#include "AmbientLightingVolumeRendering.h"
 
 TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
 	TEXT("r.Mobile.DiffuseFromCapture"),
@@ -139,6 +140,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
+		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -379,6 +381,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
+		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -605,6 +608,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	FMobileReflectionEnvironmentSkyLightingPS::FParameters PassParameters;
 	PassParameters.View = View.GetShaderParameters();
 	PassParameters.ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
+	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
 
 	// DFAO
 	if (DynamicBentNormalAOTexture != nullptr)
@@ -729,6 +733,7 @@ static void RenderDirectionalLight(
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
+	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
 	{
 		PassParameters.MobileDeferredCommonParameters.LightFunctionParameters2 = FVector2f(DirectionalLight.Proxy->GetLightFunctionFadeDistance(), DirectionalLight.Proxy->GetLightFunctionDisabledBrightness());
 		const FVector Scale = DirectionalLight.Proxy->GetLightFunctionScale();

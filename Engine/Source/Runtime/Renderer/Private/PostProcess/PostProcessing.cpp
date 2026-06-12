@@ -34,6 +34,7 @@
 	#include "LightFunctionAtlas.h"
 #endif
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenVisualize.h"
@@ -530,6 +531,7 @@ void AddPostProcessingPasses(
 		VisualizeLightFunctionAtlas,
 		VisualizeToonProfileAtlas,
 		VisualizeLocalFogVolumes,
+		VisualizeAmbientLightingVolumes,
 		VisualizeLevelInstance,
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
 		VisualizeGBuffer,
@@ -596,6 +598,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeLightFunctionAtlas"),
 		TEXT("VisualizeToonProfileAtlas"),
 		TEXT("VisualizeLocalFogVolumes"),
+		TEXT("VisualizeAmbientLightingVolumes"),
 		TEXT("VisualizeLevelInstance"),
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
 		TEXT("VisualizeGBuffer"),
@@ -646,6 +649,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, GIsEditor && Scene && Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlasEnabled() && View.Family && View.Family->EngineShowFlags.VisualizeLightFunctionAtlas);
 	PassSequence.SetEnabled(EPass::VisualizeToonProfileAtlas, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeToonProfileAtlas && Substrate::IsSubstrateEnabled());
 	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, GIsEditor && Scene && View.Family && ShouldRenderLocalFogVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeLocalFogVolumes);
+	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, GIsEditor && Scene && View.Family && ShouldRenderAmbientLightingVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeAmbientLightingVolumes);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor && EngineShowFlags.Selection && EngineShowFlags.SelectionOutline && !EngineShowFlags.Wireframe && !bVisualizeHDR);
@@ -656,6 +660,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, false);
 	PassSequence.SetEnabled(EPass::VisualizeToonProfileAtlas, false);
 	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, false);
+	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, false);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
 	PassSequence.SetEnabled(EPass::SelectionOutline, false);
@@ -1896,6 +1901,13 @@ void AddPostProcessingPasses(
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLocalFogVolumes, OverrideOutput);
 		SceneColor = RenderLocalFogVolumeVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeAmbientLightingVolumes))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeAmbientLightingVolumes, OverrideOutput);
+		SceneColor = RenderAmbientLightingVolumeVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLevelInstance))
