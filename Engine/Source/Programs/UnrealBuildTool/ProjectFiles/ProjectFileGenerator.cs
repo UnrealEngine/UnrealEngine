@@ -189,10 +189,8 @@ namespace UnrealBuildTool
 		VisualStudioCode,
 		CLion,
 		Rider,
-		AndroidStudio
-#if __VPROJECT_AVAILABLE__
-					, VProject
-#endif
+		AndroidStudio,
+		VProject
 	}
 
 	/// <summary>

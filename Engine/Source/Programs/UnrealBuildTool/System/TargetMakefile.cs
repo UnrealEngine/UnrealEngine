@@ -377,7 +377,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public UHTTargetSettings UHTTargetSettings = new();
 
-#if __VPROJECT_AVAILABLE__
 		/// <summary>
 		/// All build modules containing Verse code
 		/// </summary>
@@ -387,7 +386,6 @@ namespace UnrealBuildTool
 		/// If Verse should use the BPVM backend
 		/// </summary>
 		public bool bUseVerseBPVM = true;
-#endif
 
 		/// <summary>
 		/// List of all plugin names. The makefile will be considered invalid if any of these changes, or new plugins are added.
@@ -496,9 +494,7 @@ namespace UnrealBuildTool
 			CandidatesForWorkingSet = new HashSet<FileItem>();
 			UObjectModules = new List<UHTModuleInfo>();
 			UObjectModuleHeaders = new List<UHTModuleHeaderInfo>();
-#if __VPROJECT_AVAILABLE__
 			VNIModules = new List<VNIModuleInfo>();
-#endif
 			PluginFiles = new HashSet<FileItem>();
 			ExternalDependencies = new HashSet<FileItem>();
 			InternalDependencies = new HashSet<FileItem>();
@@ -551,10 +547,8 @@ namespace UnrealBuildTool
 			UObjectModules = Reader.ReadList(() => new UHTModuleInfo(Reader))!;
 			UObjectModuleHeaders = Reader.ReadList(() => new UHTModuleHeaderInfo(Reader))!;
 			UHTTargetSettings = new UHTTargetSettings(Reader);
-#if __VPROJECT_AVAILABLE__
 			VNIModules = Reader.ReadList(() => new VNIModuleInfo(Reader))!;
 			bUseVerseBPVM = Reader.ReadBool();
-#endif
 			PluginFiles = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			ExternalDependencies = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			InternalDependencies = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
@@ -647,10 +641,8 @@ namespace UnrealBuildTool
 			Writer.WriteList(UObjectModules, e => e.Write(Writer));
 			Writer.WriteList(UObjectModuleHeaders, x => x.Write(Writer));
 			UHTTargetSettings.Write(Writer);
-#if __VPROJECT_AVAILABLE__
 			Writer.WriteList(VNIModules, e => e.Write(Writer));
 			Writer.WriteBool(bUseVerseBPVM);
-#endif
 			Writer.WriteHashSet(PluginFiles, x => Writer.WriteFileItem(x));
 			Writer.WriteHashSet(ExternalDependencies, x => Writer.WriteFileItem(x));
 			Writer.WriteHashSet(InternalDependencies, x => Writer.WriteFileItem(x));
@@ -672,11 +664,7 @@ namespace UnrealBuildTool
 			using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Location))
 			{
 				Writer.WriteInt(CurrentVersion);
-#if __VPROJECT_AVAILABLE__
-				Writer.WriteBool(true);
-#else
-				Writer.WriteBool(false);
-#endif
+				Writer.WriteBool(true); // Was previously gated on __VPROJECT_AVAILABLE__ being defined.
 				Write(Writer);
 			}
 		}
@@ -780,12 +768,9 @@ namespace UnrealBuildTool
 							ReasonNotLoaded = "makefile version does not match";
 							return null;
 						}
+
 						bool bVProjectAvailable = Reader.ReadBool();
-#if __VPROJECT_AVAILABLE__
 						if (!bVProjectAvailable)
-#else
-						if (bVProjectAvailable)
-#endif
 						{
 							ReasonNotLoaded = "makefile VProject availability does not match";
 							return null;

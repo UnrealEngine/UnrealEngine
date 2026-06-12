@@ -41,9 +41,7 @@ namespace UnrealBuildTool
 		[CommandLine("-CLion", Value = nameof(ProjectFileFormat.CLion))]
 		[CommandLine("-Rider", Value = nameof(ProjectFileFormat.Rider))]
 		[CommandLine("-AndroidStudio", Value = nameof(ProjectFileFormat.AndroidStudio))]
-#if __VPROJECT_AVAILABLE__
 		[CommandLine("-VProject", Value = nameof(ProjectFileFormat.VProject))]
-#endif
 		HashSet<ProjectFileFormat> ProjectFileFormats = new HashSet<ProjectFileFormat>();
 
 		/// <summary>
@@ -237,11 +235,9 @@ namespace UnrealBuildTool
 					case ProjectFileFormat.AndroidStudio:
 						Generator = new AndroidStudioFileGenerator(ProjectFile, CSharpProjCache);
 						break;
-#if __VPROJECT_AVAILABLE__
 					case ProjectFileFormat.VProject:
 						Generator = new VProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
-#endif
 					default:
 						throw new BuildException("Unhandled project file type '{0}'", ProjectFileFormat);
 				}

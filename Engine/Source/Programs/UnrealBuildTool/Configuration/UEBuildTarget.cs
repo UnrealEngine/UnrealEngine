@@ -2887,7 +2887,6 @@ namespace UnrealBuildTool
 			Makefile.UHTTargetSettings.EnableInputCacheRead = bEnabledUHTInputCache && !BuildConfiguration.bForceHeaderGeneration;
 			Makefile.UHTTargetSettings.EnableInputCacheWrite = bEnabledUHTInputCache;
 
-#if __VPROJECT_AVAILABLE__
 			using (UbtTracer.StartActiveSpan("VNIModules"))
 			{
 				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
@@ -2895,7 +2894,6 @@ namespace UnrealBuildTool
 				// Copy Verse BPVM usage flag
 				Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
 			}
-#endif
 
 			// Collect generate header funcs
 			List<GenerateHeaderFunc> GenerateHeaderFuncs = [];
@@ -3001,7 +2999,6 @@ namespace UnrealBuildTool
 						}
 					}
 
-#if __VPROJECT_AVAILABLE__
 					if (!rerunCodeGen)
 					{
 						HashSet<string>? lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
@@ -3019,7 +3016,7 @@ namespace UnrealBuildTool
 							}
 						}
 					}
-#endif
+
 					if (!rerunCodeGen)
 					{
 						continue;
@@ -3034,9 +3031,7 @@ namespace UnrealBuildTool
 				{
 					lastRunContext.uhtRun?.Wait();
 					lastRunContext.uhtTimestamp?.Wait();
-#if __VPROJECT_AVAILABLE__
 					lastRunContext.vniRun?.Wait();
-#endif
 				}
 
 				TargetDescriptor descriptor = context.Descriptor;
@@ -3051,13 +3046,11 @@ namespace UnrealBuildTool
 					context.uhtTimestamp = uhtTimestamp;
 				}
 
-#if __VPROJECT_AVAILABLE__
 				if (makefile.VNIModules.Count > 0)
 				{
 					VNIExecution.PrepopulateDirectoryCache(makefile);
 					context.vniRun = Task.Run(() => VNIExecution.ExecuteVNITool(makefile, descriptor, Logger));
 				}
-#endif
 
 				lastRunContext = context;
 			}
@@ -3076,12 +3069,11 @@ namespace UnrealBuildTool
 						Task task = FileMetadataPrefetch.QueueDirectoryTrees(context.Makefile.UObjectModules.Select(m => m.GeneratedCodeDirectory));
 					}
 				}
-#if __VPROJECT_AVAILABLE__
+
 				if (context.vniRun != null)
 				{
 					VNIExecution.WaitForExecution(context.vniRun, context.Makefile);
 				}
-#endif
 			}
 		}
 

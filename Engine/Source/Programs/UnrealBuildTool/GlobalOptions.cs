@@ -104,9 +104,7 @@ namespace UnrealBuildTool
 		[CommandLine("-CLion", Value = "GenerateProjectFiles", Description = "Generate project files for CLion")]
 		[CommandLine("-Rider", Value = "GenerateProjectFiles", Description = "Generate project files for Rider")]
 		[CommandLine("-AndroidStudio", Value = "GenerateProjectFiles", Description = "Generate project files for Android Studio")]
-#if __VPROJECT_AVAILABLE__
 		[CommandLine("-VProject", Value = "GenerateProjectFiles")]
-#endif
 		public string? Mode { get; set; } = null;
 
 		// The following Log settings exists in this location because, at the time of writing, EpicGames.Core does

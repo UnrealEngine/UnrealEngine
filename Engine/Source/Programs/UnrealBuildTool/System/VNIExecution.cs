@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if __VPROJECT_AVAILABLE__
-
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System;
@@ -555,5 +553,3 @@ namespace UnrealBuildTool
 		}
 	}
 }
-
-#endif // #if __VPROJECT_AVAILABLE__

@@ -11,10 +11,6 @@
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
   </PropertyGroup>
 
-  <PropertyGroup Condition="Exists('..\..\..\Source\Programs\UnrealBuildTool\ProjectFiles\VProject\VProjectFileGenerator.cs')">
-    <DefineConstants>$(DefineConstants);__VPROJECT_AVAILABLE__</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <Compile Include="..\Shared\MetaData.cs" Link="Properties\MetaData.cs" />
   </ItemGroup>

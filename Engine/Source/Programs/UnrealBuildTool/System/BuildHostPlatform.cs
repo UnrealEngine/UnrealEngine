@@ -209,9 +209,7 @@ namespace UnrealBuildTool
 		internal override IEnumerable<ProjectFileFormat> GetDefaultProjectFileFormats()
 		{
 			yield return ProjectFileFormat.VisualStudio;
-#if __VPROJECT_AVAILABLE__
 			yield return ProjectFileFormat.VProject;
-#endif
 		}
 	}
 
@@ -286,9 +284,7 @@ namespace UnrealBuildTool
 		internal override IEnumerable<ProjectFileFormat> GetDefaultProjectFileFormats()
 		{
 			yield return ProjectFileFormat.XCode;
-#if __VPROJECT_AVAILABLE__
 			yield return ProjectFileFormat.VProject;
-#endif
 		}
 	}
 
@@ -323,9 +319,7 @@ namespace UnrealBuildTool
 		{
 			yield return ProjectFileFormat.Make;
 			yield return ProjectFileFormat.VisualStudioCode;
-#if __VPROJECT_AVAILABLE__
 			yield return ProjectFileFormat.VProject;
-#endif
 		}
 	}
 }
