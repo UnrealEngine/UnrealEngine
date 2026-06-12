@@ -218,59 +218,29 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 
 void SFindInAnimNextRigVMAsset::Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit)
 {
-	AssetEditorToolkitPtr = InAssetEditorToolkit;
+	SFindInGraph::Construct(InArgs, InAssetEditorToolkit);
+}
 
-	// Replicate SFindInGraph::Construct so we can interleave a scope-picker combo with the search box.
-	this->ChildSlot
-	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
+void SFindInAnimNextRigVMAsset::OnExtendSearchBarRow(TSharedRef<SHorizontalBox> InExtensionBox)
+{
+	// Add a scope-picker combo to the right of the search box.
+	InExtensionBox->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.f, 0.f, 0.f, 0.f)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
+			SNew(SComboButton)
+			.ToolTipText(LOCTEXT("ScopeButtonToolTip", "Choose the search scope: Asset, Workspace, or Project"))
+			.OnGetMenuContent(this, &SFindInAnimNextRigVMAsset::BuildScopeMenu)
+			.ButtonContent()
 			[
-				SNew(SComboButton)
-				.ToolTipText(LOCTEXT("ScopeButtonToolTip", "Choose the search scope: Asset, Workspace, or Project"))
-				.OnGetMenuContent(this, &SFindInAnimNextRigVMAsset::BuildScopeMenu)
-				.ButtonContent()
-				[
-					SNew(SImage)
-					.Image_Lambda([this]() -> const FSlateBrush*
-					{
-						return UE::UAF::Editor::GetIconFromSearchScope(CurrentSearchScope).GetIcon();
-					})
-				]
+				SNew(SImage)
+				.Image_Lambda([this]() -> const FSlateBrush*
+				{
+					return UE::UAF::Editor::GetIconFromSearchScope(CurrentSearchScope).GetIcon();
+				})
 			]
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			.Padding(4.f, 0.f, 0.f, 0.f)
-			[
-				SAssignNew(SearchTextField, SSearchBox)
-				.HintText(LOCTEXT("GraphSearchHint", "Search"))
-				.OnTextChanged(this, &SFindInAnimNextRigVMAsset::OnSearchTextChanged)
-				.OnTextCommitted(this, &SFindInAnimNextRigVMAsset::OnSearchTextCommitted)
-			]
-		]
-		+ SVerticalBox::Slot()
-		.FillHeight(1.f)
-		.Padding(0.f, 4.f, 0.f, 0.f)
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-			[
-				SAssignNew(TreeView, STreeViewType)
-				.TreeItemsSource(&ItemsFound)
-				.OnGenerateRow(this, &SFindInAnimNextRigVMAsset::OnGenerateRow)
-				.OnGetChildren(this, &SFindInAnimNextRigVMAsset::OnGetChildren)
-				.OnSelectionChanged(this, &SFindInAnimNextRigVMAsset::OnTreeSelectionChanged)
-				.OnMouseButtonDoubleClick(this, &SFindInAnimNextRigVMAsset::OnTreeSelectionDoubleClick)
-				.SelectionMode(ESelectionMode::Multi)
-			]
-		]
-	];
+		];
 }
 
 TSharedRef<SWidget> SFindInAnimNextRigVMAsset::BuildScopeMenu()
@@ -310,7 +280,9 @@ void SFindInAnimNextRigVMAsset::SetSearchScope(ESearchScope InSearchScope)
 	{
 		return;
 	}
+	
 	CurrentSearchScope = InSearchScope;
+
 	// Re-run the current search against the new scope.
 	InitiateSearch();
 }
@@ -372,24 +344,6 @@ void SFindInAnimNextRigVMAsset::GetGroupHierarchyForGraph(const UEdGraph* Graph,
 		if (const URigVMGraph* Model = RigVMEdGraph->GetModel())
 		{
 			OwningFunctionLibraryNode = Model->GetTypedOuter<URigVMLibraryNode>();
-
-			if (!OwningFunctionLibraryNode && OwningAsset)
-			{
-				if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(OwningAsset))
-				{
-					if (URigVMFunctionLibrary* FunctionLibrary = EditorData->GetLocalFunctionLibrary())
-					{
-						for (const URigVMLibraryNode* LibraryNode : FunctionLibrary->GetFunctions())
-						{
-							if (LibraryNode && LibraryNode->GetContainedGraph() == Model)
-							{
-								OwningFunctionLibraryNode = LibraryNode;
-								break;
-							}
-						}
-					}
-				}
-			}
 		}
 	}
 
@@ -459,6 +413,11 @@ void SFindInAnimNextRigVMAsset::MatchTokens(const TArray<FString>& Tokens)
 			WorkspaceEditor->GetAssets(Assets, bIncludeAssetReferences);
 			for (const FAssetData& AssetData : Assets)
 			{
+				// @TODO: This will skip assets that aren't UUAFRigVMAssets. Need a better way that doesn't imply checking every single type manually that doesn't load the asset.
+				if (!AssetData.IsInstanceOf(UUAFRigVMAsset::StaticClass()))
+				{
+					continue;
+				}
 				if (UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()))
 				{
 					AssetsToSearch.AddUnique(Asset);

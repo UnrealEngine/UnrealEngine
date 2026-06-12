@@ -18,6 +18,7 @@
 
 class FAssetEditorToolkit;
 class FFindInGraphGroupResult;
+class SHorizontalBox;
 class SSearchBox;
 
 /** Item that matched the search results */
@@ -155,6 +156,9 @@ public:
 protected:
 	typedef TSharedPtr<FFindInGraphResult> FSearchResult;
 	typedef STreeView<FSearchResult> STreeViewType;
+
+	/** Override to add widgets (e.g. a scope picker) to the right of the search box. Empty by default. */
+	UE_API virtual void OnExtendSearchBarRow(TSharedRef<SHorizontalBox> InExtensionBox);
 
 	/** Override this to create the search result of your type */
 	UE_API virtual TSharedPtr<FFindInGraphResult> MakeSearchResult(const FFindInGraphResult::FCreateParams& InParams);
