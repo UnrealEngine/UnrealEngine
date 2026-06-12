@@ -9,6 +9,7 @@
 class IPropertyHandle;
 class SVerticalBox;
 class UNiagaraRibbonRendererProperties;
+class UTexture2D;
 struct FNiagaraRibbonShapeCustomVertex;
 
 /**
@@ -25,6 +26,10 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, ShapeClosedHandle)
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, AutoGenerateVHandle)
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, AutoGenerateNormalsHandle)
+		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, ReferenceTextureHandle)
+		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, ReferenceOpacityHandle)
+		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, ReferenceExtentHandle)
+		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, ShowGridHandle)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -56,6 +61,17 @@ private:
 	int32 GetSelectedVertex() const { return SelectedVertex; }
 	void SetSelectedVertex(int32 Index);
 	bool HasSelection() const;
+
+	// Reference-image backdrop (read by the canvas while painting/tracing).
+	UTexture2D* GetReferenceTexture() const;
+	bool HasReferenceImage() const;
+	float GetReferenceOpacity() const;
+	float GetReferenceExtent() const;
+	bool IsGridVisible() const;
+
+	// Float read/write through a property handle (keeps undo/transactions handled by the handle).
+	static TOptional<float> ReadHandleFloat(const TSharedPtr<IPropertyHandle>& Handle);
+	static void WriteHandleFloat(const TSharedPtr<IPropertyHandle>& Handle, float NewValue);
 
 	// Structural edits (called from buttons, keyboard, and the canvas context menu).
 	void AddVertexAt(const FVector2f& Position);
@@ -90,6 +106,9 @@ private:
 	void NotifyPostChange(EPropertyChangeType::Type ChangeType);
 	void NotifyFinished();
 
+	// Reconciles the row list/selection after the array changes outside our own edits (reset to default, undo).
+	void OnExternalVerticesChanged();
+
 	void RebuildVertexRows();
 	TSharedRef<SWidget> BuildHeaderRow();
 	TSharedRef<SWidget> BuildVertexRow(int32 Index);
@@ -102,6 +121,10 @@ private:
 	TSharedPtr<IPropertyHandle> ShapeClosedHandle;
 	TSharedPtr<IPropertyHandle> AutoGenerateVHandle;
 	TSharedPtr<IPropertyHandle> AutoGenerateNormalsHandle;
+	TSharedPtr<IPropertyHandle> ReferenceTextureHandle;
+	TSharedPtr<IPropertyHandle> ReferenceOpacityHandle;
+	TSharedPtr<IPropertyHandle> ReferenceExtentHandle;
+	TSharedPtr<IPropertyHandle> ShowGridHandle;
 	TSharedPtr<SVerticalBox> VertexRows;
 
 	int32 SelectedVertex = INDEX_NONE;
