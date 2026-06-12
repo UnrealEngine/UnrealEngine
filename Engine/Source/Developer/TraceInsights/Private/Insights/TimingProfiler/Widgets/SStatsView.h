@@ -341,6 +341,8 @@ private:
 	/** Eye-Dropper selected color for graphing.*/
 	FLinearColor EditableColorValue;
 
+	uint64 NextRebuildTimestamp = 0;
+
 	//////////////////////////////////////////////////
 	// Tree View, Columns
 
