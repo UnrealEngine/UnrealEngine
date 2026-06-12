@@ -1626,33 +1626,51 @@ namespace uba
 			u8* readBuffer = slot;
 			u8* writePos = dest;
 			u64 left = decompressedSize;
+			bool sizeRead = false;
+			u32 sizes[2];
+
 			while (left)
 			{
-				u32 sizes[2];
-				if (!ReadFile(m_logger, fileName, fileHandle, sizes, sizeof(u32) * 2))
+				if (!sizeRead)
 				{
-					u64 compressedSize;
-					if (!uba::GetFileSizeEx(compressedSize, fileHandle))
-						return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
-					if (bytesRead + 8 > compressedSize)
-						return m_logger.Error(TC("File %s corrupt. Tried to read 8 bytes. File is smaller than expected (Read: %llu, Size: %llu)"), fileName, bytesRead, compressedSize);
-					return false;
+					if (!ReadFile(m_logger, fileName, fileHandle, sizes, sizeof(u32) * 2))
+					{
+						u64 compressedSize;
+						if (!uba::GetFileSizeEx(compressedSize, fileHandle))
+							return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
+						if (bytesRead + 8 > compressedSize)
+							return m_logger.Error(TC("File %s corrupt. Tried to read 8 bytes. File is smaller than expected (Read: %llu, Size: %llu)"), fileName, bytesRead, compressedSize);
+						return false;
+					}
+					bytesRead += 8;
 				}
+
 				u32 compressedBlockSize = sizes[0];
 				u32 decompressedBlockSize = sizes[1];
 
-				bytesRead += 8;
+				u32 toRead = compressedBlockSize;
 
-				if (!ReadFile(m_logger, fileName, fileHandle, readBuffer, compressedBlockSize))
+				sizeRead = false;
+
+				if (left > decompressedBlockSize && toRead < BufferSlotHalfSize - sizeof(u32) * 2)
+				{
+					toRead += sizeof(u32) * 2;
+					sizeRead = true;
+				}
+
+				if (!ReadFile(m_logger, fileName, fileHandle, readBuffer, toRead))
 				{
 					u64 compressedSize;
 					if (!uba::GetFileSizeEx(compressedSize, fileHandle))
 						return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
-					if (bytesRead + compressedBlockSize > compressedSize)
-						return m_logger.Error(TC("File %s corrupt. Compressed block size (%u) is larger than what is left of file (%llu)"), fileName, compressedBlockSize, compressedSize - bytesRead);
+					if (bytesRead + toRead > compressedSize)
+						return m_logger.Error(TC("File %s corrupt. Compressed block size (%u) is larger than what is left of file (%llu)"), fileName, toRead, compressedSize - bytesRead);
 					return false;
 				}
-				bytesRead += compressedBlockSize;
+				bytesRead += toRead;
+
+				if (sizeRead)
+					memcpy(sizes, readBuffer + compressedBlockSize, sizeof(u32) * 2);
 
 				TimerScope ts(stats.decompressToMem);
 				OO_SINTa decompLen = OodleLZ_Decompress(readBuffer, (OO_SINTa)compressedBlockSize, writePos, (OO_SINTa)decompressedBlockSize, OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None, NULL, 0, NULL, NULL, decoderMem, decoderMemSize);
