@@ -27,6 +27,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static bool FullscreenSameAsWindowedFullscreen() { return true; }
 	static APPLICATIONCORE_API bool IsUsingWayland();			// Is SDL using native Wayland video driver
 	static APPLICATIONCORE_API bool IsUsingX11();			    // Is SDL using X11 video driver
+	static APPLICATIONCORE_API bool RequiresParentedNotifications();	// True on pure Wayland (cannot position top-level windows)
 
 	// Unix specific
 	static APPLICATIONCORE_API void EarlyUnixInitialization(class FString& OutCommandLine);

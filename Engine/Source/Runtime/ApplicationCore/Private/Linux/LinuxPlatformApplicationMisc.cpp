@@ -510,6 +510,12 @@ bool FLinuxPlatformApplicationMisc::IsUsingX11()
 	return IsUsingX11;
 }
 
+bool FLinuxPlatformApplicationMisc::RequiresParentedNotifications()
+{
+	// Pure Wayland cannot position a top-level surface; parenting + the popup role lets Slate anchor toasts.
+	return IsUsingWayland();
+}
+
 // Tracks RHI surface ownership of an SDL window so SDL_DestroyWindow can fire on an explicit
 // RHI-release signal rather than a fixed frame delay. Keyed on SDL_GetWindowID (stable for the
 // window's life, 0 after destroy) -- NOT the raw SDL_Window*, because SDL can reissue a freed
