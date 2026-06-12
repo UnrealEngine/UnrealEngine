@@ -142,7 +142,7 @@ namespace uba
 		UBA_ASSERTF(AlignUp(offset, 4*1024) == offset, TC("ExtendMemory got offset %llu parameter which is not aligned (%s)"), offset, hint);
 
 		u64 left = m_capacity - m_mappedSize;
-		UBA_ASSERTF(left >= size, TC("Want to extend memory more than capacity (Capacity: %llu, Committed: %llu, Requested: %llu)"), m_capacity, m_mappedSize, size);
+		UBA_ASSERTF(left >= size, TC("Want to extend memory more than capacity (Capacity: %llu, Committed: %llu, Requested: %llu) (%s)"), m_capacity, m_mappedSize, size, hint);
 		if (left < size)
 			return false;
 
