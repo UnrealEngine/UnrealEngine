@@ -229,7 +229,7 @@ void FMVVMBlueprintFieldPath::SetDeprecatedSelfReference(const UBlueprint* InCon
 
 	if (UClass* ParentClass = BindingReference.GetMemberParentClass())
 	{
-		ParentClass->ConditionalPostLoad();
+		ParentClass->ConditionalPreload();
 		bool bIsSelf = (InContext->GeneratedClass && InContext->GeneratedClass->IsChildOf(ParentClass))
 			|| (InContext->SkeletonGeneratedClass && InContext->SkeletonGeneratedClass->IsChildOf(ParentClass));
 		if (bIsSelf)
