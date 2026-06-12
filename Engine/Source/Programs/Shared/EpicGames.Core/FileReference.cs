@@ -864,14 +864,19 @@ namespace EpicGames.Core
 		}
 	}
 
-	internal class FileReferenceJsonConverter : JsonConverter<FileReference>
+	/// <summary>
+	/// JSON converter for FileReferences.
+	/// </summary>
+	public sealed class FileReferenceJsonConverter : JsonConverter<FileReference>
 	{
+		/// <inheritdoc />
 		public override FileReference? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
 			string? fullName = reader.GetString();
 			return fullName is null ? null : new(fullName);
 		}
 
+		/// <inheritdoc />
 		public override FileReference ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
 			if (reader.TokenType != JsonTokenType.PropertyName)
@@ -881,11 +886,13 @@ namespace EpicGames.Core
 			return new(reader.GetString()!);
 		}
 
+		/// <inheritdoc />
 		public override void Write(Utf8JsonWriter writer, FileReference value, JsonSerializerOptions options)
 		{
 			writer.WriteStringValue(value.FullName);
 		}
 
+		/// <inheritdoc />
 		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] FileReference value, JsonSerializerOptions options)
 		{
 			writer.WritePropertyName(value.FullName);
