@@ -174,7 +174,6 @@ namespace EpicGames.Core
 					hasher.Update(span.Slice(0, length));
 				}
 
-				ArrayPool<byte>.Shared.Return(buffer);
 				return FromBlake3(hasher);
 			}
 			finally
