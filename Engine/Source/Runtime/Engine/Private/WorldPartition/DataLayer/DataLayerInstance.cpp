@@ -47,6 +47,39 @@ void UDataLayerInstance::PostLoad()
 	{
 		Parent->AddChild(this);
 	}
+
+	// Only apply the initial runtime state override cvar in the game world.
+	// This is important to prevent modifying the serialized state of the data layer.
+	if (!InitialRuntimeStateOverrideCVarName.IsNone() && GetOuterWorld() && GetOuterWorld()->IsGameWorld())
+	{
+		const IConsoleVariable* InitialRuntimeStateOverrideCVar = IConsoleManager::Get().FindConsoleVariable(*InitialRuntimeStateOverrideCVarName.ToString());
+		if (InitialRuntimeStateOverrideCVar)
+		{
+			EDataLayerRuntimeState InitialRuntimeStateOverride = InitialRuntimeState;
+			switch (InitialRuntimeStateOverrideCVar->GetInt())
+			{
+				case 0:
+					InitialRuntimeStateOverride = EDataLayerRuntimeState::Unloaded;
+					break;
+				case 1:
+					InitialRuntimeStateOverride = EDataLayerRuntimeState::Loaded;
+					break;
+				case 2:
+					InitialRuntimeStateOverride = EDataLayerRuntimeState::Activated;
+					break;
+				default:
+					break;
+			}
+			if (InitialRuntimeState != InitialRuntimeStateOverride)
+			{
+				UE_LOGF(LogWorldPartition, Log, "Overriding initial runtime state from %ls to %ls for DataLayerInstance: %ls",
+						*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InitialRuntimeState).ToString(),
+						*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InitialRuntimeStateOverride).ToString(),
+						*GetDataLayerShortName());
+			}
+			InitialRuntimeState = InitialRuntimeStateOverride;
+		}
+	}
 }
 
 UWorld* UDataLayerInstance::GetOuterWorld() const

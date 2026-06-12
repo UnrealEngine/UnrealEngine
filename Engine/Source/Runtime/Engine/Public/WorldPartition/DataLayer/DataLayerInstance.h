@@ -238,6 +238,15 @@ protected:
 	UPROPERTY(Category = "Runtime", EditAnywhere)
 	EDataLayerRuntimeState InitialRuntimeState;
 
+	/**
+	 * Optional name of a console variable used to override Initial Runtime State when this data layer instance is loaded.
+	 * The console variable's integer value maps to the runtime state: 0 = Unloaded, 1 = Loaded, 2 = Activated.
+	 * Any other value, or an unknown console variable, leaves Initial Runtime State unchanged.
+	 * Leave as None to disable the override.
+	 */
+	UPROPERTY(Category = "Runtime|Advanced", EditAnywhere)
+	FName InitialRuntimeStateOverrideCVarName = NAME_None;
+
 private:
 
 #if WITH_EDITOR
