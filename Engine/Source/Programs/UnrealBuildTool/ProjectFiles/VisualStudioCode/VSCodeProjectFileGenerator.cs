@@ -1379,7 +1379,7 @@ namespace UnrealBuildTool
 						{
 							if (Target.Type == TargetRules.TargetType.Editor)
 							{
-								if (InProject.Name != "UE5")
+								if (InProject.Name != "UE")
 								{
 									if (bForeignProject)
 									{
@@ -1710,7 +1710,7 @@ namespace UnrealBuildTool
 					// This is also known as ${workspaceRoot}
 					WorkspaceFile.BeginObject();
 					{
-						string ProjectName = bForeignProject ? GameProjectName! : "UE5";
+						string ProjectName = bForeignProject ? GameProjectName! : "UE";
 						WorkspaceFile.AddField("name", ProjectName);
 						WorkspaceFile.AddField("path", ".");
 					}
@@ -1721,7 +1721,7 @@ namespace UnrealBuildTool
 					{
 						WorkspaceFile.BeginObject();
 						{
-							WorkspaceFile.AddField("name", "UE5");
+							WorkspaceFile.AddField("name", "UE");
 							WorkspaceFile.AddField("path", MakeUnquotedPathString(Unreal.RootDirectory, EPathType.Absolute));
 						}
 						WorkspaceFile.EndObject();

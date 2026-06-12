@@ -174,7 +174,7 @@ FString FCodeLiteSourceCodeAccessor::GetSolutionPath() const
 
 			if ((CurrentProject == nullptr || CurrentProject->Modules.Num() == 0) || !FUProjectDictionary::GetDefault().IsForeignProject(ProjectDir))
 			{
-				PrimaryProjectPath = FPaths::RootDir() / TEXT("UE5");
+				PrimaryProjectPath = FPaths::RootDir() / TEXT("UE");
 			}
 			else
 			{

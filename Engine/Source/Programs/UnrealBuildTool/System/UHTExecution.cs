@@ -1437,7 +1437,7 @@ namespace UnrealBuildTool
 						Progress.Write(1, 3);
 
 						WriteUHTManifest(Makefile, TargetName, ModuleInfoFileName, ExternalDependenciesFile);
-						string ActualTargetName = String.IsNullOrEmpty(TargetName) ? "UE5" : TargetName;
+						string ActualTargetName = String.IsNullOrEmpty(TargetName) ? "UE" : TargetName;
 						Logger.LogDebug("Parsing headers for {ActualTargetName}", ActualTargetName);
 
 						// Generate the command line

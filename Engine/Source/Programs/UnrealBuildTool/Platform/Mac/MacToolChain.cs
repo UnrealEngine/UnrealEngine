@@ -337,7 +337,7 @@ namespace UnrealBuildTool
 			{
 				GameName = "EpicGamesLauncher";
 			}
-			else if (GameName == "UE5" && ProjectFile != null)
+			else if (GameName == "UE" && ProjectFile != null)
 			{
 				GameName = ProjectFile.GetFileNameWithoutAnyExtensions();
 			}

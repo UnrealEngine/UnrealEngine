@@ -432,7 +432,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// default to engine director, will be fixed in Initialize if needed
 			ProductDirectory = Unreal.EngineDirectory;
 			XcodeProjectName = ProductName = XcodeProjectFileLocation.GetFileNameWithoutAnyExtensions();
-			if (ProductName == "UE5")
+			if (ProductName == "UE")
 			{
 				ProductName = "UnrealGame";
 			}

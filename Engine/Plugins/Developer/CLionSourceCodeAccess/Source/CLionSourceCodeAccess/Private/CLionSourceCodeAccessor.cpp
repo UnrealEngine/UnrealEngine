@@ -121,11 +121,11 @@ bool FCLionSourceCodeAccessor::OpenSolutionAtPath(const FString& InSolutionPath)
 	}
 
 	FString CorrectSolutionPath = InSolutionPath;
-	if (InSolutionPath.EndsWith(TEXT("UE5")))
+	if (InSolutionPath.EndsWith(TEXT("UE")))
 	{
-		CorrectSolutionPath.LeftInline(CorrectSolutionPath.Len() - 3);
+		CorrectSolutionPath.LeftInline(CorrectSolutionPath.Len() - 2);
 	}
-	// UE5 passes the project folder and name, so strip the name off
+	// UE passes the project folder and name, so strip the name off
 	int32 LastPathIndex = CorrectSolutionPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
 	if (LastPathIndex > -1)
 	{

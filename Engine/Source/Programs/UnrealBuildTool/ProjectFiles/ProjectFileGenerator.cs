@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of the UE engine project that contains all of the engine code, config files and other files
 		/// </summary>
-		public const string EngineRulesAssemblyName = "UE5";
+		public const string EngineRulesAssemblyName = "UE";
 
 		/// <summary>
 		/// Name of the UE engine project that contains all of the engine code, config files and other files
@@ -466,7 +466,7 @@ namespace UnrealBuildTool
 		/// Name of the primary project file -- for example, the base file name for the Visual Studio solution file, or the Xcode project file on Mac.
 		/// </summary>
 		[XmlConfigFile]
-		protected string PrimaryProjectName = "UE5";
+		protected string PrimaryProjectName = "UE";
 
 		/// <summary>
 		/// If true, sets the primary project name according to the name of the folder it is in.

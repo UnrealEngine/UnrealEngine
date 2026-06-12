@@ -338,7 +338,7 @@ void FRiderSourceCodeAccessor::CachePathToSln() const
 			FString PrimaryProjectName;
 			if (!FFileHelper::LoadFileToString(PrimaryProjectName, *(FPaths::EngineIntermediateDir() / TEXT("ProjectFiles/PrimaryProjectName.txt"))))
 			{
-				PrimaryProjectName = "UE5";
+				PrimaryProjectName = "UE";
 			}
 			CachedSolutionPath = FPaths::Combine(FPaths::RootDir(), PrimaryProjectName + TEXT(".sln"));
 		}

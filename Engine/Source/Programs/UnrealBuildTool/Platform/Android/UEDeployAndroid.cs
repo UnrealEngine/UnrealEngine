@@ -2904,7 +2904,7 @@ LD_HWASAN=1 exec $cmd";
 		private string EngineMinorVersion = "0";
 		private string EnginePatchVersion = "0";
 		private string EngineChangelist = "0";
-		private string? EngineBranch = "UE5";
+		private string? EngineBranch = "UE";
 
 		private string ReadEngineVersion()
 		{
