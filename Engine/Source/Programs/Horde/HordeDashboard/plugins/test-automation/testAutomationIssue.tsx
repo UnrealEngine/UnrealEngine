@@ -497,9 +497,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     await statusContext.acknowledgeIssue(target as TestIssue);
                 }
 
-                await Promise.all(items.map(item => {
-                    statusContext.disbandIssue(item);
-                }));
+                await Promise.all(items.map(item => statusContext.disbandIssue(item)));
 
             }
         } catch (reason) {
@@ -1036,7 +1034,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
 
     const metas = useMemo(() => phases.map(p => p.testMetadata!), [phases]);
     const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(phases.map(p => p.testMetadata).filter(m => !!m)), [phases]);
-    const isSamePlatform = useMemo(() => !!commonKeys?.includes('Platform'), [phases]);
+    const isSamePlatform = useMemo(() => !!commonKeys?.includes('Platform'), [commonKeys]);
     const metaValues = useMemo(() => Array.from(new Set(metas.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
     const fingerprints = useMemo(() => Array.from(new Set(phases.map(p => p.errorFingerprint!))), [phases]);
 
@@ -1253,16 +1251,16 @@ const TestIssueDisplayNameCard: React.FC<{ issue: TestIssueType, statusContext: 
 
     };
 
-   const externalItems: ICommandBarItemProps[] = [
-      {
-         key: 'external_items',
-         text: issue.externalIssueKey ? issue.externalIssueKey : dashboard.externalIssueService?.name ?? "???",
-         iconProps: { iconName: "Tag" },
-         subMenuProps: {
-            items: externalList
-         }
-      }
-   ];
+    const externalItems: ICommandBarItemProps[] = [
+        {
+            key: 'external_items',
+            text: issue.externalIssueKey ? issue.externalIssueKey : dashboard.externalIssueService?.name ?? "???",
+            iconProps: { iconName: "Tag" },
+            subMenuProps: {
+                items: externalList
+            }
+        }
+    ];
 
     const customClasses = getCustomClasses();
 
