@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StreamableManager.h"
+#include "Containers/AllowShrinking.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Engine/Experimental/StreamableManagerError.h"
@@ -33,6 +34,22 @@ static FAutoConsoleVariableRef CVarStreamableDelegateDelayFrames(
 	TEXT("s.StreamableDelegateDelayFrames"),
 	GStreamableDelegateDelayFrames,
 	TEXT("Number of frames to delay StreamableManager delegates "),
+	ECVF_Default
+);
+
+static bool GStreamableUseTimeslicedProcessing = false;
+static FAutoConsoleVariableRef CVarStreamableUseTimeslicedProcessing(
+	TEXT("s.StreamableUseTimeslicedProcessing"),
+	GStreamableUseTimeslicedProcessing,
+	TEXT("Activates new processing algorithms that can use timeslice while executing complete/cancel callbacks. See `s.StreamableDelegateTimeLimitSeconds` for configuration."),
+	ECVF_Default
+);
+
+static float GStreamableDelegateTimeLimitSeconds = 0.f;
+static FAutoConsoleVariableRef CVarStreamableDelegateTimeLimitSeconds(
+	TEXT("s.StreamableDelegateTimeLimitSeconds"),
+	GStreamableDelegateTimeLimitSeconds,
+	TEXT("Sets the upper bound limit on how long async loading delegates can take each GT frame. Set to 0 to disable the limit."),
 	ECVF_Default
 );
 
@@ -167,6 +184,7 @@ public:
 					// Replace with cancel delegate
 					CurrentNode->Delegate = CurrentNode->CancelDelegate;
 					CurrentNode->CancelDelegate.Unbind();
+					CurrentNode->bCanceled = true;
 				}
 				else
 				{
@@ -191,6 +209,27 @@ public:
 			}
 		}
 
+		for (FPendingDelegate* CurrentNode = CallList.Head; CurrentNode; CurrentNode = CurrentNode->Next)
+		{
+			FPendingDelegate* NextNode = CurrentNode->Next;
+			if (!CurrentNode->bCanceled && CurrentNode->RelatedHandle == AssociatedHandle)
+			{
+				if (CurrentNode->CancelDelegate.IsBound())
+				{
+					// Replace with cancel delegate
+					CurrentNode->Delegate = CurrentNode->CancelDelegate;
+					CurrentNode->CancelDelegate.Unbind();
+				}
+				else
+				{
+					// Guarantee that the success delegate will not be called.
+					// Removing from the list is handled by Processing
+					CurrentNode->Delegate.Unbind();
+				}
+				CurrentNode->bCanceled = true;
+			}
+		}
+
 		FPendingDelegate* NodeToDelete = PendingDelegatesToDelete.Head;
 		while (NodeToDelete)
 		{
@@ -203,7 +242,7 @@ public:
 	/** Calls all delegates, call from synchronous flushes */
 	void FlushDelegates()
 	{
-		if (!PendingDelegates.Head)
+		if (!PendingDelegates.Head && !CallList.Head)
 		{
 			return;
 		}
@@ -220,17 +259,14 @@ public:
 			return;
 		}
 
-		while (PendingDelegates.Head)
-		{
-			Tick(0.0f);
-		}
+		ProcessPending(EUpdateType::Flush);
 	}
 
 	// FTickableGameObject interface
 
 	void Tick(float DeltaTime) override
 	{
-		if (!PendingDelegates.Head)
+		if (!PendingDelegates.Head && !CallList.Head)
 		{
 			return;
 		}
@@ -246,6 +282,11 @@ public:
 			return;
 		}
 
+		ProcessPending(EUpdateType::TimeSliced);
+	}
+
+	void OldProcessing()
+	{
 		FPendingDelegateList DelegatesToCall;
 		{
 			UE::TScopeLock Lock(DataLock);
@@ -310,6 +351,12 @@ public:
 
 private:
 
+	enum class EUpdateType
+	{
+		TimeSliced,
+		Flush
+	};
+
 	struct FPendingDelegate
 	{
 		FPendingDelegate* Prev;
@@ -330,12 +377,16 @@ private:
 		/** Frames left to delay */
 		int32 DelayFrames;
 
+		/** Flaging that the delegate was canceled. */
+		bool bCanceled;
+
 		template<typename InStreamableDelegate>
 		FPendingDelegate(InStreamableDelegate&& InDelegate, InStreamableDelegate&& InCancelDelegate, TSharedPtr<FStreamableHandle> InHandle)
 			: Delegate(Forward<InStreamableDelegate>(InDelegate))
 			, CancelDelegate(Forward<InStreamableDelegate>(InCancelDelegate))
 			, RelatedHandle(MoveTemp(InHandle))
 			, DelayFrames(GStreamableDelegateDelayFrames)
+			, bCanceled(false)
 		{}
 	};
 
@@ -431,6 +482,86 @@ private:
 		}
 	}
 
+	void ProcessPending(const EUpdateType UpdateType)
+	{
+		check(IsInGameThread());
+
+		if (!GStreamableUseTimeslicedProcessing)
+		{
+			if (UpdateType == EUpdateType::TimeSliced)
+			{
+				OldProcessing();
+			}
+			else
+			{
+				while (PendingDelegates.Head)
+				{
+					OldProcessing();
+				}
+			}
+			return;
+		}
+
+		// Consume the list of PendingDelegates into the CallList.
+		{
+			UE::TScopeLock Lock(DataLock);
+			FPendingDelegate* CurrentNode = PendingDelegates.Head;
+			while (CurrentNode)
+			{
+				FPendingDelegate* NextNode = CurrentNode->Next;
+				if (--CurrentNode->DelayFrames <= 0)
+				{
+					// Add to call array and remove from tracking one
+					FPendingDelegateList* DelegatesForHandle = PendingDelegatesByHandle.Find(CurrentNode->RelatedHandle);
+					check(DelegatesForHandle);
+					FPendingDelegateList::Unlink(CurrentNode, PendingDelegates, *DelegatesForHandle);
+					if (CallList.Tail)
+					{
+						CallList.Tail->Next = CurrentNode;
+						CallList.Tail = CurrentNode;
+					}
+					else
+					{
+						CallList.Head = CallList.Tail = CurrentNode;
+					}
+					if (!DelegatesForHandle->Head)
+					{
+						RemovePendingDelegateInternal(CurrentNode->RelatedHandle);
+					}
+				}
+				CurrentNode = NextNode;
+			}
+		}
+
+		UE::FTimeout Timeout(GStreamableDelegateTimeLimitSeconds);
+		if (GStreamableDelegateTimeLimitSeconds <= 0.f || UpdateType == EUpdateType::Flush)
+		{
+			Timeout = UE::FTimeout::Never();
+		}
+
+		// Execute delegates
+		while (FPendingDelegate* DelegateToCall = CallList.Head)
+		{
+			// prevent potential reentrant calls to access soon-to-be-deleted node.
+			CallList.Head = DelegateToCall->Next;
+			DelegateToCall->Delegate.ExecuteIfBound(DelegateToCall->RelatedHandle);
+
+			delete DelegateToCall;
+
+			if (Timeout.IsExpired())
+			{
+				break;
+			}
+		}
+
+		// Fix the tail
+		if (!CallList.Head)
+		{
+			CallList.Tail = nullptr;
+		}
+	}
+
+	FPendingDelegateList CallList;
 	FPendingDelegateList PendingDelegates;
 	TMap<TSharedPtr<FStreamableHandle>, FPendingDelegateList> PendingDelegatesByHandle;
 
