@@ -23,7 +23,6 @@ class FGameFeatureStateHandleReferenceController
 {
 public:
 	static UE_API FGameFeatureStateHandleReferenceController& Get();
-	static UE_API bool IsLifetimeControlEnabled();
 
 	UE_API void RegisterNewStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& Owner, EGameFeatureStateHandleOptions Options);
 	UE_API void UnregisterStateHandle(const FGameFeatureStateHandle& StateHandle);

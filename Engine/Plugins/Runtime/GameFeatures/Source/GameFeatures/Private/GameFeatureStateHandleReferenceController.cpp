@@ -16,16 +16,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogGameFeatureStateHandle, Log, All);
 
-// A quick way for now to disable and fallback to how things are now
-// something to remove as this system is proved out
-static bool GGameFeatureStateHandleEnabled = true;
-static FAutoConsoleVariableRef CVarGameFeatureStateHandleEnabled(
-	TEXT("GameFeatureStateHandle.Enabled"),
-	GGameFeatureStateHandleEnabled,
-	TEXT("Enable GameFeatureStateHandle owning the lifetime of GFPs. Disable if you want to disable the clean up code for the controller"),
-	ECVF_Default
-);
-
 static FString GetPluginNameFromURL(const FString& PluginURL)
 {
 	FGameFeaturePluginIdentifier GFPId(PluginURL);
@@ -165,11 +155,6 @@ FGameFeatureStateHandleReferenceController& FGameFeatureStateHandleReferenceCont
 {
 	static FGameFeatureStateHandleReferenceController Singleton;
 	return Singleton;
-}
-
-bool FGameFeatureStateHandleReferenceController::IsLifetimeControlEnabled()
-{
-	return GGameFeatureStateHandleEnabled;
 }
 
 void FGameFeatureStateHandleReferenceController::RegisterNewStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& Owner, EGameFeatureStateHandleOptions Options)
@@ -629,10 +614,7 @@ void FGameFeatureStateHandleReferenceController::LoadAndActivateGameFeaturePlugi
 {
 	UGameFeaturesSubsystem::Get().LoadAndActivateGameFeaturePlugin(PluginURL, ProtocolOptions, FGameFeaturePluginLoadComplete::CreateLambda([this, PluginURL, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const UE::GameFeatures::FResult& Result)
 	{
-		if (IsLifetimeControlEnabled())
-		{
-			AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Active);
-		}
+		AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Active);
 
 		CompleteDelegate.ExecuteIfBound(Result);
 	}));
@@ -642,12 +624,9 @@ void FGameFeatureStateHandleReferenceController::LoadAndActivateGameFeaturePlugi
 {
 	UGameFeaturesSubsystem::Get().LoadAndActivateGameFeaturePlugin(PluginURLs, ProtocolOptions, FBuiltInGameFeaturePluginsLoaded::CreateLambda([this, PluginURLs, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const TMap<FString, UE::GameFeatures::FResult>& Results)
 	{
-		if (IsLifetimeControlEnabled())
+		for (const FString& PluginURL : PluginURLs)
 		{
-			for (const FString& PluginURL : PluginURLs)
-			{
-				AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Active);
-			}
+			AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Active);
 		}
 
 		CompleteDelegate.ExecuteIfBound(Results);
@@ -658,10 +637,7 @@ void FGameFeatureStateHandleReferenceController::LoadGameFeaturePlugin(const FGa
 {
 	UGameFeaturesSubsystem::Get().LoadGameFeaturePlugin(PluginURL, ProtocolOptions, FGameFeaturePluginLoadComplete::CreateLambda([this, PluginURL, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const UE::GameFeatures::FResult& Result)
 	{
-		if (IsLifetimeControlEnabled())
-		{
-			AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Loaded);
-		}
+		AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Loaded);
 
 		CompleteDelegate.ExecuteIfBound(Result);
 	}));
@@ -671,12 +647,9 @@ void FGameFeatureStateHandleReferenceController::LoadGameFeaturePlugin(const FGa
 {
 	UGameFeaturesSubsystem::Get().LoadGameFeaturePlugin(PluginURLs, ProtocolOptions, FBuiltInGameFeaturePluginsLoaded::CreateLambda([this, PluginURLs, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const TMap<FString, UE::GameFeatures::FResult>& Results)
 	{
-		if (IsLifetimeControlEnabled())
+		for (const FString& PluginURL : PluginURLs)
 		{
-			for (const FString& PluginURL : PluginURLs)
-			{
-				AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Loaded);
-			}
+			AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Loaded);
 		}
 
 		CompleteDelegate.ExecuteIfBound(Results);
@@ -687,10 +660,7 @@ void FGameFeatureStateHandleReferenceController::RegisterGameFeaturePlugin(const
 {
 	UGameFeaturesSubsystem::Get().RegisterGameFeaturePlugin(PluginURL, ProtocolOptions, FGameFeaturePluginLoadComplete::CreateLambda([this, PluginURL, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const UE::GameFeatures::FResult& Result)
 	{
-		if (IsLifetimeControlEnabled())
-		{
-			AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Registered);
-		}
+		AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Registered);
 
 		CompleteDelegate.ExecuteIfBound(Result);
 	}));
@@ -700,12 +670,9 @@ void FGameFeatureStateHandleReferenceController::RegisterGameFeaturePlugin(const
 {
 	UGameFeaturesSubsystem::Get().RegisterGameFeaturePlugin(PluginURLs, ProtocolOptions, FBuiltInGameFeaturePluginsLoaded::CreateLambda([this, PluginURLs, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const TMap<FString, UE::GameFeatures::FResult>& Results)
 	{
-		if (IsLifetimeControlEnabled())
+		for (const FString& PluginURL : PluginURLs)
 		{
-			for (const FString& PluginURL : PluginURLs)
-			{
-				AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Registered);
-			}
+			AddOrUpdateReference(StateHandleId, PluginURL, EGameFeaturePluginState::Registered);
 		}
 
 		CompleteDelegate.ExecuteIfBound(Results);
@@ -716,20 +683,17 @@ void FGameFeatureStateHandleReferenceController::LoadBuiltInGameFeaturePlugins_A
 {
 	UGameFeaturesSubsystem::Get().LoadBuiltInGameFeaturePlugins_Amortized(Plugins, AdditionalFilter, AmortizeRateMS, FBuiltInGameFeaturePluginsLoaded::CreateLambda([this, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const TMap<FString, UE::GameFeatures::FResult>& Results)
 		{
-			if (IsLifetimeControlEnabled())
+			UGameFeaturesSubsystem& GameFeatureSubsystem = UGameFeaturesSubsystem::Get();
+			for (const TPair<FString, UE::GameFeatures::FResult>& Result : Results)
 			{
-				UGameFeaturesSubsystem& GameFeatureSubsystem = UGameFeaturesSubsystem::Get();
-				for (const TPair<FString, UE::GameFeatures::FResult>& Result : Results)
+				FString PluginURL;
+				if (GameFeatureSubsystem.GetPluginURLByName(Result.Key, PluginURL))
 				{
-					FString PluginURL;
-					if (GameFeatureSubsystem.GetPluginURLByName(Result.Key, PluginURL))
-					{
-						AddOrUpdateReference(StateHandleId, PluginURL, GameFeatureSubsystem.GetPluginState(PluginURL));
-					}
-					else
-					{
-						UE_LOGF(LogGameFeatureStateHandle, Error, "Failed to add reference to plugin '%ls'. Unable to find matching PluginURL.", *Result.Key);
-					}
+					AddOrUpdateReference(StateHandleId, PluginURL, GameFeatureSubsystem.GetPluginState(PluginURL));
+				}
+				else
+				{
+					UE_LOGF(LogGameFeatureStateHandle, Error, "Failed to add reference to plugin '%ls'. Unable to find matching PluginURL.", *Result.Key);
 				}
 			}
 
@@ -739,11 +703,7 @@ void FGameFeatureStateHandleReferenceController::LoadBuiltInGameFeaturePlugins_A
 
 void FGameFeatureStateHandleReferenceController::ResetGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, TFunction<void(bool)> OnComplete)
 {
-	if (!IsLifetimeControlEnabled())
-	{
-		OnComplete(true);
-	}
-	else if (IsEngineExitRequested())
+	if (IsEngineExitRequested())
 	{
 		UE_LOGF(LogGameFeatureStateHandle, Verbose, "Requesting a reset but the Engine is Exiting. This should have likely been done before we existed the Engine. StateHandle Owner '%ls'", *StateHandle.ToString());
 		OnComplete(true);

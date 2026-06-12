@@ -41,11 +41,8 @@ bool FGameFeatureStateHandle::InitAndRegister(const FString& Owner, EGameFeature
 		return false;
 	}
 
-	if (FGameFeatureStateHandleReferenceController::Get().IsLifetimeControlEnabled())
-	{
-		UniqueId = FGuid::NewGuid();
-		FGameFeatureStateHandleReferenceController::Get().RegisterNewStateHandle(*this, Owner, Options);
-	}
+	UniqueId = FGuid::NewGuid();
+	FGameFeatureStateHandleReferenceController::Get().RegisterNewStateHandle(*this, Owner, Options);
 
 	return true;
 }
