@@ -1194,12 +1194,17 @@ FSlateColor SGraphPin::GetPinColor() const
 		}
 		if (const UEdGraphSchema* Schema = GraphPin->GetSchema())
 		{
+			// The pin-type color's alpha is repurposed as a wire thickness modifier (see UGraphEditorSettings
+			// bUsePinColorAlphaAsWireThickness), so it must not dim the pin icon.
+			FLinearColor PinColor = Schema->GetPinColor(GraphPin);
+			PinColor.A = 1.0f;
+
 			if (!GetPinObj()->GetOwningNode()->IsNodeEnabled() || GetPinObj()->GetOwningNode()->IsDisplayAsDisabledForced() || !IsEditingEnabled() || GetPinObj()->GetOwningNode()->IsNodeUnrelated())
 			{
-				return Schema->GetPinColor(GraphPin) * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
+				return PinColor * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
 			}
 
-			return Schema->GetPinColor(GraphPin) * PinColorModifier;
+			return PinColor * PinColorModifier;
 		}
 	}
 
@@ -1243,7 +1248,10 @@ FSlateColor SGraphPin::GetSecondaryPinColor() const
 		{
 			if (const UEdGraphSchema_K2* Schema = Cast<UEdGraphSchema_K2>(GraphPin->GetSchema()))
 			{
-				return Schema->GetSecondaryPinTypeColor(GraphPin->PinType);
+				// As in GetPinColor, the pin-type color's alpha is a wire thickness modifier, not pin opacity.
+				FLinearColor SecondaryColor = Schema->GetSecondaryPinTypeColor(GraphPin->PinType);
+				SecondaryColor.A = 1.0f;
+				return SecondaryColor;
 			}
 		}
 	}
