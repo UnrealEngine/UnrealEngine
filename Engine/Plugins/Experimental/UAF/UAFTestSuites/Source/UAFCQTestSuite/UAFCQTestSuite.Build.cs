@@ -40,6 +40,7 @@ public class UAFCQTestSuite : ModuleRules
 				"CoreUObject",
 				"CQTest",
 				"Engine",
+				"PropertyEditor",
 				"UAF",
 				"WorkspaceEditor",
 				"UAFEditor",

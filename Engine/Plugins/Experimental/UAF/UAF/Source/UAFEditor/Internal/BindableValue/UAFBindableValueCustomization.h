@@ -56,6 +56,17 @@ public:
 	 */
 	static UAFEDITOR_API bool IsEnumBindableCompatibleVariableType(const FAnimNextParamType& InType);
 
+	/**
+	 * Meta tag keys that restrict the element type of a TArray<FBindableStruct> /
+	 * TArray<FBindableObject>. Array elements are default-constructed, so unlike single
+	 * properties they cannot have their StructClass/ObjectClass set from a node constructor.
+	 * These keys carry the path of the allowed type (e.g. "/Script/Engine.TransformTrajectory")
+	 * and the customization stamps it onto each element. The lookup transparently reads the tag
+	 * from the parent array property (see FPropertyNode::GetMetaDataProperty).
+	 */
+	static UAFEDITOR_API const FName BindableStructTypeMetaKey;
+	static UAFEDITOR_API const FName BindableObjectTypeMetaKey;
+
 private:
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TSharedPtr<IPropertyHandle> ConstantValueHandle;
@@ -63,6 +74,15 @@ private:
 	const UScriptStruct* ResolvedStructClass = nullptr;
 	bool bIsBindableStruct = false;
 	bool bIsBindableTransform = false;
+
+	// FBindableStruct with no StructClass, no BindableStructType tag, and empty ConstantValue:
+	// non-functional, so the header shows an error row.
+	bool bHasUnresolvedStructType = false;
+
+	// Element-type restriction resolved from the BindableStructType/BindableObjectType meta tag
+	// (used for array elements, whose StructClass/ObjectClass are otherwise null). Null when no tag.
+	const UScriptStruct* TagStructClass = nullptr;
+	const UClass* TagObjectClass = nullptr;
 
 	// Set from the "RequireBinding" UPROPERTY meta tag; hides the constant value widget and forces the user to pick a binding.
 	bool bRequireBinding = false;
