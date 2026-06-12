@@ -2082,7 +2082,11 @@ const FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticShadowVertexFact
 
 FGPUBaseSkinVertexFactory const* FSkeletalMeshObjectGPUSkin::GetBaseSkinVertexFactory(int32 LODIndex, int32 ChunkIdx) const
 {
-	return LODs[LODIndex].GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
+	if (LODs.IsValidIndex(LODIndex) && LODs[LODIndex].GPUSkinVertexFactories.VertexFactories.IsValidIndex(ChunkIdx))
+	{
+		return LODs[LODIndex].GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
+	}
+	return nullptr;
 }
 
 FSkinWeightVertexBufferInfo FSkeletalMeshObjectGPUSkin::GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const

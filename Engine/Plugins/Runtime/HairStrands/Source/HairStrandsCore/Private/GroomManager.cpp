@@ -1129,9 +1129,9 @@ static void RunHairStrandsDeformation_Guide(
 				if (FSkeletalMeshObject* SkeletalMeshObject = SkeletalMeshComponent->MeshObject)
 				{
 					const int32 LodIndex = SkeletalMeshObject->GetLOD();
-					FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData[LodIndex];
+					FSkeletalMeshLODRenderData const* LodRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData.IsValidIndex(LodIndex) ? &SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData[LodIndex] : nullptr;
 				
-					if (LodRenderData->RenderSections.IsValidIndex(InstanceData.Instance->DeformedSection)) 
+					if (LodRenderData && LodRenderData->RenderSections.IsValidIndex(InstanceData.Instance->DeformedSection)) 
 					{
 						FRHIShaderResourceView* BoneBufferSRV = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InstanceData.Instance->DeformedSection, false);
 
