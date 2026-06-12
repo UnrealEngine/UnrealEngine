@@ -54,7 +54,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool SharedMemoryAllocator::Init(u64 capacity, u64 commitStepSize, const tchar* tempFile, bool tempFileSparse, u64 initialCommit)
+	bool SharedMemoryAllocator::Init(u64 capacity, u64 commitStepSize, const tchar* tempFile, bool tempFileSparse)
 	{
 		m_commitStepSize = Min(commitStepSize, capacity);
 		m_capacity = AlignUp(capacity, PageSize);
@@ -89,9 +89,6 @@ namespace uba
 			return false;
 		}
 
-		if (initialCommit)
-			FreeNoLock(AllocateNoLock(initialCommit));
-
 		tempFileGuard.Cancel();
 		return true;
 	}
@@ -109,6 +106,11 @@ namespace uba
 		if (m_tempFile != InvalidFileHandle && !keepFileMapping)
 			CloseFile(TC(""), m_tempFile);
 		m_tempFile = InvalidFileHandle;
+	}
+
+	void SharedMemoryAllocator::Reserve(u64 size)
+	{
+		FreeNoLock(AllocateNoLock(size));
 	}
 
 	SharedMemoryAllocator::operator SharedMemoryAllocatorHandle() const
