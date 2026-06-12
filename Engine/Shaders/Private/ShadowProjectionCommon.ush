@@ -4,6 +4,8 @@
 	ShadowProjectionCommon.usf: Contains functions that uniformly filter a depth buffer.
 =============================================================================*/
 
+#pragma once
+
 Texture2D ShadowDepthTexture;
 SamplerState ShadowDepthTextureSampler;
 // xy:unused, z:SoftTransitionScale
@@ -258,6 +260,14 @@ float CubemapHardwarePCF(
 {
 	return CubemapHardwarePCF(ShadowDepthCubeTexture, ShadowDepthCubeTextureSampler, ShadowViewProjectionMatrices, InvShadowmapResolution,
 		WorldPosition, LightPosition, LightInvRadius, DepthBias, SlopeDepthBias, MaxSlopeDepthBias);
+}
+
+// PCF falloff is overly blurry, apply to get
+// a more reasonable look artistically. Should not be applied to
+// other passes that target pbr (e.g., raytracing and denoising).
+float ApplyPCFOverBlurCorrection(float Shadow)
+{
+	return Square(Shadow);
 }
 
 #ifndef NO_TRANSLUCENCY_AVAILABLE

@@ -10,6 +10,7 @@ VirtualShadowMaps/VirtualShadowMapTransmissionCommon.ush:
 #include "../DeferredShadingCommon.ush"
 #include "../TransmissionCommon.ush"
 #include "VirtualShadowMapProjectionCommon.ush"
+#include "../ShadowProjectionCommon.ush"
 #include "../Substrate/SubstrateSubsurface.ush"
 #if SUBSTRATE_ENABLED
 #include "../ToonProfileCommon.ush"
@@ -28,10 +29,14 @@ FSubsurfaceOpacityMFP GetSubsurfaceOpacityFromGbuffer(uint2 PixelPos)
 	#if SUBSTRATE_ENABLED
 	if (SSSType == SSS_TYPE_TRANSMITTANCE_SHADOW)
 	{
-		SubsurfaceOpacityMFP.bDataIsOpacity = true;
-		SubsurfaceOpacityMFP.Data = 0; // Unused by VSM for density as Extinction.
+		SubsurfaceOpacityMFP.bDataIsOpacity = false;
+		SubsurfaceOpacityMFP.bApplyPCFOverBlurCorrection = false;
 
-		const float3 MFPcm = SubstrateSubSurfaceHeaderGetTransmittanceShadowMFPInMeters(LoadStrat.Header) * METER_TO_CENTIMETER;
+		const float3 MFPm  = SubstrateSubSurfaceHeaderGetTransmittanceShadowMFPInMeters(LoadStrat.Header);
+		const float3 MFPcm = MFPm * METER_TO_CENTIMETER;
+
+		SubsurfaceOpacityMFP.Data = SubstrateShadowColoredMFPToGreyScaleMFP(MFPcm);
+
 		SubsurfaceOpacityMFP.Density = 1.0f / max(0.000001f, MFPcm.x); // Recover extinction coefficient as 1/cm from MFP in cm.
 	}
 	else
@@ -62,15 +67,23 @@ FSubsurfaceOpacityMFP GetSubsurfaceOpacityFromGbuffer(uint2 PixelPos)
 	#if SUBSTRATE_ENABLED
 	else if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 	{
-		SubsurfaceOpacityMFP.bDataIsOpacity = true;
-		SubsurfaceOpacityMFP.Data = 0; // Unused by VSM for density as Extinction.
-
 		float ToonProfileId = 0.0f;
 		float2 PatternUVs = 0.0f;
 		UnpackToonCustomData(PackRGBA8(GBufferData.CustomData), PatternUVs, ToonProfileId);
 
 		// Density is extinction as 1/cm (not 1/m) to match with the transmittance shadow evaluation from ManualPCF below.
 		FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
+
+		// Set bDataIsOpacity to false so that we do not artificially increase the light source radius from VirtualShadowMapProjection compute shader.
+		SubsurfaceOpacityMFP.bDataIsOpacity = false;
+
+		// Do not square the shadow but also do not square the transmittance to make it correct.
+		SubsurfaceOpacityMFP.bApplyPCFOverBlurCorrection = false;
+
+		// Set the MFP, but please note that is is not used since GetShadowFactorSubsurface below forces the usage of SubsurfaceOpacityMFP.Density when SUBSTRATE_GBUFFER_FORMAT==0.
+		SubsurfaceOpacityMFP.Data = ToonProfileShadowSettings.ShadowMFPInMeters * METER_TO_CENTIMETER;
+
+		// Set the density matching the MFP above, used to evluated shadow in GetShadowFactorSubsurface below.
 		SubsurfaceOpacityMFP.Density = ToonProfileShadowSettings.ShadowExtinctionCoefficientInInvCentimeter;
 	}
 	#endif
@@ -103,9 +116,13 @@ float GetShadowFactorSubsurface(float ShadowFactor, float OccluderDistance, FSub
 		float SSSTransmission = GetSubSurfaceTransmission(OccluderDistance, SubsurfaceOpacityMFP.Density);
 #endif
 
+		ShadowFactor = lerp(SSSTransmission, 1, ShadowFactor);
+
 		// NOTE: This 'square' is to compensate the ShadowMask encoding (i.e., sqrt) applied when compositing VSM to shadow mask. 
-		//       This allows to be consistent with the PCF path
-		return Square(lerp(SSSTransmission, 1, ShadowFactor));
+		//       This allows to be consistent with the PCF path and its artistic squaring of Shadow = Visibility x Transmitance.
+		ShadowFactor = SubsurfaceOpacityMFP.bApplyPCFOverBlurCorrection ? ApplyPCFOverBlurCorrection(ShadowFactor) : ShadowFactor;
+
+		return ShadowFactor;
 	}
 	return ShadowFactor;
 }
