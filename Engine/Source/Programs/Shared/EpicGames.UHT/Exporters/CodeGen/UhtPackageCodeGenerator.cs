@@ -32,6 +32,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public UhtCodeGenerator.PackageInfo[] PackageInfos => CodeGenerator.PackageInfos;
 		public UhtCodeGenerator.HeaderInfo[] HeaderInfos => CodeGenerator.HeaderInfos;
 		public UhtCodeGenerator.ObjectInfo[] ObjectInfos => CodeGenerator.ObjectInfos;
+		public UhtCodeGenerator.ModuleInfo[] ModuleInfos => CodeGenerator.ModuleInfos;
 
 		public UhtPackageCodeGenerator(UhtCodeGenerator codeGenerator, UhtModule module)
 		{
@@ -58,11 +59,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <inheritdoc/>
 		public int GetModuleIndex(UhtModule otherModule)
 		{
-			if (Module.Linking == null)
+			ref UhtCodeGenerator.ModuleInfo moduleInfo = ref ModuleInfos[Module.ModuleIndex];
+			if (moduleInfo.ReferencedModules == null)
 			{
-				throw new UhtIceException("Cannot link modules before link indices have been assigned by UhtSession");
+				throw new UhtIceException("Cannot link modules since link indices have not been established");
 			}
-			if (Module.Linking.ReferencedModules.TryGetValue(otherModule, out int value))
+			if (moduleInfo.ReferencedModules.TryGetValue(otherModule, out int value))
 			{
 				return value;
 			}
@@ -75,11 +77,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <inheritdoc/>
 		public int GetObjectIndex(UhtObject obj)
 		{
-			if (obj.Module.Linking == null)
+			ref UhtCodeGenerator.ModuleInfo moduleInfo = ref ModuleInfos[obj.Module.ModuleIndex];
+			if (moduleInfo.LinkableObjects == null)
 			{
-				throw new UhtIceException("Cannot link modules before link indices have been assigned by UhtSession");
+				throw new UhtIceException("Cannot link modules since link indices have not been established");
 			}
-			if (obj.Module.Linking.LinkableObjects.TryGetValue(obj, out int value))
+			if (moduleInfo.LinkableObjects.TryGetValue(obj, out int value))
 			{
 				return value;
 			}

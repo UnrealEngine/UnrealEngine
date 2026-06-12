@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -28,7 +29,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			public string StrippedName { get; set; }
 		}
-		public PackageInfo[] PackageInfos { get; set; }
+		public PackageInfo[] PackageInfos { get; internal set; }
 
 		public struct HeaderInfo
 		{
@@ -38,7 +39,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public IoHash BodyHash { get; set; }
 			public UhtHeaders Headers { get; set; }
 		}
-		public HeaderInfo[] HeaderInfos { get; set; }
+		public HeaderInfo[] HeaderInfos { get; internal set; }
 
 		public struct ObjectInfo
 		{
@@ -59,7 +60,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public UhtProperty? FastArrayProperty { get; set; }
 			public IoHash Hash { get; set; }
 		}
-		public ObjectInfo[] ObjectInfos { get; set; }
+		public ObjectInfo[] ObjectInfos { get; internal set; }
+
+		public struct ModuleInfo
+		{
+			public IReadOnlyDictionary<UhtModule, int> ReferencedModules { get; set; }
+			public IReadOnlyDictionary<UhtObject, int> LinkableObjects { get; set; }
+		}
+		public ModuleInfo[] ModuleInfos { get; internal set; }
 
 		public readonly IUhtExportFactory Factory;
 		public UhtSession Session => Factory.Session;
@@ -75,6 +83,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			ObjectInfos = new ObjectInfo[Factory.Session.ObjectTypeCount];
 			PackageInfos = new PackageInfo[Factory.Session.PackageTypeCount];
+			ModuleInfos = new ModuleInfo[Factory.Session.Manifest!.Modules.Count];
 		}
 
 		private void Generate()
@@ -247,6 +256,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private void InitModuleInfo(UhtModule module)
 		{
 			StringBuilder builder = new();
+
+			ref ModuleInfo moduleInfo = ref ModuleInfos[module.ModuleIndex];
+			moduleInfo.ReferencedModules = module.Headers.SelectMany(h => h.References.Modules)
+				.Distinct()
+				.OrderBy(m => m.ShortName)
+				.Select((module, index) => (module, index))
+				.ToDictionary();
+
+			// Top-level objects, excluding those with alternate objects (native interface objects)
+			moduleInfo.LinkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.EngineType != UhtEngineType.NativeInterface && o is not UhtPartial))
+				// Objects whose outer is not a package but which need to be registered
+				.Concat(module.Headers.SelectMany(h => h.References.Singletons).Where(o => o.Package != o.Outer))
+				.OrderBy(o => (o.LinkOrder, o.SourceName, o.Outer!.SourceName))
+				.Select((obj, index) => (obj, index))
+				.ToDictionary();
 
 			foreach (UhtPackage package in module.Packages)
 			{
