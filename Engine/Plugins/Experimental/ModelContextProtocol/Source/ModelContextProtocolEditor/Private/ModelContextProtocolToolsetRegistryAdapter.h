@@ -3,8 +3,14 @@
 #pragma once
 
 #include "IModelContextProtocolTool.h"
+#include "ModelContextProtocolToolResults.h"
 
 namespace UE::ToolsetRegistry { struct FToolDescriptor; }
+
+namespace UE::ModelContextProtocol::Private
+{
+	MODELCONTEXTPROTOCOLEDITOR_API FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema);
+}
 
 /**
  * Adapts a ToolsetRegistry tool to the IModelContextProtocolTool interface.
@@ -12,17 +18,19 @@ namespace UE::ToolsetRegistry { struct FToolDescriptor; }
  */
 struct FToolsetRegistryToolAdapter : IModelContextProtocolTool
 {
-	FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema);
+	FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema = nullptr);
 
 	virtual FString GetName() const override { return ToolName; }
 	virtual FString GetDescription() const override { return Description; }
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override { return InputSchema; }
+	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const override { return OutputSchema; }
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
 
 private:
 	FString ToolName;
 	FString Description;
 	TSharedPtr<FJsonObject> InputSchema;
+	TSharedPtr<FJsonObject> OutputSchema;
 };
 
 /**
@@ -47,8 +55,8 @@ struct FToolsetRegistryToolAdapterManager
 	void DeregisterTools(bool bBroadcast = true);
 
 private:
-	/** Register all tools from a toolset's JSON schema string. Returns the number of tools registered. */
-	int32 RegisterToolsFromSchema(const FString& ToolsetSchemaJson);
+	/** Parses a toolset schema, caches each tool's `outputSchema` keyed by qualified name, and (when `bRegisterAsAdapter`) creates + registers an `FToolsetRegistryToolAdapter` per tool. Returns the number of adapters registered. */
+	int32 RegisterToolsFromSchema(const FString& ToolsetName, const FString& ToolsetSchemaJson, bool bRegisterAsAdapter);
 
 	/** Returns a compact text listing of all toolsets (name + description). */
 	FString GetToolsetCatalogText() const;
@@ -61,4 +69,7 @@ private:
 
 	TArray<TSharedRef<FToolsetRegistryToolAdapter>> RegisteredAdapters;
 	TArray<TSharedRef<IModelContextProtocolTool>> MetaTools;
+
+	/** `outputSchema` cache keyed by qualified tool name. Drives `DispatchToolCall`'s media extraction in tool-search mode (where toolset tools aren't in the MCP module's table). */
+	TMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
 };
