@@ -18,7 +18,7 @@ public class Settings : ModuleRules
 				"CoreUObject",
 			});
 
-		if (Target.Type == TargetRules.TargetType.Editor)
+		if (Target.bCompileAgainstEditor)
 		{
 			PrivateDependencyModuleNames.Add("PropertyEditor");
 		}

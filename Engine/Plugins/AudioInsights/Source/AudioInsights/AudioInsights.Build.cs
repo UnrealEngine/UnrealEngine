@@ -41,14 +41,14 @@ public class AudioInsights : ModuleRules
 			}
 		);
 
-		if (Target.Type == TargetType.Editor)
+		if (Target.bCompileAgainstEngine)
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Engine",
 				});
-			
+
 			PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

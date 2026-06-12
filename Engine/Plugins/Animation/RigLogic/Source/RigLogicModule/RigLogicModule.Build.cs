@@ -19,7 +19,7 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			if (Target.Type == TargetType.Editor)
+			if (Target.bCompileAgainstEditor)
 			{
 				PublicDependencyModuleNames.Add("UnrealEd");
 				PublicDependencyModuleNames.Add("EditorFramework");

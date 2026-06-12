@@ -42,7 +42,7 @@ namespace UnrealBuildTool.Rules
 				});
 			}
 
-			if (Target.Type == TargetType.Editor)
+			if (Target.bCompileAgainstEditor)
 			{
 				PrivateDependencyModuleNames.AddRange(
 				new string[]
