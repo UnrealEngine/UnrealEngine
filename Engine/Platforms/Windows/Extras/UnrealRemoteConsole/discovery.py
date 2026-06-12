@@ -1,7 +1,7 @@
 """
 Windows (Win64) discovery backend for UE Remote Console.
 
-The Win64 server (see WindowsRemoteConsole.cpp) is disabled by default
+The Win64 server (see Engine/Source/Runtime/Launch/Private/TcpRemoteConsole.cpp) is disabled by default
 -RemoteConsolePort=N overrides the port, use  -RemoteConsoleIP=<addr> or -RemoteConsoleIP=all to enable 
 
 Auto-discovered by the cross-platform entry point via:

@@ -4,22 +4,30 @@
 
 #include "RemoteConsoleServer.h"
 
-#if WITH_REMOTE_CONSOLE_SERVER
+/**
+ * Platforms that use the generic UE Sockets-based TCP transport for the remote console.
+ * Console platforms provide their own transports (see Engine/Platforms/<Platform>/Source/Runtime/Launch).
+ */
+#ifndef WITH_TCP_REMOTE_CONSOLE
+#define WITH_TCP_REMOTE_CONSOLE (WITH_REMOTE_CONSOLE_SERVER && (PLATFORM_WINDOWS || PLATFORM_ANDROID))
+#endif
+
+#if WITH_TCP_REMOTE_CONSOLE
 
 #include "CoreMinimal.h"
 
 class FSocket;
 
 /**
- * TCP transport adapter for FRemoteConsoleServer on Windows.
+ * TCP transport adapter for FRemoteConsoleServer.
  *
  * Wraps a connected FSocket.
  */
-class FWindowsTcpTransport : public FRemoteConsoleServer::ITransport
+class FTcpRemoteConsoleTransport : public FRemoteConsoleServer::ITransport
 {
 public:
 
-	explicit FWindowsTcpTransport(FSocket* InSocket);
+	explicit FTcpRemoteConsoleTransport(FSocket* InSocket);
 
 	/** Push back already-received data so HandleConnection can parse it. */
 	void PushBack(const char* Buffer, int32 BufferSize);
@@ -35,4 +43,4 @@ private:
 	TArray<char> PushBackData;
 };
 
-#endif // WITH_REMOTE_CONSOLE_SERVER
+#endif // WITH_TCP_REMOTE_CONSOLE

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsRemoteConsole.h"
+#include "TcpRemoteConsole.h"
 
-#if WITH_REMOTE_CONSOLE_SERVER
+#if WITH_TCP_REMOTE_CONSOLE
 
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -22,7 +22,7 @@
 #include "Sockets.h"
 #include "SocketTypes.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogWindowsRemoteConsole, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogTcpRemoteConsole, Log, All);
 
 static constexpr uint16 GDefaultRemoteConsolePort = 4600;
 static constexpr double GHandshakeReadTimeoutSeconds = 5.0;
@@ -68,13 +68,13 @@ static void ShutdownActiveSockets()
 	}
 }
 
-FWindowsTcpTransport::FWindowsTcpTransport(FSocket* InSocket)
+FTcpRemoteConsoleTransport::FTcpRemoteConsoleTransport(FSocket* InSocket)
 	: Socket(InSocket)
 {
 	check(InSocket != nullptr);
 }
 
-void FWindowsTcpTransport::PushBack(const char* Buffer, int32 BufferSize)
+void FTcpRemoteConsoleTransport::PushBack(const char* Buffer, int32 BufferSize)
 {
 	if (Buffer != nullptr && BufferSize > 0)
 	{
@@ -82,7 +82,7 @@ void FWindowsTcpTransport::PushBack(const char* Buffer, int32 BufferSize)
 	}
 }
 
-bool FWindowsTcpTransport::Send(const char* Buffer, int32 BufferSize)
+bool FTcpRemoteConsoleTransport::Send(const char* Buffer, int32 BufferSize)
 {
 	if (!IsValid())
 	{
@@ -120,7 +120,7 @@ bool FWindowsTcpTransport::Send(const char* Buffer, int32 BufferSize)
 	return true;
 }
 
-int32 FWindowsTcpTransport::Recv(char* Buffer, int32 BufferSize, int32 TimeoutMs)
+int32 FTcpRemoteConsoleTransport::Recv(char* Buffer, int32 BufferSize, int32 TimeoutMs)
 {
 	if (!IsValid() || Buffer == nullptr || BufferSize <= 0)
 	{
@@ -174,7 +174,7 @@ static void RunRemoteConsoleConnection(FSocket* ClientSocket, TArray<char> Initi
 		}
 	};
 
-	FWindowsTcpTransport Transport(ClientSocket);
+	FTcpRemoteConsoleTransport Transport(ClientSocket);
 	if (InitialData.Num() > 0)
 	{
 		Transport.PushBack(InitialData.GetData(), InitialData.Num());
@@ -198,14 +198,14 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 		const double RemainingSeconds = PeekDeadline - FPlatformTime::Seconds();
 		if (RemainingSeconds <= 0.0)
 		{
-			UE_LOG(LogWindowsRemoteConsole, Verbose,
+			UE_LOG(LogTcpRemoteConsole, Verbose,
 				TEXT("Client %s: handshake read timed out, dropping."), *RemoteEndpoint.ToString());
 			return false;
 		}
 		const FTimespan WaitTime = FTimespan::FromSeconds(RemainingSeconds);
 		if (!ClientSocket->Wait(ESocketWaitConditions::WaitForRead, WaitTime))
 		{
-			UE_LOG(LogWindowsRemoteConsole, Verbose,
+			UE_LOG(LogTcpRemoteConsole, Verbose,
 				TEXT("Client %s: handshake wait failed, dropping."), *RemoteEndpoint.ToString());
 			return false;
 		}
@@ -213,7 +213,7 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 		int32 Got = 0;
 		if (!ClientSocket->Recv(PeekBuf + PeekedBytes, sizeof(PeekBuf) - PeekedBytes, Got) || Got <= 0)
 		{
-			UE_LOG(LogWindowsRemoteConsole, Verbose,
+			UE_LOG(LogTcpRemoteConsole, Verbose,
 				TEXT("Client %s: empty/failed handshake read, dropping."), *RemoteEndpoint.ToString());
 			return false;
 		}
@@ -235,7 +235,7 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 
 	if (!bSawNewline)
 	{
-		UE_LOG(LogWindowsRemoteConsole, Verbose,
+		UE_LOG(LogTcpRemoteConsole, Verbose,
 			TEXT("Client %s: handshake exceeded %d bytes without newline, dropping."),
 			*RemoteEndpoint.ToString(), GHandshakeReadBufferSize);
 		return false;
@@ -244,7 +244,7 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 	FAnsiStringView PeekView(reinterpret_cast<const char*>(PeekBuf), PeekedBytes);
 	if (!FRemoteConsoleServer::IsHandshake(PeekView))
 	{
-		UE_LOG(LogWindowsRemoteConsole, Verbose,
+		UE_LOG(LogTcpRemoteConsole, Verbose,
 			TEXT("Client %s: not a JSON handshake, dropping."), *RemoteEndpoint.ToString());
 		return false;
 	}
@@ -264,7 +264,7 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 			RunRemoteConsoleConnection(ClientSocket, MoveTemp(InitialData));
 		});
 
-	UE_LOG(LogWindowsRemoteConsole, Log,
+	UE_LOG(LogTcpRemoteConsole, Log,
 		TEXT("Bidirectional remote console client connected from %s."), *RemoteEndpoint.ToString());
 
 	return true; // We own the socket now.
@@ -286,7 +286,7 @@ static void StartListener()
 			}
 			else if (!FIPv4Address::Parse(IPArg, BindAddress))
 			{
-				UE_LOG(LogWindowsRemoteConsole, Warning,
+				UE_LOG(LogTcpRemoteConsole, Warning,
 					TEXT("-RemoteConsoleIP=%s is not a valid IPv4 address; not starting."), *IPArg);
 				return;
 			}
@@ -300,7 +300,7 @@ static void StartListener()
 
 	if (!FRemoteConsoleServer::IsEnabled())
 	{
-		UE_LOG(LogWindowsRemoteConsole, Verbose,
+		UE_LOG(LogTcpRemoteConsole, Verbose,
 			TEXT("Disabled (RemoteConsole.Enable=false; pass -RemoteConsoleIP=<addr> to enable)."));
 		return;
 	}
@@ -317,10 +317,10 @@ static void StartListener()
 	const FIPv4Endpoint Endpoint(BindAddress, Port);
 
 	GTcpListener = new FTcpListener(Endpoint, FTimespan::FromSeconds(GListenerAcceptPollSeconds), /*bReusable=*/ true);
-	
+
 	if (GTcpListener->GetSocket() == nullptr)
 	{
-		UE_LOG(LogWindowsRemoteConsole, Warning,
+		UE_LOG(LogTcpRemoteConsole, Warning,
 			TEXT("Failed to bind remote console listener on %s:%u (port in use?)."),
 			*BindAddress.ToString(), Port);
 		delete GTcpListener;
@@ -329,9 +329,17 @@ static void StartListener()
 	}
 	GTcpListener->OnConnectionAccepted().BindStatic(&OnConnectionAccepted);
 
-	UE_LOG(LogWindowsRemoteConsole, Log,
+	UE_LOG(LogTcpRemoteConsole, Log,
 		TEXT("Listening on %s:%u (-RemoteConsoleIP=<addr|all> to bind elsewhere, -RemoteConsolePort=N to override)."),
 		*BindAddress.ToString(), Port);
+
+#if PLATFORM_ANDROID
+	if (BindAddress == FIPv4Address(127, 0, 0, 1))
+	{
+		UE_LOG(LogTcpRemoteConsole, Log,
+			TEXT("Loopback bind: connect from the host via 'adb forward tcp:%u tcp:%u'."), Port, Port);
+	}
+#endif
 }
 
 static void StopListener()
@@ -352,19 +360,19 @@ static void StopListener()
 	const int32 Stragglers = GActiveWorkerCount.GetValue();
 	if (Stragglers > 0)
 	{
-		UE_LOG(LogWindowsRemoteConsole, Warning,
+		UE_LOG(LogTcpRemoteConsole, Warning,
 			TEXT("%d remote console worker(s) still active after %.1fs drain timeout."),
 			Stragglers, GWorkerDrainTimeoutSeconds);
 	}
 }
 
-static struct FWindowsRemoteConsoleLifecycle
+static struct FTcpRemoteConsoleLifecycle
 {
-	FWindowsRemoteConsoleLifecycle()
+	FTcpRemoteConsoleLifecycle()
 	{
 		FCoreDelegates::GetOnPostEngineInit().AddStatic(&StartListener);
 		FCoreDelegates::OnPreExit.AddStatic(&StopListener);
 	}
-} GWindowsRemoteConsoleLifecycle;
+} GTcpRemoteConsoleLifecycle;
 
-#endif // WITH_REMOTE_CONSOLE_SERVER
+#endif // WITH_TCP_REMOTE_CONSOLE
