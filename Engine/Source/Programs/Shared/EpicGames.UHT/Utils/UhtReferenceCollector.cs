@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -68,23 +67,14 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Returns whether there is anything in this collection
 		/// </summary>
-		public bool IsEmpty => Uniques.Count == 0;
+		public bool IsEmpty => _uniques.Count == 0;
 
 		/// <summary>
 		/// List of all unique references and the types required.
 		/// </summary>
-		private Dictionary<UhtObject, UhtSingletonTypeFlag> Uniques { get; } = [];
+		private readonly Dictionary<UhtObject, UhtSingletonTypeFlag> _uniques = [];
 
 		private static readonly UhtSingletonTypeFlag[] s_typeFlags = Enum.GetValues<UhtSingletonTypeFlag>();
-
-		private static UhtSingletonType FlagToValue(UhtSingletonTypeFlag flag) => flag switch
-		{
-			UhtSingletonTypeFlag.Registered => UhtSingletonType.Registered,
-			UhtSingletonTypeFlag.Unregistered => UhtSingletonType.Unregistered,
-			UhtSingletonTypeFlag.ConstInit => UhtSingletonType.ConstInit,
-			UhtSingletonTypeFlag.Statics => UhtSingletonType.Statics,
-			_ => throw new UhtIceException("flag should be single valued")
-		};
 
 		/// <summary>
 		/// Add the given object to the references
@@ -95,10 +85,10 @@ namespace EpicGames.UHT.Utils
 		{
 			if (obj != null)
 			{
-				UhtSingletonTypeFlag flag = (UhtSingletonTypeFlag)(1 << (int)type);
-				if (!Uniques.TryAdd(obj, flag))
+				UhtSingletonTypeFlag flag = type.ToFlag();
+				if (!_uniques.TryAdd(obj, flag))
 				{
-					Uniques[obj] |= flag;
+					_uniques[obj] |= flag;
 				}
 			}
 		}
@@ -110,7 +100,8 @@ namespace EpicGames.UHT.Utils
 		/// <returns></returns>
 		public IEnumerable<UhtObject> SortReferences(UhtSingletonTypeFlag typesFilter)
 		{
-			return Uniques.Select((UhtObject Obj, UhtSingletonTypeFlag Matching) (p) => (p.Key, p.Value & typesFilter))
+			return _uniques
+				.Select((UhtObject Obj, UhtSingletonTypeFlag Matching) (p) => (p.Key, p.Value & typesFilter))
 				.Where(p => p.Matching != UhtSingletonTypeFlag.None)
 				.Select(p => p.Obj)
 				.OrderBy(o => o.Module.ShortName)
@@ -130,7 +121,7 @@ namespace EpicGames.UHT.Utils
 				{
 					if ((flags & test) != UhtSingletonTypeFlag.None)
 					{
-						if (referenceToString(objIndex, FlagToValue(test)) is string s)
+						if (referenceToString(objIndex, test.ToType()) is string s)
 						{
 							yield return s;
 						}
@@ -139,7 +130,7 @@ namespace EpicGames.UHT.Utils
 			}
 
 			// Collect the unsorted array
-			List<string> sorted = [.. Uniques.SelectMany(p => GetStrings(p.Key.ObjectTypeIndex, p.Value))];
+			List<string> sorted = [.. _uniques.SelectMany(p => GetStrings(p.Key.ObjectTypeIndex, p.Value))];
 
 			// Sort the array
 			sorted.Sort(StringComparerUE.OrdinalIgnoreCase);

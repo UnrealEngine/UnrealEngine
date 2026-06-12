@@ -6,15 +6,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static UhtExpressionFactory;
-
 	/// <summary>
 	/// The form that the byte was defined
 	/// </summary>
@@ -182,7 +179,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, Enum, true)}, ");
+			return builder.Append($"{context.ConstInitSingletonRef(Enum)}, ");
 		}
 
 		/// <inheritdoc/>

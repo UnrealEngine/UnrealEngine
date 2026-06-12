@@ -10,8 +10,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	using static UhtExpressionFactory;
-
 	/// <summary>
 	/// Collection of all registrations for a specific package
 	/// </summary>
@@ -158,9 +156,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Module.Module.HasVerse)
 					{
 						builder.AppendLine($$"""
-							namespace {{VniModuleStatics(Module)}}
+							namespace {{Module.VniModuleStatics}}
 							{
-								extern const FVniPackageDesc {{VniPackageDesc(Module)}};
+								extern const FVniPackageDesc {{Module.VniPackageDesc}};
 							}
 							""");
 					}
@@ -312,7 +310,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Registration for RigVM functions
 				builder.AppendInstances(registrations.RigVMStructs,
 					builder => builder.Append("\tstatic inline constinit FRigVMCompiledInStruct RigVMStructs[] = {\r\n"),
-					(builder, scriptStruct) => builder.Append($"\t\t{{ .Struct = {ConstInitSingletonRef(this, scriptStruct)}, ")
+					(builder, scriptStruct) => builder.Append($"\t\t{{ .Struct = {this.ConstInitSingletonRef(scriptStruct)}, ")
 						 .Append(".Functions = MakeArrayView(").AppendSingletonName(this, scriptStruct, UhtSingletonType.Statics).Append("::RigVMFunctions), ")
 						.Append(" },\r\n"),
 					builder => builder.Append("\t};\r\n"));
@@ -828,10 +826,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						foreach (UhtScriptStruct super in supers.AsEnumerable().Reverse())
 						{
-							builder.AppendLine($"\t\tUHT_STRUCT_BASE({SingletonRef(this, super, UhtSingletonType.ConstInit)}), ");
+							builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(super)}), ");
 						}
 					}
-					builder.AppendLine($"\t\tUHT_STRUCT_BASE({SingletonRef(this, scriptStruct, UhtSingletonType.ConstInit)}), ");
+					builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(scriptStruct)}), ");
 					builder.Append("\t};\r\n");
 				}
 
@@ -990,7 +988,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendConstInitObjectParams(scriptStruct, this, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, scriptStruct.SuperScriptStruct)}, ")
+						.AppendLine($"\t\t.Super = {this.ConstInitSingletonRef(scriptStruct.SuperScriptStruct)}, ")
 						.Append("\t\t.BaseChain = MakeArrayView(UHT_STATICS::StructBases),\r\n")
 						.Append("\t\t.ChildProperties =  UHT_STATICS::GetFirstProperty(),\r\n")
 						.Append("\t\t.PropertiesSize = UHT_STATICS::GetStructSize(),\r\n")
@@ -1477,7 +1475,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendScopeLink(function.NextFunction, context, 2, ".Next = ", ",\r\n")
 						.Append("\t},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, function.SuperFunction)}, ")
+						.AppendLine($"\t\t.Super = {this.ConstInitSingletonRef(function.SuperFunction)}, ")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
 						.Append(dataSizeOfStatic is null ? null : $"\t\t.PropertiesSize = {dataSizeOfStatic},\r\n")
 						.Append(alignOfStatic is null ? null : $"\t\t.MinAlignment = {alignOfStatic},\r\n")
@@ -2967,10 +2965,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						foreach (UhtClass super in supers.AsEnumerable().Reverse())
 						{
-							builder.AppendLine($"\t\tUHT_STRUCT_BASE({ConstInitSingletonRef(this, super)}), ");
+							builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(super)}), ");
 						}
 					}
-					builder.AppendLine($"\t\tUHT_STRUCT_BASE({ConstInitSingletonRef(this, classObj)}),");
+					builder.AppendLine($"\t\tUHT_STRUCT_BASE({this.ConstInitSingletonRef(classObj)}),");
 					builder.Append("\t};\r\n");
 				}
 
@@ -3019,7 +3017,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								string isVerseDirectInterface = interfaceObj.IsVerseField && classObj.VerseInterfaces.Contains(interfaceObj) ? "true" : "false";
 								builder.Append("\t{ ")
-									.Append($".Class = {ConstInitSingletonRef(this, interfaceObj.InterfaceClass)}, ")
+									.Append($".Class = {this.ConstInitSingletonRef(interfaceObj.InterfaceClass)}, ")
 									.Append(interfaceObj.IsVerseField
 										? ".PointerOffset= 0, .bImplementedByK2 = true, "
 										: $".PointerOffset = (int32)VTABLE_OFFSET({classObj.FullyQualifiedSourceName}, {interfaceObj.FullyQualifiedSourceName}), .bImplementedByK2 = false, ")
@@ -3075,7 +3073,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendConstInitObjectParams(classObj, this, 1, "|RF_Standalone")
 						.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n")
 						.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, classObj.Super)}, ")
+						.AppendLine($"\t\t.Super = {this.ConstInitSingletonRef(classObj.Super)}, ")
 						.Append("\t\t.FirstChild = UHT_STATICS::GetFirstFunction(),\r\n")
 						.Append("\t\t.BaseChain = MakeArrayView(UHT_STATICS::StructBases),\r\n")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
@@ -3097,7 +3095,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (classObj.ClassWithin is not null && classObj != Session.UObject)
 					{
-						builder.AppendLine($"\t\t.ClassWithin = {ConstInitSingletonRef(this, classObj.ClassWithin)}, ");
+						builder.AppendLine($"\t\t.ClassWithin = {this.ConstInitSingletonRef(classObj.ClassWithin)}, ");
 					}
 					if (hasInterfaces)
 					{
@@ -3105,7 +3103,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (classObj.SparseClassDataStruct is not null)
 					{
-						builder.Append($"\t\t.SparseClassDataStruct = {ConstInitSingletonRef(this, classObj.SparseClassDataStruct)}\r\n");
+						builder.Append($"\t\t.SparseClassDataStruct = {this.ConstInitSingletonRef(classObj.SparseClassDataStruct)}\r\n");
 					}
 					builder.Append("\t},\r\n");
 					if (classObj.IsVerseField)
@@ -3444,7 +3442,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						.UEPackageName = TEXT("{{fieldObj.Package.EngineName}}"),
 						.UEName = TEXT("{{fieldObj.EngineName}}"),
-						.VersePackageDesc = &{{VniModuleStatics(Module)}}::{{VniPackageDesc(Module)}},
+						.VersePackageDesc = &{{Module.VniModuleStatics}}::{{Module.VniPackageDesc}},
 						.VersePackageName = TEXT("{{module.VersePackageName}}"),
 						.VerseModulePath = TEXT("{{module.VersePath}}"),
 						.VerseScopeName = TEXT("{{fieldObj.VerseName}}"),
@@ -3585,7 +3583,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Can't take a pointer to Class to initialize itself because of TNoDestroy, null class signals to take the address of Class in the constructor 
 			if (uhtObject != uhtObject.EngineClass)
 			{
-				builder.AppendLine($"{Tabs(tabs + 1)}.Class = {SingletonRef(linker, uhtObject.EngineClass, UhtSingletonType.ConstInit)}, ");
+				builder.AppendLine($"{(tabs + 1).Tabs}.Class = {linker.ConstInitSingletonRef(uhtObject.EngineClass)}, ");
 			}
 			UhtObject? outer = uhtObject.Outer as UhtObject;
 			if (outer is UhtPartial partial)
@@ -3593,7 +3591,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				outer = partial.OwnerClass;
 			}
 			builder.AppendTabs(tabs + 1).Append($".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(uhtObject.EngineName).Append("),\r\n");
-			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {ConstInitSingletonRef(linker, outer)},");
+			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {linker.ConstInitSingletonRef(outer)},");
 			builder.AppendTabs(tabs).Append("},\r\n");
 			return builder;
 		}

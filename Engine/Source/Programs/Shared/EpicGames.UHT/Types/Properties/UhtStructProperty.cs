@@ -6,15 +6,12 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// FStructProperty
 	/// </summary>
@@ -179,7 +176,7 @@ namespace EpicGames.UHT.Types
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			builder.Append($"(int32)Align(sizeof({ScriptStruct.Namespace.FullSourceName}{ScriptStruct.SourceName}), alignof({ScriptStruct.Namespace.FullSourceName}{ScriptStruct.SourceName})), ");
-			builder.Append($"{ConstInitSingletonRef(context, ScriptStruct, true)}, ");
+			builder.Append($"{context.ConstInitSingletonRef(ScriptStruct)}, ");
 			return builder;
 		}
 

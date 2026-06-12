@@ -11,8 +11,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	using static UhtExpressionFactory;
-
 	internal sealed class UhtPackageCodeGeneratorCppFile : UhtPackageCodeGenerator
 	{
 		/// <summary>
@@ -171,7 +169,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					foreach (UhtObject obj in linkableObjectsOrdered)
 					{
 						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, obj.DefineScope);
-						builder.AppendLine($"\t{SingletonRef(this, obj, UhtSingletonType.ConstInit)}, ");
+						builder.AppendLine($"\t{this.ConstInitSingletonRef(obj)}, ");
 						if (obj.DefineScope != UhtDefineScope.None)
 						{
 							macroBlockEmitter.SetElse(UhtDefineScope.None);
@@ -192,7 +190,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						foreach (UhtPartial partial in partials)
 						{
 							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
-							builder.AppendLine($"\t{SingletonRef(this, partial, UhtSingletonType.ConstInit)}, ");
+							builder.AppendLine($"\t{this.ConstInitSingletonRef(partial)}, ");
 							if (partial.DefineScope != UhtDefineScope.None)
 							{
 								macroBlockEmitter.SetElse(UhtDefineScope.None);
@@ -252,7 +250,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("\tUE::CodeGen::ConstInit::FPackageParams{\r\n")
 							.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
 							.Append("\t\t\t.Flags = RF_Public,\r\n")
-							.Append($"\t\t\t.Class = {ConstInitSingletonRef(this, Session.UPackage)},\r\n")
+							.Append($"\t\t\t.Class = {this.ConstInitSingletonRef(Session.UPackage)},\r\n")
 							.Append("\t\t\t.NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(package.SourceName).Append("),\r\n")
 							.Append("\t\t\t.Outer = nullptr,\r\n")
 							.Append("\t\t},\r\n")
@@ -307,7 +305,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendLine($"static UPackage* const Z_Packages_{Module.ShortName}[] = {{");
 					foreach (UhtPackage package in Module.Packages)
 					{
-						builder.AppendLine($"\t{SingletonRef(this, package, UhtSingletonType.ConstInit)}, ");
+						builder.AppendLine($"\t{this.ConstInitSingletonRef(package)}, ");
 					}
 					builder.AppendLine($"}};");
 
@@ -338,7 +336,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Verse registration
 				if (Module.Module.HasVerse)
 				{
-					builder.Append($"namespace {VniModuleStatics(Module)}\r\n");
+					builder.Append($"namespace {Module.VniModuleStatics}\r\n");
 					builder.Append("{\r\n");
 					if (Module.Module.VerseDependencies.Count > 0)
 					{
