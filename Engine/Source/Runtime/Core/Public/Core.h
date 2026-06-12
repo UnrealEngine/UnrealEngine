@@ -180,7 +180,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Internationalization/CulturePointer.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/ITextData.h"
-#include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
 #include "Templates/UniquePtr.h"
 #include "Internationalization/Text.h"

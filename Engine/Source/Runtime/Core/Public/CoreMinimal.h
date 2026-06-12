@@ -108,7 +108,6 @@
 #include "Delegates/Delegate.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Misc/Optional.h"
-#include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
 #include "Templates/UniquePtr.h"
 #include "Internationalization/Text.h"

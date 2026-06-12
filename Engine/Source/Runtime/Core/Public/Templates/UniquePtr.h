@@ -7,7 +7,6 @@
 #include "Concepts/PointerConvertibleTo.h"
 #include "Concepts/UnboundedArray.h"
 #include "Templates/UnrealTemplate.h"
-#include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
 #include "Templates/Requires.h"
 #include "Serialization/MemoryLayout.h"

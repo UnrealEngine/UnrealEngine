@@ -1345,7 +1345,3 @@ template <typename ToType, typename FromType>
 {
 	return StringToArray<ToType>(Str, TCString<FromType>::Strlen(Str) + 1);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
-#include "Templates/IsArray.h"
-#endif
