@@ -145,6 +145,17 @@ public:
 
 public:
 
+	/**
+	 * When enabled, the alpha channel of each Pin Color below is used as a wire thickness multiplier.
+	 * This lets you boost the contrast of specific wire types beyond what color alone allows.
+	 */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	bool bUsePinColorAlphaAsWireThickness;
+
+	/** Enable "Use Pin Color Alpha As Wire Thickness", only for the material graph editor. */
+	UPROPERTY(EditAnywhere, config, Category = PinColors)
+	bool bMaterialGraphAlphaAsWireThickness;
+
 	/** The default color is used only for types not specifically defined below.  Generally if it's seen, it means another type needs to be defined so that the wire in question can have an appropriate color. */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor DefaultPinTypeColor;

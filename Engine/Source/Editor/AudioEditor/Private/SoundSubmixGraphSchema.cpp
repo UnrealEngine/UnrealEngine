@@ -106,6 +106,8 @@ void FSoundSubmixGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin*
 		OutParams.WireColor = Audio::GetColorForSubmixType(InputSubmix);
 		OutParams.WireThickness = InactiveWireThickness;
 	}
+
+	ApplyWireThicknessFromColorAlpha(/*inout*/ OutParams);
 }
 
 UEdGraphNode* FSoundSubmixGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)

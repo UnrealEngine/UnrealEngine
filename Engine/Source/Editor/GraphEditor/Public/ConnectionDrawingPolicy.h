@@ -218,6 +218,13 @@ public:
 
 	UE_API virtual void ApplyHoverDeemphasis(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ float& Thickness, /*inout*/ FLinearColor& WireColor);
 
+	/**
+	 * If GraphEditorSettings has bUsePinColorAlphaAsWireThickness enabled, applies the wire color's alpha channel as thickness,
+	 * then resets the alpha to 1.0 so opacity is unaffected.  bOverrideEnable force enables the feature, regardless of the
+	 * bUsePinColorAlphaAsWireThickness global setting, allowing individual graph editors to opt in via their own flag.
+	 */
+	UE_API void ApplyWireThicknessFromColorAlpha(/*inout*/ FConnectionParams& Params, bool bOverrideEnable = false) const;
+
 	UE_API virtual bool IsConnectionCulled( const FArrangedWidget& StartLink, const FArrangedWidget& EndLink ) const;
 
 	UE_API virtual TSharedPtr<IToolTip> GetConnectionToolTip(const SGraphPanel& GraphPanel, const FGraphSplineOverlapResult& OverlapData) const;

@@ -55,6 +55,8 @@ void FStateMachineConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Out
 		}
 	}
 
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params);
+
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
 	if (bDeemphasizeUnhoveredPins && !Params.bUserFlag2)
 	{

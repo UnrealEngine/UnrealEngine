@@ -29,6 +29,8 @@ void FBehaviorTreeConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Out
 
 	Params.WireColor = BehaviorTreeColors::Connection::Default;
 
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params);
+
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
 	if (bDeemphasizeUnhoveredPins)
 	{

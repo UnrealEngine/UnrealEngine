@@ -611,6 +611,8 @@ void FKismetConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputPin
 		}
 	}
 
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params);
+
 	if (bDeemphasizeUnhoveredPins)
 	{
 		ApplyHoverDeemphasis(OutputPin, InputPin, /*inout*/ Params.WireThickness, /*inout*/ Params.WireColor);

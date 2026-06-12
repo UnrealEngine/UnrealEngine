@@ -187,4 +187,6 @@ void FSoundCueGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		Params.WireColor = InactiveColor;
 		Params.WireThickness = InactiveWireThickness;
 	}
+
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params);
 }

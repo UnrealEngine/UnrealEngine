@@ -32,6 +32,8 @@ void FAIGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputPi
 	Params.AssociatedPin2 = InputPin;
 	Params.WireThickness = 1.5f;
 
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params);
+
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
 	if (bDeemphasizeUnhoveredPins)
 	{
