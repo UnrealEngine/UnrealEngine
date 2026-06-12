@@ -352,6 +352,9 @@ namespace UE::UAF
 #if DO_CHECK
 		checkf(PreUpdateCounter == 0, TEXT("InitializeAs(..) can only be called during node construction."));
 #endif
+		
+		// cache previous state so we know if we have to replace the old AddReferencedObjects pointer or just add one
+		bool bHadAddReferencedObjects = bHasAddReferencedObjects;
 
 		// Cannot use std::same_v with static functions since their signature is the same
 		bHasAddReferencedObjects = std::conditional_t<&AnimNodeType::AddReferencedObjects != &FUAFAnimNode::AddReferencedObjects, std::true_type, std::false_type>::value;
@@ -367,7 +370,7 @@ namespace UE::UAF
 
 		if (bHasAddReferencedObjects)
 		{
-			Context.GetGCReferences().RegisterWithGC(this, &AnimNodeType::AddReferencedObjects);
+			Context.GetGCReferences().RegisterWithGC(this, bHadAddReferencedObjects, &AnimNodeType::AddReferencedObjects);
 		}
 	}
 

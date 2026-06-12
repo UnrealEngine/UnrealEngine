@@ -30,6 +30,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "UAFMirroring",
+			"Enabled": true
+		},
+		{
 			"Name": "Chooser",
 			"Enabled": true
 		},

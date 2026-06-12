@@ -9,22 +9,30 @@ namespace UE::UAF
 		checkf(AnimNodes.IsEmpty(), TEXT("Destroying reference collector while it still holds references"));
 	}
 
-	void FUAFAnimNodeReferenceCollector::RegisterWithGC(FUAFAnimNode* AnimNode, AddReferencedObjectsFn GCFn)
+	void FUAFAnimNodeReferenceCollector::RegisterWithGC(FUAFAnimNode* AnimNode, bool bReplace, AddReferencedObjectsFn GCFn)
 	{
 		checkf(AnimNode, TEXT("Cannot register a null anim node"));
 		checkf(GCFn, TEXT("Cannot register a null GC function"));
 
-		if (!AnimNodes.IsEmpty() && AnimNodes.Last().AnimNode == AnimNode)
+		if (bReplace)
 		{
-			// We are a derived type registering, this is allowed
-			AnimNodes.Last().GCFn = GCFn;
+			// if the node has already been registered by a parent class, find that entry and replace the function pointer
+			FEntry* Entry = AnimNodes.FindByPredicate([AnimNode](const FEntry& Entry) { return Entry.AnimNode == AnimNode;  });
+			if (ensure(Entry))
+			{
+				Entry->GCFn = GCFn;
+			}
+			else
+			{
+				AnimNodes.Add(FEntry{ AnimNode, GCFn });
+			}
 		}
 		else
 		{
 			checkf(!AnimNodes.ContainsByPredicate([AnimNode](const FEntry& Entry) { return Entry.AnimNode == AnimNode;  }), TEXT("Cannot register the same anim node twice"));
-
 			AnimNodes.Add(FEntry{ AnimNode, GCFn });
 		}
+		
 	}
 
 	void FUAFAnimNodeReferenceCollector::UnregisterWithGC(FUAFAnimNode* AnimNode)
