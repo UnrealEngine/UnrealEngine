@@ -2566,6 +2566,7 @@ namespace UnrealBuildTool
 		/// Will replace pch with ifc and use header units instead. This is an experimental and msvc-only feature
 		/// </summary>
 		[CommandLine("-HeaderUnits")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bUseHeaderUnitsForPch { get; set; }
 
 		/// <summary>
