@@ -556,6 +556,10 @@ DECLARE_BINDABLE_STRUCT_OPS(FBindableEnum)
  *   - SubProperty binding: reads the leaf sub-property from a struct variable into OutValue.
  *
  * T must be a USTRUCT. A runtime ensure verifies that T matches the bound or constant struct type.
+ *
+ * Type restriction: for a single property, set StructClass in the declaring node's constructor.
+ * For a TArray<FBindableStruct> (whose elements are default-constructed), restrict the element type
+ * with the property meta tag meta=(BindableStructType="/Script/Module.StructName") instead.
  */
 USTRUCT(BlueprintType, MinimalAPI)
 struct FBindableStruct : public FBindableValueBase
@@ -617,6 +621,10 @@ DECLARE_BINDABLE_STRUCT_OPS(FBindableStruct)
  *
  * The declaring node data type should set ObjectClass in its constructor to restrict
  * which object variables are shown in the picker.
+ *
+ * For a TArray<FBindableObject> (whose elements are default-constructed), restrict the element type
+ * with the property meta tag meta=(BindableObjectType="/Script/Module.ClassName") instead; subclasses
+ * of the named class are permitted (IsChildOf semantics).
  */
 USTRUCT(BlueprintType, MinimalAPI)
 struct FBindableObject : public FBindableValueBase

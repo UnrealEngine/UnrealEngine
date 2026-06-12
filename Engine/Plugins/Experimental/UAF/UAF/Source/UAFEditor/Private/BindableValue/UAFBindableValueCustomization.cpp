@@ -42,6 +42,8 @@
 
 #define LOCTEXT_NAMESPACE "UAFBindableValueCustomization"
 
+DEFINE_LOG_CATEGORY_STATIC(LogUAFBindableValue, Log, All);
+
 // Debug: when enabled, show variable and function GUIDs in the binding picker popup rows.
 // Defined here, extern-declared in SVariablePicker.cpp and SRigVMFunctionPicker.cpp.
 TAutoConsoleVariable<bool> CVarShowBindingGuids(
@@ -54,8 +56,42 @@ namespace
 {
 
 /**
+ * Resolves the allowed element type from a meta tag on InPropertyHandle. For an array element the
+ * lookup transparently reads the tag from the parent array property. Returns null (and warns) if
+ * the tag is present but unresolvable. T is UScriptStruct or UClass.
+ */
+template<typename T>
+T* ResolveTypeFromMetaTag(TSharedPtr<IPropertyHandle> InPropertyHandle, const FName MetaKey)
+{
+	if (!InPropertyHandle.IsValid() || !InPropertyHandle->HasMetaData(MetaKey))
+	{
+		return nullptr;
+	}
+
+	const FString& TypePath = InPropertyHandle->GetMetaData(MetaKey);
+	if (TypePath.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	T* ResolvedType = UClass::TryFindTypeSlow<T>(TypePath);
+	if (ResolvedType == nullptr)
+	{
+		ResolvedType = LoadObject<T>(nullptr, *TypePath);
+	}
+
+	UE_CLOG(ResolvedType == nullptr, LogUAFBindableValue, Warning,
+		TEXT("Bindable element-type meta tag '%s=\"%s\" could not be resolved; element will be unrestricted."),
+		*MetaKey.ToString(), *TypePath);
+
+	return ResolvedType;
+}
+
+/**
  * Returns the FAnimNextParamType that corresponds to the concrete FBindableXxx subtype.
  * For FBindableEnum, reads EnumClass from the first raw data element of InPropertyHandle.
+ * For FBindableStruct/FBindableObject array elements (whose per-element StructClass/ObjectClass are
+ * null) falls back to the type resolved from the BindableStructType/BindableObjectType meta tag.
  */
 FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSharedPtr<IPropertyHandle> InPropertyHandle)
 {
@@ -158,6 +194,12 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 					return false;
 				});
 		}
+		// Array elements have a null StructClass and an empty ConstantValue; fall back to the meta tag.
+		if (InnerStruct == nullptr)
+		{
+			InnerStruct = ResolveTypeFromMetaTag<UScriptStruct>(
+				InPropertyHandle, UE::UAF::Editor::FBindableValueCustomization::BindableStructTypeMetaKey);
+		}
 		if (InnerStruct)
 		{
 			return FAnimNextParamType(EValueType::Struct, EContainerType::None, InnerStruct);
@@ -180,6 +222,12 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 					ObjClass = static_cast<const FBindableObject*>(RawData)->GetObjectClass();
 					return false;
 				});
+		}
+		// Array elements have a null ObjectClass; fall back to the meta tag.
+		if (ObjClass == nullptr)
+		{
+			ObjClass = ResolveTypeFromMetaTag<UClass>(
+				InPropertyHandle, UE::UAF::Editor::FBindableValueCustomization::BindableObjectTypeMetaKey);
 		}
 		return FAnimNextParamType(EValueType::Object, EContainerType::None,
 			ObjClass ? ObjClass : UObject::StaticClass());
@@ -269,6 +317,9 @@ EFunctionBindingStatus ValidateFunctionBinding(
 namespace UE::UAF::Editor
 {
 
+const FName FBindableValueCustomization::BindableStructTypeMetaKey(TEXT("BindableStructType"));
+const FName FBindableValueCustomization::BindableObjectTypeMetaKey(TEXT("BindableObjectType"));
+
 bool FBindableValueCustomization::ShouldApplyPickerTypeFilter(const UScriptStruct* BindableStruct, bool bRequireBinding)
 {
 	if (BindableStruct == nullptr)
@@ -311,6 +362,12 @@ void FBindableValueCustomization::CustomizeHeader(
 
 	const UScriptStruct* BindableStruct = StructProp->Struct;
 
+	// Element-type restriction for TArray<FBindableStruct>/TArray<FBindableObject>. Array elements are
+	// default-constructed (null StructClass/ObjectClass), so the type must come from a property meta tag.
+	// HasMetaData/GetMetaData on an element handle transparently reads from the parent array property.
+	TagStructClass = ResolveTypeFromMetaTag<UScriptStruct>(PropertyHandle, BindableStructTypeMetaKey);
+	TagObjectClass = ResolveTypeFromMetaTag<UClass>(PropertyHandle, BindableObjectTypeMetaKey);
+
 	// For FBindableStruct: read StructClass and auto-initialize ConstantValue via the property system.
 	// We must NOT modify raw data directly -- use copy+export+SetValueFromFormattedString so that
 	// undo, dirty marking, and OnPropertyChanged callbacks all fire correctly.
@@ -318,31 +375,53 @@ void FBindableValueCustomization::CustomizeHeader(
 	{
 		bIsBindableStruct = true;
 		bool bNeedsInitialization = false;
+		// True when StructClass itself must be written (tag-restricted array element), not just ConstantValue.
+		bool bNeedsStructClassStamp = false;
 		PropertyHandle->EnumerateConstRawData(
-			[this, &bNeedsInitialization](const void* RawData, const int32, const int32) -> bool
+			[this, &bNeedsInitialization, &bNeedsStructClassStamp](const void* RawData, const int32, const int32) -> bool
 			{
 				if (RawData == nullptr)
 				{
 					return true;
 				}
 				const FBindableStruct* Bindable = static_cast<const FBindableStruct*>(RawData);
-				if (Bindable->GetStructClass())
+				// Prefer an explicitly-set StructClass (single property, set in the node ctor); otherwise
+				// fall back to the meta tag, which also requires stamping StructClass onto the element.
+				const UScriptStruct* EffectiveClass = Bindable->GetStructClass();
+				if (EffectiveClass == nullptr && TagStructClass != nullptr)
 				{
-					ResolvedStructClass = Bindable->GetStructClass();
+					EffectiveClass = TagStructClass;
+					bNeedsStructClassStamp = true;
+				}
+				if (EffectiveClass)
+				{
+					ResolvedStructClass = EffectiveClass;
 					const FInstancedStruct& Current = Bindable->GetConstantValue();
-					if (!Current.IsValid() || Current.GetScriptStruct() != Bindable->GetStructClass())
+					if (bNeedsStructClassStamp || !Current.IsValid() || Current.GetScriptStruct() != EffectiveClass)
 					{
 						bNeedsInitialization = true;
 					}
 				}
+				else if (!Bindable->GetConstantValue().IsValid())
+				{
+					// No StructClass, no resolvable tag, no constant to infer a type from.
+					bHasUnresolvedStructType = true;
+				}
 				return false;
 			});
+
+		if (bHasUnresolvedStructType)
+		{
+			UE_LOG(LogUAFBindableValue, Error,
+				TEXT("FBindableStruct '%s' has no struct type; set one via the node ctor or meta=(BindableStructType=...)."),
+				*PropertyHandle->GetProperty()->GetPathName());
+		}
 
 		if (bNeedsInitialization)
 		{
 			FString TextValue;
 			PropertyHandle->EnumerateConstRawData(
-				[&TextValue, BindableStruct, ResolvedClass = ResolvedStructClass](const void* RawData, const int32, const int32) -> bool
+				[&TextValue, BindableStruct, ResolvedClass = ResolvedStructClass, bNeedsStructClassStamp](const void* RawData, const int32, const int32) -> bool
 				{
 					if (RawData == nullptr)
 					{
@@ -355,9 +434,63 @@ void FBindableValueCustomization::CustomizeHeader(
 					BindableStruct->InitializeStruct(CopyBuf.GetData());
 					BindableStruct->CopyScriptStruct(CopyBuf.GetData(), RawData);
 
+					FBindableStruct* Copy = static_cast<FBindableStruct*>(static_cast<void*>(CopyBuf.GetData()));
+					if (bNeedsStructClassStamp)
+					{
+						Copy->SetStructClass(const_cast<UScriptStruct*>(ResolvedClass));
+					}
 					FInstancedStruct NewValue;
 					NewValue.InitializeAs(ResolvedClass);
-					static_cast<FBindableStruct*>(static_cast<void*>(CopyBuf.GetData()))->SetConstantValue(MoveTemp(NewValue));
+					Copy->SetConstantValue(MoveTemp(NewValue));
+
+					TArray<uint8> DefaultBuf;
+					DefaultBuf.SetNumUninitialized(StructSize);
+					BindableStruct->InitializeStruct(DefaultBuf.GetData());
+
+					BindableStruct->ExportText(TextValue, CopyBuf.GetData(), DefaultBuf.GetData(), nullptr, 0, nullptr, true);
+
+					BindableStruct->DestroyStruct(DefaultBuf.GetData());
+					BindableStruct->DestroyStruct(CopyBuf.GetData());
+					return false;
+				});
+
+			PropertyHandle->SetValueFromFormattedString(TextValue);
+		}
+	}
+	// For FBindableObject array elements: stamp ObjectClass from the meta tag so the constant-value
+	// object picker (AllowedClass) and the runtime GetValue<T> check are restricted like a single property.
+	else if (BindableStruct == FBindableObject::StaticStruct() && TagObjectClass != nullptr)
+	{
+		bool bNeedsObjectClassStamp = false;
+		PropertyHandle->EnumerateConstRawData(
+			[&bNeedsObjectClassStamp](const void* RawData, const int32, const int32) -> bool
+			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
+				bNeedsObjectClassStamp = static_cast<const FBindableObject*>(RawData)->GetObjectClass() == nullptr;
+				return false;
+			});
+
+		if (bNeedsObjectClassStamp)
+		{
+			FString TextValue;
+			PropertyHandle->EnumerateConstRawData(
+				[&TextValue, BindableStruct, ObjectClass = TagObjectClass](const void* RawData, const int32, const int32) -> bool
+				{
+					if (RawData == nullptr)
+					{
+						return true;
+					}
+					const int32 StructSize = BindableStruct->GetStructureSize();
+
+					TArray<uint8> CopyBuf;
+					CopyBuf.SetNumUninitialized(StructSize);
+					BindableStruct->InitializeStruct(CopyBuf.GetData());
+					BindableStruct->CopyScriptStruct(CopyBuf.GetData(), RawData);
+
+					static_cast<FBindableObject*>(static_cast<void*>(CopyBuf.GetData()))->SetObjectClass(const_cast<UClass*>(ObjectClass));
 
 					TArray<uint8> DefaultBuf;
 					DefaultBuf.SetNumUninitialized(StructSize);
@@ -732,6 +865,16 @@ void FBindableValueCustomization::CustomizeHeader(
 			ConstantWidget = SNew(STextBlock)
 				.Text(ResolvedStructClass->GetDisplayNameText());
 		}
+		else if (bIsBindableStruct && bHasUnresolvedStructType)
+		{
+			// No struct type could be resolved -- show a short error (full guidance is logged once above).
+			ConstantWidget = SNew(STextBlock)
+				.Text(LOCTEXT("BindableStructNoType", "No struct type"))
+				.ColorAndOpacity(FLinearColor::Red)
+				.ToolTipText(LOCTEXT("BindableStructNoTypeTooltip",
+					"This FBindableStruct has no struct type. Set one via the owning node's constructor "
+					"or the meta=(BindableStructType=\"...\") tag. See the log for details."));
+		}
 		else if (BindableStruct == FBindableObject::StaticStruct())
 		{
 			UClass* ObjClass = nullptr;
@@ -744,6 +887,12 @@ void FBindableValueCustomization::CustomizeHeader(
 				ObjClass = static_cast<const FBindableObject*>(RawData)->GetObjectClass();
 				return false;
 			});
+
+			// Array elements fall back to the meta-tag class (TagObjectClass) when ObjectClass is null.
+			if (ObjClass == nullptr && TagObjectClass != nullptr)
+			{
+				ObjClass = const_cast<UClass*>(TagObjectClass);
+			}
 
 			ConstantWidget = SNew(SObjectPropertyEntryBox)
 				.PropertyHandle(ConstantValueHandle)

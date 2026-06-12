@@ -103,7 +103,7 @@ enum class EUAFAnimNodeTestEnum : uint8
 	Gamma = 2,
 };
 
-USTRUCT(DisplayName = "Test Anim Node", meta=(Hidden))
+USTRUCT(DisplayName = "Test Anim Node")
 struct FUAFTestAnimNodeData : public FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
@@ -158,6 +158,23 @@ struct FUAFTestAnimNodeData : public FUAFAnimNodeDesc
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FBindableStruct TransformVal = FBindableStruct(FTransform());
+
+	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (BindableStructType = "/Script/Engine.TransformTrajectory"))
+	FBindableStruct TransformTrajectoryViaMeta;
+
+	// Array element types are restricted via meta tags (elements are default-constructed, so the
+	// type cannot be set from a constructor as it is for the single-property members above).
+	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (BindableStructType = "/Script/Engine.TransformTrajectory"))
+	TArray<FBindableStruct> ArrayOfTrajectories;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData", meta = (BindableObjectType = "/Script/Engine.Actor"))
+	TArray<FBindableObject> ArrayOfActors;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData")
+	TArray<FBindableStruct> ArrayOfAllStructsIsInvalid;
+
+	UPROPERTY(EditAnywhere, Category = "NodeData")
+	TArray<FBindableObject> ArrayOfObjects;
 };
 
 } // namespace UE::UAF

@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "BindableValue/UAFBindableTypes.h"
+
+#include "UAFBindableArrayTypeTests.generated.h"
+
+// Fixtures for the array element-type restriction tests, driven through IPropertyRowGenerator (which
+// runs the real FBindableValueCustomization on every member). The generator builds the whole object,
+// so each scenario lives on its own UObject to keep one test's expected log errors from leaking into
+// another's.
+
+// Members that resolve a valid type: no errors expected.
+UCLASS()
+class UUAFBindableArrayCleanTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	// Restricts elements to FTransformTrajectory (exact USTRUCT match).
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (BindableStructType = "/Script/Engine.TransformTrajectory"))
+	TArray<FBindableStruct> TaggedStructs;
+
+	// Restricts elements to AActor (IsChildOf -- subclasses permitted).
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (BindableObjectType = "/Script/Engine.Actor"))
+	TArray<FBindableObject> TaggedObjects;
+
+	// No tag: objects default to UObject and stay pickable, so this is valid (not an error).
+	UPROPERTY(EditAnywhere, Category = "Test")
+	TArray<FBindableObject> UntaggedObjects;
+};
+
+// FBindableStruct members that cannot resolve a type: each logs an error.
+UCLASS()
+class UUAFBindableUntypedStructTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	// Single FBindableStruct with no constructor type and no tag.
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableStruct UntypedStruct;
+
+	// Untagged array: elements are default-constructed with no type.
+	UPROPERTY(EditAnywhere, Category = "Test")
+	TArray<FBindableStruct> UntaggedStructs;
+};
+
+// Tag naming a type that does not exist: must not crash, element stays unrestricted, error logged.
+UCLASS()
+class UUAFBindableBadTagTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (BindableStructType = "/Script/Engine.ThisStructDoesNotExist"))
+	TArray<FBindableStruct> BadTagStructs;
+};
