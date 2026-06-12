@@ -204,7 +204,7 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		}
 	}
 
-	ApplyWireThicknessFromColorAlpha(/*inout*/ Params, Settings && Settings->bMaterialGraphAlphaAsWireThickness);
+	ApplyWireThicknessFromColorAlpha(/*inout*/ Params, Settings->bMaterialGraphAlphaAsWireThickness);
 
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
 	if (bDeemphasizeUnhoveredPins)
