@@ -86,7 +86,7 @@ namespace uba
 				if (HMODULE ntDllModule = GetModuleHandleW(L"ntdll.dll"))
 				{
 					using wine_get_version_func = const char*();
-					if (auto wine_get_version = (wine_get_version_func*)GetProcAddress(ntDllModule, "wine_get_version"))
+					if (auto wine_get_version = (wine_get_version_func*)(void*)GetProcAddress(ntDllModule, "wine_get_version"))
 						return wine_get_version();
 				}
 				return nullptr;

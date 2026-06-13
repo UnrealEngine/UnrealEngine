@@ -441,7 +441,7 @@ namespace uba
 			u32 numOpInfo = ReadVBR(5);
 			for (u32 i = 0; i != numOpInfo; ++i)
 			{
-				bool isLiteral = Read(1);
+				bool isLiteral = Read(1) != 0;
 				if (isLiteral)
 				{
 					u64 op = ReadVBR64(8);

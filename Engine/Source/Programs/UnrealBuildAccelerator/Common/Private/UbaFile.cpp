@@ -1121,7 +1121,7 @@ namespace uba
 	bool SearchPathW(const tchar* a, const tchar* b, const tchar* c, u32 d, tchar* e, tchar** f)
 	{
 #if PLATFORM_WINDOWS
-		return ::SearchPathW(a, b, c, d, e, f);
+		return ::SearchPathW(a, b, c, d, e, f) != 0;
 #else
 		UBA_ASSERTF(false, TC("SearchPathW not implemented"));
 		return false;

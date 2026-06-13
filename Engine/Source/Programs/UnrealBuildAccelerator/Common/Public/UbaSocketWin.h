@@ -87,7 +87,7 @@ namespace uba
 	bool SocketInitWine(Logger& logger, HMODULE wineDll)
 	{
 		#define SOCKET_FUNCTION(func) \
-			auto func##Func = (decltype(Socket##func)*)GetProcAddress(wineDll, "Socket" #func); \
+			auto func##Func = (decltype(Socket##func)*)(void*)GetProcAddress(wineDll, "Socket" #func); \
 			if (!func##Func) return logger.Warning(TC("Socket" #func " is not exported from wine dll"));
 		SOCKET_FUNCTIONS
 		#undef SOCKET_FUNCTION

@@ -1680,7 +1680,7 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		if (!GetTcpAutoTuning && IsRunningWine())
-			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
+			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))(void*)GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
 		#else
 		GetTcpAutoTuning = UnixGetTcpAutoTuning;
 		#endif
@@ -1729,7 +1729,7 @@ namespace uba
 		if (IsRunningWine())
 		{
 			using KillTcpHogsFunc = bool(u16);
-			if (auto KillTcpHogs = (KillTcpHogsFunc*)GetProcAddress((HMODULE)GetUbaWineModule(), "KillTcpHogs"))
+			if (auto KillTcpHogs = (KillTcpHogsFunc*)(void*)GetProcAddress((HMODULE)GetUbaWineModule(), "KillTcpHogs"))
 				return KillTcpHogs(port);
 			return logger.Error(TC("Make sure UbaWine.dll.so is available to current binary"));
 		}
