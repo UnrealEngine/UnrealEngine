@@ -119,7 +119,7 @@ int UnixKillTcpHogs(unsigned short port)
 #define UBA_ASSERT(...)
 #define UBA_ASSERTF(...) 
 #define UBA_FM_STRING_TYPE wchar_t
-#define UBA_USE_MEMFD 1
+#define UBA_USE_MEMFD 0 // Disabled because issues with distros/containers not having ptrace allowed
 
 #include "../Core/Public/UbaFileHandle.h"
 #include "../Core/Public/UbaFileMappingHandle.h"
@@ -130,7 +130,9 @@ namespace uba
 {
 	class Logger { public: void Logf(...) {} void Info(...) {} bool Warning(...) { return false; } bool Error(...) { return false; } };
 	template<typename Type> using Atomic = std::atomic<Type>;
-	void SetLastError(int err) {}
+	thread_local int t_lastError; // shm_open path (UBA_USE_MEMFD 0) captures mmap errno via Set/GetLastError
+	void SetLastError(int err) { t_lastError = err; }
+	int GetLastError() { return t_lastError; }
 	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
 	void FatalError(u32 code, const tchar* format, ...) { _exit(code); }
 
