@@ -638,7 +638,7 @@ void UpdateBonesRemovedByLOD(
 	for (const FBoneReference& RemovedBone : BonesToRemove)
 	{
 		AllChildrenBones.Reset();
-		const int32 BoneIndex = RefSkeleton.FindBoneIndex(RemovedBone.BoneName);
+		const int32 BoneIndex = RefSkeleton.FindRawBoneIndex(RemovedBone.BoneName);
 		if (BoneIndex == INDEX_NONE)
 		{
 			continue;
