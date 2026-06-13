@@ -887,8 +887,8 @@ namespace GameFeatureVersePathMapper
 						// A named chunk's filename no longer has to wrap the name in the delimiter, so try
 						// the undelimited form (chunk<Name>.pak) alongside the legacy wrapped form
 						// (chunk-<Name>-.pak); whichever the install-bundle config uses will match.
-						ChunkPatterns.Add(GetChunkPattern(ChunkPatternFormat, NamedChunkStr));
 						ChunkPatterns.Add(GetChunkPattern(NamedChunkPatternFormat, NamedChunkStr));
+						ChunkPatterns.Add(GetChunkPattern(ChunkPatternFormat, NamedChunkStr));
 					}
 					else
 					{
