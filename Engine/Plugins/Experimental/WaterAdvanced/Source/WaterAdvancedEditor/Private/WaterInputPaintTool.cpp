@@ -82,6 +82,12 @@ void UWaterInputPaintTool::Setup()
 
 	if (UShallowWaterRiverComponent* Comp = TargetComponent.Get())
 	{
+		// Make sure the river has a surface to trace against before painting starts. Editor
+		// reregisters (e.g. a Render State edit) and PIE round-trips tear down the heightfield
+		// collision the brush relies on without rebuilding it, which otherwise leaves the tool
+		// active but unable to hit the water (every click falls through to camera navigation).
+		Comp->EnsureInputPaintCollision();
+
 		if (!Comp->EnsureInputPaintCanvases())
 		{
 			UE_LOG(LogWaterAdvancedEditor, Warning, TEXT("Failed to allocate paint canvases for %s (no valid water bodies?)"), *Comp->GetName());

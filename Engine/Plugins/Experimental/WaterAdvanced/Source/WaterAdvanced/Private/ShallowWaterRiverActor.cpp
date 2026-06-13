@@ -1752,6 +1752,50 @@ FLinearColor UShallowWaterRiverComponent::WaterInputPaintChannelMask(EWaterInput
 	}
 }
 
+void UShallowWaterRiverComponent::EnsureInputPaintCollision()
+{
+	// The paint brush finds the water surface by line-tracing against the river's collision
+	// (see UWaterInputPaintTool::TraceToWater). Editor actions that re-register the component -
+	// most notably a Render State edit (PostEditChangeProperty -> ReregisterComponent) or a PIE
+	// round-trip - run OnUnregister -> DestroyHeightfieldPhysicsActor() but never rebuild it: there
+	// is no OnRegister rebuild, and the first-tick build is latched off by bCollisionBuiltThisSession.
+	// While heightfield collision is in use the water bodies' spline-mesh collision is suppressed, so
+	// the river is then left with no traceable surface and the brush silently falls through to camera
+	// navigation. Re-establish a traceable surface whenever paint mode starts.
+	if (bUseHeightfieldCollision)
+	{
+		if (!bHeightfieldPhysicsActive)
+		{
+			BuildHeightfieldGeometry(HeightfieldCollisionResolution);
+			if (CachedHeightField.IsValid())
+			{
+				CreateHeightfieldPhysicsActor();
+			}
+		}
+	}
+	else
+	{
+		// Spline-mesh convex collision is the trace target here; make sure a prior heightfield bake
+		// hasn't left it suppressed. Only touch water bodies whose flag actually needs changing so we
+		// don't dirty their packages (mirrors BuildCollision()).
+		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+		{
+			if (!WaterBody.IsValid())
+			{
+				continue;
+			}
+			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
+			{
+				if (WaterBodyComponent->IsExternalCollisionActive())
+				{
+					WaterBodyComponent->SetExternalCollisionActive(false);
+					WaterBodyComponent->PostEditChange();
+				}
+			}
+		}
+	}
+}
+
 bool UShallowWaterRiverComponent::EnsureInputPaintCanvases()
 {
 	FVector Origin;

@@ -299,6 +299,12 @@ public:
 	 *  seeding them from the baked input textures when present. Returns false if the region is invalid. */
 	UE_API bool EnsureInputPaintCanvases();
 
+	/** Ensure the river has a surface the paint brush can line-trace against (the heightfield physics
+	 *  actor when bUseHeightfieldCollision, otherwise the water bodies' spline-mesh convex collision).
+	 *  Re-registering the component (Render State edits, PIE round-trips) tears the heightfield down
+	 *  without rebuilding it, leaving paint mode with nothing to hit; call this when painting starts. */
+	UE_API void EnsureInputPaintCollision();
+
 	/** Stamp the brush into the canvas/channel routed by Channel, at top-down UV with per-axis UV radius.
 	 *  When bErase is true, the active channel is driven toward 0 (modulate) instead of accumulated. */
 	UE_API void StampInputPaint(EWaterInputPaintChannel Channel, const FVector2D& UV, const FVector2D& RadiusUV, float Strength, bool bErase = false);
