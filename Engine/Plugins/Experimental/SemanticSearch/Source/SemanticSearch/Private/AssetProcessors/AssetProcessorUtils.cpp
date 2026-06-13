@@ -76,9 +76,7 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FBlueprintProcessor>();
 	Manager.RegisterAssetProcessor<FDataAssetProcessor>();
 	Manager.RegisterAssetProcessor<FPCGGraphProcessor>();
-	
-	// Disable audio indexing till legal approval is acquired
-	// Manager.RegisterAssetProcessor<FAudioAssetProcessor>();
+	Manager.RegisterAssetProcessor<FAudioAssetProcessor>();
 	// Optional: MetaHuman wardrobe item support (only if MetaHumanCharacter plugin is available)
 	UClass* WardrobeItemClass = FindObject<UClass>(nullptr, TEXT("/Script/MetaHumanCharacterPalette.MetaHumanWardrobeItem"));
 	if (WardrobeItemClass)
