@@ -91,6 +91,26 @@ export function computeCommonDirPrefix(paths: string[]): string {
 	return p
 }
 
+// Determine X_orig's upstream stream root by looking it up from the bot's known
+// stream roots: the longest one that contains all of X_orig's files. This uses
+// the changelist's real depot paths rather than parsing a stream name out of the
+// description, so it works the same in incognito mode (where the #ROBOMERGE-SOURCE
+// line carries no stream name). Falls back to the common-dir prefix only when
+// X_orig isn't under any known stream -- which then fails the Y lookup and blocks.
+export function pickUpstreamRoot(xOrigPaths: string[], knownStreamRoots: string[]): string {
+	if (xOrigPaths.length > 0) {
+		let best = ''
+		for (const root of knownStreamRoots) {
+			const trimmed = root.replace(/\/\.\.\.$/, '').replace(/\/+$/, '')
+			if (trimmed && trimmed.length > best.length && xOrigPaths.every(p => p.startsWith(trimmed + '/'))) {
+				best = trimmed
+			}
+		}
+		if (best) return best
+	}
+	return computeCommonDirPrefix(xOrigPaths)
+}
+
 // p4 actions that mean "the file does not exist at this revision."
 const ABSENT_ACTIONS = new Set(['delete', 'move/delete', 'purge', 'archive'])
 
@@ -266,8 +286,12 @@ export async function analyzeBackout(args: {
 	xOrig: number
 	xBack: number
 	logger: ContextualLogger
+	// The bot's known stream roots, used by multi-hop translation to look up which
+	// stream X_orig lives in instead of guessing it from the file paths.
+	knownStreamRoots?: string[]
 }): Promise<BackoutAnalysis> {
 	const { p4Target, p4Source, srcRoot, tgtRoot, xBack, logger } = args
+	const knownStreamRoots = args.knownStreamRoots || []
 	let xOrig = args.xOrig
 
 	// 1) Find Y: the CL on B that previously integrated X_orig.
@@ -287,11 +311,11 @@ export async function analyzeBackout(args: {
 
 	let isUnderSrcRoot = xOrigDesc.entries.some(e => e.depotFile.startsWith(srcRootTrimmed))
 	if (!isUnderSrcRoot) {
-		// Multi-hop translation: find the srcRoot CL that integrated xOrig
-		// from upstream. The upstream stream root is inferred from the common
-		// directory prefix of xOrig's files.
+		// Multi-hop translation: find the srcRoot CL that integrated xOrig from
+		// upstream. Look the upstream stream up from the bot's known stream roots
+		// (works in incognito; doesn't depend on the description).
 		const xOrigPaths = xOrigDesc.entries.map(e => e.depotFile)
-		const upstreamRoot = computeCommonDirPrefix(xOrigPaths)
+		const upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
 		if (!upstreamRoot || !upstreamRoot.startsWith('//')) {
 			return { abortReason: `multi-hop: cannot determine upstream stream root for X_orig CL ${xOrig}`, originalTargetCl: null, entries: [] }
 		}
@@ -684,6 +708,8 @@ export interface BackoutRestoreParams {
 	tgtName: string
 	enabled: boolean
 	logger: ContextualLogger
+	// The bot's known stream roots, for multi-hop upstream-stream lookup.
+	knownStreamRoots: string[]
 }
 
 export type BackoutRestoreOutcome =
@@ -732,10 +758,10 @@ async function probeDepotHead(
 //   'candidates' -- at least one file is a clean restore candidate.
 //   'failed'     -- the analyzer itself threw.
 // All-or-nothing: any single blocked/ambiguous file collapses the whole CL to 'blocked'.
-async function classifyBackoutRestore(
+export async function classifyBackoutRestore(
 	params: BackoutRestoreParams
 ): Promise<{ outcome: 'proceed' } | { outcome: 'blocked', failure: Failure, shortMessage: string } | { outcome: 'candidates', candidates: BackoutFileEntry[] } | { outcome: 'failed', error: Error }> {
-	const { pending, p4Source, p4Target, srcRoot, tgtRoot, tgtName, enabled, logger } = params
+	const { pending, p4Source, p4Target, srcRoot, tgtRoot, tgtName, enabled, logger, knownStreamRoots } = params
 	const info = pending.change
 
 	if (!enabled) {
@@ -761,8 +787,8 @@ async function classifyBackoutRestore(
 		const brandNew = await findBrandNewAddsInBackoutCl(p4Target, workspace, pending.newCl, logger)
 		if (brandNew.length > 0) {
 			const fileList = brandNew.map(f => `  ${f}`).join('\n')
-			const description =
-				`Backout of CL ${xOrig} would introduce ${brandNew.length} brand-new file(s) on ${tgtName}.\n` +
+			const description = `Backout of CL ${xOrig} would add ${brandNew.length} brand-new file(s) to ${tgtName}; blocked for human review`
+			const details =
 				`The original change was most likely skipped (not stomped) on this branch, so the user previously chose ` +
 				`to keep these files out. Restoring them via the backout integration would reverse that decision and ` +
 				`could be the opposite of what's wanted -- depending on stream topology, the file may belong on this ` +
@@ -771,7 +797,7 @@ async function classifyBackoutRestore(
 			const failure: Failure = {
 				kind: 'Stomp backout restore needed',
 				description,
-				details: `Backout of CL ${xOrig} would add ${brandNew.length} brand-new file(s) to ${tgtName}`,
+				details,
 				additionalInfo: {
 					xOrig,
 					xBack,
@@ -796,23 +822,21 @@ async function classifyBackoutRestore(
 			xOrig,
 			xBack,
 			logger,
+			knownStreamRoots,
 		})
 
 		if (analysis.abortReason) {
-			// Confirmed [Backout] but we can't find where X_orig was integrated here
-			// (e.g. the backout arrived before the original). Can't reason about the
-			// target state, so block rather than integrate the backed-out content.
-			logger.info(`Backout restore: cannot locate original of backout CL ${xOrig} on ${tgtName} (${analysis.abortReason}); blocking`)
-			const description =
-				`Backout of CL ${xOrig} arrived on ${tgtName}, but robomerge could not find where ` +
-				`CL ${xOrig} was integrated to this branch (${analysis.abortReason}).\n` +
-				`This usually means the backout is being merged before the change it backs out -- robomerge cannot ` +
-				`determine the correct target state, so it is blocking for human review rather than integrating the ` +
-				`backed-out content.`
+			// Confirmed [Backout] but we could not locate the original it backs out
+			// on this branch, so we can't tell whether a stomp happened. 
+			logger.info(sanitizeError(`Backout restore: cannot locate original of backout CL ${xOrig} on ${tgtName} (${analysis.abortReason}); blocking`))
+			const description = `Backout of CL ${xOrig} on ${tgtName}: cannot locate the original it backs out (${analysis.abortReason}); blocking for human review`
+			const details =
+				`Backout of CL ${xOrig} (via ${xBack}) arrived on ${tgtName}, but robomerge could not find where ` +
+				`CL ${xOrig} was integrated to this branch (${analysis.abortReason}).\n`
 			const failure: Failure = {
 				kind: 'Stomp backout restore needed',
 				description,
-				details: `Backout of CL ${xOrig} (via ${xBack}) on ${tgtName}: original not found (${analysis.abortReason})`,
+				details,
 				additionalInfo: { xOrig, xBack, abortReason: analysis.abortReason },
 			}
 			const shortMessage = `Backout of CL ${xOrig} to ${tgtName}: cannot find the change it backs out`
@@ -864,7 +888,8 @@ async function classifyBackoutRestore(
 
 		if (blocked.length > 0) {
 			const fileList = blocked.map(e => `${e.depotFileTarget} (was #${e.vBpreRev}): ${e.reason || 'edits detected'}`).join('\n')
-			const description =
+			const description = `Backout of CL ${xOrig} on ${tgtName}: ${blocked.length} file(s) edited since the stomp; cannot auto-restore`
+			const details =
 				`Cannot auto-restore pre-stomp content for ${blocked.length} file(s) on backout of CL ${xOrig}.\n` +
 				`The original integration of CL ${xOrig} stomped content on ${tgtName}, ` +
 				`but those files have been edited since the stomp so the restore is not safe to apply.\n\n` +
@@ -872,7 +897,7 @@ async function classifyBackoutRestore(
 			const failure: Failure = {
 				kind: 'Stomp backout restore needed',
 				description,
-				details: `Backout of CL ${xOrig} (via ${xBack}); ${blocked.length} file(s) need manual restore`,
+				details,
 				additionalInfo: {
 					xOrig,
 					xBack,

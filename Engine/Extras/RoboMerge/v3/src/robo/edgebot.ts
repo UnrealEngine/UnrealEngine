@@ -2,7 +2,7 @@
 
 import * as p4util from '../common/p4util';
 
-import { ContextualLogger } from "../common/logger";
+import { ContextualLogger, sanitizeError } from "../common/logger";
 import { Recipients } from "../common/mailer";
 import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, ExclusiveFileDetails, EXCLUSIVE_CHECKOUT_REGEX } from "../common/perforce";
 import { getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, PerforceContext } from "../common/perforce";
@@ -739,7 +739,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// but target ops route through the cross-server target context.
 			const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending, targetServerP4))
 			if (restorePass.outcome === 'blocked') {
-				return await this.shelveAndBlockBackoutRestore(pending, restorePass, targetServerP4)
+				return await this.blockBackoutRestore(pending, restorePass, targetServerP4)
 			}
 			if (restorePass.outcome === 'redundant') {
 				return await this.SkipIntegration(pending, undefined,
@@ -899,7 +899,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// only when it doesn't apply ('proceed'/'blocked'/'failed').
 			const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending))
 			if (restorePass.outcome === 'blocked') {
-				return await this.shelveAndBlockBackoutRestore(pending, restorePass)
+				return await this.blockBackoutRestore(pending, restorePass)
 			}
 			if (restorePass.outcome === 'redundant') {
 				return await this.SkipIntegration(pending, edgeServerAddress,
@@ -1007,7 +1007,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				// for the blocked/failed/redundant outcomes handled below.
 				const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending))
 				if (restorePass.outcome === 'blocked') {
-					return await this.shelveAndBlockBackoutRestore(pending, restorePass)
+					return await this.blockBackoutRestore(pending, restorePass)
 				}
 				if (restorePass.outcome === 'redundant') {
 					return await this.SkipIntegration(pending, edgeServerAddress,
@@ -1172,20 +1172,35 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			tgtName: this.targetBranch.name,
 			enabled: this.options.enableStompBackoutRestore !== false && !RoboArgs.stompBackoutRestoreGloballyDisabled,
 			logger: this.edgeBotLogger,
+			knownStreamRoots: this.sourceNode.branchGraph.branches.map(b => b.rootPath).filter(r => !!r),
 		}
 	}
 
-	// Handle a 'blocked' backout-restore outcome: shelve the CL, pause the edge,
-	// raise the blockage. targetServerP4 is undefined on same-server paths.
-	private async shelveAndBlockBackoutRestore(
+	// Handle a 'blocked' backout-restore outcome: revert the pending CL and raise
+	// the blockage. We deliberately do NOT shelve. Shelving moves the CL into the
+	// author's workspace, which fails from the commit server when that workspace is
+	// edge-restricted (the live Fortnite failure). A blockage is the right behavior
+	// anyway -- mirrors handlePostIntegrationFailure's non-userRequest path -- and
+	// the user can request a shelf from the blockage notification if they want to
+	// resolve by hand. targetServerP4 is undefined on same-server paths.
+	private async blockBackoutRestore(
 		pending: PendingChange,
 		blocked: { failure: Failure, shortMessage: string },
 		targetServerP4?: PerforceContext
 	): Promise<EdgeIntegrationDetails> {
-		await this.shelveChangelist(pending, { reason: blocked.failure.description, targetServerP4 })
+		if (pending.newCl > 0) {
+			const p4 = targetServerP4 || this.p4
+			try {
+				await p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+			}
+			catch (err) {
+				this.edgeBotLogger.warn(sanitizeError(`Backout restore: revertAndDelete failed while blocking CL ${pending.newCl}: ${err}`))
+			}
+		}
 		this.block(this.createEdgeBlockageInfo(blocked.failure, pending))
 		this.sourceNode.findOrCreateBlockage(blocked.failure, pending, blocked.shortMessage)
-		return new EdgeIntegrationDetails('shelved', pending.newCl)
+		pending.newCl = -1
+		return new EdgeIntegrationDetails('error', `${blocked.failure.kind}: ${blocked.shortMessage}`)
 	}
 
 	private async shelveChangelist(pending: PendingChange, shelveOpts?: {forApproval?: boolean, reason?: string, targetServerP4?: PerforceContext}) {

@@ -16,6 +16,7 @@ import { DescriptionParser, descriptionParsers, detectBackout, parseDescription 
 import {
 	analyzeBackout, computeCommonDirPrefix, findBrandNewAddsInBackoutCl,
 	rebasePath, statesMatch, FileState,
+	pickUpstreamRoot, classifyBackoutRestore, BackoutRestoreParams,
 } from './backout-restore'
 
 // Touch the parser class so the side-effect that registers it in the
@@ -409,6 +410,71 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// Scenario 10 -- filetype changed across the stomp -> block.
 	await expectClass('classify: type change across stomp -> block',
 		'edit', pres('v1', 'text'), pres('X', 'text'), pres('Y', 'text'), pres('X', 'binary'), 'restore-blocked-by-edits')
+
+	// ---------------- multi-hop upstream-root resolution ----------------
+	// Regression for the live Fortnite failure: a backout that only touches files
+	// deep in one subtree (a GameFeatures plugin), whose original is upstream so
+	// multi-hop translation runs. The upstream stream must be looked up from the
+	// bot's known stream roots, NOT inferred from the common-dir prefix of the
+	// files (which is the plugin subtree, not the stream). The functional tests
+	// missed this because their file sat at the stream root, where the common-dir
+	// prefix happens to equal the stream. The lookup uses real depot paths, so it
+	// behaves the same in incognito mode (no stream name in the description).
+	{
+		const knownStreams = ['//Fortnite/Main/...', '//Fortnite/Release-41.20/...', '//Fortnite/Release-41.30/...']
+		const stwPaths = [
+			'//Fortnite/Release-41.20/FortniteGame/Plugins/GameFeatures/SaveTheWorld/Source/Foo.cpp',
+			'//Fortnite/Release-41.20/FortniteGame/Plugins/GameFeatures/SaveTheWorld/Source/Bar.cpp',
+		]
+		// Inferring from file geometry gives the plugin subtree (the bug we hit).
+		testName = 'pickUpstreamRoot: geometry alone returns the subtree, not the stream'
+		assert(computeCommonDirPrefix(stwPaths) !== '//Fortnite/Release-41.20',
+			`expected common-dir prefix to be the subtree, got ${computeCommonDirPrefix(stwPaths)}`)
+		// The fix: look the stream up from the bot's known roots.
+		testName = 'pickUpstreamRoot: deep-subtree backout resolves to its known stream'
+		assert(pickUpstreamRoot(stwPaths, knownStreams) === '//Fortnite/Release-41.20',
+			`expected known-stream lookup, got ${pickUpstreamRoot(stwPaths, knownStreams)}`)
+		// Longest matching stream wins when roots are nested.
+		testName = 'pickUpstreamRoot: longest matching stream root wins'
+		assert(pickUpstreamRoot(['//d/A/B/file'], ['//d/A/...', '//d/A/B/...']) === '//d/A/B',
+			`expected //d/A/B, got ${pickUpstreamRoot(['//d/A/B/file'], ['//d/A/...', '//d/A/B/...'])}`)
+		// No known stream contains the files -> falls back to common-dir prefix.
+		testName = 'pickUpstreamRoot: no known stream -> common-dir-prefix fallback'
+		assert(pickUpstreamRoot(stwPaths, ['//Other/Stream/...']) === computeCommonDirPrefix(stwPaths),
+			'unknown stream falls back to common-dir prefix')
+	}
+
+	// ---------------- classifyBackoutRestore: block when we can't analyze --------
+	// A confirmed [Backout] whose original we can't locate must BLOCK for human
+	// review, not slide through uncontested. (The production false-positives came
+	// from failing to find the original at all -- fixed by the #ROBOMERGE-SOURCE
+	// upstream-root resolution above -- not from blocking per se.) The kill switch
+	// and non-backout cases still proceed.
+	{
+		const mkParams = (mock: any, opts: { enabled?: boolean, isBackout?: boolean } = {}): BackoutRestoreParams => ({
+			pending: { change: { isBackout: opts.isBackout ?? true, backoutSourceCl: 100, cl: 200, targetWorkspace: 'ws', source: '' }, newCl: 500 } as any,
+			p4Source: mock, p4Target: mock,
+			srcRoot: '//d/B/...', tgtRoot: '//d/C/...', tgtName: 'C',
+			enabled: opts.enabled ?? true, logger, knownStreamRoots: [],
+		})
+		// X_orig describe returns no entries -> analyzeBackout aborts.
+		const abortMock = {
+			async opened() { return [] },           // no brand-new-file candidates
+			async describe() { return { description: '', entries: [] } },
+		} as any as PerforceContext
+
+		testName = 'classify: un-analyzable backout blocks (does not slide through)'
+		const blocked = await classifyBackoutRestore(mkParams(abortMock))
+		assert(blocked.outcome === 'blocked', `expected blocked on abort, got ${blocked.outcome}`, [JSON.stringify(blocked)])
+
+		testName = 'classify: kill switch / disabled -> proceed'
+		const disabled = await classifyBackoutRestore(mkParams(abortMock, { enabled: false }))
+		assert(disabled.outcome === 'proceed', `expected proceed when disabled, got ${disabled.outcome}`)
+
+		testName = 'classify: non-backout -> proceed'
+		const notBackout = await classifyBackoutRestore(mkParams(abortMock, { isBackout: false }))
+		assert(notBackout.outcome === 'proceed', `expected proceed for non-backout, got ${notBackout.outcome}`)
+	}
 
 	if (fails > 0) {
 		logger.error(`backout-restore: ${fails} failure(s) of ${assertions} assertion(s)`)
