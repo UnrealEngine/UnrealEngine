@@ -58,7 +58,7 @@ void UNetObjectGridFilter::RemoveConnection(uint32 ConnectionId)
 uint16 UNetObjectGridFilter::GetFrameCountBeforeCulling(FName ProfileName) const
 {
 	uint16 FrameCount = Config->DefaultFrameCountBeforeCulling;
-	
+
 	if (ProfileName.IsNone())
 	{
 		return FrameCount;
@@ -73,6 +73,26 @@ uint16 UNetObjectGridFilter::GetFrameCountBeforeCulling(FName ProfileName) const
 	}
 
 	return FrameCount;
+}
+
+bool UNetObjectGridFilter::GetUse2DCullDistance(FName ProfileName) const
+{
+	bool bUse2DCullDistance = Config->bDefaultUse2DCullDistance;
+
+	if (ProfileName.IsNone())
+	{
+		return bUse2DCullDistance;
+	}
+
+	FNetObjectGridFilterProfile* FilterProfile = Config->FilterProfiles.FindByKey(ProfileName);
+	ensureMsgf(FilterProfile, TEXT("UNetObjectGridFilterConfig does not hold any profile named %s"), *ProfileName.ToString());
+
+	if (FilterProfile)
+	{
+		bUse2DCullDistance = FilterProfile->bUse2DCullDistance;
+	}
+
+	return bUse2DCullDistance;
 }
 
 bool UNetObjectGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, FNetObjectFilterAddObjectParams& Params)
@@ -94,6 +114,7 @@ bool UNetObjectGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetInde
 
 	PerObjectInfo.ObjectIndex = ObjectNetIndex;
 	PerObjectInfo.FrameCountBeforeCulling = GetFrameCountBeforeCulling(Params.ProfileName);
+	PerObjectInfo.bUse2DCullDistance = GetUse2DCullDistance(Params.ProfileName);
 
 	if (!AddCellInfoForObject(ObjectLocationInfo, Params.InstanceProtocol))
 	{
@@ -209,7 +230,9 @@ void UNetObjectGridFilter::Filter(FNetObjectFilteringParams& Params)
 					for (const FReplicationView::FView& View : Params.View.Views)
 					{
 						const double DistSq = PerObjectInfo.GetCullDistanceSq();
-						const double ObjectToViewDistSq = FVector::DistSquared(PerObjectInfo.Position, View.Pos);
+						const double ObjectToViewDistSq = PerObjectInfo.bUse2DCullDistance
+							? FVector::DistSquaredXY(PerObjectInfo.Position, View.Pos)
+							: FVector::DistSquared(PerObjectInfo.Position, View.Pos);
 
 						if (ObjectToViewDistSq <= DistSq)
 						{

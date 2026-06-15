@@ -40,6 +40,10 @@ struct FNetObjectGridFilterProfile
 	UPROPERTY()
 	uint16 FrameCountBeforeCulling = 4;
 
+	/** If true, use 2D (XY) distance for cull distance checks, ignoring Z axis. Useful for objects at fixed Z that need to be relevant to players at any altitude. */
+	UPROPERTY()
+	bool bUse2DCullDistance = false;
+
 	bool operator==(FName Key) const { return FilterProfileName == Key; }
 };
 
@@ -72,12 +76,16 @@ public:
 	UPROPERTY(Config)
 	float DefaultCullDistance = 15000.0f;
 
-	/** 
+	/**
 	 * If true: use the exact distance between an object and the viewer to determine if the object is relevant or should be culled out.
-	 * When false: consider all objects within a grid cell to be relevant when a viewer is located within the cell. This can extend the relevant distance of objects beyond their cull distance. 
+	 * When false: consider all objects within a grid cell to be relevant when a viewer is located within the cell. This can extend the relevant distance of objects beyond their cull distance.
 	 */
 	UPROPERTY(Config)
 	bool bUseExactCullDistance = true;
+
+	/** If true, use 2D (XY) distance for cull distance checks by default, ignoring Z axis. Can be overridden per-profile. */
+	UPROPERTY(Config)
+	bool bDefaultUse2DCullDistance = false;
 
 	/** Map of specialized configuration profiles */
 	UPROPERTY(Config)
@@ -146,7 +154,8 @@ protected:
 		FCellBox CellBox;
 		UE::Net::FInternalNetRefIndex ObjectIndex = UE::Net::InvalidInternalNetRefIndex;
 		uint16 FrameCountBeforeCulling = 0U;
-		//unused 16bits of padding
+		bool bUse2DCullDistance = false;
+		//unused 8bits of padding
 
 		float GetCullDistance() const
 		{
@@ -250,6 +259,7 @@ private:
 	void CalculateCellCoord(FCellCoord& OutCoord, const FVector& Pos);
 
 	uint16 GetFrameCountBeforeCulling(FName ProfileName) const;
+	bool GetUse2DCullDistance(FName ProfileName) const;
 
 	static bool AreCellsDisjoint(const FCellBox& A, const FCellBox& B);
 	static bool DoesCellContainCoord(const FCellBox& Cell, const FCellCoord& Coord);

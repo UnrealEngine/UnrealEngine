@@ -63,11 +63,22 @@ private:
 
 		// Add unique profiles
 		GridFilterConfig->FilterProfiles.Add(
-			// This profile disables the culling histerisis so that filtering out an object has impact on the current tick.
+			// This profile disables the culling hysteresis so that filtering out an object has impact on the current tick.
+			// Explicitly uses 3D distance (bUse2DCullDistance = false).
 			FNetObjectGridFilterProfile
-			{ 
+			{
 				.FilterProfileName = TEXT("CullDistanceTest"),
 				.FrameCountBeforeCulling = 1,
+				.bUse2DCullDistance = false,
+			});
+
+		GridFilterConfig->FilterProfiles.Add(
+			// This profile uses 2D (XY) distance for cull distance checks, ignoring Z axis.
+			FNetObjectGridFilterProfile
+			{
+				.FilterProfileName = TEXT("CullDistance2DTest"),
+				.FrameCountBeforeCulling = 1,
+				.bUse2DCullDistance = true,
 			});
 	}
 
@@ -386,6 +397,83 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocCullDistance)
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObjectTest->NetRefHandle), nullptr);
 
 	Server->DestroyObject(ServerObjectTest);
+}
+
+// Test that 2D cull distance ignores Z axis when determining relevancy
+UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocCullDistance2D)
+{
+	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)
+	{
+		const FObjectWorldInfo& Info = GetWorldInfo(ReplicatedObject);
+		OutLocation = Info.Loc;
+		OutCullDistance = Info.CullDistance;
+	});
+
+	const float TestCullDistance = 1000.0f;
+	const float LargeZOffset = 5000.0f; // Z distance greater than cull distance
+
+	// Create objects at ground level (Z=0)
+	FObjectWorldInfo ObjectWorldInfo{ .Loc = FVector(500.0f, 500.0f, 0.0f), .CullDistance = TestCullDistance };
+	WorldInfoToBeAssigned.Add(ObjectWorldInfo);
+
+	UObjectReplicationBridge::FRootObjectReplicationParams Params;
+	Params.bNeedsWorldLocationUpdate = true;
+	Params.bUseClassConfigDynamicFilter = true;
+	UReplicatedTestObject* ServerObject3D = Server->CreateObject(Params);
+
+	WorldInfoToBeAssigned.Add(ObjectWorldInfo);
+	UReplicatedTestObject* ServerObject2D = Server->CreateObject(Params);
+
+	// Apply grid filter with different profiles
+	// 3D profile (default behavior - uses full 3D distance for culling)
+	Server->ReplicationSystem->SetFilter(ServerObject3D->NetRefHandle, WorldLocFilterHandle, TEXT("CullDistanceTest"));
+	// 2D profile (ignores Z axis for cull distance checks)
+	Server->ReplicationSystem->SetFilter(ServerObject2D->NetRefHandle, WorldLocFilterHandle, TEXT("CullDistance2DTest"));
+
+	// Add client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Start with the view at ground level where both objects are within cull distance
+	FReplicationView ReplicationView;
+	FReplicationView::FView& View = ReplicationView.Views.Emplace_GetRef(); // Use reference to allow modification
+	View.Pos = FVector(500.0f, 500.0f, 0.0f); // Same position as objects
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should be relevant (3D distance = 0, 2D distance = 0)
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject3D->NetRefHandle), nullptr);
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject2D->NetRefHandle), nullptr);
+
+	// Move view up in Z axis so 3D distance exceeds cull distance, but 2D distance (XY) is still 0
+	View.Pos = FVector(500.0f, 500.0f, LargeZOffset); // Same XY, but Z is far above
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ Client });
+
+	// 3D object should be culled because 3D distance (5000) > cull distance (1000)
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject3D->NetRefHandle), nullptr);
+
+	// 2D object should still be relevant because 2D distance (0) < cull distance (1000)
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject2D->NetRefHandle), nullptr);
+
+	// Move view further in XY so both 2D and 3D distances exceed cull distance
+	View.Pos = FVector(500.0f + TestCullDistance + 100.0f, 500.0f, LargeZOffset);
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should now be culled
+	// 3D object: 3D distance > cull distance (still culled)
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject3D->NetRefHandle), nullptr);
+	// 2D object: 2D distance (1100) > cull distance (1000)
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject2D->NetRefHandle), nullptr);
+
+	Server->DestroyObject(ServerObject3D);
+	Server->DestroyObject(ServerObject2D);
 }
 
 UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestStartQueueRpcFlushNetDormancyStop)
