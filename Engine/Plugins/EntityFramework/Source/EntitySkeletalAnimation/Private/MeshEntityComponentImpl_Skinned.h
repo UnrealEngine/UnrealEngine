@@ -96,6 +96,7 @@ class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public
 
 	// UMeshEntityComponentImpl interface
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;
+	virtual void OnInitialized() override;
 	virtual void BeginSimulation() override;
 	virtual void EndSimulation() override;
 	virtual void RegisterRenderProxyUpdate() override;

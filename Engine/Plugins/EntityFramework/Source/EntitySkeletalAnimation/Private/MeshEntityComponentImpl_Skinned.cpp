@@ -146,6 +146,24 @@ void UMeshEntityComponentImpl_Skinned::InitializeMass(TNotNull<verse::entity*> E
 	UE::SceneGraphAPI::Mass::AddInitializationSignal(Entity, UE::Mass::Signals::MeshChanged);
 }
 
+void UMeshEntityComponentImpl_Skinned::OnInitialized()
+{
+	// Find a reference to our animation stack impl
+	verse::mesh_component* MeshComponent = GetMeshComponent();
+	TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(MeshComponent);
+	TIfNoRuntimeError<TNonNullPtr<verse::modifier_stack>> ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
+	if (ModifierStack.GetNativeCallResult() == EVerseNativeCallResult::Valid)
+	{
+		// Rename to ensure replication outer - this can vary between old and new VM (old -> entity, new -> simulation_entity)
+		if ((*ModifierStack)->GetOuter() != MeshComponent)
+		{
+			(*ModifierStack)->Rename(*(*ModifierStack)->GetName(), MeshComponent, REN_DoNotDirty | REN_DontCreateRedirectors);
+		}
+		(*ModifierStack)->SetImplClass(UEntitySkeletonModifierStackImpl::StaticClass());
+		ModifierStackImpl = (*ModifierStack)->GetImplChecked<UEntitySkeletonModifierStackImpl>();
+	}
+}
+
 void UMeshEntityComponentImpl_Skinned::BeginSimulation()
 {
 	Super::BeginSimulation();
@@ -180,16 +198,6 @@ void UMeshEntityComponentImpl_Skinned::RegisterRenderProxyUpdate()
 
 void UMeshEntityComponentImpl_Skinned::AddToWorld()
 {
-	// Find a reference to our animation stack impl
-	verse::mesh_component* MeshComponent = GetMeshComponent();
-	TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(MeshComponent);
-	TIfNoRuntimeError<TNonNullPtr<verse::modifier_stack>> ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
-	if (ModifierStack.GetNativeCallResult() == EVerseNativeCallResult::Valid)
-	{
-		(*ModifierStack)->SetImplClass(UEntitySkeletonModifierStackImpl::StaticClass());
-		ModifierStackImpl = (*ModifierStack)->GetImplChecked<UEntitySkeletonModifierStackImpl>();
-	}
-
 	Super::AddToWorld();
 }
 

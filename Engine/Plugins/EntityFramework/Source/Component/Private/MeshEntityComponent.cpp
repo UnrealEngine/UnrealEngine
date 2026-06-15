@@ -132,6 +132,11 @@ namespace verse {
 			Impl = nullptr;
 		}
 
+		if (Impl)
+		{
+			Impl->OnInitialized();
+		}
+
 		// Once the impl is initialized, refresh our material cache.
 		RefreshMaterialCache();
 
@@ -171,6 +176,11 @@ namespace verse {
 
 	void mesh_component::OnUninitializingInternal()
 	{
+		if (Impl)
+		{
+			Impl->OnUninitializing();
+		}
+
 		if (OnScalabilityChangedHandle.IsValid())
 		{
 			Scalability::OnScalabilitySettingsChanged.Remove(OnScalabilityChangedHandle);

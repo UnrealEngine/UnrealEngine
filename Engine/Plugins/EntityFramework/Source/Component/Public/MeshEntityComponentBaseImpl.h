@@ -26,6 +26,8 @@ class UMeshEntityComponentBaseImpl : public UObject
 public:
 	virtual void OnConstructInternal() {}
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) {}
+	virtual void OnInitialized() {}
+	virtual void OnUninitializing() {}
 	virtual void AddToWorld() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::AddToWorld, );
 	virtual void RemoveFromWorld() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::RemoveFromWorld, );
 	virtual void BeginSimulation() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::BeginSimulation, );
