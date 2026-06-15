@@ -25,6 +25,7 @@ namespace UE::NavigationRelevant
 
 // When enabled, a moving entity is removed from the navmesh while it moves and only (re)added once it has
 // settled, so continuous motion does not rebuild navigation every frame.
+// This is a "start up switch", only valid change are before initialization. 
 static bool bThrottleNavigationDirtyUpdates = true;
 static FAutoConsoleVariableRef CVarThrottleNavigationDirtyUpdates(
 	TEXT("mass.navigation.ThrottleDirtyUpdates"),
@@ -32,19 +33,45 @@ static FAutoConsoleVariableRef CVarThrottleNavigationDirtyUpdates(
 	TEXT("When true, a moving entity is removed from the navmesh while it moves and re-added once it settles, instead of rebuilding navigation on every transform change."));
 
 // Movement past which a settled entity is considered to have changed its navigation footprint enough to update.
-static constexpr float NavigationDirtyDistanceThreshold = 50.f;    // cm
-static constexpr float NavigationDirtyRotationThresholdDeg = 15.f; // degrees
-static constexpr float NavigationDirtyScaleThreshold = 0.1f;       // per-axis absolute
+static float NavigationDirtyDistanceThreshold = 50.f; // cm
+static FAutoConsoleVariableRef CVarNavigationDirtyDistanceThreshold(
+	TEXT("mass.navigation.DirtyDistanceThreshold"),
+	NavigationDirtyDistanceThreshold,
+	TEXT("Distance (cm) a settled entity must move before its navigation footprint is updated."));
 
-// Speed at or above which the entity counts as moving and is kept out of the navmesh
-static constexpr float NavigationMovingSpeedThreshold = 7.f;       // cm/s
+static float NavigationDirtyRotationThresholdDeg = 15.f; // degrees
+static FAutoConsoleVariableRef CVarNavigationDirtyRotationThresholdDeg(
+	TEXT("mass.navigation.DirtyRotationThresholdDeg"),
+	NavigationDirtyRotationThresholdDeg,
+	TEXT("Rotation (degrees) a settled entity must turn before its navigation footprint is updated."));
+
+static float NavigationDirtyScaleThreshold = 0.1f; // per-axis absolute
+static FAutoConsoleVariableRef CVarNavigationDirtyScaleThreshold(
+	TEXT("mass.navigation.DirtyScaleThreshold"),
+	NavigationDirtyScaleThreshold,
+	TEXT("Per-axis scale change a settled entity must make before its navigation footprint is updated."));
+
+// Speed at or above which the entity counts as moving and is kept out of the navmesh.
+static float NavigationMovingSpeedThreshold = 7.f; // cm/s
+static FAutoConsoleVariableRef CVarNavigationMovingSpeedThreshold(
+	TEXT("mass.navigation.MovingSpeedThreshold"),
+	NavigationMovingSpeedThreshold,
+	TEXT("Speed (cm/s) at or above which an entity is treated as moving and kept out of the navmesh."));
 
 // Minimum per-sample displacement for a move to count as motion. Filters physics jitter at rest, which the
 // position-difference speed estimate (we have no velocity fragment) would otherwise read as a high speed.
-static constexpr float NavigationJitterDistanceThreshold = 1.f;    // cm
+static float NavigationJitterDistanceThreshold = 1.f; // cm
+static FAutoConsoleVariableRef CVarNavigationJitterDistanceThreshold(
+	TEXT("mass.navigation.JitterDistanceThreshold"),
+	NavigationJitterDistanceThreshold,
+	TEXT("Minimum per-sample displacement (cm) for a move to count as motion, filtering rest jitter."));
 
-// Time without a qualifying move after which a settled entity is (re)added to the navmesh
-static constexpr float NavigationSettleDelaySeconds = 2.f;
+// Time without a qualifying move after which a settled entity is (re)added to the navmesh.
+static float NavigationSettleDelaySeconds = 2.f;
+static FAutoConsoleVariableRef CVarNavigationSettleDelaySeconds(
+	TEXT("mass.navigation.SettleDelaySeconds"),
+	NavigationSettleDelaySeconds,
+	TEXT("Time (s) without a qualifying move after which a settled entity is re-added to the navmesh."));
 
 // Internal signal this processor schedules on itself to re-evaluate an entity once it has stopped moving.
 const FName NavigationSettleSignalName(TEXT("NavigationSettleCheck"));
@@ -219,15 +246,15 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 	Parameters.bFillCollisionUnderneathForNavData = false;
 	const FConstSharedStruct ParametersSharedFragment = EntityManager.GetOrCreateConstSharedFragment(Parameters);
 
+	const UWorld* World = EntityManagerOwner->GetWorld();
+	const double NowSeconds = World ? World->GetTimeSeconds() : 0.;
+
 	NewRelevantEntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, ParametersSharedFragment](FMassExecutionContext& Context)
+		[EntityManagerOwner, ParametersSharedFragment, NowSeconds](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
-
-			const UWorld* World = EntityManagerOwner->GetWorld();
-			const double NowSeconds = World ? World->GetTimeSeconds() : 0.;
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
@@ -250,9 +277,14 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 				const FNavigationElementHandle NavigationElementHandle = FNavigationSystem::AddNavigationElement(EntityManagerOwner->GetWorld(), MoveTemp(Element));
 
 				FMassNavigationRelevantFragment NavigationRelevantFragment(NavigationElementHandle);
-				NavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
-				NavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
-				NavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
+
+				// Seed the throttle's speed/settle baseline only when it is enabled; the off path ignores these fields.
+				if (bThrottleNavigationDirtyUpdates)
+				{
+					NavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
+					NavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
+					NavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
+				}
 				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), MoveTemp(NavigationRelevantFragment), FMassNavigationEvaluatedTag{});
 			}
 		});
@@ -278,7 +310,13 @@ void UMassDirtyNavigationRelevantUpdateProcessor::InitializeInternal(UObject& Ow
 		{
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::TransformChanged);
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshChanged);
-			SubscribeToSignal(*SignalSubsystem, UE::NavigationRelevant::NavigationSettleSignalName);
+
+			// Only subscribe to the internal settle signal when the throttle is enabled. The cvar is read once here at
+			// init, so it acts as a startup switch: the off path never schedules the settle signal and never needs it.
+			if (UE::NavigationRelevant::bThrottleNavigationDirtyUpdates)
+			{
+				SubscribeToSignal(*SignalSubsystem, UE::NavigationRelevant::NavigationSettleSignalName);
+			}
 		}
 	}
 }
@@ -302,6 +340,48 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 
+	// When the throttle is disabled, fall back to the exact pre-throttle behavior: re-dirty navigation on every
+	// transform or mesh change. Kept as a standalone path so the diff shows plainly what runs when the throttle is off.
+	if (!bThrottleNavigationDirtyUpdates)
+	{
+		EntityQuery.ForEachEntityChunk(ExecutionContext,
+			[EntityManagerOwner, World = GetWorld()](FMassExecutionContext& Context)
+			{
+				const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+				const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
+
+				const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
+				const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
+				const FMassNavigationRelevantParameters& NavigationRelevantParameters = Context.GetConstSharedFragment<FMassNavigationRelevantParameters>();
+
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					const bool bWasRelevant = NavigationRelevantFragments[EntityIt].Handle.IsValid();
+
+					if (IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+					{
+						FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
+						ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters);
+
+						if (bWasRelevant)
+						{
+							FNavigationSystem::UpdateNavigationElement(World, NavigationRelevantFragments[EntityIt].Handle, MoveTemp(Element));
+						}
+						else
+						{
+							NavigationRelevantFragments[EntityIt].Handle = FNavigationSystem::AddNavigationElement(World, MoveTemp(Element));
+						}
+					}
+					else if (bWasRelevant)
+					{
+						FNavigationSystem::RemoveNavigationElement(World, NavigationRelevantFragments[EntityIt].Handle);
+					}
+				}
+			});
+
+		return;
+	}
+
 	UWorld* World = GetWorld();
 	UMassSignalSubsystem* SignalSubsystem = World ? World->GetSubsystem<UMassSignalSubsystem>() : nullptr;
 
@@ -312,9 +392,11 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 		return;
 	}
 
+	const double NowSeconds = World->GetTimeSeconds();
+
 	TArray<FName> SignalsForEntity;
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, World, SignalSubsystem, &EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
+		[EntityManagerOwner, World, SignalSubsystem, NowSeconds, &EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
@@ -322,8 +404,6 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassNavigationRelevantParameters& NavigationRelevantParameters = Context.GetConstSharedFragment<FMassNavigationRelevantParameters>();
-
-			const double NowSeconds = World->GetTimeSeconds();
 
 			// Add the element if it is not registered yet, otherwise update it in place. Refreshes LastDirtiedTransform.
 			auto DirtyNavigationElement =
@@ -375,23 +455,12 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 
 					// Keep the settle alive if it fired here: the entity may regain relevance with no further signal to
 					// wake us, so retry until it is relevant again (and re-added) or destroyed.
-					if (bSettleCheck && bThrottleNavigationDirtyUpdates)
+					if (bSettleCheck)
 					{
 						SignalSubsystem->DelaySignalEntityDeferred(Context, NavigationSettleSignalName, Context.GetEntity(EntityIt), NavigationSettleDelaySeconds);
 						NavFragment.bSettleCheckScheduled = true;
 					}
 
-					continue;
-				}
-
-				// Throttling disabled: restore the original behavior of dirtying on every transform or mesh change. Also
-				// re-add if a previous throttled run removed the element, so toggling the cvar off cannot leave it stale.
-				if (!bThrottleNavigationDirtyUpdates)
-				{
-					if (bTransformChanged || bMeshChanged || !NavFragment.Handle.IsValid())
-					{
-						DirtyNavigationElement(EntityIt);
-					}
 					continue;
 				}
 
