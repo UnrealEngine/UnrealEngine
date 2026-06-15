@@ -172,7 +172,7 @@ public:
 					[
 						SortedHeaderContent							
 					];
-                   ApplySortMode();
+				ApplySortMode(/*bFlipOrderIfSet=*/ false);
 			}
 
 			
@@ -451,7 +451,7 @@ private:
 		return FReply::Handled();
 	}
 
-	void ApplySortMode()
+	void ApplySortMode(const bool bFlipOrderIfSet = true)
 	{
 		if (OnSortModeChanged.IsBound())
 		{
@@ -480,13 +480,16 @@ private:
 					ColumnSortPriority = EColumnSortPriority::Primary;
 				}
 
-				if (ColumnSortMode == EColumnSortMode::Descending)
+				if (bFlipOrderIfSet)
 				{
-					ColumnSortMode = EColumnSortMode::Ascending;
-				}
-				else
-				{
-					ColumnSortMode = EColumnSortMode::Descending;
+					if (ColumnSortMode == EColumnSortMode::Descending)
+					{
+						ColumnSortMode = EColumnSortMode::Ascending;
+					}
+					else
+					{
+						ColumnSortMode = EColumnSortMode::Descending;
+					}
 				}
 			}
 
