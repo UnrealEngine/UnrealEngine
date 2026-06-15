@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_EDITOR
+
 #include "ManifestBakerTest.h"
 
 #include "CoreMinimal.h"
@@ -12,7 +14,11 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+
 #include "Tests/ToolsetRegistryTestFlags.h"
+#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -238,6 +244,109 @@ void FManifestBakerSpec::Define()
 					}
 				});
 			});
+
+			Describe(TEXT("AICallable-only tools"), [this]()
+			{
+				It(TEXT("is not marked runtime-callable"), [this]()
+				{
+					if (FToolsetToolManifestEntry* Tool = FindToolOrError(
+						*this, Manifest.Get(), FName("DocumentedTool")))
+					{
+						TestFalse(TEXT("bRuntimeCallable"), Tool->bRuntimeCallable);
+					}
+				});
+			});
+
+			Describe(TEXT("AIRuntimeCallable tools"), [this]()
+			{
+				It(TEXT("appears in the toolset entry"), [this]()
+				{
+					FindToolOrError(*this, Manifest.Get(), FName("RuntimeTool"));
+				});
+
+				It(TEXT("is marked runtime-callable"), [this]()
+				{
+					if (FToolsetToolManifestEntry* Tool = FindToolOrError(
+						*this, Manifest.Get(), FName("RuntimeTool")))
+					{
+						TestTrue(TEXT("bRuntimeCallable"), Tool->bRuntimeCallable);
+					}
+				});
+			});
+
+		});
+	});
+
+	Describe(TEXT("FilterManifestToRuntimeCallable"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			Registration = MakeUnique<FScopedRegistration>(
+				UManifestBakerTestToolset::StaticClass());
+			Manifest = TStrongObjectPtr(BakeManifestForPlugin(
+				TestPluginName, GetTransientPackage()));
+		});
+
+		AfterEach([this]()
+		{
+			Manifest.Reset();
+			Registration.Reset();
+		});
+
+		It(TEXT("drops AICallable-only tools from Entry.Tools"), [this]()
+		{
+			if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
+			FilterManifestToRuntimeCallable(Manifest.Get());
+			FToolsetManifestEntry* Entry =
+				FindToolsetEntryOrError(*this, Manifest.Get());
+			if (!Entry) { return; }
+			TestTrue(TEXT("RuntimeTool kept"),
+				Entry->Tools.Contains(FName("RuntimeTool")));
+			TestFalse(TEXT("DocumentedTool dropped"),
+				Entry->Tools.Contains(FName("DocumentedTool")));
+			TestFalse(TEXT("ToolWithDefault dropped"),
+				Entry->Tools.Contains(FName("ToolWithDefault")));
+		});
+
+		It(TEXT("rebuilds the catalog tools array to match"), [this]()
+		{
+			if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
+			FilterManifestToRuntimeCallable(Manifest.Get());
+			FToolsetManifestEntry* Entry =
+				FindToolsetEntryOrError(*this, Manifest.Get());
+			if (!Entry) { return; }
+			const TSharedPtr<FJsonObject> Schema =
+				UE::ToolsetRegistry::Internal::JsonStringToJsonObject(Entry->JsonSchema);
+			const TArray<TSharedPtr<FJsonValue>>* CatalogTools = nullptr;
+			if (!Schema.IsValid() ||
+				!Schema->TryGetArrayField(TEXT("tools"), CatalogTools))
+			{
+				AddError(TEXT("Catalog tools array missing"));
+				return;
+			}
+			TestEqual(TEXT("Catalog tools count matches Tools.Num()"),
+				CatalogTools->Num(), Entry->Tools.Num());
+		});
+
+		It(TEXT("drops toolset entries with no surviving tools"), [this]()
+		{
+			if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
+			// Synthesise an entry with only an AICallable-only tool to prove the entry-level
+			// drop path runs. Re-using the fixture's DocumentedTool entry is enough.
+			FToolsetManifestEntry* Source = Manifest->Toolsets.Find(TestToolsetKey);
+			if (!Source) { AddError(TEXT("Fixture entry missing")); return; }
+			FToolsetManifestEntry AICallableOnly = *Source;
+			AICallableOnly.Tools.Reset();
+			if (FToolsetToolManifestEntry* DocTool = Source->Tools.Find(FName("DocumentedTool")))
+			{
+				AICallableOnly.Tools.Add(FName("DocumentedTool"), *DocTool);
+			}
+			const FName SyntheticKey(TEXT("Synthetic.AICallableOnlyToolset"));
+			Manifest->Toolsets.Add(SyntheticKey, MoveTemp(AICallableOnly));
+
+			FilterManifestToRuntimeCallable(Manifest.Get());
+			TestFalse(TEXT("Synthetic entry dropped"),
+				Manifest->Toolsets.Contains(SyntheticKey));
 		});
 	});
 
@@ -307,3 +416,5 @@ void FManifestBakerSpec::Define()
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+#endif // WITH_EDITOR

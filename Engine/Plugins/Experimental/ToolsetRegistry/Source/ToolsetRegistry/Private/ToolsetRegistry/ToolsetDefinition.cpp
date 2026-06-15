@@ -3,7 +3,8 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/Module.h"
 
-TValueOrError<bool, FString> 
+#if WITH_EDITOR
+TValueOrError<bool, FString>
 UToolsetDefinition::IsFunctionAICallable(const TObjectPtr<const UFunction>& Function)
 {
 	check(Function);
@@ -20,9 +21,17 @@ UToolsetDefinition::IsFunctionAICallable(const TObjectPtr<const UFunction>& Func
 	}
 
 	static const FName AICallableName(TEXT("AICallable"));
-	if (!Function->HasMetaData(AICallableName))
+	if (!Function->HasMetaData(AICallableName) && !IsFunctionAIRuntimeCallable(Function))
 	{
-		return MakeError<FString>(TEXT("is not AICallable"));
+		return MakeError<FString>(TEXT("is not AICallable or AIRuntimeCallable"));
 	}
 	return MakeValue<bool>(true);
 }
+
+bool UToolsetDefinition::IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function)
+{
+	check(Function);
+	static const FName AIRuntimeCallableName(TEXT("AIRuntimeCallable"));
+	return Function->HasMetaData(AIRuntimeCallableName);
+}
+#endif

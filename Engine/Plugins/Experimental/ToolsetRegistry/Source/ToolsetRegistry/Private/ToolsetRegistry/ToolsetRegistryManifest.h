@@ -24,6 +24,12 @@ struct FToolsetToolManifestEntry
 	// null for these without raising a converter error.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	TSet<FName> NullableParams;
+
+	// True when the source function carries meta=(AIRuntimeCallable). Tools without this
+	// flag are editor-only and must not be registered when loading the manifest at cooked
+	// runtime.
+	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
+	bool bRuntimeCallable = false;
 };
 
 USTRUCT()

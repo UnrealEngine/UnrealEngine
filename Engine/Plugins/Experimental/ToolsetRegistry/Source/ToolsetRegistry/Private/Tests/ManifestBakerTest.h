@@ -43,6 +43,13 @@ public:
 		return MaybeNull ? MaybeNull->GetName() : FString();
 	}
 
+	/** Tool tagged AIRuntimeCallable; must be registered in cooked builds too. */
+	UFUNCTION(meta = (AIRuntimeCallable), Category = Fake)
+	static FString RuntimeTool(const FString& InText)
+	{
+		return InText;
+	}
+
 	UFUNCTION(meta = (AIIgnore))
 	static void NotATool() {}
 };

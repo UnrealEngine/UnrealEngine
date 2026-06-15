@@ -68,6 +68,13 @@ namespace UE::ToolsetRegistry
 		// Unregister a toolset handler. Returns true if unregistration was successful.
 		UE_API bool UnregisterToolset(TSharedPtr<FToolset> ToolsetHandler);
 
+		// Register a toolset handler and record it as belonging to PluginName
+		UE_API bool RegisterToolsetForPlugin(
+			FName PluginName, TSharedPtr<FToolset> ToolsetHandler);
+
+		// Unregister every toolset that was previously registered for PluginName
+		UE_API void UnregisterToolsetsForPlugin(FName PluginName);
+
 		// Find a registered toolset handler by name, and optionally log errors.
 		UE_API TSharedPtr<FToolset> Find(
 			const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessage = nullptr);
@@ -126,6 +133,11 @@ namespace UE::ToolsetRegistry
 
 		// The set of registered toolset handlers.
 		TMap<FString, TSharedPtr<FToolset>> ToolsetHandlers;
+
+		// Tracks which toolset names were registered for each plugin via
+		// RegisterToolsetForPlugin. Used by UnregisterToolsetsForPlugin to undo a plugin's
+		// registrations without the caller tracking names.
+		TMap<FName, TArray<FString>> PluginToRegisteredToolsets;
 
 		// The set of registered converters.
 		TMap<FString, TSharedPtr<FToolsetJsonConverter>> JsonConverters;

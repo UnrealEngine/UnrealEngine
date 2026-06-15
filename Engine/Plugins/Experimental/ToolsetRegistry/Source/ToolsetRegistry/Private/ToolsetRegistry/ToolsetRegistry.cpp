@@ -162,6 +162,39 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
+	bool FToolsetRegistry::RegisterToolsetForPlugin(
+		FName PluginName, TSharedPtr<FToolset> ToolsetHandler)
+	{
+		if (!ToolsetHandler.IsValid())
+		{
+			UE_LOGF(LogToolsetRegistry, Warning, "Toolset must not be null");
+			return false;
+		}
+		const FString ToolsetName = ToolsetHandler->GetToolsetName();
+		if (!RegisterToolset(ToolsetHandler))
+		{
+			return false;
+		}
+		PluginToRegisteredToolsets.FindOrAdd(PluginName).Add(ToolsetName);
+		return true;
+	}
+
+	void FToolsetRegistry::UnregisterToolsetsForPlugin(FName PluginName)
+	{
+		TArray<FString> ToolsetNames;
+		if (!PluginToRegisteredToolsets.RemoveAndCopyValue(PluginName, ToolsetNames))
+		{
+			return;
+		}
+		for (const FString& ToolsetName : ToolsetNames)
+		{
+			if (TSharedPtr<FToolset>* Handler = ToolsetHandlers.Find(ToolsetName))
+			{
+				UnregisterToolset(*Handler);
+			}
+		}
+	}
+
 	TSharedPtr<FToolset> FToolsetRegistry::Find(
 		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
 	{

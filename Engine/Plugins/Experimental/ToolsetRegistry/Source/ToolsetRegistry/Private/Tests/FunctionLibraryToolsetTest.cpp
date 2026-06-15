@@ -657,7 +657,7 @@ bool FFunctionLibraryToolsetTestValidateToolMethods::RunTest(
 {
 	AddExpectedError(TEXT("is not static and will not be added as a Tool."), 
 		EAutomationExpectedMessageFlags::Contains);
-	AddExpectedError(TEXT("is not AICallable and will not be added as a Tool."), 
+	AddExpectedError(TEXT("is not AICallable or AIRuntimeCallable and will not be added as a Tool."),
 		EAutomationExpectedMessageFlags::Contains);
 	ToolsetRegistryContainer Container(UFakeToolsetWithInvalidUFunctions::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
