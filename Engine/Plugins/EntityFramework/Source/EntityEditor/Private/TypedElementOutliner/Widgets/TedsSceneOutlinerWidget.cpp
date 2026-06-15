@@ -153,11 +153,14 @@ TSharedPtr<SWidget> FEntityEditorHybridSceneOutlinerWidgetConstructor::CreateWid
 	
 	FTEDSActorOutlinerModeParams DefaultParams(nullptr);
 
-	// Aside from entities and actors which FTedsActorOutlinerMode handles, we are showing verse placeholders in the Outliner
+	// This query is no longer strictly necessary; placeholders for entities and components now inherit from
+	// verse::entity and verse::component respectively so they should present as those in the scene outliner.
+	// However, there needs to be _some_ query here to avoid pulling all rows into the hybrid outliner.
 	DefaultParams.QueryDescription =
 		Select()
 		.Where()
 			.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Any<FEntityTag, FEntityComponentTag>()
 		.Compile();
 
 	if (TEDSOutliner::Helpers::ShowRowHandlesColumn())
@@ -249,6 +252,23 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 			.Where()
 			.All<FPrefabColumn>()
 			.Compile())));
+
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"FilterSubobjectPlaceholders",
+		LOCTEXT("FilterSubobjectPlaceholdersDisplayName", "Subobject Placeholders"),
+		BuildConstQueryFunction<bool>(
+			[](TConstQueryContext<CurrentTableInfo> Context)
+			{
+				if (Context.CurrentTableHasColumns<FTypedElementPropertyBagPlaceholderTag>())
+				{
+					// Subobject placeholders (placeholders that are not entities or components) are not shown in the outliner
+					return Context.CurrentTableHasColumns<FEntityTag>() || Context.CurrentTableHasColumns<FEntityComponentTag>();
+				}
+
+				return true;
+			}),
+		false /* bInteractiveFilter */
+	));
 }
 
 void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const

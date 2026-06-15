@@ -352,6 +352,8 @@ struct FEntitySerializedDataAccess
 	/**
 	 * Iterate over the serialized list of object references whose type is unknown (i.e. placeholders).
 	 * Note: Does not include any NULL entries. Includes both entity and component reference containers.
+	 * Also includes subobject placeholders (may be nested) for each non-placeholder component, but does
+	 * not descend into subobject entities.
 	 * The callback includes an inferred base type, determined by the serialized data container context.
 	 * Note: Objects cannot be cast to the inferred base type; it's included only for contextual purposes.
 	 *
@@ -366,6 +368,32 @@ struct FEntitySerializedDataAccess
 			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
 			{
 				Functor(ObjectPtr, verse::component::StaticClass());
+			}
+			else if (IsValid(ObjectPtr))
+			{
+				// Visit subobjects of the component and call functor on any placeholders.
+				// A subobject entity is treated as an opaque boundary,
+				// it will call ForEachObjectWithPlaceholderType during its own entity::Initialize
+				auto VisitSubobjects = [&Functor](auto&& Self, UObject* Outer) -> void
+				{
+					TArray<UObject*> DirectSubobjects;
+					GetObjectsWithOuter(Outer, DirectSubobjects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+					for (UObject* SubobjectPtr : DirectSubobjects)
+					{
+						if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(SubobjectPtr))
+						{
+							Functor(SubobjectPtr, SubobjectPtr->GetClass()->GetSuperClass());
+						}
+						// Descend only if the subobject is not a placeholder and not an entity.
+						else if (!SubobjectPtr->IsA<verse::entity>())
+						{
+							Self(Self, SubobjectPtr);
+						}
+					}
+				};
+
+				VisitSubobjects(VisitSubobjects, ObjectPtr);
 			}
 		}
 

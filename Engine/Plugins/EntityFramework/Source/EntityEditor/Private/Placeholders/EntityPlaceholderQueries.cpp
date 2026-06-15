@@ -6,6 +6,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -22,6 +23,7 @@
 void UEntityPlaceholderQueries::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	SetupQueries_AddPlaceholderMenusIfApplicable(DataStorage);
+	SetupQueries_AddSubobjectPlaceholderInfo(DataStorage);
 }
 
 void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
@@ -252,6 +254,46 @@ void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE:
 			})
 		.Where()
 			.All<FTypedElementPropertyBagPlaceholderTag>()
+		.Compile());
+}
+
+void UEntityPlaceholderQueries::SetupQueries_AddSubobjectPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Columns;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Add subobject placeholder info"),
+			FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object)
+			{
+				const UObject* ObjectPtr = Object.Object.Get();
+				const UClass* PlaceholderClass = ObjectPtr ? ObjectPtr->GetClass() : nullptr;
+
+				FString NewLabelString = FText::Format(
+					LOCTEXT("SubobjectPlaceholderDisplayName", "(Unresolved) {0}"),
+					FText::FromString(GetNameSafe(PlaceholderClass)))
+					.ToString();
+
+				const uint64 LabelHash = CityHash64(
+					reinterpret_cast<const char*>(*NewLabelString),
+					NewLabelString.Len() * sizeof(**NewLabelString));
+
+				Context.AddColumn(Row, FTypedElementLabelColumn{ .Label = MoveTemp(NewLabelString) });
+				Context.AddColumn(Row, FTypedElementLabelHashColumn{ .LabelHash = LabelHash });
+
+				static FName AlertName("PlaceholderAlert");
+				Alerts::AddAlert(Context, Row, AlertName,
+					LOCTEXT("SubobjectPlaceholderErrorColumn",
+						"An error was encountered while loading this subobject and a placeholder was provided instead.\n"
+						"This is likely due to a Verse compilation error or a renamed Verse class.\n"
+						"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
+					FAlertColumnType::Warning);
+			})
+		.Where()
+			.None<FEntityTag, FEntityComponentTag>()
 		.Compile());
 }
 

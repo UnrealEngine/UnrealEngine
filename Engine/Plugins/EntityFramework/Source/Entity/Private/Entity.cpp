@@ -1842,6 +1842,7 @@ void entity::Initialize(entity* InParent)
 		if (UE::IsInstanceDataObjectSupportEnabled())
 		{
 			// Register placeholder-typed objects (these will be components/owned entities for which we were not able to resolve their type at load/re-instancing time).
+			// This also includes subobject placeholders (may be nested) on non-placeholder components.
 			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility, DataStorageInterface, &ExistingRow](UObject* Object, const UClass* ForBaseType)
 			{
 				// Ensure that the placeholder type is added to TEDS type info.
@@ -1855,7 +1856,14 @@ void entity::Initialize(entity* InParent)
 				if (!DataStorageInterface->IsRowAvailable(PlaceholderObjectRow))
 				{
 					PlaceholderObjectRow = DataStorageCompatibility->AddCompatibleObject(Object);
-					DataStorageInterface->AddColumn<FTableRowParentColumn>(PlaceholderObjectRow, { .Parent = ExistingRow });
+
+					// Only set the parent column for owned entity and component placeholders
+					// This entity is not the direct parent of subobject placeholders
+					if (ForBaseType->IsChildOf<verse::entity>() || ForBaseType->IsChildOf<verse::component>())
+					{
+						DataStorageInterface->AddColumn<FTableRowParentColumn>(PlaceholderObjectRow, { .Parent = ExistingRow });
+					}
+
 					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTag>(PlaceholderObjectRow);
 					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTypeInfoColumn>(PlaceholderObjectRow, { .InferredBaseType = ForBaseType });
 				}
