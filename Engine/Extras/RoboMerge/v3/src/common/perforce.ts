@@ -994,23 +994,48 @@ export class PerforceContext {
 			depotPath = [depotPath]
 		}
 		const args = ['sync', ...(params && params.opts || []), ...depotPath]
-		try {
-			return await this.execAndParse(roboWorkspace, args, {serverAddress: params?.edgeServerAddress, quiet: params?.quiet})
-		}
-		catch (reason) {
-			if (!isExecP4Error(reason)) {
-				throw reason
-			}
-			if (!params || !params.okToFail) {
-				const [err, output] = reason
-				// this is an acceptable non-error case for us
-				if (!output || typeof output !== "string" || !output.trim().endsWith("up-to-date.")) {
-					throw err
-				}
-			}
-		}
 
-		return []
+		// Workaround client-side bug unsyncing a file if the file does not exist on disk
+		// Recover by dropping just that file from the have list with sync -k and rerunning.
+		const clearedFiles = new Set<string>()
+		while (true) {
+			try {
+				return await this.execAndParse(roboWorkspace, args, {serverAddress: params?.edgeServerAddress, quiet: params?.quiet})
+			}
+			catch (reason) {
+				if (!isExecP4Error(reason)) {
+					throw reason
+				}
+				const [err, output] = reason
+
+				// check for "chmod: <path>: No such file or directory"
+				const fatalMatch = typeof output === "string" && output.indexOf('Fatal client error') >= 0
+					? output.match(/(?:chmod|unlink): (.+?): No such file or directory/)
+					: null
+				const missingFile = fatalMatch && fatalMatch[1]
+				if (missingFile && !clearedFiles.has(missingFile)) {
+					clearedFiles.add(missingFile)
+					this.logger.warn(`sync @0 failed for ${missingFile}: No such file or directory; clearing from the have list with sync -k and retrying`)
+					try {
+						await this.execAndParse(roboWorkspace, ['sync', '-k', missingFile + '#0'], {serverAddress: params?.edgeServerAddress, quiet: true})
+					}
+					catch (kReason) {
+						this.logger.warn(`sync -k of ${missingFile} failed: ${isExecP4Error(kReason) ? kReason[0] : kReason}`)
+						throw err
+					}
+					continue
+				}
+
+				if (!params || !params.okToFail) {
+					// this is an acceptable non-error case for us
+					if (!output || typeof output !== "string" || !output.trim().endsWith("up-to-date.")) {
+						throw err
+					}
+				}
+
+				return []
+			}
+		}
 	}
 
 	newWorkspace(workspaceName: string, params: any, edgeServer?: EdgeServer) {
@@ -1949,7 +1974,7 @@ export class PerforceContext {
 			filePath = [filePath]
 		}
 		const args = [
-			'delete', 
+			'delete',
 			'-c', cl.toString(),
 			'-v',
 			...filePath
