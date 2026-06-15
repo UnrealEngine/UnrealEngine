@@ -9,6 +9,7 @@
 
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/CommandLine.h"
 
 /** Hooks for moving ClipboardCopy and ClipboardPaste into FPlatformApplicationMisc */
 CORE_API extern void (*ClipboardCopyShim)(const TCHAR* Text);
@@ -21,6 +22,21 @@ int32 FGenericPlatformApplicationMisc::CachedPhysicalScreenDensity = 0;
 EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::CachedPhysicalScreenDimensionsAccuracy = EScreenPhysicalAccuracy::Unknown;
 FVector2f FGenericPlatformApplicationMisc::CachedPhysicalScreenDimensions = FVector2f::ZeroVector;
 float FGenericPlatformApplicationMisc::CachedPhysicalScreenSize = 0.f;
+
+namespace UE::ApplicationCore::Private
+{
+	static bool bUseInProcessClipboard = false;
+
+	FAutoConsoleVariableRef CVarUseInProcessClipboard(
+		TEXT("Platform.UseInProcessClipboard"),
+		bUseInProcessClipboard,
+		TEXT("When enabled, clipboard copy/paste operates on an in-process buffer instead of the OS clipboard."),
+		ECVF_Default
+		);
+
+	static FString GInProcessClipboardBuffer;
+	static FCriticalSection GInProcessClipboardBufferMutex;
+}
 
 static int32 bEnableHighDPIAwareness = 1;
 
@@ -133,11 +149,46 @@ bool FGenericPlatformApplicationMisc::IsHighDPIAwarenessEnabled()
 
 void FGenericPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
-
+	if (IsUsingInProcessClipboard())
+	{
+		InProcessClipboardCopy(Str);
+	}
 }
-void FGenericPlatformApplicationMisc:: ClipboardPaste(class FString& Dest)
+
+void FGenericPlatformApplicationMisc::ClipboardPaste(class FString& Dest)
 {
+	if (IsUsingInProcessClipboard())
+	{
+		InProcessClipboardPaste(Dest);
+		return;
+	}
 	Dest = FString();
+}
+
+bool FGenericPlatformApplicationMisc::IsUsingInProcessClipboard()
+{
+	struct FLocal
+	{
+		FLocal()
+		{
+			bCommandLineValue = FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("UseInProcessClipboard"));
+		}
+		bool bCommandLineValue = false;
+	};
+	static FLocal CachedValue;
+	return CachedValue.bCommandLineValue || UE::ApplicationCore::Private::bUseInProcessClipboard;
+}
+
+void FGenericPlatformApplicationMisc::InProcessClipboardCopy(const TCHAR* Str)
+{
+	UE::TScopeLock Lock(UE::ApplicationCore::Private::GInProcessClipboardBufferMutex);
+	UE::ApplicationCore::Private::GInProcessClipboardBuffer = Str;
+}
+
+void FGenericPlatformApplicationMisc::InProcessClipboardPaste(FString& Dest)
+{
+	UE::TScopeLock Lock(UE::ApplicationCore::Private::GInProcessClipboardBufferMutex);
+	Dest = UE::ApplicationCore::Private::GInProcessClipboardBuffer;
 }
 
 void FGenericPlatformApplicationMisc::ComputePhysicalScreenData()
