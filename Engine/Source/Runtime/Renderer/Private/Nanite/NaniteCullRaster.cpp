@@ -1172,6 +1172,7 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER(uint32, bUsePrimOrMeshShader)
 		SHADER_PARAMETER(uint32, MaxPatchesPerGroup)
 		SHADER_PARAMETER(uint32, MeshPassIndex)
+		SHADER_PARAMETER(uint32, MinSupportedWaveSize)
 		SHADER_PARAMETER(uint32, MaxVisiblePatches)
 		SHADER_PARAMETER(uint32, MaxClusterIndirections)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1681,12 +1682,12 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		OutEnvironment.SetDefine(TEXT("USE_ANALYTIC_DERIVATIVES"), 1);
 		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
 
-		if (PermutationVector.Get<FTessellationDim>())
+		if (PermutationVector.Get<FPixelProgrammableDim>() || PermutationVector.Get<FTessellationDim>())
 		{
 			OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
 		}
 
-		if (PermutationVector.Get<FTessellationDim>() || PermutationVector.Get<FVoxelsDim>())
+		if (PermutationVector.Get<FPixelProgrammableDim>() || PermutationVector.Get<FTessellationDim>() || PermutationVector.Get<FVoxelsDim>())
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 		}
@@ -5033,6 +5034,7 @@ FBinningData FRenderer::AddPass_Binning(
 		CommonBinBuildParameters.bUsePrimOrMeshShader = HardwarePath != ERasterHardwarePath::VertexShader;
 		CommonBinBuildParameters.MaxPatchesPerGroup = GetMaxPatchesPerGroup();
 		CommonBinBuildParameters.MeshPassIndex = MeshPass;
+		CommonBinBuildParameters.MinSupportedWaveSize = GRHIMinimumWaveSize;
 		CommonBinBuildParameters.MaxClusterIndirections = MaxClusterIndirections;
 
 		// Count SW & HW Clusters
