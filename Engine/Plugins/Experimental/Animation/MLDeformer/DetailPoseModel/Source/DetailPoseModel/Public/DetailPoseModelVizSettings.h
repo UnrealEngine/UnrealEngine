@@ -6,11 +6,13 @@
 #include "NeuralMorphModelVizSettings.h"
 #include "DetailPoseModelVizSettings.generated.h"
 
+#define UE_API DETAILPOSEMODEL_API
+
 /**
  * The visualization settings specific to the Detail Pose Model.
  */
-UCLASS()
-class DETAILPOSEMODEL_API UDetailPoseModelVizSettings
+UCLASS(MinimalAPI)
+class UDetailPoseModelVizSettings
 	: public UNeuralMorphModelVizSettings
 {
 	GENERATED_BODY()
@@ -23,8 +25,9 @@ public:
 	bool GetDrawDetailPose() const							{ return bDrawDetailPose; }
 	void SetDrawDetailPose(bool bDraw)						{ bDrawDetailPose = bDraw; }
 
-	static FName GetDetailPoseWeightPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModelVizSettings, DetailPoseWeight); }
-	static FName GetDrawDetailPosePropertyName()			{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModelVizSettings, bDrawDetailPose); }
+	// These getters are defined in the cpp file on purpose, as inline definitions can cause unresolved symbols in monolithic builds.
+	static UE_API FName GetDetailPoseWeightPropertyName();
+	static UE_API FName GetDrawDetailPosePropertyName();
 
 private:
 	/** 
@@ -40,3 +43,5 @@ private:
 	bool bDrawDetailPose = true;
 #endif	// WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

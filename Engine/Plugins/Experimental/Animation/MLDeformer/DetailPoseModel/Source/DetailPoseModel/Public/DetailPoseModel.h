@@ -5,11 +5,13 @@
 #include "NeuralMorphModel.h"
 #include "DetailPoseModel.generated.h"
 
+#define UE_API DETAILPOSEMODEL_API
+
 // Declare our log category.
 DETAILPOSEMODEL_API DECLARE_LOG_CATEGORY_EXTERN(LogDetailPoseModel, Log, All);
 
 USTRUCT()
-struct DETAILPOSEMODEL_API FDetailPoseModelDetailPose
+struct FDetailPoseModelDetailPose
 {
 	GENERATED_BODY()
 
@@ -26,24 +28,24 @@ struct DETAILPOSEMODEL_API FDetailPoseModelDetailPose
  * between that and the ground truth into the morph target at the given pose.
  * There can be multiple detail poses, and each of them generates a new morph target.
  */
-UCLASS()
-class DETAILPOSEMODEL_API UDetailPoseModel 
+UCLASS(MinimalAPI)
+class UDetailPoseModel
 	: public UNeuralMorphModel
 {
 	GENERATED_BODY()
 
 public:
-	UDetailPoseModel(const FObjectInitializer& ObjectInitializer);
+	UE_API UDetailPoseModel(const FObjectInitializer& ObjectInitializer);
 
 	// UObject overrides.
-	void Serialize(FArchive& Archive) override final;
-	void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override final;
+	UE_API void Serialize(FArchive& Archive) override final;
+	UE_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override final;
 	// ~END UObject overrides.
 
 	// UMLDeformerModel overrides.
 	FString GetDisplayName() const override final						{ return "Detail Pose Model"; }
-	UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override final;
-	UMLDeformerInputInfo* CreateInputInfo() override final;
+	UE_API UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override final;
+	UE_API UMLDeformerInputInfo* CreateInputInfo() override final;
 	// ~END UMLDeformerModel overrides.
 
 	// UNeuralMorphModel overrides.
@@ -61,14 +63,15 @@ public:
 	void SetRBFRange(float Range)										{ check(Range >= 0.0f); RBFRange = Range; }
 
 #if WITH_EDITORONLY_DATA
-	UAnimSequence* GetDetailPosesAnimSequence() const;
-	UGeometryCache* GetDetailPosesGeomCache() const;
+	UE_API UAnimSequence* GetDetailPosesAnimSequence() const;
+	UE_API UGeometryCache* GetDetailPosesGeomCache() const;
 
-	static FName GetDetailPosesAnimSequencePropertyName()				{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesAnimSequence); }
-	static FName GetDetailPosesGeomCachePropertyName()					{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesGeomCache); }
-	static FName GetBlendSpeedPropertyName()							{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, BlendSpeed); }
-	static FName GetUseRBFBlendingPropertyName()						{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, bUseRBF); }
-	static FName GetRBFRangePropertyName()								{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, RBFRange); }
+	// These getters are defined in the cpp file on purpose, as inline definitions can cause unresolved symbols in monolithic builds.
+	static UE_API FName GetDetailPosesAnimSequencePropertyName();
+	static UE_API FName GetDetailPosesGeomCachePropertyName();
+	static UE_API FName GetBlendSpeedPropertyName();
+	static UE_API FName GetUseRBFBlendingPropertyName();
+	static UE_API FName GetRBFRangePropertyName();
 #endif
 
 private:
@@ -122,3 +125,5 @@ private:
 	UPROPERTY(EditAnywhere, DisplayName = "RBF Range", Category = "Detail Poses", meta = (ClampMin = "0", EditCondition = "bUseRBF"))
 	float RBFRange = 1.0f;
 };
+
+#undef UE_API

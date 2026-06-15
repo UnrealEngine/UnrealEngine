@@ -58,8 +58,33 @@ UMLDeformerInputInfo* UDetailPoseModel::CreateInputInfo()
 	}
 
 	UGeometryCache* UDetailPoseModel::GetDetailPosesGeomCache() const
-	{ 
+	{
 		return DetailPosesGeomCache.LoadSynchronous();
+	}
+
+	FName UDetailPoseModel::GetDetailPosesAnimSequencePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesAnimSequence);
+	}
+
+	FName UDetailPoseModel::GetDetailPosesGeomCachePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesGeomCache);
+	}
+
+	FName UDetailPoseModel::GetBlendSpeedPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, BlendSpeed);
+	}
+
+	FName UDetailPoseModel::GetUseRBFBlendingPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, bUseRBF);
+	}
+
+	FName UDetailPoseModel::GetRBFRangePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, RBFRange);
 	}
 #endif
 
