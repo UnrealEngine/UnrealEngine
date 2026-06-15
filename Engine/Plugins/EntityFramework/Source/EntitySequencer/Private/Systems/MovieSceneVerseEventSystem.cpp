@@ -15,7 +15,7 @@
 #include "Templates/Greater.h"
 #include "VerseFunction.h"
 #include "VerseVM/VVMExecutionContext.h"
-#include "ULangUEUtils.h" // for FULangConversionUtils::FStringToULangStr()
+#include "VerseVM/VVMNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneVerseEventSystem)
 
@@ -158,17 +158,10 @@ void UMovieSceneVerseEventSystem::TriggerEvents(TArrayView<const FMovieSceneVers
 				continue;
 			}
 
-#if WITH_VERSE_BPVM
-			FName FuncName = Payload.EventMangledName;
-#else
-			uLang::CUTF8String FuncNameStr = FULangConversionUtils::FNameToULangStr(Payload.EventMangledName);
-			FUtf8StringView FuncName(FULangConversionUtils::ULangStringViewToFUtf8StringView(FuncNameStr));
-#endif
-
 			verse::FContentScopeGuard ContentScopeGuard(ContentScope);
 			verse::FExecutionContext ExecutionContext(verse::FExecutionContext::GetActiveContext());
-			FVerseFunction BaseVerseFunc(ExecutionContext, BoundObject, FuncName);
-			TVerseFunction<void()> VerseFunc(BaseVerseFunc);
+			FUtf8String FuncName = FUtf8String(Verse::Names::UEFuncToVerseName(Payload.EventMangledName));
+			TVerseFunction<void()> VerseFunc(ExecutionContext, BoundObject, FuncName);
 			VerseFunc(ExecutionContext);
 		}
 	}
