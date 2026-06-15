@@ -2,12 +2,14 @@
 
 #include "MassCharacterCVarRegistry.h"
 
+#include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "MassCharacterSettings.h"
 #include "MassCharacterTraits.h"
 #include "MassCharacterTypes.h"
 #include "MassEntityConfigAsset.h"
 #include "Misc/ConfigCacheIni.h"
+#include "UObject/UObjectThreadContext.h"
 
 namespace UE::MassCharacters::Private
 {
@@ -173,7 +175,26 @@ void FMassCharacterCVarRegistry::RegisterPrefix(const FMassCharacterClientConfig
 
 	if (bIsNewPrefix)
 	{
-		GetPrefixRegisteredEvent().Broadcast();
+		// Listeners dispatch RPCs (Server_SetConfig), which ProcessEvent forbids during PostLoad. A trait
+		// registers from PostLoad, so defer the notify to next tick there; broadcast inline otherwise.
+		if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+		{
+			// Coalesce traits PostLoading in the same flush into one notify. Game-thread-only, no lock.
+			static bool bBroadcastPending = false;
+			if (!bBroadcastPending)
+			{
+				bBroadcastPending = true;
+				ExecuteOnGameThread(TEXT("MassCharacterCVarRegistry.OnPrefixRegistered"), []()
+				{
+					bBroadcastPending = false;
+					GetPrefixRegisteredEvent().Broadcast();
+				});
+			}
+		}
+		else
+		{
+			GetPrefixRegisteredEvent().Broadcast();
+		}
 	}
 }
 
