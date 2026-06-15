@@ -1380,6 +1380,27 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 				return;
 			}
 
+			TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			if (!VertexShader.IsValid())
+			{
+				return;
+			}
+
+			if (IsPSOShaderPreloadingEnabled())
+			{
+				FPSOPrecacheData Data;
+				Data.Type = FPSOPrecacheData::EType::Graphics;
+				Data.bRequired = true;
+				Data.ShaderPreloadData.Shaders.Emplace(MoveTemp(VertexShader));
+				Data.ShaderPreloadData.Shaders.Emplace(MoveTemp(PixelShader));
+#if PSO_PRECACHING_VALIDATE
+				Data.PSOCollectorIndex = PSOCollectorIndex;
+				Data.VertexFactoryType = nullptr;
+#endif
+				PSOInitializers.Emplace(MoveTemp(Data));
+				return;
+			}
+
 			const bool bRequired = false;
 			FRHIPixelShader* RHIPixelShader = PixelShader.GetPixelShader(bRequired);
 			if (RHIPixelShader == nullptr)
@@ -1387,7 +1408,6 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 				return;
 			}
 
-			TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			FRHIVertexShader* RHIVertexShader = VertexShader.GetVertexShader(bRequired);
 			if (RHIVertexShader == nullptr)
 			{
@@ -1506,16 +1526,35 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 				return;
 			}
 
+			FDeferredLightVS::FPermutationDomain PermutationVectorVS;
+			PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
+			TShaderMapRef<FDeferredLightVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVectorVS);
+			if (!VertexShader.IsValid())
+			{
+				return;
+			}
+
+			if (IsPSOShaderPreloadingEnabled())
+			{
+				FPSOPrecacheData Data;
+				Data.Type = FPSOPrecacheData::EType::Graphics;
+				Data.bRequired = true;
+				Data.ShaderPreloadData.Shaders.Emplace(MoveTemp(VertexShader));
+				Data.ShaderPreloadData.Shaders.Emplace(MoveTemp(PixelShader));
+#if PSO_PRECACHING_VALIDATE
+				Data.PSOCollectorIndex = PSOCollectorIndex;
+				Data.VertexFactoryType = nullptr;
+#endif
+				PSOInitializers.Emplace(MoveTemp(Data));
+				return;
+			}
+
 			const bool bRequired = false;
 			FRHIPixelShader* RHIPixelShader = PixelShader.GetPixelShader(bRequired);
 			if (RHIPixelShader == nullptr)
 			{
 				return;
 			}
-
-			FDeferredLightVS::FPermutationDomain PermutationVectorVS;
-			PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
-			TShaderMapRef<FDeferredLightVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVectorVS);
 			FRHIVertexShader* RHIVertexShader = VertexShader.GetVertexShader(bRequired);
 			if (RHIVertexShader == nullptr)
 			{
