@@ -8,6 +8,14 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SDocumentationAnchor;
+
+template <>
+struct TWidgetTypeTraits<SDocumentationAnchor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDocumentationAnchor : public SCompoundWidget
 {
 public:

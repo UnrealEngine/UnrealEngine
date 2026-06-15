@@ -97,6 +97,15 @@ public:
 };
 
 
+template< typename OptionType >
+class SComboBox;
+
+template< typename OptionType >
+struct TWidgetTypeTraits<SComboBox<OptionType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A combo box that shows arbitrary content.
  */

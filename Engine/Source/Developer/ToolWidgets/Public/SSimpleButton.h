@@ -9,6 +9,14 @@
 
 #define UE_API TOOLWIDGETS_API
 
+class SSimpleButton;
+
+template <>
+struct TWidgetTypeTraits<SSimpleButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSimpleButton
 	: public SButton
 {

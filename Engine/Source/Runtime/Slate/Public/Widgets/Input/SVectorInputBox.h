@@ -19,6 +19,15 @@
 class FArrangedChildren;
 class SHorizontalBox;
 
+template<typename NumericType, typename VectorType, int32 NumberOfComponents>
+class SNumericVectorInputBox;
+
+template<typename NumericType, typename VectorType, int32 NumberOfComponents>
+struct TWidgetTypeTraits<SNumericVectorInputBox<NumericType, VectorType, NumberOfComponents>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Vector Slate control
  */

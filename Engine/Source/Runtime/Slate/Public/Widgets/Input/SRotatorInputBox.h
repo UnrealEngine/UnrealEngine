@@ -16,6 +16,15 @@
 
 class FArrangedChildren;
 
+template<typename NumericType>
+class SNumericRotatorInputBox;
+
+template<typename NumericType>
+struct TWidgetTypeTraits<SNumericRotatorInputBox<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * FRotator Slate control
  */
