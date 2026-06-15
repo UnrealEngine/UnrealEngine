@@ -52,9 +52,20 @@ public class ScyllaBlockStore : IBlockStore
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.list_blocks");
 
-		foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>(
-			         "SELECT * FROM block_context_by_time_index WHERE namespace = ? AND block_context = ? ORDER BY last_update DESC", 
-			         ns.ToString(), blockContext.ToString()))
+		IEnumerable<ScyllaBlockContextEntry> entries;
+		
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBlockContextEntry>(
+				"SELECT * FROM block_context_by_time_index WHERE namespace = ? AND block_context = ? ORDER BY last_update DESC",
+				ns.ToString(), blockContext.ToString());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBlockContextEntry blockEntry in entries)
 		{
 			yield return new BlockMetadata { LastUpdate = blockEntry.LastUpdate, MetadataBlobId = new BlobId(blockEntry.MetadataBlobId) };
 		}
