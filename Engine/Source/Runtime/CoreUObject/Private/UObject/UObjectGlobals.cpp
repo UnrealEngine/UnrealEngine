@@ -6650,7 +6650,7 @@ namespace UECodeGen_Private
 			if (Object->GetOuter() == NewPackage)
 			{
 				// Notify loader of new top level noexport objects like UScriptStruct, UDelegateFunction and USparseDelegateFunction
-				NotifyRegistrationEvent(NewPackage->GetFName(), Object->GetFName(), ENotifyRegistrationType::NRT_NoExportObject, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Object);
+				NotifyRegistrationEvent(Object);
 			}
 		}
 #if WITH_RELOAD

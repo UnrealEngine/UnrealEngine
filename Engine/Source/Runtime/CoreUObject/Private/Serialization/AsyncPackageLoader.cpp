@@ -52,34 +52,22 @@ public:
 		RecordedEvents.Reserve(16388);
 	}
 
-	void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* RegisterFunc, bool bDynamic, UObject* FinishedObject)
+	void NotifyRegistrationEvent(UObject* Object)
 	{
-		RecordedEvents.Add({ PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, RegisterFunc, FinishedObject, bDynamic });
+		RecordedEvents.Add(Object);
 	}
 
 	void Replay(IAsyncPackageLoader& PackageLoader)
 	{
 		UE_LOGF(LogStreaming, Log, "NotifyRegistrationEvent: Replay %d entries", RecordedEvents.Num());
-		for (const FRecordedEvent& Event : RecordedEvents)
+		for (UObject* Object : RecordedEvents)
 		{
-			PackageLoader.NotifyRegistrationEvent(Event.PackageName, Event.Name, Event.NotifyRegistrationType, Event.NotifyRegistrationPhase, Event.RegisterFunc, Event.bDynamic, Event.FinishedObject);
+			PackageLoader.NotifyRegistrationEvent(Object);
 		}
 		RecordedEvents.Empty();
 	}
 
-private:
-	struct FRecordedEvent
-	{
-		FName PackageName;
-		FName Name;
-		ENotifyRegistrationType NotifyRegistrationType;
-		ENotifyRegistrationPhase NotifyRegistrationPhase;
-		FTypeConstructFunc* RegisterFunc;
-		UObject* FinishedObject;
-		bool bDynamic;
-	};
-
-	TArray<FRecordedEvent> RecordedEvents;
+	TArray<UObject*> RecordedEvents;
 };
 
 static FEarlyRegistrationEventsRecorder& GetEarlyRegistrationEventsRecorder()
@@ -685,17 +673,17 @@ float GetAsyncLoadPercentage(const FName& PackageName)
 	return GetAsyncPackageLoader().GetAsyncLoadPercentage(PackageName);
 }
 
-void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject)
+void NotifyRegistrationEvent(UObject* Object)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 
 	if (GPackageLoader)
 	{
-		GPackageLoader->NotifyRegistrationEvent(PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, InRegister, InbDynamic, FinishedObject);
+		GPackageLoader->NotifyRegistrationEvent(Object);
 	}
 	else
 	{
-		GetEarlyRegistrationEventsRecorder().NotifyRegistrationEvent(PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, InRegister, InbDynamic, FinishedObject);
+		GetEarlyRegistrationEventsRecorder().NotifyRegistrationEvent(Object);
 	}
 }
 

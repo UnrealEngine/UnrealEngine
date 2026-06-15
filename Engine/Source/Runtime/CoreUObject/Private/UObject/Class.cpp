@@ -5156,7 +5156,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				(*ClassConstructor)(FObjectInitializer(ClassDefaultObject, ParentDefaultObject, InitOptions));
 				if (GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !GetOutermost()->HasAnyPackageFlags(PKG_RuntimeGenerated))
 				{
-					NotifyRegistrationEvent(GetOutermost()->GetFName(), GetDefaultObjectName(), ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, ClassDefaultObject);
+					NotifyRegistrationEvent(ClassDefaultObject);
 				}
 				ClassDefaultObject->PostCDOContruct();
 			}

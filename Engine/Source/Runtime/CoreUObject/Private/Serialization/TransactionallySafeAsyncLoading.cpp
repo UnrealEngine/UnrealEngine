@@ -527,10 +527,10 @@ public:
 		WrappedPackageLoader->NotifyUnreachableObjects(UnreachableObjects);
 	}
 
-	void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject) override
+	void NotifyRegistrationEvent(UObject* Object) override
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
-		WrappedPackageLoader->NotifyRegistrationEvent(PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, InRegister, InbDynamic, FinishedObject);
+		WrappedPackageLoader->NotifyRegistrationEvent(Object);
 	}
 
 	void NotifyScriptVersePackage(Verse::VPackage* Package) override

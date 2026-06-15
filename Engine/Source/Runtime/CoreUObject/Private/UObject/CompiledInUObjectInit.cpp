@@ -545,15 +545,7 @@ void FCompiledInObjectRegistry::FinishConstructingObjects()
 		{
 			VerseStruct->QualifiedName = VerseStruct->CompiledInQualifiedName;
 		}
-		NotifyRegistrationEvent(
-			Struct->GetOutermost()->GetFName(),
-			Struct->GetFName(),
-			ENotifyRegistrationType::NRT_Struct,
-			ENotifyRegistrationPhase::NRP_Finished,
-			nullptr,
-			false,
-			Struct
-		);
+		NotifyRegistrationEvent(Struct);
 	};
 	auto ConstructDelegate = [](UDelegateFunction* Delegate)
 	{
@@ -565,15 +557,7 @@ void FCompiledInObjectRegistry::FinishConstructingObjects()
 		if (Delegate->GetOuter() == Delegate->GetPackage())
 		{
 			// Notify loader of new top level noexport objects like UScriptStruct, UDelegateFunction and USparseDelegateFunction
-			NotifyRegistrationEvent(
-				Delegate->GetPackage()->GetFName(),
-				Delegate->GetFName(),
-				ENotifyRegistrationType::NRT_NoExportObject,
-				ENotifyRegistrationPhase::NRP_Finished,
-				nullptr,
-				false,
-				Delegate
-			);
+			NotifyRegistrationEvent(Delegate);
 		}
 	};
 	auto ConstructFunction = [](UFunction* Function)
@@ -596,15 +580,7 @@ void FCompiledInObjectRegistry::FinishConstructingObjects()
 		{
 			VerseEnum->QualifiedName = VerseEnum->CompiledInQualifiedName;
 		}
-		NotifyRegistrationEvent(
-			Enum->GetOutermost()->GetFName(),
-			Enum->GetFName(),
-			ENotifyRegistrationType::NRT_Enum,
-			ENotifyRegistrationPhase::NRP_Finished,
-			nullptr,
-			false,
-			Enum
-		);
+		NotifyRegistrationEvent(Enum);
 	};
 	auto ConstructObject = [&](UObject* Object)
 	{
@@ -757,15 +733,7 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		SCOPED_BOOT_TIMING("NotifyClassFinishedRegistrationEvents");
 		for (UClass* Class : *Array)
 		{
-			NotifyRegistrationEvent(
-				Class->GetPackage()->GetFName(),
-				Class->GetFName(),
-				ENotifyRegistrationType::NRT_Class,
-				ENotifyRegistrationPhase::NRP_Finished,
-				nullptr,
-				false,
-				Class
-			);
+			NotifyRegistrationEvent(Class);
 		}
 	}
 

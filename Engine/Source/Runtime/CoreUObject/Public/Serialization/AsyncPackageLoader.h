@@ -34,9 +34,6 @@ DECLARE_CYCLE_STAT(TEXT("Flush All Async Loads GT"), STAT_FAsyncPackage_FlushAll
 DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("PostLoadInstances GT"), STAT_FAsyncPackage_PostLoadInstancesGameThread, STATGROUP_AsyncLoadGameThread, EStatFlags::Verbose);
 DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("CreateClusters GT"), STAT_FAsyncPackage_CreateClustersGameThread, STATGROUP_AsyncLoadGameThread, EStatFlags::Verbose);
 
-enum class ENotifyRegistrationType;
-enum class ENotifyRegistrationPhase;
-
 extern const FName PrestreamPackageClassNameLoad;
 
 /** Returns true if we're inside a FGCScopeGuard */
@@ -232,7 +229,7 @@ public:
 
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) = 0;
 
-	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject) = 0;
+	virtual void NotifyRegistrationEvent(UObject* Object) = 0;
 
 	/// Called for built in packages (currently only VVMIntrinsics.cpp) to allow them to be imported.
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) {}
