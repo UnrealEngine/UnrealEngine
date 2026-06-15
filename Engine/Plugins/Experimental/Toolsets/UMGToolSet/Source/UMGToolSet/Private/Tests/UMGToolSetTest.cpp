@@ -19,10 +19,40 @@
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
 #include "Components/ExpandableArea.h"
+#include "Components/NamedSlot.h"
 #include "Components/MouseHoverComponent.h"
 #include "Components/SizeBoxComponent.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Kismet2/KismetEditorUtilities.h"
+
+namespace UMGToolSetTest
+{
+	/**
+	 * Creates and compiles a parent Widget Blueprint whose tree contains an (empty) UNamedSlot for each
+	 * requested name. A child blueprint parented to the returned ParentBP->GeneratedClass then inherits
+	 * those slots as "available", so SetNamedSlotContent can fill them. Named slots are never auto-created,
+	 * so this is how tests obtain a slot that genuinely exists.
+	 */
+	inline UWidgetBlueprint* CreateParentWithNamedSlots(const FString& AssetName, const TArray<FName>& SlotNames)
+	{
+		UWidgetBlueprint* ParentBP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, AssetName, UUserWidget::StaticClass());
+		if (!ParentBP)
+		{
+			return nullptr;
+		}
+
+		// Root panel to host the empty named slots.
+		FUMGWidgetInfo Root = UUMGToolSet::AddWidget(ParentBP, UVerticalBox::StaticClass(), TEXT("SlotHostRoot"), nullptr);
+		for (const FName& Name : SlotNames)
+		{
+			UUMGToolSet::AddWidget(ParentBP, UNamedSlot::StaticClass(), Name.ToString(), Root.Widget.Get());
+		}
+
+		UUMGToolSet::CompileWidgetBlueprint(ParentBP);
+		return ParentBP;
+	}
+}
 
 // ============================================================================
 // Happy Path Tests
@@ -170,11 +200,23 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetNamedSlots returns bindings after SetNamedSlotContent", [this]()
 	{
-		UUMGToolSet::SetNamedSlotContent(BP, nullptr, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotRoot"));
+		// The named slot must already exist on the parent class - create a parent that declares it.
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_HappyParent_%d"), TestCounter++), { FName("TestSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_HappyChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		UUMGToolSet::SetNamedSlotContent(BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotRoot"));
 		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
-		TestTrue(TEXT("Has slot entries"), Slots.Num() > 0);
-		TestEqual(TEXT("Slot name matches"), Slots[0].SlotName, FName("TestSlot"));
-		TestNotNull(TEXT("Content widget set"), Slots[0].ContentWidget.Get());
+		const FUMGNamedSlotEntry* Entry = Slots.FindByPredicate(
+			[](const FUMGNamedSlotEntry& E) { return E.SlotName == FName("TestSlot"); });
+		if (TestNotNull(TEXT("TestSlot entry present"), Entry))
+		{
+			TestNotNull(TEXT("Content widget set"), Entry->ContentWidget.Get());
+		}
 	});
 
 	// ---- RemoveWidget, RenameWidget, Compile, SetWidgetVariable ----
@@ -434,14 +476,22 @@ void FUMGToolSetTest_Errors::Define()
 	It("SetNamedSlotContent non-slot host raises error", [this]()
 	{
 		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NoSlot"), nullptr);
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(BP, TextInfo.Widget, FName("content"), UOverlay::StaticClass(), FName("Slot"));
+		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(BP, FName("content"), UOverlay::StaticClass(), FName("Slot"), TextInfo.Widget);
 		TestNull(TEXT("Non-slot host"), Info.Widget.Get());
 	});
 
 	It("SetNamedSlotContent null class raises error", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(BP, nullptr, FName("s"), nullptr, FName("W"));
+		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(BP, FName("s"), nullptr, FName("W"));
 		TestNull(TEXT("Null class"), Info.Widget.Get());
+	});
+
+	It("SetNamedSlotContent nonexistent slot raises error", [this]()
+	{
+		// BP's parent is a plain UUserWidget with no named slots - the slot is never auto-created.
+		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
+			BP, FName("DoesNotExist"), UOverlay::StaticClass(), FName("W"));
+		TestNull(TEXT("Nonexistent named slot rejected"), Info.Widget.Get());
 	});
 
 	It("CompileWidgetBlueprint null raises error", [this]()
@@ -521,8 +571,16 @@ void FUMGToolSetTest_Resilience::Define()
 
 	It("Named slot content not in panel hierarchy", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_ResParent_%d"), TestCounter++), { FName("TestSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
 		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotOverlay"));
+			BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotOverlay"));
 		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
 
 		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
@@ -539,8 +597,16 @@ void FUMGToolSetTest_Resilience::Define()
 
 	It("Named slot children have valid parent pointers", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_ResParent_%d"), TestCounter++), { FName("ChildSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
 		FUMGWidgetInfo SlotPanelInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("ChildSlot"), UVerticalBox::StaticClass(), FName("SlotVBox"));
+			BP, FName("ChildSlot"), UVerticalBox::StaticClass(), FName("SlotVBox"));
 		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotChild"), SlotPanelInfo.Widget);
 		TestNotNull(TEXT("Child added"), ChildInfo.Widget.Get());
 		TestTrue(TEXT("Parent is slot panel"), ChildInfo.Parent == SlotPanelInfo.Widget);
@@ -548,12 +614,20 @@ void FUMGToolSetTest_Resilience::Define()
 
 	It("Full tree with named slots compiles without GUID crash", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_ResParent_%d"), TestCounter++), { FName("content") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
 		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
 		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Header"), VBoxInfo.Widget);
 		UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("Icon"), VBoxInfo.Widget);
 
 		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("content"), UOverlay::StaticClass(), FName("SlotOverlay"));
+			BP, FName("content"), UOverlay::StaticClass(), FName("SlotOverlay"));
 		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotText"), SlotInfo.Widget);
 
 		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
@@ -619,10 +693,18 @@ void FUMGToolSetTest_BugFixes::Define()
 		TestTrue(TEXT("Compiles clean"), bCompiled);
 	});
 
-	It("Fix4: SetNamedSlotContent creates persistent named slot", [this]()
+	It("Fix4: SetNamedSlotContent creates persistent named slot content", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_BugFixParent_%d"), TestCounter++), { FName("TestSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_BugFixChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
 		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotOverlay"));
+			BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotOverlay"));
 		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
 
 		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
@@ -648,7 +730,7 @@ void FUMGToolSetTest_BugFixes::Define()
 	It("Fix1b: SetNamedSlotContent rejects abstract class with error", [this]()
 	{
 		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("Slot"), UUserWidget::StaticClass(), FName("AbstractSlot"));
+			BP, FName("Slot"), UUserWidget::StaticClass(), FName("AbstractSlot"));
 		TestNull(TEXT("Abstract class rejected in named slot"), Info.Widget.Get());
 		TestFalse(TEXT("No orphaned GUID"), BP->WidgetVariableNameToGuidMap.Contains(FName("AbstractSlot")));
 	});
@@ -814,6 +896,14 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("Fix6: Forgiving SetNamedSlotContent moves existing widget to slot", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_BugFixParent_%d"), TestCounter++), { FName("TestSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_BugFixChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
 		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
@@ -822,7 +912,7 @@ void FUMGToolSetTest_BugFixes::Define()
 		TestNotNull(TEXT("Has panel parent"), PanelChild.Parent.Get());
 
 		FUMGWidgetInfo SlotResult = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("TestSlot"), UOverlay::StaticClass(), PanelChild.WidgetName);
+			BP, FName("TestSlot"), UOverlay::StaticClass(), PanelChild.WidgetName);
 		TestNotNull(TEXT("Forgiving SetNamedSlotContent succeeded"), SlotResult.Widget.Get());
 		TestTrue(TEXT("Same widget instance"), SlotResult.Widget == PanelChild.Widget);
 
@@ -1115,7 +1205,7 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent hierarchy conflict base class is rejected when derived already present", [this, FindWidget]()
 	{
-		// Add derived first, then try to add the base — same hierarchy, must also be rejected.
+		// Add derived first, then try to add the base - same hierarchy, must also be rejected.
 		FUMGWidgetInfo DerivedResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestDerivedUIComponent::StaticClass());
 		TestNotNull(TEXT("Derived class add returns valid widget"), DerivedResult.Widget.Get());
 		TestEqual(TEXT("Derived class add UIComponents count is 1"), DerivedResult.UIComponents.Num(), 1);
@@ -1135,7 +1225,7 @@ void FUMGToolSetTest_UIComponents::Define()
 	{
 		TestNotNull(TEXT("Add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
 		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		// Second remove: component is gone, extension still exists — must return false.
+		// Second remove: component is gone, extension still exists - must return false.
 		const bool bResult = UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestFalse(TEXT("Second remove returns false"), bResult);
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
@@ -1246,7 +1336,7 @@ void FUMGToolSetTest_BindWidget::Define()
 
 		// InternalRef is a regular UPROPERTY on the parent - name should be rejected
 		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("TestSlot"), UOverlay::StaticClass(), FName("InternalRef"));
+			BP, FName("TestSlot"), UOverlay::StaticClass(), FName("InternalRef"));
 		TestNull(TEXT("Named slot content rejected - name matches parent C++ property"), Info.Widget.Get());
 	});
 }
@@ -1521,7 +1611,7 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 		{
 			if (!TestNotNull(TEXT("BP"), BP)) return;
 			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("RootText"), nullptr);
-			// Inserting BP into BP would create a cycle — the circular-ref pre-check fires
+			// Inserting BP into BP would create a cycle - the circular-ref pre-check fires
 			// regardless of member compatibility.
 			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, BP->GeneratedClass.Get());
 			TestFalse(TEXT("Self template rejected"), Result.bSuccess);
@@ -1615,10 +1705,16 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 
 	It("Panel as named-slot content: child becomes the named-slot content", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_RepChildParent_%d"), TestCounter++), { FName("Slot1") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_RepChildChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
 		FUMGWidgetInfo PanelInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("Slot1"), UCanvasPanel::StaticClass(), FName("PanelInSlot"));
+			BP, FName("Slot1"), UCanvasPanel::StaticClass(), FName("PanelInSlot"), nullptr);
 		if (!TestNotNull(TEXT("Panel placed in slot"), PanelInfo.Widget.Get())) return;
 
 		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
@@ -1760,7 +1856,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 
 		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
 		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
-		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		UWidget* HeaderContent = HeaderInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
@@ -1786,7 +1882,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
 		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		UWidget* HeaderContent = HeaderInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
@@ -1800,13 +1896,20 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 
 	It("ExpandableArea as outer named-slot content: header content fills the outer slot", [this]()
 	{
+		// "OuterSlot" is an inherited named slot - declare it on a parent so it genuinely exists.
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_RepSlotParent_%d"), TestCounter++), { FName("OuterSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_RepSlotChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
 		FUMGWidgetInfo HostInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("OuterSlot"), UExpandableArea::StaticClass(), FName("Host"));
+			BP, FName("OuterSlot"), UExpandableArea::StaticClass(), FName("Host"));
 		if (!TestNotNull(TEXT("Host placed in outer slot"), HostInfo.Widget.Get())) return;
 
-		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 		UWidget* HeaderContent = HeaderInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
 
@@ -1829,7 +1932,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 
 		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
 		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
-		UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestTrue(TEXT("Replace succeeded"), bResult);
@@ -1842,7 +1945,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	It("Null WidgetBlueprint rejected", [this]()
 	{
 		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(nullptr, HostInfo.Widget, FName("Header"));
 		TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
@@ -1857,7 +1960,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	It("None NamedSlot rejected", [this]()
 	{
 		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, NAME_None);
 		TestFalse(TEXT("None NamedSlot rejected"), bResult);
@@ -2027,7 +2130,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
 		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
 
-		// Wrap B which is at index 1 — wrapper should land at index 1
+		// Wrap B which is at index 1 - wrapper should land at index 1
 		TArray<UWidget*> Widgets = { B.Widget.Get() };
 		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
 
@@ -2049,7 +2152,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
 		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
 
-		// Wrap B and C — one wrapper for both
+		// Wrap B and C - one wrapper for both
 		TArray<UWidget*> Widgets = { B.Widget.Get(), C.Widget.Get() };
 		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
 
@@ -2084,7 +2187,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 		FUMGWidgetInfo Parent = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Parent"), VBoxInfo.Widget);
 		FUMGWidgetInfo Child  = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), Parent.Widget);
 
-		// Selecting both parent and its child — child should be silently filtered
+		// Selecting both parent and its child - child should be silently filtered
 		TArray<UWidget*> Widgets = { Parent.Widget.Get(), Child.Widget.Get() };
 		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
 
@@ -2151,8 +2254,16 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Named slot content is wrapped in place and slot binding transfers to wrapper", [this]()
 	{
+		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_WrapParent_%d"), TestCounter++), { FName("TestSlot") });
+		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_WrapChild_%d"), TestCounter++),
+			ParentBP->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
 		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
-			BP, nullptr, FName("TestSlot"), UTextBlock::StaticClass(), FName("SlotText"));
+			BP, FName("TestSlot"), UTextBlock::StaticClass(), FName("SlotText"));
 		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
 
 		TArray<UWidget*> Widgets = { SlotInfo.Widget.Get() };
@@ -2215,7 +2326,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("ToRemove"), nullptr);
 		UWidget* RemovedWidget = TextInfo.Widget.Get();
 
-		// Remove the widget from the tree — it has no parent, no named slot host, and is no longer root
+		// Remove the widget from the tree - it has no parent, no named slot host, and is no longer root
 		UUMGToolSet::RemoveWidget(BP, RemovedWidget);
 
 		TArray<UWidget*> Widgets = { RemovedWidget };
@@ -2233,7 +2344,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
 
 		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
-		// Tree should have: VBox, HBox (wrapper), TextBlock — 3 widgets total
+		// Tree should have: VBox, HBox (wrapper), TextBlock - 3 widgets total
 		TestEqual(TEXT("Tree has 3 widgets after wrap"), TreeInfo.Widgets.Num(), 3);
 
 		// Verify parent pointers in tree reflect new hierarchy: VBox → HBox → TextBlock

@@ -179,8 +179,6 @@ protected:
 	virtual void UpdateSelection() override;
 	virtual FWidgetReference AsDraggedWidgetReference() const override;
 
-	virtual void DoDrop(INamedSlotInterface* NamedSlotHost, UWidget* DroppingWidget);
-
 protected:
 
 	FName SlotName;

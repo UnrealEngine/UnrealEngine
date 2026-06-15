@@ -300,15 +300,18 @@ public:
 	static FUMGWidgetInfo AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget = nullptr, int32 ChildIndex = -1);
 
 	/**
-	 * Sets content for a named slot. Returns full widget info including Slot pointer.
+	 * Moves or adds content for a named slot. Use this to set new widget based on WidgetClass or attempt to find a widget in a tree by WidgetName.
+	 * Returns full widget info including Slot pointer.
+	 * The named slot must already exist. For an inherited slot (HostWidget null) the
+	 * slot must be declared by a parent class; otherwise the slot must be one the HostWidget exposes. Fails otherwise.
 	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param HostWidget The widget that owns the named slot, or null to target the root WidgetTree.
 	 * @param SlotName Name of the slot to fill (e.g., "content", "header").
 	 * @param WidgetClass The widget class to place in the slot.
-	 * @param WidgetName Name for the new widget instance.
+	 * @param WidgetName Name to find or create the new widget instance with.
+	 * @param HostWidget The widget instance that owns the named slot, or null if it's an inherited namedslot.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
-	static FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, UWidget* HostWidget, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName);
+	static FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget = nullptr);
 
 	// ---- Query ----
 
@@ -323,7 +326,7 @@ public:
 	static FUMGWidgetTreeInfo GetWidgets(UWidgetBlueprint* WidgetBlueprint);
 
 	/**
-	 * Returns named slot bindings (separate from tree hierarchy).
+	 * Returns available named slots and their content, if any (separate from tree hierarchy).
 	 * @param WidgetBlueprint The widget blueprint to query.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")

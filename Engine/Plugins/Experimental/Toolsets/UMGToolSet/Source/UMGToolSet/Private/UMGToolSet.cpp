@@ -668,7 +668,7 @@ FUMGWidgetInfo UUMGToolSet::AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubcla
 	return Private::MakeWidgetInfo(NewWidget, ActualParent, WidgetBlueprint);
 }
 
-FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, UWidget* HostWidget, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName)
+FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget)
 {
 	FUMGWidgetInfo EmptyInfo;
 
@@ -722,41 +722,63 @@ FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprin
 		}
 	}
 
+	if (!HostWidget)
+	{
+		const bool bSlotExists = GetNamedSlots(WidgetBlueprint).ContainsByPredicate(
+			[&SlotName](const FUMGNamedSlotEntry& Entry) { return Entry.SlotName == SlotName; });
+
+		if (!bSlotExists)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SetNamedSlotContent: named slot '%s' does not exist on the widget blueprint."),
+				*SlotName.ToString()));
+			return EmptyInfo;
+		}
+	}
+
 	// If widget already exists in the tree, reparent it into the named slot
 	UWidget* ExistingWidget = WidgetTree->FindWidget(WidgetName);
 	if (ExistingWidget)
 	{
-		WidgetBlueprint->Modify();
-
-		// Unparent from current panel if needed
-		if (ExistingWidget->Slot && ExistingWidget->Slot->Parent)
-		{
-			ExistingWidget->Slot->Parent->RemoveChild(ExistingWidget);
-		}
-
-		SlotHost->SetContentForSlot(SlotName, ExistingWidget);
-		WidgetBlueprint->MarkPackageDirty();
+		FWidgetBlueprintOperationUtils::MoveContentToNamedSlot(WidgetBlueprint, SlotHost, SlotName, ExistingWidget);
 
 		return Private::MakeWidgetInfo(ExistingWidget, nullptr, WidgetBlueprint);
 	}
 
-	WidgetBlueprint->Modify();
+	FString WidgetNameString = WidgetName.ToString();
+	FText OutErrorMessage = FText::GetEmpty();
+	FAssetData Asset = FAssetData(WidgetClass.Get());
+	UWidget* NewWidget = FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(WidgetBlueprint, Asset, WidgetBlueprint->WidgetTree, OutErrorMessage);
 
-	UWidget* NewWidget = WidgetTree->ConstructWidget<UWidget>(WidgetClass, WidgetName);
 	if (!NewWidget)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("SetNamedSlotContent: Failed to construct widget '%s'."), *WidgetName.ToString()));
+			TEXT("SetNamedSlotContent: Failed to construct widget '%s'."), *WidgetNameString));
 		return EmptyInfo;
 	}
 
-	if (!WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(NewWidget->GetFName()))
+	OutErrorMessage = FText::GetEmpty();
+	if (!FWidgetBlueprintOperationUtils::VerifyWidgetRename(WidgetBlueprint, NewWidget, FText::FromString(WidgetNameString), OutErrorMessage))
 	{
-		WidgetBlueprint->OnVariableAdded(NewWidget->GetFName());
+		FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(WidgetBlueprint, NewWidget);
+
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetNamedSlotContent: '%s'."), *OutErrorMessage.ToString()));
+		return EmptyInfo;
 	}
 
-	SlotHost->SetContentForSlot(SlotName, NewWidget);
-	WidgetBlueprint->MarkPackageDirty();
+	FWidgetBlueprintOperationUtils::AddNewContentToNamedSlot(WidgetBlueprint, SlotHost, SlotName, NewWidget);
+
+	if (!FWidgetBlueprintOperationUtils::RenameWidget(WidgetBlueprint, NewWidget, WidgetNameString))
+	{
+		// If rename failed, remove the widget.
+		OutErrorMessage = FText::GetEmpty();
+		FWidgetBlueprintOperationUtils::RemoveWidget(WidgetBlueprint, NewWidget, OutErrorMessage);
+
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetNamedSlotContent: Failed to name widget to '%s'. Deleting the widget."), *WidgetNameString));
+		return EmptyInfo;
+	}
 
 	return Private::MakeWidgetInfo(NewWidget, nullptr, WidgetBlueprint);
 
@@ -931,17 +953,16 @@ TArray<FUMGNamedSlotEntry> UUMGToolSet::GetNamedSlots(UWidgetBlueprint* WidgetBl
 
 	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
 
-	// Inherited named slots (from parent class)
-	for (const auto& Binding : WidgetTree->NamedSlotBindings)
+	// Named slots exposed by parent classes that this subclass can slot content into.
+	// Read the content from the live widget tree rather than the generated class, so
+	// it reflects the latest edits even if the blueprint hasn't been recompiled yet.
+	for (const FName& SlotName : WidgetBlueprint->GetInheritedAvailableNamedSlots())
 	{
-		if (Binding.Value)
-		{
-			FUMGNamedSlotEntry Entry;
-			Entry.SlotName = Binding.Key;
-			// HostWidget nullptr = inherited from parent class
-			Entry.ContentWidget = Binding.Value;
-			Result.Add(MoveTemp(Entry));
-		}
+		FUMGNamedSlotEntry Entry;
+		Entry.SlotName = SlotName;
+		// HostWidget nullptr = inherited from parent class
+		Entry.ContentWidget = WidgetTree->GetContentForSlot(SlotName);
+		Result.Add(MoveTemp(Entry));
 	}
 
 	// Named slots on widget instances in the tree

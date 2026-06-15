@@ -1727,4 +1727,109 @@ int32 FWidgetBlueprintOperationUtils::ComputeWidgetTreeDepth(
 	return Private::ComputeDepthImpl(Root, Visited);
 }
 
+bool FWidgetBlueprintOperationUtils::CanSetContentInNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint)
+	{
+		OutErrorMessage = LOCTEXT("NamedslotWidgetBlueprintInvalid", "WidgetBlueprint is invalid.");
+		return false;
+	}
+
+	if (!NamedSlotHost)
+	{
+		OutErrorMessage = LOCTEXT("NamedSlotHostInvalid", "Named Slot host is invalid.");
+		return false;
+	}
+
+	if (NamedSlotHost->GetContentForSlot(SlotName) != nullptr)
+	{
+		OutErrorMessage = LOCTEXT("NamedSlotAlreadyFull", "Named Slot already has a child.");
+		return false;
+	}
+
+	if (UWidget* NamedSlotHostWidget = Cast<UWidget>(NamedSlotHost))
+	{
+		if (!FWidgetBlueprintOperationUtils::IsParentChildCycleFree(WidgetBlueprint, Content, NamedSlotHostWidget))
+		{
+			OutErrorMessage = LOCTEXT("CantMakeWidgetChildOfChildren", "Can't make widget a child of its children.");
+			return false;
+		}
+	}
+
+	if (!WidgetBlueprint->IsWidgetFreeFromCircularReferences(Cast<UUserWidget>(Content)))
+	{
+		OutErrorMessage = LOCTEXT("CantMakeWidgetBlueprintChildOfItself", "Can't add a widget blueprint as a child of itself.");
+		return false;
+	}
+
+	return true;
+}
+
+void FWidgetBlueprintOperationUtils::AddNewContentToNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content)
+{
+	if (!WidgetBlueprint || !Content || !NamedSlotHost)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AddWidgetFromTemplate", "Add Widget"));
+
+	WidgetBlueprint->WidgetTree->SetFlags(RF_Transactional);
+	WidgetBlueprint->WidgetTree->Modify();
+
+	WidgetBlueprint->OnVariableAdded(Content->GetFName());
+	SetNamedSlotContent(WidgetBlueprint, NamedSlotHost, SlotName, Content);
+}
+
+void FWidgetBlueprintOperationUtils::MoveContentToNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content)
+{
+	if (!WidgetBlueprint || !Content || !NamedSlotHost)
+	{
+		return;
+	}
+
+	WidgetBlueprint->WidgetTree->SetFlags(RF_Transactional);
+	WidgetBlueprint->WidgetTree->Modify();
+
+	// We don't know if this widget is being removed from a named slot and RemoveFromParent is not enough to take care of this
+	if (UWidget* SourceNamedSlotHostWidget = FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(Content, WidgetBlueprint->WidgetTree))
+	{
+		if (TScriptInterface<INamedSlotInterface> SourceNamedSlotHost = TScriptInterface<INamedSlotInterface>(SourceNamedSlotHostWidget))
+		{
+			SourceNamedSlotHostWidget->SetFlags(RF_Transactional);
+			SourceNamedSlotHostWidget->Modify();
+			FWidgetBlueprintEditorUtils::RemoveNamedSlotHostContent(Content, SourceNamedSlotHost);
+		}
+	}
+	else
+	{
+		FName SourceSlotName = WidgetBlueprint->WidgetTree->FindSlotForContent(Content);
+		if (SourceSlotName != NAME_None)
+		{
+			WidgetBlueprint->WidgetTree->SetContentForSlot(SourceSlotName, nullptr);
+		}
+	}
+
+	Content->RemoveFromParent();
+
+	SetNamedSlotContent(WidgetBlueprint, NamedSlotHost, SlotName, Content);
+}
+
+void FWidgetBlueprintOperationUtils::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content)
+{
+	if (!WidgetBlueprint || !Content || !NamedSlotHost)
+	{
+		return;
+	}
+
+	if (UObject* NamedSlotHostObject = Cast<UObject>(NamedSlotHost))
+	{
+		NamedSlotHostObject->SetFlags(RF_Transactional);
+		NamedSlotHostObject->Modify();
+	}
+
+	NamedSlotHost->SetContentForSlot(SlotName, Content);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+}
+
 #undef LOCTEXT_NAMESPACE
