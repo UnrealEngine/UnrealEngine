@@ -908,7 +908,8 @@ void SCompositeActorPickerTable::OnActorSelectionChanged(FActorListItemRef Actor
 			{
 				constexpr bool bIsSelected = true;
 				constexpr bool bNotifyAfterSelect = false;
-				GEditor->SelectActor(Actor, bIsSelected, bNotifyAfterSelect);
+				constexpr bool bSelectEvenIfHidden = true;
+				GEditor->SelectActor(Actor, bIsSelected, bNotifyAfterSelect, bSelectEvenIfHidden);
 			}
 
 			constexpr bool bNotify = false;
