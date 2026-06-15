@@ -1,0 +1,421 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Unit tests for the pieces the functional tests can't reach deterministically
+// (the restore scenarios themselves are covered there against real Perforce):
+//   - detectBackout() / parseDescription() parser contract;
+//   - pure helpers (statesMatch, rebasePath, computeCommonDirPrefix);
+//   - findBrandNewAddsInBackoutCl() (skip-then-backout guard);
+//   - delete/delete -> noop, whose precondition isn't constructable via p4
+//     integrate (see the note in tests/stomp-backout-restore.ts).
+// The last two drive a small PerforceContext stub with canned results.
+
+import { ContextualLogger } from '../common/logger'
+import { PerforceContext } from '../common/perforce'
+import { TestCustomDescriptionParser } from './changelistparsers/customtestparser'
+import { DescriptionParser, descriptionParsers, detectBackout, parseDescription } from './targets'
+import {
+	analyzeBackout, computeCommonDirPrefix, findBrandNewAddsInBackoutCl,
+	rebasePath, statesMatch, FileState,
+} from './backout-restore'
+
+// Touch the parser class so the side-effect that registers it in the
+// descriptionParsers map runs before parseDescription looks it up by name.
+void TestCustomDescriptionParser
+
+// Test-only parser that treats a different team marker as a backout. Stands in
+// for the team-specific parsers that aren't in the public tree (wxparser,
+// silverincomingparser, etc.). The point is to prove parseDescription respects
+// isBackout/backoutSourceCl when the parser sets them itself.
+class TestRevertMarkerParser extends DescriptionParser {
+	static {
+		descriptionParsers.set('testrevertmarker', TestRevertMarkerParser)
+	}
+	override parse(desc: string, lineEnd: string = '\n') {
+		this.descFinal = desc.split(lineEnd)
+		const m = desc.match(/\[Revert\][^\n]*?CL\s*(\d{4,})/i)
+		if (m) {
+			this.isBackout = true
+			this.backoutSourceCl = parseInt(m[1], 10)
+		}
+	}
+}
+void TestRevertMarkerParser
+
+const colors = require('colors')
+colors.enable()
+colors.setTheme(require('colors/themes/generic-logging.js'))
+
+export async function runTests(parentLogger: ContextualLogger) {
+	const logger = parentLogger.createChild('BackoutRestore')
+
+	let fails = 0
+	let assertions = 0
+	let testName = ''
+	const assert = (cond: boolean, msg: string, details: string[] = []) => {
+		if (!cond) {
+			logger.error(`"${testName}" failed: ${colors.error(msg)}` +
+				(details || []).map(s => `\t${s}\n`).join(''))
+			++fails
+		}
+		++assertions
+	}
+
+	// ---------------- detectBackout regex coverage ----------------
+
+	;(() => {
+		testName = 'detectBackout: [Backout] of CL N'
+		const r = detectBackout('[Backout] of CL 53474600\nsome description')
+		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: [Backout] CL#N'
+		const r = detectBackout('[Backout] CL#53474600 something')
+		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: [Backout]: changelist N'
+		const r = detectBackout('[Backout]: changelist 53474600')
+		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: [Backout] with CL on second line'
+		const r = detectBackout('[Backout] reverting bad change\nCL: 53474600 was wrong')
+		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: [Backout] without parseable CL'
+		const r = detectBackout('[Backout] some description with no CL number anywhere')
+		assert(r.isBackout && r.sourceCl === null, 'expected isBackout=true, sourceCl=null', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: [Backout] mid-description does not match'
+		const r = detectBackout('Some description with [Backout] in middle CL 12345')
+		assert(!r.isBackout && r.sourceCl === null, 'expected no match', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: plain description'
+		const r = detectBackout('Fix some bug in some code')
+		assert(!r.isBackout && r.sourceCl === null, 'expected no match', [JSON.stringify(r)])
+	})()
+
+	;(() => {
+		testName = 'detectBackout: empty string'
+		const r = detectBackout('')
+		assert(!r.isBackout && r.sourceCl === null, 'expected no match', [JSON.stringify(r)])
+	})()
+
+	// ---------------- parseDescription parser-contract tests ----------------
+
+	;(() => {
+		testName = 'parseDescription with default parser detects [Backout]'
+		const desc =
+			'[Backout] of CL 12345 due to bad merge\n' +
+			'further description\n'
+		const parser = parseDescription(desc, {
+			isDefaultBot: true,
+			graphBotName: 'test',
+			cl: 999,
+			aliasesUpper: [],
+			macros: {},
+			logger,
+		})
+		assert(parser.isBackout && parser.backoutSourceCl === 12345,
+			'default parser did not detect [Backout]',
+			[`isBackout=${parser.isBackout} backoutSourceCl=${parser.backoutSourceCl}`])
+	})()
+
+	// Custom parsers that override parse() without calling super.parse() own
+	// their own rule sets and are not subject to default [Backout] detection.
+	// testcustomparser does not call super.parse(), so it must NOT pick up
+	// isBackout from the default detector even though the description starts
+	// with [Backout].
+	;(() => {
+		testName = 'parseDescription with testcustomparser opts out of default [Backout] detection'
+		const desc =
+			'[Backout] of CL 12345 due to bad merge\n' +
+			'further description\n'
+		const parser = parseDescription(desc, {
+			isDefaultBot: true,
+			graphBotName: 'test',
+			cl: 999,
+			aliasesUpper: [],
+			macros: {},
+			logger,
+			parser: 'testcustomparser',
+		})
+		assert(!parser.isBackout && parser.backoutSourceCl === null,
+			'custom parser without super.parse() should not inherit default detection',
+			[`isBackout=${parser.isBackout} backoutSourceCl=${parser.backoutSourceCl}`])
+	})()
+
+	// Different teams use different markers for backouts. parseDescription must
+	// respect isBackout/backoutSourceCl when the parser sets them itself.
+	;(() => {
+		testName = 'parseDescription with custom [Revert] marker sets isBackout via parser'
+		const desc =
+			'[Revert] of CL 67890 - wrong build\n' +
+			'rest of description\n'
+		const parser = parseDescription(desc, {
+			isDefaultBot: true,
+			graphBotName: 'test',
+			cl: 999,
+			aliasesUpper: [],
+			macros: {},
+			logger,
+			parser: 'testrevertmarker',
+		})
+		assert(parser.isBackout && parser.backoutSourceCl === 67890,
+			'custom marker parser did not propagate isBackout',
+			[`isBackout=${parser.isBackout} backoutSourceCl=${parser.backoutSourceCl}`])
+	})()
+
+	// ---------------- pure helpers ----------------
+
+	;(() => {
+		testName = 'statesMatch: absent vs absent'
+		assert(statesMatch({ kind: 'absent' }, { kind: 'absent' }), 'absent should match absent')
+	})()
+	;(() => {
+		testName = 'statesMatch: same digest matches, different digest does not'
+		const a: FileState = { kind: 'present', digest: 'AAA', type: 'text', rev: 1 }
+		const b: FileState = { kind: 'present', digest: 'AAA', type: 'binary', rev: 9 }
+		const c: FileState = { kind: 'present', digest: 'BBB', type: 'text', rev: 1 }
+		// digest-only by design: same digest matches even across type/rev; type
+		// drift is handled by the separate type-change guard in analyzeBackout.
+		assert(statesMatch(a, b), 'same digest should match regardless of type/rev')
+		assert(!statesMatch(a, c), 'different digest should not match')
+		assert(!statesMatch(a, { kind: 'absent' }), 'present should not match absent')
+	})()
+
+	;(() => {
+		testName = 'rebasePath: swaps stream roots'
+		const got = rebasePath('//Depot/A/sub/file.txt', '//Depot/A/...', '//Depot/B/...')
+		assert(got === '//Depot/B/sub/file.txt', 'rebase mismatch', [got])
+	})()
+	;(() => {
+		testName = 'rebasePath: leaves non-matching path unchanged'
+		const got = rebasePath('//Other/x', '//Depot/A/...', '//Depot/B/...')
+		assert(got === '//Other/x', 'should not rebase unrelated path', [got])
+	})()
+
+	;(() => {
+		testName = 'computeCommonDirPrefix: files under one stream'
+		const got = computeCommonDirPrefix(['//Main/foo.txt', '//Main/bar/baz.txt'])
+		assert(got === '//Main', 'mismatch', [got])
+	})()
+	;(() => {
+		// Regression guard for the '/'-boundary fix: prefix-overlapping sibling
+		// stream names must NOT settle on a mid-segment prefix like //d/Stream.
+		testName = 'computeCommonDirPrefix: sibling streams with overlapping names'
+		const got = computeCommonDirPrefix(['//d/Stream/foo', '//d/StreamX/bar'])
+		assert(got === '//d', 'should snap back past the shared name segment', [got])
+	})()
+	;(() => {
+		testName = 'computeCommonDirPrefix: single file snaps to its directory'
+		const got = computeCommonDirPrefix(['//Main/sub/only.txt'])
+		assert(got === '//Main/sub', 'mismatch', [got])
+	})()
+
+	// ---------------- findBrandNewAddsInBackoutCl ----------------
+	// Mock just the two methods the helper touches: opened() and filelog().
+	// filelog returns submitted history only; a path with no submitted revision
+	// either returns [] or throws "no such file(s)".
+
+	const mkBrandNewMock = (
+		opened: { depotFile: string, action: string }[],
+		history: { [depotFile: string]: 'none' | 'throws' | any[] },
+	) => ({
+		async opened(_ws: any, _cl: any) { return opened },
+		async filelog(_ws: any, depotPath: string, _b: string, _e: string) {
+			const h = history[depotPath]
+			if (h === 'throws') {
+				throw `${depotPath} - no such file(s).`
+			}
+			if (h === 'none' || h === undefined) {
+				return []
+			}
+			return h
+		},
+	}) as any as PerforceContext
+
+	await (async () => {
+		testName = 'findBrandNewAddsInBackoutCl: never-existed add is flagged'
+		const p4 = mkBrandNewMock(
+			[{ depotFile: '//d/B/new.txt', action: 'add' }],
+			{ '//d/B/new.txt': 'none' })
+		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
+		assert(res.length === 1 && res[0] === '//d/B/new.txt', 'expected new.txt flagged', [JSON.stringify(res)])
+	})()
+
+	await (async () => {
+		testName = 'findBrandNewAddsInBackoutCl: "no such file" throw is flagged'
+		const p4 = mkBrandNewMock(
+			[{ depotFile: '//d/B/gone.txt', action: 'branch' }],
+			{ '//d/B/gone.txt': 'throws' })
+		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
+		assert(res.length === 1 && res[0] === '//d/B/gone.txt', 'expected gone.txt flagged', [JSON.stringify(res)])
+	})()
+
+	await (async () => {
+		testName = 'findBrandNewAddsInBackoutCl: file with prior history is NOT flagged'
+		const p4 = mkBrandNewMock(
+			[{ depotFile: '//d/B/has-hist.txt', action: 'branch' }],
+			{ '//d/B/has-hist.txt': [{ rev0: '5', change0: 900, action0: 'edit' }] })
+		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
+		assert(res.length === 0, 'file with history must not be flagged', [JSON.stringify(res)])
+	})()
+
+	await (async () => {
+		// A path whose only prior history is a delete record still counts as
+		// "seen before" -> NOT brand-new (drives noop, not block).
+		testName = 'findBrandNewAddsInBackoutCl: file whose history is a delete is NOT flagged'
+		const p4 = mkBrandNewMock(
+			[{ depotFile: '//d/B/del.txt', action: 'branch' }],
+			{ '//d/B/del.txt': [{ rev0: '1', change0: 900, action0: 'delete' }] })
+		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
+		assert(res.length === 0, 'delete-record history must not be flagged', [JSON.stringify(res)])
+	})()
+
+	await (async () => {
+		testName = 'findBrandNewAddsInBackoutCl: edit/integrate actions are ignored'
+		const p4 = mkBrandNewMock(
+			[{ depotFile: '//d/B/edited.txt', action: 'edit' },
+			 { depotFile: '//d/B/integ.txt', action: 'integrate' }],
+			{ '//d/B/edited.txt': 'none', '//d/B/integ.txt': 'none' })
+		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
+		assert(res.length === 0, 'non-add actions must not be checked', [JSON.stringify(res)])
+	})()
+
+	// ---------------- analyzeBackout: classification matrix ----------------
+	// Drive the per-file classifier through a canned PerforceContext for state
+	// shapes functional tests can't construct (delete/delete noop, rename blocks,
+	// type-change block, no-divergence normal). Each case fixes the four states
+	// (stomp at nB=2) and asserts the classification.
+
+	const X_ORIG = 100, X_BACK = 200, Y = 150
+	const srcRoot = '//d/A/...', tgtRoot = '//d/B/...'
+	const srcFile = '//d/A/F', tgtFile = '//d/B/F'
+
+	// A state is either { digest, type } (present) or null (absent).
+	type MockState = { digest: string, type?: string } | null
+	const pres = (digest: string, type = 'text'): MockState => ({ digest, type })
+	const ABS: MockState = null
+
+	const fstatRec = (rev: number, s: MockState) => s
+		? [{ headRev: rev, headAction: 'edit', headDigest: s.digest, headType: s.type || 'text' }]
+		: [{ headRev: rev, headAction: 'delete', headType: 'text' }]
+
+	const classify = async (sourceAction: string, vApre: MockState, vApost: MockState, vBpre: MockState, vBpost: MockState,
+		integratedRange?: { startFromRev: string, endFromRev: string }) => {
+		const mock = {
+			async describe(cl: number) {
+				if (cl === X_ORIG) {
+					return { description: 'x', entries: [{ depotFile: srcFile, action: sourceAction, rev: 2, type: (vApost && vApost.type) || 'text' }] }
+				}
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					// srcFile@X_orig serves both findOriginalTargetCl (headRev for the
+					// integrated-range walk) and getSourceStateAtCl (vApost).
+					case `${srcFile}@${X_ORIG}`: return fstatRec(2, vApost)
+					case `${srcFile}@${X_ORIG - 1}`: return vApre ? fstatRec(1, vApre) : []
+					case `${tgtFile}#2`: return fstatRec(2, vBpost)   // vBpost (nB)
+					case `${tgtFile}#1`: return fstatRec(1, vBpre)    // vBpre (nB-1)
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tgtFile) {
+					const range = integratedRange || { startFromRev: '#2', endFromRev: '#2' }
+					return [{ change: Y, how: 'edit', toFile: tgtFile, fromFile: srcFile,
+						startFromRev: range.startFromRev, endFromRev: range.endFromRev, startToRev: '#2', endToRev: '#2' }]
+				}
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				// nB discovery: the stomp landed at rev 2 @ change Y.
+				if (String(depotPath) === tgtFile && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: Y, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return [] // post-stomp-edit guard: nothing after nB
+			},
+		} as any as PerforceContext
+
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot, tgtRoot, xOrig: X_ORIG, xBack: X_BACK, logger })
+		return a.entries.length === 1 ? a.entries[0] : null
+	}
+
+	const expectClass = async (name: string, sourceAction: string, vApre: MockState, vApost: MockState, vBpre: MockState, vBpost: MockState, want: string) => {
+		testName = name
+		const e = await classify(sourceAction, vApre, vApost, vBpre, vBpost)
+		assert(!!e && e.classification === want, `expected ${want}, got ${e && e.classification}`, [JSON.stringify(e)])
+		return e
+	}
+
+	// Scenario 1 -- B matched A (no divergence) -> normal, let the backout run.
+	await expectClass('classify: no divergence -> normal',
+		'edit', pres('v1'), pres('X'), pres('v1'), pres('X'), 'normal')
+
+	// Scenario 2 -- B edited, got stomped -> restore-candidate (also functional).
+	await expectClass('classify: B edited -> restore-candidate',
+		'edit', pres('v1'), pres('X'), pres('Y'), pres('X'), 'restore-candidate')
+
+	// Scenario 2b -- the integration of X_orig into B was a from-the-start integration,
+	// so p4 reports startFromRev as #none (parses to NaN) and endFromRev above the
+	// source rev at X_orig (here #5 vs srcRev 2). findOriginalTargetCl must still match
+	// Y by treating #none as a lower bound of rev 1; otherwise the candidate is dropped
+	// and the whole restore is skipped. Regression guard for the #none coverage fix.
+	{
+		testName = 'classify: from-start integration (#none start) still finds Y'
+		const e = await classify('edit', pres('v1'), pres('X'), pres('Y'), pres('X'),
+			{ startFromRev: '#none', endFromRev: '#5' })
+		assert(!!e && e.classification === 'restore-candidate',
+			`expected restore-candidate via #none coverage, got ${e && e.classification}`, [JSON.stringify(e)])
+	}
+
+	// noop precondition -- delete/delete: vBpre and vBpost both absent, vApre
+	// present, vApost absent. restore-candidate with vBpre absent (rewriter noop).
+	{
+		const e = await expectClass('classify: delete/delete -> restore-candidate (vBpre absent => noop)',
+			'delete', pres('v1'), ABS, ABS, ABS, 'restore-candidate')
+		assert(!!e && !!e.vBpreState && e.vBpreState.kind === 'absent',
+			`expected vBpre absent, got ${e && e.vBpreState && e.vBpreState.kind}`, [JSON.stringify(e)])
+	}
+
+	// Scenario 6 (classification half) -- rename, B had edited the file. The
+	// move/delete entry with B's pre-stomp content present is a restore-candidate;
+	// the rewriter overwrites the reverse-rename's move/add half.
+	await expectClass('classify: rename move/delete, vBpre present -> restore-candidate',
+		'move/delete', pres('v1'), ABS, pres('Y'), ABS, 'restore-candidate')
+
+	// Scenario 7 -- structural rename mismatch -> block.
+	// move/delete where B wanted the path ABSENT (reverse rename would re-create it).
+	await expectClass('classify: rename move/delete, vBpre absent -> block (structural)',
+		'move/delete', pres('v1'), ABS, ABS, ABS, 'restore-blocked-by-edits')
+	// move/add where B had its own content (reverse rename would delete it).
+	await expectClass('classify: rename move/add stomp -> block (structural)',
+		'move/add', ABS, pres('v1'), pres('Z'), pres('v1'), 'restore-blocked-by-edits')
+	// move/add where B wanted it absent is NOT a stomp -> normal (delete proceeds).
+	await expectClass('classify: rename move/add, no divergence -> normal',
+		'move/add', ABS, pres('v1'), ABS, pres('v1'), 'normal')
+
+	// Scenario 10 -- filetype changed across the stomp -> block.
+	await expectClass('classify: type change across stomp -> block',
+		'edit', pres('v1', 'text'), pres('X', 'text'), pres('Y', 'text'), pres('X', 'binary'), 'restore-blocked-by-edits')
+
+	if (fails > 0) {
+		logger.error(`backout-restore: ${fails} failure(s) of ${assertions} assertion(s)`)
+	}
+	else {
+		logger.info(`backout-restore: ${assertions} assertion(s) passed`)
+	}
+
+	return fails
+}

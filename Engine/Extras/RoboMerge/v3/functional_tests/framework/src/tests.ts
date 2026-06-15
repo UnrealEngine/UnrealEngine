@@ -70,6 +70,7 @@ import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, Complex
 import { CrossServerTransfer } from './tests/cross-server-transfer'
 import { CrossServerTransferMove } from './tests/cross-server-transfer-move'
 import { CrossServerTransferViewExclusion } from './tests/cross-server-transfer-view-exclusion'
+import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete } from './tests/stomp-backout-restore'
 
 const P4_USERS: [string, string][] = [
 	['testuser1', 'RoboMerge TestUser1'],
@@ -284,7 +285,20 @@ async function go() {
 		new CrossServerTransfer(p4, p4b),
 		new CrossServerTransferMove(p4, p4b),
 		new CrossServerTransferViewExclusion(p4, p4b),
-		new ManyFilesBinaryStomp(p4)
+		new ManyFilesBinaryStomp(p4), // 70
+
+		new StompBackoutRestoreBinary(p4),
+		new StompBackoutRestoreManual(p4),
+		new StompBackoutRestoreBlocked(p4),
+		new StompBackoutRestoreSourceDelete(p4),
+		new StompBackoutRestoreTargetDelete(p4), // 75
+
+		new StompBackoutRestoreAddAdd(p4),
+		new StompBackoutRestoreMove(p4),
+		new StompBackoutRestoreSkipBackout(p4),
+		new StompBackoutRestoreFollowupMerge(p4),
+		new StompBackoutRestoreOriginalMissing(p4), // 80
+		new StompBackoutRestoreReconsiderRevisit(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

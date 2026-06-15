@@ -29,6 +29,18 @@ export class EdgeState {
 		} : null
 	}
 
+	// The blockage message is built as `${failureKind}:\n${failureDescription}` --
+	// see NodeBot._makeBlockageInfo. Splits at the first ':' so callers can
+	// assert which Failure produced the blockage.
+	getBlockageKind(): string | null {
+		const msg = this.rawEdgeData.blockage && this.rawEdgeData.blockage.message
+		if (!msg) {
+			return null
+		}
+		const colonIdx = String(msg).indexOf(':')
+		return colonIdx < 0 ? String(msg) : String(msg).slice(0, colonIdx)
+	}
+
 	getLastCL() {
 		return this.rawEdgeData.last_cl
 	}

@@ -1079,7 +1079,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				const clientFilePaths = batch.map(f => f.clientFile)
 				const whereResults = await this.p4.where(mergeConflictInfo.client!, clientFilePaths)
 				const depotPaths = whereResults.map(r => r.depotFile).filter(f => f) as string[]
-				const fstatResults = await this.p4.fstat(mergeConflictInfo.client!, depotPaths, true)
+				const fstatResults = await this.p4.fstat(mergeConflictInfo.client!, depotPaths, {quiet: true})
 				
 				// Check each result directly
 				for (const fstatResult of fstatResults) {
@@ -2443,6 +2443,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (parsedLines.owner) {
 			info.owner = parsedLines.owner
+		}
+
+		if (parsedLines.isBackout) {
+			info.isBackout = true
+			if (parsedLines.backoutSourceCl !== null) {
+				info.backoutSourceCl = parsedLines.backoutSourceCl
+			}
 		}
 
 		// For non-default bots on a shared stream: stay strictly behind the default bot

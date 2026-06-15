@@ -36,11 +36,32 @@ export class Perforce {
 	// driver talk to multiple p4d instances (used by cross-server transfer tests).
 	constructor(private readonly serverPort?: string) {}
 
-	init() {
+	// Populated by init() from `p4 info`. Used to gate command flags that changed
+	// behaviour across p4d releases (e.g. -F on stream integrate from 2024.1 on).
+	serverVersion: number = 0
+
+	async init() {
 		if (this.serverPort) {
-			return this.exec(['login', '-s'])
+			await this.exec(['login', '-s'])
 		}
-		return this.exec(process.platform === 'darwin' ? ['-plocalhost:1666', 'login', '-s'] : ['login', '-s'])
+		else {
+			await this.exec(process.platform === 'darwin' ? ['-plocalhost:1666', 'login', '-s'] : ['login', '-s'])
+		}
+		await this.detectServerVersion()
+	}
+
+	private async detectServerVersion() {
+		try {
+			const raw = await this.exec(['-ztag', '-F', '%serverVersion%', 'info'])
+			// Format example: P4D/LINUX26X86_64/2025.1/2616671 (2025/03/18)
+			const match = raw.match(/.*\/(\d+\.\d+)(?:\.[^\/]+)?\/.*/)
+			if (match) {
+				this.serverVersion = parseFloat(match[1])
+			}
+		}
+		catch {
+			// Leave serverVersion at 0; callers fall back to pre-2024.1 behaviour.
+		}
 	}
 
 	depot(depotType: string, spec: string)  { return this.exec(['depot', '-t', depotType],  {stdin:spec}) }
@@ -96,6 +117,18 @@ export class Perforce {
 			args.push('-c', cl.toString())
 		}
 		args.push('//...')
+		return this.exec(args)
+	}
+
+	integrate(user: string, workspace: string, srcPath: string, dstPath: string, extraFlags?: string[]) {
+		const args = ['-u', user, '-c', workspace, 'integrate']
+		if (this.serverVersion >= 2024.1) {
+			args.push('-F')
+		}
+		if (extraFlags && extraFlags.length > 0) {
+			args.push(...extraFlags)
+		}
+		args.push(srcPath, dstPath)
 		return this.exec(args)
 	}
 

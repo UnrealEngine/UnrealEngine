@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from '../common/logger';
+import { runTests as backout_restore_runTests } from './backout-restore-tests';
 import { runTests as gate_runTests } from './gate';
 import { runTests as graph_runTests } from './graph';
 import { runTests as notifications_runTests } from './notifications';
@@ -12,7 +13,8 @@ const tests = [
 	gate_runTests,
 	graph_runTests,
 	notifications_runTests,
-	targets_runTests
+	targets_runTests,
+	backout_restore_runTests
 ]
 
 async function run() {

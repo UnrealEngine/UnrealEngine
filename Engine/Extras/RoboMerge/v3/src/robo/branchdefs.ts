@@ -177,7 +177,9 @@ const edgeOptionFieldsPrototype = {
 		name: '',
 		mode: '',
 		parameters: []
-	}
+	},
+
+	enableStompBackoutRestore: true
 }
 
 const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOptionFieldsPrototype));
@@ -243,7 +245,7 @@ async function validateCommonOptions(logger: ContextualLogger, options: Partial<
 		}
 	}
 	if (typeof(options.lastGoodCLPath) === 'string') {
-		const fstat = await PerforceContext.getServerContext(logger).fstat(null, options.lastGoodCLPath, true)
+		const fstat = await PerforceContext.getServerContext(logger).fstat(null, options.lastGoodCLPath, {quiet: true})
 		if (fstat.length == 0) {
 			if (isPreviewing) {
 				warnings.push(`Unable to find lastGoodCLPath ${options.lastGoodCLPath}`)

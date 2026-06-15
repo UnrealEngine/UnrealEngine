@@ -222,6 +222,38 @@ function tokenizeLine(line: string): Token_Command[] | Token_Other | null {
 	return parseTargetList(rest).map(param => ({bot: botName, param}))
 }
 
+// Detect a [Backout] description and extract the reverted CL number. Called from
+// DescriptionParser.parse(), so a custom parser that skips super.parse() opts out
+// of default detection (it can call detectBackout itself if it wants it).
+export function detectBackout(description: string): { isBackout: boolean, sourceCl: number | null } {
+	if (!description) {
+		return { isBackout: false, sourceCl: null }
+	}
+
+	const inlineRegex = /^\s*\[Backout\][^\n]*?(?:CL\s*[#:]?\s*|change(?:list)?\s*[#:]?\s*|of\s+)(\d{4,})/i
+	const inlineMatch = description.match(inlineRegex)
+	if (inlineMatch) {
+		return { isBackout: true, sourceCl: parseInt(inlineMatch[1], 10) }
+	}
+
+	const headerMatch = description.match(/^\s*\[Backout\]/i)
+	if (!headerMatch) {
+		return { isBackout: false, sourceCl: null }
+	}
+
+	// Header matched but no inline CL -- scan the first few lines for a CL reference.
+	const lines = description.split(/\r?\n/).slice(0, 5)
+	const fallback = /CL\s*[#:]?\s*(\d{4,})/i
+	for (const line of lines) {
+		const m = line.match(fallback)
+		if (m) {
+			return { isBackout: true, sourceCl: parseInt(m[1], 10) }
+		}
+	}
+
+	return { isBackout: true, sourceCl: null }
+}
+
 export class DescriptionParser {
 	source = ''
 	owner: string | null = null
@@ -243,6 +275,9 @@ export class DescriptionParser {
 	errors: string[] = []
 
 	hasDefaultBotDirective = false
+
+	isBackout = false
+	backoutSourceCl: number | null = null
 
 	constructor(
 		private isDefaultBot: boolean,
@@ -393,6 +428,12 @@ export class DescriptionParser {
 				this.arguments.push(command.param)
 			}
 		}
+
+		// Default backout detection. Custom parsers that override parse()
+		// without super.parse() opt out and own their own detection rules.
+		const backout = detectBackout(desc)
+		this.isBackout = backout.isBackout
+		this.backoutSourceCl = backout.sourceCl
 	}
 
 	static async getAuthor(_change: Change, _logger: ContextualLogger) : Promise<string|undefined> {
@@ -1078,7 +1119,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(parser.descFinal.length === 2, 'description parsed')
 	})();
 
-	// Typos in the #ROBOMERGE prefix itself — must be flagged as syntax errors so they don't
+	// Typos in the #ROBOMERGE prefix itself -- must be flagged as syntax errors so they don't
 	// silently pass through. Each case below would, without the Damerau-Levenshtein check in
 	// tokenizeLine, slip past the existing "starts with ROBOMERGE" filter and be treated as
 	// ordinary description text.

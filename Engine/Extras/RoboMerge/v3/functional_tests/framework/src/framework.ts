@@ -106,6 +106,10 @@ export class P4Client {
 		return this.p4.resolve(this.user, this.workspace, mode, cl)
 	}
 
+	integrate(srcPath: string, dstPath: string, extraFlags?: string[]) {
+		return this.p4.integrate(this.user, this.workspace, srcPath, dstPath, extraFlags)
+	}
+
 	changes(limit: number, pending?: boolean) {
 		return this.p4.changes(this.workspace, this.stream, limit, pending)
 	}

@@ -203,12 +203,20 @@ export interface ChangeInfo extends TargetInfo {
 	targetWorkspace?: string
 	overriddenCommand: string
 	macros: string[]
+
+	isBackout?: boolean
+	backoutSourceCl?: number
 }
 
 export interface PendingChange {
 	change: ChangeInfo
 	action: MergeAction
 	newCl: number
+
+	// Set once the backout-restore pass rewrote this CL to pre-stomp content, so
+	// a submit-retry doesn't re-run the rewrite against a changed depot head.
+	// See applyBackoutStompRestore in backout-restore.ts.
+	backoutRestoreApplied?: boolean
 }
 
 export interface Failure {
