@@ -29,7 +29,13 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 								FSubmitToolUserPrefs::Get()->bWindowMaximized = Tab->GetParentWindow()->IsWindowMaximized();
 							}
 						})
-		.Label_Lambda([&ModelInterface = ModelInterface]() {return FText::FromString(FString::Printf(TEXT("Changelist: %s"), *ModelInterface->GetCLID())); });
+		.Label_Lambda([&ModelInterface = ModelInterface]()
+		{
+			return FText::Format(
+				NSLOCTEXT("SubmitTool", "TabLabel", "{0}: {1}"),
+				ModelInterface->GetUserFacingIdLabel(),
+				FText::FromString(ModelInterface->GetUserFacingId()));
+		});
 
 	if (ModelInterface->CheckForNewVersion())
 	{

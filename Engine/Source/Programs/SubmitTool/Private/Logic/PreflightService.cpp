@@ -165,7 +165,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 
 	// Don't bother with the default changelist
-	if(ChangelistService->GetCLID() == TEXT("default"))
+	if(ChangelistService->GetCLID() == TEXT("default") || ChangelistService->GetCLID().IsEmpty())
 	{
 		if(bRequeue)
 		{
@@ -704,7 +704,7 @@ FString FPreflightService::GetQueryParamsString(const FPreflightTemplateDefiniti
 void FPreflightService::RefreshStreamName()
 {
 	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
-	StreamName = SCCService->GetRootStreamName();
+	StreamName = SCCService->GetP4StreamName();
 
 	const TArray<FSCFileRef>& ShelvedFiles = ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL();
 

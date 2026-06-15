@@ -275,18 +275,28 @@ void FValidatorBase::CancelValidation(const bool InbAsFailed)
 
 bool FValidatorBase::CanStartTask() const
 {
-	bool bCanRun = true;
-	if (Definition->bRequireShelveOperation)
-	{		
-		bCanRun &= ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady();
-	}
+	const TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+	
+	// Lazy trigger — first validator that needs a P4 shelf is what
+	// causes the provider to provision one. No-op for providers
+	// that already have a P4 CL.
+	bool bIsCLNotReady = Definition->bRequireP4CLOperation && !ChangelistService->IsChangelistReady();
+	bool bIsShelfNotReady = Definition->bRequireShelveOperation && !ChangelistService->IsShelfReady();
+	bool bIsHordeNotReady = !Definition->PreflightTemplate.IsEmpty() && !ServiceProvider.Pin()->GetService<IPreflightService>()->GetIsHordeInformationReady();
 
-	if (!Definition->PreflightTemplate.IsEmpty())
+	if (bIsCLNotReady || bIsShelfNotReady || bIsHordeNotReady)
 	{
-		bCanRun &= ServiceProvider.Pin()->GetService<IPreflightService>()->GetIsHordeInformationReady();
+		if (bIsShelfNotReady)
+		{
+			ChangelistService->RequestShelfProvision();
+		}
+		
+		return false;
 	}
-
-	return bCanRun;
+	else
+	{
+		return true;
+	}
 }
 
 bool FValidatorBase::Activate()
@@ -485,7 +495,8 @@ void FValidatorBase::ValidationFinished(const bool bPassed)
 
 	if (bPassed && Definition->bUsesIncrementalCache)
 	{
-		ServiceProvider.Pin()->GetService<ICacheDataService>()->UpdateLastValidationForFiles(ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), FilteredFiles, FDateTime::UtcNow());
+		const TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+		ServiceProvider.Pin()->GetService<ICacheDataService>()->UpdateLastValidationForFiles(ChangelistService->BuildIncrementalCacheKey(), GetValidatorNameId(), GetValidationConfigId(), FilteredFiles, FDateTime::UtcNow());
 	}
 
 	EValidationStates NewState = bPassed ? EValidationStates::Valid : EValidationStates::Failed;
@@ -832,7 +843,8 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 	if (InbAllowIncremental && bIncluded)
 	{
 		FFileManagerGeneric FileManager;
-		FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), Filename);
+		const TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+		FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ChangelistService->BuildIncrementalCacheKey(), GetValidatorNameId(), GetValidationConfigId(), Filename);
 		FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
 		if (LastValidation != FDateTime::MinValue() && FileModifiedDate.ModificationTime < LastValidation)
 		{

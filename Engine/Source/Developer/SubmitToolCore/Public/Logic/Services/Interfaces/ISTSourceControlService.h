@@ -152,6 +152,11 @@ public:
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) = 0;
 	virtual const FString GetRootStreamName() = 0;
 	virtual const FString GetCurrentStreamName() = 0;
+	
+	// The P4 stream the active client maps to, regardless of any working-tree
+	// abstraction the provider exposes via GetCurrentStreamName().
+	virtual const FString GetP4StreamName() { return GetCurrentStreamName(); }
+	
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) = 0;
 	virtual const FAuthTicket& GetAuthTicket() = 0;
 	virtual void RequestCancel() = 0;

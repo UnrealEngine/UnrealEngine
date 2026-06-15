@@ -105,6 +105,10 @@ public:
 	void UpdateCLFromP4Async() const;
 	const FString& GetCLDescription() const											{ return ChangelistService->GetCLDescription(); }
 	const FString GetCLID() const													{ return ChangelistService->GetCLID(); }
+	const FString GetUserFacingId() const											{ return ChangelistService->GetUserFacingId(); }
+	FText GetUserFacingIdLabel() const												{ return ChangelistService->GetUserFacingIdLabel(); }
+	EShelfProvisionState GetShelfProvisionState() const								{ return ChangelistService->GetShelfProvisionState(); }
+	FText GetShelfProvisionDetail() const											{ return ChangelistService->GetShelfProvisionDetail(); }
 
 	FOnCLDescriptionUpdated& GetCLDescriptionUpdatedDelegate()						{ return ChangelistService->OnCLDescriptionUpdated; }
 	
@@ -115,7 +119,6 @@ public:
 	bool CanCancelP4Operations() const												{ return SourceControlService->CanCancel(); }
 	bool IsBlockingOperationRunning() const											{ return SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
 	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(); SwarmService->CancelOperations(); }
-
 	void ValidateChangelist() const;
 	void ValidateSingle(const FName& ValidatorId, bool bForce = true) const;
 	void ValidateByArea(const ETaskArea InValidateArea) const;

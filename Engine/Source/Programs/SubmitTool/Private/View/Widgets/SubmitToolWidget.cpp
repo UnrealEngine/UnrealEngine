@@ -238,7 +238,12 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 					[
 						SNew(STextBlock)
 						.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
-						.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Changelist Description"))
+						.Text_Lambda([&ModelInterface = ModelInterface]()
+						{
+							return FText::Format(
+								NSLOCTEXT("SourceControl.SubmitPanel", "DescriptionHeader", "{0} Description"),
+								ModelInterface->GetUserFacingIdLabel());
+						})
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()

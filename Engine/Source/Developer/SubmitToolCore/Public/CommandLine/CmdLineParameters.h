@@ -24,7 +24,7 @@ namespace FSubmitToolCmdLine
 		MakeShared<FCmdLineParameter>(P4Server, true, TEXT("Perforce Server information, expected with format '<address>:<port>'")),
 		MakeShared<FCmdLineParameter>(P4Client, true, TEXT("Perforce workspace name.")),
 		MakeShared<FCmdLineParameter>(P4User, true, TEXT("Perforce user name.")),
-		MakeShared<FCmdLineParameter>(P4ChangeList, true, TEXT("Perforce changelist number to submit."), false, [](const FString& InValue) { return InValue.IsNumeric() || InValue.Equals(TEXT("default")); }),
+		MakeShared<FCmdLineParameter>(P4ChangeList, false, TEXT("Perforce changelist number to submit."), false, [](const FString& InValue) { return InValue.IsNumeric() || InValue.Equals(TEXT("default")); }),
 		MakeShared<FCmdLineParameter>(RootDir, false, TEXT("Root directory for the branch this change is part of"), false, nullptr,
 		[](FString& OutValue)
 		{

@@ -49,6 +49,16 @@ public:
 		return TEXT("Invalid");
 	}
 
+	virtual const FString GetUserFacingId() const override
+	{
+		return GetCLID();
+	}
+
+	virtual FText GetUserFacingIdLabel() const override
+	{
+		return NSLOCTEXT("SubmitTool", "ChangelistLabel", "Changelist");
+	}
+
 	virtual const FString& GetCLDescription() override
 	{
 		check(IsInGameThread());
@@ -114,6 +124,17 @@ public:
 	virtual bool IsShelfReady() const override
 	{
 		return bIsShelfReady;
+	}
+	
+	virtual bool IsChangelistReady() const override
+	{
+		// doesn't apply: we always have a p4 CL when working in p4 mode
+		return true;
+	}
+	
+	virtual FString BuildIncrementalCacheKey() const override
+	{
+		return LexToString(GetUpstreamBaseChangelist());
 	}
 
 	virtual void Init() override;

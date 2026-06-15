@@ -292,6 +292,12 @@ struct FValidatorDefinition
 	UPROPERTY()
 	bool bRequireShelveOperation = false;
 
+	///
+	/// If true, this validator will have submit tool perform a p4 CL creation operation before running if it's required.
+	/// 
+	UPROPERTY()
+	bool bRequireP4CLOperation = false;
+	
 	UPROPERTY()
 	int32 MinMemoryGBRequired = 0;
 
