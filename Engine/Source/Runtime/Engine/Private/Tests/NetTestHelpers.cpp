@@ -113,30 +113,31 @@ bool IsServerConnected(FTestWorldInstance& Instance)
 	return false;
 }
 
-FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const EReplicationSystem ReplicationSystem)
+FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const FTestWorldEngineParams& InEngineParams)
 {
 	const bool bPrevShouldUseIrisReplication = ShouldUseIrisReplication();
-	if (ReplicationSystem == EReplicationSystem::Iris)
+	if (InEngineParams.ReplicationSystem == EReplicationSystem::Iris)
 	{
 		SetUseIrisReplication(true);
 	}
-	else if (ReplicationSystem == EReplicationSystem::Generic)
+	else if (InEngineParams.ReplicationSystem == EReplicationSystem::Generic)
 	{
 		SetUseIrisReplication(false);
 	}
 
-	FGameInstancePIEParameters ServerParams;
-	ServerParams.bSimulateInEditor = false;
-	ServerParams.bAnyBlueprintErrors = false;
-	ServerParams.bStartInSpectatorMode = false;
-	ServerParams.bRunAsDedicated = true;
-	ServerParams.bIsPrimaryPIEClient = false;
-	ServerParams.WorldFeatureLevel = ERHIFeatureLevel::Num;
-	ServerParams.EditorPlaySettings = nullptr;
-	ServerParams.NetMode = PIE_ListenServer;
-	ServerParams.OverrideMapURL = TEXT("/Engine/Maps/Entry"); // always start from an empty map. Otherwise it will clone the current editor map to start the server in.
+	FInstanceParams Params;
+	Params.PIEParameters.bSimulateInEditor = false;
+	Params.PIEParameters.bAnyBlueprintErrors = false;
+	Params.PIEParameters.bStartInSpectatorMode = false;
+	Params.PIEParameters.bRunAsDedicated = true;
+	Params.PIEParameters.bIsPrimaryPIEClient = false;
+	Params.PIEParameters.WorldFeatureLevel = ERHIFeatureLevel::Num;
+	Params.PIEParameters.EditorPlaySettings = nullptr;
+	Params.PIEParameters.NetMode = PIE_ListenServer;
+	Params.PIEParameters.OverrideMapURL = TEXT("/Engine/Maps/Entry"); // always start from an empty map. Otherwise it will clone the current editor map to start the server in.
+	Params.GameInstanceClass = InEngineParams.GameInstanceClass;
 
-	FTestWorldInstance NewInstance(ServerParams);
+	FTestWorldInstance NewInstance(Params);
 
 	{
 		// If something calls a Function during initialization of this world it needs to have the PIE instance ID accurate or cleared, see UEngine::GetGlobalFunctionCallspace where GetCurrentPlayWorld is called.
@@ -149,7 +150,7 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 		NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
 	}
 
-	if (ReplicationSystem != EReplicationSystem::Default)
+	if (InEngineParams.ReplicationSystem != EReplicationSystem::Default)
 	{
 		SetUseIrisReplication(bPrevShouldUseIrisReplication);
 	}
@@ -157,19 +158,21 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 	return NewInstance;
 }
 
-FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumLocalPlayers)
+FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumLocalPlayers, const FTestWorldEngineParams& InEngineParams)
 {
-	FGameInstancePIEParameters ClientParams;
-	ClientParams.bSimulateInEditor = false;
-	ClientParams.bAnyBlueprintErrors = false;
-	ClientParams.bStartInSpectatorMode = false;
-	ClientParams.bRunAsDedicated = false;
-	ClientParams.bIsPrimaryPIEClient = false;
-	ClientParams.WorldFeatureLevel = ERHIFeatureLevel::Num;
-	ClientParams.EditorPlaySettings = nullptr;
-	ClientParams.NetMode = PIE_Client;
+    //Note: ReplicationSystem param is ignored because it is decided when connecting to the Server
+	FInstanceParams Params;
+	Params.PIEParameters.bSimulateInEditor = false;
+	Params.PIEParameters.bAnyBlueprintErrors = false;
+	Params.PIEParameters.bStartInSpectatorMode = false;
+	Params.PIEParameters.bRunAsDedicated = false;
+	Params.PIEParameters.bIsPrimaryPIEClient = false;
+	Params.PIEParameters.WorldFeatureLevel = ERHIFeatureLevel::Num;
+	Params.PIEParameters.EditorPlaySettings = nullptr;
+	Params.PIEParameters.NetMode = PIE_Client;
+	Params.GameInstanceClass = InEngineParams.GameInstanceClass;
 
-	FTestWorldInstance NewInstance(ClientParams);
+	FTestWorldInstance NewInstance(Params);
 
 	FWorldContext* ClientWorldContext = NewInstance.GameInstance->GetWorldContext();
 
@@ -204,18 +207,18 @@ FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumL
 
 FTestWorldInstance FTestWorldInstance::CreateProxy()
 {
-	FGameInstancePIEParameters ServerParams;
-	ServerParams.bSimulateInEditor = false;
-	ServerParams.bAnyBlueprintErrors = false;
-	ServerParams.bStartInSpectatorMode = false;
-	ServerParams.bRunAsDedicated = true;
-	ServerParams.bIsPrimaryPIEClient = false;
-	ServerParams.WorldFeatureLevel = ERHIFeatureLevel::Num;
-	ServerParams.EditorPlaySettings = nullptr;
-	ServerParams.NetMode = PIE_ListenServer;
-	ServerParams.OverrideMapURL = TEXT("/Engine/Maps/Entry"); // always start from an empty map. Otherwise it will clone the current editor map to start the server in.
-		
-	FTestWorldInstance NewInstance(ServerParams);
+	FInstanceParams Params;
+	Params.PIEParameters.bSimulateInEditor = false;
+	Params.PIEParameters.bAnyBlueprintErrors = false;
+	Params.PIEParameters.bStartInSpectatorMode = false;
+	Params.PIEParameters.bRunAsDedicated = true;
+	Params.PIEParameters.bIsPrimaryPIEClient = false;
+	Params.PIEParameters.WorldFeatureLevel = ERHIFeatureLevel::Num;
+	Params.PIEParameters.EditorPlaySettings = nullptr;
+	Params.PIEParameters.NetMode = PIE_ListenServer;
+	Params.PIEParameters.OverrideMapURL = TEXT("/Engine/Maps/Entry"); // always start from an empty map. Otherwise it will clone the current editor map to start the server in.
+
+	FTestWorldInstance NewInstance(Params);
 
 	FURL LocalURL(nullptr, TEXT("/Engine/Maps/Entry?listen?NetDriverDef=ProxyNetDriver"), TRAVEL_Absolute);
 	FString BrowseError;
@@ -224,12 +227,13 @@ FTestWorldInstance FTestWorldInstance::CreateProxy()
 	return NewInstance;
 }
 
-FTestWorldInstance::FTestWorldInstance(const FGameInstancePIEParameters& InstanceParams)
+FTestWorldInstance::FTestWorldInstance(const FInstanceParams& Params)
 {
-	GameInstance = NewObject<UGameInstance>(GEngine, UGameInstance::StaticClass());
+	UClass* ResolvedClass = Params.GameInstanceClass ? Params.GameInstanceClass.Get() : UGameInstance::StaticClass();
+	GameInstance = NewObject<UGameInstance>(GEngine, ResolvedClass);
 	GameInstance->AddToRoot();
 
-	GameInstance->InitializeForPlayInEditor(FindUnusedPIEInstance(), InstanceParams);
+	GameInstance->InitializeForPlayInEditor(FindUnusedPIEInstance(), Params.PIEParameters);
 
 	FWorldContext* WorldContext = GameInstance->GetWorldContext();
 }
@@ -388,24 +392,27 @@ void FTestWorldInstance::UnloadStreamingLevel(FName LevelName)
 // FTestWorlds
 //============================================================================
 
-FTestWorlds::FTestWorlds(const EReplicationSystem ReplicationSystem)
+FTestWorlds::FTestWorlds(const FTestWorldEngineParams& InEngineParams)
 	: Server(true)
+	, EngineParams(InEngineParams)
 {
-	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"), ReplicationSystem);
+	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"), EngineParams);
 }
 
-FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, const EReplicationSystem ReplicationSystem)
+FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, const FTestWorldEngineParams& InEngineParams)
 	: Server(true)
+	, EngineParams(InEngineParams)
 {
 	FString URL = FString::Printf(TEXT("%s?listen?Game=%s"), *MapName, *GameModeName);
 
-	Server = FTestWorldInstance::CreateServer(*URL, ReplicationSystem);
+	Server = FTestWorldInstance::CreateServer(*URL, EngineParams);
 }
 
-FTestWorlds::FTestWorlds(const TCHAR* ServerURL, const EReplicationSystem ReplicationSystem)
+FTestWorlds::FTestWorlds(const TCHAR* ServerURL, const FTestWorldEngineParams& InEngineParams)
 	: Server(true)
+	, EngineParams(InEngineParams)
 {
-	Server = FTestWorldInstance::CreateServer(ServerURL, ReplicationSystem);
+	Server = FTestWorldInstance::CreateServer(ServerURL, EngineParams);
 }
 
 FTestWorlds::~FTestWorlds()
@@ -419,14 +426,14 @@ void FTestWorlds::SetTickInSeconds(float TickInSeconds)
 
 bool FTestWorlds::CreateAndConnectClient()
 {
-	Clients.Emplace(FTestWorldInstance::CreateClient(Server.GetPort()));
+	Clients.Emplace(FTestWorldInstance::CreateClient(Server.GetPort(), /*NumLocalPlayers*/ 1, EngineParams));
 	const bool bConnected = WaitForClientConnect(Clients.Last());
 	return bConnected;
 }
 
 int32 FTestWorlds::ConnectNewClient()
 {
-	Clients.Emplace(FTestWorldInstance::CreateClient(Server.GetPort()));
+	Clients.Emplace(FTestWorldInstance::CreateClient(Server.GetPort(), /*NumLocalPlayers*/ 1, EngineParams));
 	const bool bConnected = WaitForClientConnect(Clients.Last());
 	return bConnected ? (Clients.Num()-1) : INDEX_NONE;
 }

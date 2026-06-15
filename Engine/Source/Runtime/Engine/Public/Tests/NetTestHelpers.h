@@ -7,8 +7,10 @@
 #include "UObject/UObjectIterator.h"
 
 #include "Containers/Array.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Templates/SubclassOf.h"
 #include "Tests/EnsureScope.h"
 
 class IConsoleVariable;
@@ -180,6 +182,21 @@ public:
 
 
 /**
+ * Engine-level parameters used when creating test worlds
+ */
+struct FTestWorldEngineParams
+{
+	/** Replication system the server world should use */
+	EReplicationSystem ReplicationSystem = EReplicationSystem::Default;
+
+	/** GameInstance class the server & client worlds should use. When null the engine default UGameInstance is used */
+	TSubclassOf<UGameInstance> GameInstanceClass = nullptr;
+
+	FTestWorldEngineParams() = default;
+	FTestWorldEngineParams(EReplicationSystem InReplicationSystem) : ReplicationSystem(InReplicationSystem) {}
+};
+
+/**
  * Properly scoped/RAII wrapper around a GameInstance/WorldContext/World that makes it easier to write tests
  * involving full UWorld functionality within the scope of one function.
  */
@@ -188,8 +205,8 @@ struct FTestWorldInstance
 	struct FContext;
 
 public:
-	ENGINE_API static FTestWorldInstance CreateServer(const TCHAR* InURL, const EReplicationSystem ReplicationSystem = EReplicationSystem::Default);
-	ENGINE_API static FTestWorldInstance CreateClient(int32 ServerPort, int32 NumLocalPlayers = 1);
+	ENGINE_API static FTestWorldInstance CreateServer(const TCHAR* InURL, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
+	ENGINE_API static FTestWorldInstance CreateClient(int32 ServerPort, int32 NumLocalPlayers = 1, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
 	ENGINE_API static FTestWorldInstance CreateProxy();
 
 	ENGINE_API ~FTestWorldInstance();
@@ -253,7 +270,14 @@ public:
 	bool bIsLoaded = false;
 
 private:
-	explicit FTestWorldInstance(const FGameInstancePIEParameters& InstanceParams);
+
+	struct FInstanceParams
+	{
+		FGameInstancePIEParameters PIEParameters;
+		TSubclassOf<UGameInstance> GameInstanceClass = nullptr;
+	};
+
+	explicit FTestWorldInstance(const FInstanceParams& Params);
 
 	void Shutdown();
 
@@ -269,17 +293,18 @@ private:
 struct FTestWorlds
 {
 	/** Creates a server world using the default map (Entry) and default GameMode class (GameMode) */
-	ENGINE_API FTestWorlds(const EReplicationSystem ReplicationSystem = EReplicationSystem::Default);
+	ENGINE_API FTestWorlds(const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
 
-	/** 
+	/**
 	 * Creates a server world using a specific map name and GameMode class
 	 * @param MapName Full path name of the map. ex: /Engine/Maps/Entry
 	 * @param GameModeName Full path name of the game mode. ex: /Script/EngineTest.MyGameMode
+	 * @param InEngineParams Optional engine params.
 	 */
-	ENGINE_API FTestWorlds(const FString& MapName, const FString& GameModeName, const EReplicationSystem ReplicationSystem = EReplicationSystem::Default);
+	ENGINE_API FTestWorlds(const FString& MapName, const FString& GameModeName, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
 
 	/** Creates a server world using the given URL. */
-	ENGINE_API explicit FTestWorlds(const TCHAR* ServerURL, const EReplicationSystem ReplicationSystem = EReplicationSystem::Default);
+	ENGINE_API explicit FTestWorlds(const TCHAR* ServerURL, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
 
 	ENGINE_API ~FTestWorlds();
 
@@ -406,6 +431,9 @@ private:
 private:
 
 	float TickDeltaSeconds = 0.0166f;
+
+	// Optional engine params used when creating the server and clients.
+	FTestWorldEngineParams EngineParams;
 
 	// Sets up important settings for the networking system to run optimally
 	FScopedTestSettings TestSettings;
