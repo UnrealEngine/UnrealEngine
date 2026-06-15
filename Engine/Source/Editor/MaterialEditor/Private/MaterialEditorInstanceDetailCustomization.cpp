@@ -1352,6 +1352,7 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 		const FText UsageToolTip = bIsWidgetDisabled ? DisabledToolTipText : FText::FromString(UsageEnum->GetMetaData(TEXT("ToolTip"), UsageIndex));
 
 		Group.AddWidgetRow()
+		.FilterString(UsageName)
 		.PropertyHandleList({UsageProperty})
 		.IsEnabled(!bIsWidgetDisabled)
 		.NameContent()
