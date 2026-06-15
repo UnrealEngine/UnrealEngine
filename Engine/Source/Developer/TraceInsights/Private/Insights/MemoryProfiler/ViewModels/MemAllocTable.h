@@ -69,6 +69,7 @@ public:
 	bool IsValidRowIndex(int32 InIndex) const { return InIndex >= 0 && InIndex < Allocs.Num(); }
 	const FMemoryAlloc* GetMemAlloc(int32 InIndex) const { return IsValidRowIndex(InIndex) ? &Allocs[InIndex] : nullptr; }
 	const FMemoryAlloc& GetMemAllocChecked(int32 InIndex) const { check(IsValidRowIndex(InIndex)); return Allocs[InIndex]; }
+	const FMemoryAlloc& GetMemAllocUnchecked(int32 InIndex) const { return Allocs[InIndex]; }
 
 	double GetTimeMarkerA() const { return TimeA; }
 	void SetTimeMarkerA(double InTime) { TimeA = InTime; }

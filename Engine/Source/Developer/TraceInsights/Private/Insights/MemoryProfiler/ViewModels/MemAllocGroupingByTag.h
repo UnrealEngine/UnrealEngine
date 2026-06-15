@@ -38,14 +38,6 @@ class FMemTagTableTreeNode : public FTableTreeNode
 	INSIGHTS_DECLARE_RTTI(FMemTagTableTreeNode, FTableTreeNode)
 
 public:
-	/** Initialization constructor for a table record node. */
-	explicit FMemTagTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const TCHAR* InTagFullName, const TCHAR* InName, bool IsGroup)
-		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
-		, DisplayName(FText::FromString(InName))
-		, TagFullName(InTagFullName)
-	{
-	}
-
 	/** Initialization constructor for the group node. */
 	explicit FMemTagTableTreeNode(TWeakPtr<FTable> InParentTable, const TCHAR* InTagFullName, const TCHAR* InName)
 		: FTableTreeNode(InParentTable)
@@ -56,12 +48,12 @@ public:
 
 	virtual ~FMemTagTableTreeNode() = default;
 
-	virtual const FText GetDisplayName() const override
+	virtual const FText GetDisplayName() const override final
 	{
 		return DisplayName;
 	}
 
-	virtual const FText GetTooltipText() const
+	virtual const FText GetTooltipText() const override
 	{
 		return FText::FromString(TagFullName);
 	}

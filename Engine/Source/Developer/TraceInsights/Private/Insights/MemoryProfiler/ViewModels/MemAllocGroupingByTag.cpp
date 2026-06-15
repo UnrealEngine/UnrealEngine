@@ -10,8 +10,11 @@
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
-#include "Insights/MemoryProfiler/ViewModels/MemAllocNode.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
+#include "Insights/MemoryProfiler/ViewModels/MemAllocNode.h"
+#include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
+#include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
+#include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemAllocNode"
 

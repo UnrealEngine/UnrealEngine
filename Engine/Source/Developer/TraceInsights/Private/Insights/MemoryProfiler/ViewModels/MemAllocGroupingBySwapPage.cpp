@@ -17,25 +17,6 @@ namespace UE::Insights::MemoryProfiler
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct TMemoryPageMapKeyFuncs : BaseKeyFuncs<TPair<uint64, FTableTreeNodePtr>, uint64, false>
-{
-	static FORCEINLINE uint64 GetSetKey(const TPair<uint64, FTableTreeNodePtr>& Element)
-	{
-		return Element.Key;
-	}
-	static FORCEINLINE uint32 GetKeyHash(const uint64 Key)
-	{
-		// memory page is always at least 4k aligned, so skip lower bytes
-		return (uint32)(Key >> 12);
-	}
-	static FORCEINLINE bool Matches(const uint64 A, const uint64 B)
-	{
-		return A == B;
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 // FMemSwapPageTreeNode
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -45,13 +26,19 @@ class FMemSwapPageTreeNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for the group node. */
-	explicit FMemSwapPageTreeNode(const FName InName, TWeakPtr<FTable> InParentTable)
-		: FTableTreeNode(InName, InParentTable)
+	explicit FMemSwapPageTreeNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName)
+		: FTableTreeNode(InParentTable)
+		, DisplayName(InDisplayName)
 	{
 	}
 
 	virtual ~FMemSwapPageTreeNode()
 	{
+	}
+
+	virtual const FText GetDisplayName() const override final
+	{
+		return DisplayName;
 	}
 
 	virtual FLinearColor GetIconColor() const override final
@@ -63,6 +50,9 @@ public:
 	{
 		return FLinearColor(0.2f, 0.8f, 0.4f, 1.0f);
 	}
+
+private:
+	FText DisplayName;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -77,18 +67,22 @@ class FMemSwappedAllocsTreeNode : public FMemAllocValueNode
 {
 	INSIGHTS_DECLARE_RTTI(FMemSwappedAllocsTreeNode, FMemAllocValueNode)
 
-	int64 SwappedSize;
-
 public:
 	/** Initialization constructor for the group node. */
-	explicit FMemSwappedAllocsTreeNode(const FName InName, int64 InSwappedSize, TWeakPtr<FTable> InParentTable)
-		: FMemAllocValueNode(InName, InParentTable)
+	explicit FMemSwappedAllocsTreeNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName, int64 InSwappedSize)
+		: FMemAllocValueNode(InParentTable)
+		, DisplayName(InDisplayName)
 		, SwappedSize(InSwappedSize)
 	{
 	}
 
 	virtual ~FMemSwappedAllocsTreeNode()
 	{
+	}
+
+	virtual const FText GetDisplayName() const override final
+	{
+		return DisplayName;
 	}
 
 	virtual FLinearColor GetIconColor() const override final
@@ -101,10 +95,14 @@ public:
 		return FLinearColor(0.4f, 0.5f, 0.4f, 1.0f);
 	}
 
-	virtual int64 GetValueI64() const override
+	virtual int64 GetValueI64() const override final
 	{
 		return SwappedSize;
 	}
+
+private:
+	FText DisplayName;
+	int64 SwappedSize;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -154,7 +152,12 @@ void FMemAllocGroupingBySwapPage::GroupNodes(
 	FSwapNodeMap SwapNodes;
 	GatherSwapNodes(Nodes, SwapNodes, InParentTable, InAsyncOperationProgress);
 
-	GroupNodesInternal(Nodes, ParentGroup, InParentTable, InAsyncOperationProgress, [this,InParentTable, SwapNodes](FTableTreeNodePtr& InTableTreeNodePtr) { return ProcessNodeForSwapInfo(InTableTreeNodePtr, InParentTable, SwapNodes); });
+	GroupNodesInternal(Nodes, ParentGroup, InParentTable, InAsyncOperationProgress,
+		[this, InParentTable, &SwapNodes]
+		(FTableTreeNodePtr& InTableTreeNodePtr)
+		{
+			return ProcessNodeForSwapInfo(InTableTreeNodePtr, InParentTable, SwapNodes);
+		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -177,7 +180,8 @@ void FMemAllocGroupingBySwapPage::GatherSwapNodes(const TArray<FTableTreeNodePtr
 
 		if (Alloc && Alloc->IsSwap())
 		{
-			auto SwapEntry = MakeShared<FMemSwapPageTreeNode>(FName(FString::Printf(TEXT("0x%016llx"), Alloc->GetAddress())), InParentTable);
+			const FText DisplayName = FText::FromString(FString::Printf(TEXT("0x%016llx"), Alloc->GetAddress()));
+			auto SwapEntry = MakeShared<FMemSwapPageTreeNode>(InParentTable, DisplayName);
 			NodePtr->SetExpansion(false);
 			SwapEntry->AddChildAndSetParent(NodePtr);
 
@@ -214,9 +218,9 @@ FTableTreeNodePtr FMemAllocGroupingBySwapPage::ProcessNodeForSwapInfo(FTableTree
 	const uint64 AllocEnd = AllocStart + FMath::Max(Alloc->GetSize(), 1); // fake alloc to have at least 1 byte size to make page walking logic work
 	const uint64 PageRangeStart = AllocStart & PageMask;
 	const uint64 PageRangeEnd = (AllocEnd + PageSize - 1) & PageMask;
-	const uint64 PageAmount = (PageRangeEnd - PageRangeStart) / PageSize;
 
 	TArray<FMemSwapPageTreeNodePtr> SwapPagesEncountered;
+
 	// go through every memory page and check if the alloc is in swap, and record each page.
 	for (uint64 PageAddress = PageRangeStart; PageAddress < PageRangeEnd; PageAddress += PageSize)
 	{
@@ -225,25 +229,27 @@ FTableTreeNodePtr FMemAllocGroupingBySwapPage::ProcessNodeForSwapInfo(FTableTree
 		{
 			continue;
 		}
-		uint64 AllocSizeInPage = PageSize;
+
+		int64 AllocSizeInPage = int64(PageSize);
 
 		if (PageAddress < AllocStart)
 		{
 			// adjust size if allocation starts after page start
-			AllocSizeInPage -= AllocStart - PageAddress;
+			AllocSizeInPage -= int64(AllocStart - PageAddress);
+			ensure(AllocSizeInPage >= 0);
 		}
 		if (PageAddress + PageSize > AllocEnd)
 		{
 			// adjust size if allocation ends before page end
-			AllocSizeInPage -= PageAddress + PageSize - AllocEnd;
+			AllocSizeInPage -= int64(PageAddress + PageSize - AllocEnd);
+			ensure(AllocSizeInPage >= 0);
 		}
 
-		if (AllocSizeInPage)
+		if (AllocSizeInPage > 0)
 		{
 			SwapPagesEncountered.Add(*SwapNodePtrPtr);
+			SwappedSize += AllocSizeInPage;
 		}
-
-		SwappedSize += AllocSizeInPage;
 	}
 
 	if (SwapPagesEncountered.IsEmpty())
@@ -252,42 +258,40 @@ FTableTreeNodePtr FMemAllocGroupingBySwapPage::ProcessNodeForSwapInfo(FTableTree
 		return FTableTreeNodePtr();
 	}
 
+	check(SwappedSize > 0);
+
 	// Wrap the alloc to provide Swap Size column info.
-	if (SwappedSize)
+	ensure(SwappedSize <= FMath::Max(Alloc->GetSize(), 1));
+	const FText SwappedDisplayName = FText::Format(LOCTEXT("SwapInfoNodeNameFmt", "{0} swap info"), NodePtr->GetDisplayName());
+	auto SwappedWrapper = MakeShared<FMemSwappedAllocsTreeNode>(InParentTable, SwappedDisplayName, SwappedSize);
+	SwappedWrapper->AddChildAndSetParent(NodePtr);
+
+	auto SwapEventsGroup = MakeShared<FMemSwapPageTreeNode>(InParentTable, LOCTEXT("GroupName_SwapEvents", "Swap Events"));
+	SwappedWrapper->AddChildAndSetParent(SwapEventsGroup);
+
+	TWeakPtr<FMemAllocTable> MemAllocTable = StaticCastWeakPtr<FMemAllocTable>(InParentTable);
+	if (MemAllocTable.IsValid())
 	{
-		ensure(SwappedSize <= FMath::Max(Alloc->GetSize(), 1));
-		auto SwappedWrapper = MakeShared<FMemSwappedAllocsTreeNode>(FName(FString::Printf(TEXT("%s swap info"), *NodePtr->GetName().ToString())), SwappedSize, InParentTable);
-		SwappedWrapper->AddChildAndSetParent(NodePtr);
-
-		if (TSharedPtr<FTable> SharedTable = InParentTable.Pin())
+		// for each alloc we create a swap group that contains all of the swap events.
+		for (FMemSwapPageTreeNodePtr& SwapPage : SwapPagesEncountered)
 		{
-			auto SwapEventsGroup = MakeShared<FMemSwapPageTreeNode>(FName(FString::Printf(TEXT("Swap events"))), InParentTable);
-			SwappedWrapper->AddChildAndSetParent(SwapEventsGroup);
-
-			// for each alloc we create a swap group that contains all of the swap events.
-			for (FMemSwapPageTreeNodePtr& SwapPage : SwapPagesEncountered)
-			{
-				TSharedPtr<FMemAllocTable> MemAllocTable = StaticCastSharedPtr<FMemAllocTable>(SharedTable);
-				if (!MemAllocTable.IsValid())
+			SwapPage->EnumerateChildren(
+				[&SwapEventsGroup, &MemAllocTable]
+				(const FBaseTreeNodePtr& ChildNode) -> bool
 				{
-					continue;
-				}
-
-				SwapPage->EnumerateChildren([&SwapEventsGroup, &MemAllocTable](const FBaseTreeNodePtr& ChildNode) -> bool
+					// duplicate swap alloc nodes
+					if (ChildNode->Is<FMemAllocNode>())
 					{
-						// duplicate swap alloc nodes
-						if (ChildNode->Is<FMemAllocNode>())
-						{
-							const FMemAllocNode& SwapAllocNode = ChildNode->As<FMemAllocNode>();
-							FMemAllocNodePtr DupeSwapNodePtr = MakeShared<FMemAllocNode>(ChildNode->GetName(), MemAllocTable, SwapAllocNode.GetRowIndex());
-							SwapEventsGroup->AddChildAndSetParent(DupeSwapNodePtr);
-						}
-						return true;
-					});
-			}
-			NodePtr = SwappedWrapper;
+						const FMemAllocNode& SwapAllocNode = ChildNode->As<FMemAllocNode>();
+						FMemAllocNodePtr DupeSwapNodePtr = MakeShared<FMemAllocNode>(MemAllocTable, SwapAllocNode.GetRowIndex());
+						SwapEventsGroup->AddChildAndSetParent(DupeSwapNodePtr);
+					}
+					return true;
+				});
 		}
 	}
+
+	NodePtr = SwappedWrapper;
 
 	return NodePtr;
 }

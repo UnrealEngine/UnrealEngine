@@ -17,19 +17,6 @@
 #include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagTable.h"
 
-namespace TraceServices
-{
-	struct FMemoryProfilerAggregatedStats
-	{
-		uint32 Type;
-		uint32 InstanceCount = 0U;
-		uint64 Min = 0U;
-		uint64 Max = 0U;
-		uint64 Average = 0U;
-		//uint64 Median = 0U;
-	};
-}
-
 namespace UE::Insights::MemoryProfiler
 {
 
@@ -57,15 +44,8 @@ class FMemTagNode : public FTableTreeNode
 public:
 	/** Initialization constructor for the MemTag node. */
 	explicit FMemTagNode(TWeakPtr<FMemTagTable> InParentTable, FMemoryTag& InMemTag)
-		: FTableTreeNode(FName("tag", InMemTag.GetIndex() + 1), InParentTable, InMemTag.GetIndex())
+		: FTableTreeNode(InParentTable, InMemTag.GetIndex())
 		, MemTag(&InMemTag)
-	{
-	}
-
-	/** Initialization constructor for the group node. */
-	explicit FMemTagNode(TWeakPtr<FMemTagTable> InParentTable, const FName InGroupName)
-		: FTableTreeNode(InGroupName, InParentTable)
-		, MemTag(nullptr)
 	{
 	}
 
@@ -124,7 +104,7 @@ class FSystemMemTagNode : public FMemTagNode
 	INSIGHTS_DECLARE_RTTI(FSystemMemTagNode, FMemTagNode)
 
 public:
-	/** Initialization constructor for the Asset MemTag node. */
+	/** Initialization constructor for the System MemTag node. */
 	explicit FSystemMemTagNode(TWeakPtr<FMemTagTable> InParentTable, FMemoryTag& InMemTag)
 		: FMemTagNode(InParentTable, InMemTag)
 	{
@@ -177,7 +157,7 @@ class FClassMemTagNode : public FMemTagNode
 	INSIGHTS_DECLARE_RTTI(FClassMemTagNode, FMemTagNode)
 
 public:
-	/** Initialization constructor for the Asset MemTag node. */
+	/** Initialization constructor for the Class MemTag node. */
 	explicit FClassMemTagNode(TWeakPtr<FMemTagTable> InParentTable, FMemoryTag& InMemTag)
 		: FMemTagNode(InParentTable, InMemTag)
 	{

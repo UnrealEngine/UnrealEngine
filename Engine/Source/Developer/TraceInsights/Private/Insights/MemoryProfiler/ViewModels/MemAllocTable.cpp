@@ -599,7 +599,7 @@ void FMemAllocTable::AddDefaultColumns()
 					const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 					if (Alloc)
 					{
-						const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
+						const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemAllocTable();
 						return FTableCellValue(static_cast<int64>(MemAllocTable.GetAddressPage(Alloc->GetAddress())));
 					}
 				}
@@ -820,7 +820,7 @@ void FMemAllocTable::AddDefaultColumns()
 						{
 							//Do not give swap nodes a size. The size is aggregated with allocations and pollutes the column.
 							return FTableCellValue(0LL);
-							// const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
+							// const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemAllocTable();
 							// return FTableCellValue(static_cast<int64>(MemAllocTable.GetPlatformPageSize()));
 						}
 						else
@@ -1326,7 +1326,11 @@ void FMemAllocTable::AddDefaultColumns()
 
 		virtual FText FormatValueForTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+			if (!Node.Is<FMemAllocNode>())
+			{
+				return FText();
+			}
+			const FMemAllocNode& MemAllocNode = Node.As<const FMemAllocNode>();
 			return MemAllocNode.GetTopFunction(CallstackType);
 		}
 
@@ -1376,7 +1380,11 @@ void FMemAllocTable::AddDefaultColumns()
 
 		virtual FText FormatValueForTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(Node);
+			if (!Node.Is<FMemAllocNode>())
+			{
+				return FText();
+			}
+			const FMemAllocNode& MemAllocNode = Node.As<const FMemAllocNode>();
 			return MemAllocNode.GetTopSourceFileEx(CallstackType);
 		}
 
@@ -1724,7 +1732,7 @@ void FMemAllocTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("CallstackIdColumnName_Free", "Free Callstack"));
 		Column.SetTitleName(LOCTEXT("CallstackIdColumnTitle_Free", "Free Callstack Id"));
-		Column.SetDescription(LOCTEXT("CallstackIdColumnDesc_Free", "Id of free callstack.\nTooltip shows the entire alloc callstack."));
+		Column.SetDescription(LOCTEXT("CallstackIdColumnDesc_Free", "Id of free callstack.\nTooltip shows the entire free callstack."));
 
 		Column.SetFlags(ETableColumnFlags::ShouldBeVisible | ETableColumnFlags::CanBeHidden | ETableColumnFlags::CanBeFiltered);
 

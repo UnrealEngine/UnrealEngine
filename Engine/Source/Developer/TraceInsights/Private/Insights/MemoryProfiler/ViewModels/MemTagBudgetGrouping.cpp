@@ -70,10 +70,17 @@ void FMemTagBudgetNodeGrouping::GroupNodes(
 			FRegexMatcher IncludeMatcher(Include, MemTag.GetStatFullName());
 			if (IncludeMatcher.FindNext())
 			{
-				FRegexMatcher ExcludeMatcher(Exclude, MemTag.GetStatFullName());
-				if (!bHasExclude || !ExcludeMatcher.FindNext())
+				if (!bHasExclude)
 				{
 					return true;
+				}
+				else
+				{
+					FRegexMatcher ExcludeMatcher(Exclude, MemTag.GetStatFullName());
+					if (!ExcludeMatcher.FindNext())
+					{
+						return true;
+					}
 				}
 			}
 			return false;
@@ -154,8 +161,7 @@ void FMemTagBudgetNodeGrouping::GroupNodes(
 				TSharedPtr<FMemTagBudgetGroupNode> GroupNode = Groups.FindRef(CachedGroupName);
 				if (!GroupNode)
 				{
-					FName GroupName(CachedGroupName);
-					GroupNode = MakeShared<FMemTagBudgetGroupNode>(GroupName, InParentTable, CachedGroupName);
+					GroupNode = MakeShared<FMemTagBudgetGroupNode>(InParentTable, CachedGroupName);
 					GroupNode->SetSizeBudget(SizeBudget);
 					ParentGroup.AddChildAndSetParent(GroupNode);
 					Groups.Add(CachedGroupName, GroupNode);
@@ -167,8 +173,7 @@ void FMemTagBudgetNodeGrouping::GroupNodes(
 
 		if (!UngroupedTagsGroupNode)
 		{
-			static FName UngroupedTagsGroupName("Ungrouped");
-			UngroupedTagsGroupNode = MakeShared<FTableTreeNode>(UngroupedTagsGroupName, InParentTable);
+			UngroupedTagsGroupNode = MakeShared<FCustomTableTreeNode>(InParentTable, LOCTEXT("GroupName_Ungrouped", "Ungrouped"));
 			ParentGroup.AddChildAndSetParent(UngroupedTagsGroupNode);
 		}
 		UngroupedTagsGroupNode->AddChildAndSetParent(NodePtr);

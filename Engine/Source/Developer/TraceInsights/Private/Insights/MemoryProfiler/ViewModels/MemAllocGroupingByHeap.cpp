@@ -11,7 +11,6 @@
 #include "InsightsCore/Common/AsyncOperationProgress.h"
 
 // TraceInsights
-#include "Insights/MemoryProfiler/ViewModels/CallstackFormatting.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocNode.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemAllocNode"
@@ -48,13 +47,19 @@ class FMemHeapTreeNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for the group node. */
-	explicit FMemHeapTreeNode(const FName InName, TWeakPtr<FTable> InParentTable)
-		: FTableTreeNode(InName, InParentTable)
+	explicit FMemHeapTreeNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName)
+		: FTableTreeNode(InParentTable)
+		, DisplayName(InDisplayName)
 	{
 	}
 
 	virtual ~FMemHeapTreeNode()
 	{
+	}
+
+	virtual const FText GetDisplayName() const override final
+	{
+		return DisplayName;
 	}
 
 	virtual FLinearColor GetIconColor() const override final
@@ -66,38 +71,45 @@ public:
 	{
 		return FLinearColor(1.0f, 0.45f, 0.6f, 1.0f);
 	}
+
+private:
+	FText DisplayName;
 };
 
 INSIGHTS_IMPLEMENT_RTTI(FMemHeapTreeNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FTableTreeNodePtr MakeGroupNodeHierarchy(const TraceServices::IAllocationsProvider::FHeapSpec& Spec, TWeakPtr<FTable>& InParentTable, TArray<FTableTreeNodePtr>& NodeTable)
+static FTableTreeNodePtr MakeGroupNodeHierarchy(const TraceServices::IAllocationsProvider::FHeapSpec& InHeap, TWeakPtr<FTable>& InParentTable, TArray<FTableTreeNodePtr>& NodeTable)
 {
-	auto HeapGroup = MakeShared<FMemHeapTreeNode>(FName(Spec.Name), InParentTable);
-	if (int32(Spec.Id) >= NodeTable.Num())
+	const int32 HeapIndex = int32(InHeap.Id);
+	check(HeapIndex >= 0);
+
+	if (HeapIndex >= NodeTable.Num())
 	{
-		NodeTable.AddDefaulted(int32(Spec.Id) - NodeTable.Num() + 1);
+		NodeTable.AddDefaulted(HeapIndex - NodeTable.Num() + 1);
 	}
 
+	auto HeapGroup = MakeShared<FMemHeapTreeNode>(InParentTable, FText::FromString(InHeap.Name));
+
 	FTableTreeNodePtr HeapsSubGroup;
-	if (uint32(Spec.Flags) & uint32(EMemoryTraceHeapFlags::Root))
+	if (uint32(InHeap.Flags) & uint32(EMemoryTraceHeapFlags::Root))
 	{
-		HeapsSubGroup = MakeShared<FTableTreeNode>(FName(TEXT("Heaps")), InParentTable);
+		HeapsSubGroup = MakeShared<FCustomTableTreeNode>(InParentTable, LOCTEXT("GroupName_Heaps", "Heaps"));
 		HeapGroup->AddChildAndSetParent(HeapsSubGroup);
 
-		auto AllocsSubGroup = MakeShared<FTableTreeNode>(FName(TEXT("Allocs")), InParentTable);
+		auto AllocsSubGroup = MakeShared<FCustomTableTreeNode>(InParentTable, LOCTEXT("GroupName_Allocs", "Allocs"));
 		HeapGroup->AddChildAndSetParent(AllocsSubGroup);
 
-		NodeTable[int32(Spec.Id)] = AllocsSubGroup;
+		NodeTable[HeapIndex] = AllocsSubGroup;
 	}
 	else
 	{
 		HeapsSubGroup = HeapGroup;
-		NodeTable[int32(Spec.Id)] = HeapGroup;
+		NodeTable[HeapIndex] = HeapGroup;
 	}
 
-	for (TraceServices::IAllocationsProvider::FHeapSpec* ChildSpec : Spec.Children)
+	for (TraceServices::IAllocationsProvider::FHeapSpec* ChildSpec : InHeap.Children)
 	{
 		auto ChildNode = MakeGroupNodeHierarchy(*ChildSpec, InParentTable, NodeTable);
 		HeapsSubGroup->AddChildAndSetParent(ChildNode);
@@ -121,11 +133,12 @@ void FMemAllocGroupingByHeap::GroupNodes(
 
 	{
 		TraceServices::FProviderReadScopeLock _(AllocProvider);
-		AllocProvider.EnumerateRootHeaps([&](HeapId Id, const TraceServices::IAllocationsProvider::FHeapSpec& Spec)
-		{
-			FTableTreeNodePtr RootHeapGroup = MakeGroupNodeHierarchy(Spec, InParentTable, HeapNodes);
-			ParentGroup.AddChildAndSetParent(RootHeapGroup);
-		});
+		AllocProvider.EnumerateRootHeaps(
+			[&](HeapId Id, const TraceServices::IAllocationsProvider::FHeapSpec& Spec)
+			{
+				FTableTreeNodePtr RootHeapGroup = MakeGroupNodeHierarchy(Spec, InParentTable, HeapNodes);
+				ParentGroup.AddChildAndSetParent(RootHeapGroup);
+			});
 	}
 
 	// Add allocations nodes to heaps
@@ -142,25 +155,30 @@ void FMemAllocGroupingByHeap::GroupNodes(
 			continue;
 		}
 
-		const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(*NodePtr);
+		const FMemAllocNode& MemAllocNode = NodePtr->As<FMemAllocNode>();
 		const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 
 		if (Alloc)
 		{
 			//TODO: Calculating the real HeapId when the allocation is first added to the provider was too expensive, so deferring that operation to here could make sense.
 			//const HeapId Heap = AllocProvider.GetParentBlock(Alloc->GetAddress());
-			const uint8 HeapId = static_cast<uint8>(Alloc->GetRootHeap());
-			FTableTreeNodePtr GroupPtr = HeapNodes[HeapId];
-			if (ensure(GroupPtr.IsValid()))
+			const HeapId RootHeapId = Alloc->GetRootHeap(); // for now, just use the root heap
+			if (ensure(RootHeapId < uint32(HeapNodes.Num())))
 			{
-				constexpr uint32 MaxRootHeaps = 16; // see TraceServices\Private\Model\AllocationsProvider.h
-				if (Alloc->IsHeap() && HeapId < MaxRootHeaps)
+				FTableTreeNodePtr GroupPtr = HeapNodes[RootHeapId];
+				if (ensure(GroupPtr.IsValid()))
 				{
-					GroupPtr->GetParent()->GetChildren()[0]->AddChildAndSetParent(NodePtr);
-				}
-				else
-				{
-					GroupPtr->AddChildAndSetParent(NodePtr);
+					constexpr uint32 MaxRootHeaps = 16; // see TraceServices\Private\Model\AllocationsProvider.h
+					if (Alloc->IsHeap() && RootHeapId < MaxRootHeaps)
+					{
+						check(GroupPtr->GetParent().IsValid());
+						check(GroupPtr->GetParent()->GetChildrenCount() > 0);
+						GroupPtr->GetParent()->GetChildren()[0]->AddChildAndSetParent(NodePtr);
+					}
+					else
+					{
+						GroupPtr->AddChildAndSetParent(NodePtr);
+					}
 				}
 			}
 		}

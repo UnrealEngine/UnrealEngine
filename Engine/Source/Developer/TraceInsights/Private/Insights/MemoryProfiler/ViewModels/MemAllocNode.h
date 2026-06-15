@@ -6,16 +6,12 @@
 
 #include "Templates/SharedPointer.h"
 
-// TraceServices
-#include "TraceServices/Model/Memory.h"
-
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/TableTreeNode.h"
 
 // TraceInsights
 #include "Insights/MemoryProfiler/ViewModels/MemAllocTable.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryAlloc.h"
-#include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -54,25 +50,22 @@ public:
 	};
 
 	/** Initialization constructor for the MemAlloc node. */
-	explicit FMemAllocNode(const FName InName, TWeakPtr<FMemAllocTable> InParentTable, int32 InRowIndex)
-		: FTableTreeNode(InName, InParentTable, InRowIndex)
-		, MemAllocTable(InParentTable.Pin().Get())
+	explicit FMemAllocNode(TWeakPtr<FMemAllocTable> InParentTable, int32 InRowIndex)
+		: FTableTreeNode(InParentTable, InRowIndex)
+		, MemAllocTable(*InParentTable.Pin().Get()) // assumes valid FMemAllocTable that outlives this alloc
 	{
 	}
 
-	/** Initialization constructor for the group node. */
-	explicit FMemAllocNode(const FName InGroupName, TWeakPtr<FMemAllocTable> InParentTable)
-		: FTableTreeNode(InGroupName, InParentTable)
-		, MemAllocTable(InParentTable.Pin().Get())
-	{
-	}
+	virtual const FText GetDisplayName() const override;
 
-	FMemAllocTable& GetMemTableChecked() const { return *MemAllocTable; }
-	FMemAllocTable* GetMemTable() const { return MemAllocTable; }
+	virtual uint32 GetDefaultSortOrder() const override;
 
-	bool IsValidMemAlloc() const { return GetMemTableChecked().IsValidRowIndex(GetRowIndex()); }
-	const FMemoryAlloc* GetMemAlloc() const { return GetMemTableChecked().GetMemAlloc(GetRowIndex()); }
-	const FMemoryAlloc& GetMemAllocChecked() const { return GetMemTableChecked().GetMemAllocChecked(GetRowIndex()); }
+	const FMemAllocTable& GetMemAllocTable() const { return MemAllocTable; }
+
+	bool IsValidMemAlloc() const { return GetMemAllocTable().IsValidRowIndex(GetRowIndex()); }
+	const FMemoryAlloc* GetMemAlloc() const { return GetMemAllocTable().GetMemAlloc(GetRowIndex()); }
+	const FMemoryAlloc& GetMemAllocChecked() const { return GetMemAllocTable().GetMemAllocChecked(GetRowIndex()); }
+	const FMemoryAlloc& GetMemAllocUnchecked() const { return GetMemAllocTable().GetMemAllocUnchecked(GetRowIndex()); }
 
 	uint32 GetAllocCallstackId() const;
 	uint32 GetFreeCallstackId() const;
@@ -89,7 +82,7 @@ private:
 	FText GetTopFunctionOrSourceFile(ECallstackType InCallstackType, uint8 Flags) const;
 
 private:
-	FMemAllocTable* MemAllocTable;
+	FMemAllocTable& MemAllocTable; // assumes the parent table outlives this alloc node
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

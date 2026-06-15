@@ -43,19 +43,17 @@ void FMemAllocGroupingBySize::ResetThresholdsPow2()
 {
 	bIsPow2 = true;
 
-	constexpr uint32 NumThresholds = 65;
+	Thresholds.Reset(65);
+
+	Thresholds.Add({ 0, LOCTEXT("Grouping_BySize_0", "00 : 0 bytes") });
+	Thresholds.Add({ 1, LOCTEXT("Grouping_BySize_1", "01 : 1 byte") });
+	Thresholds.Add({ 3, LOCTEXT("Grouping_BySize_2", "02 : 2 or 3 bytes") });
 
 	FNumberFormattingOptions FormattingOptions;
 	FormattingOptions.MinimumIntegralDigits = 2;
 
 	FNumberFormattingOptions FormattingOptionsMem;
 	FormattingOptionsMem.MaximumFractionalDigits = 1;
-
-	Thresholds.Reset(65);
-
-	Thresholds.Add({ 0, LOCTEXT("Grouping_BySize_0", "00 : 0 bytes") });
-	Thresholds.Add({ 1, LOCTEXT("Grouping_BySize_1", "01 : 1 byte") });
-	Thresholds.Add({ 3, LOCTEXT("Grouping_BySize_2", "02 : 2 or 3 bytes") });
 
 	for (uint32 Index = 3; Index < 64; ++Index)
 	{
@@ -80,13 +78,14 @@ void FMemAllocGroupingBySize::GroupNodes(
 	TWeakPtr<FTable> InParentTable,
 	IAsyncOperationProgress& InAsyncOperationProgress) const
 {
+	check(Thresholds.Num() > 0);
+
 	TArray<FTableTreeNodePtr> GroupMap; // Node for each ThresholdIndex
 	GroupMap.AddDefaulted(Thresholds.Num());
 
 	ParentGroup.ClearChildren();
 
 	FTableTreeNodePtr UnsetGroupPtr = nullptr;
-	static FName NotAvailableName(TEXT("N/A"));
 
 	for (FTableTreeNodePtr NodePtr : Nodes)
 	{
@@ -116,14 +115,19 @@ void FMemAllocGroupingBySize::GroupNodes(
 			}
 			else
 			{
-				ThresholdIndex = Algo::UpperBoundBy(Thresholds, Size, &FThreshold::Size) - 1;
+				ThresholdIndex = uint32(Algo::UpperBoundBy(Thresholds, Size, &FThreshold::Size));
+				if (ensure(ThresholdIndex > 0))
+				{
+					--ThresholdIndex;
+				}
 			}
+			check(ThresholdIndex < uint32(Thresholds.Num()));
 
 			GroupPtr = GroupMap[ThresholdIndex];
 			if (!GroupPtr)
 			{
 				const FThreshold& Threshold = Thresholds[ThresholdIndex];
-				GroupPtr = MakeShared<FTableTreeNode>(FName(Threshold.Name.ToString(), 0), InParentTable);
+				GroupPtr = MakeShared<FCustomTableTreeNode>(InParentTable, Threshold.Name);
 				GroupPtr->SetExpansion(false);
 				ParentGroup.AddChildAndSetParent(GroupPtr);
 				GroupMap[ThresholdIndex] = GroupPtr;
@@ -138,7 +142,7 @@ void FMemAllocGroupingBySize::GroupNodes(
 		{
 			if (!UnsetGroupPtr)
 			{
-				UnsetGroupPtr = MakeShared<FTableTreeNode>(NotAvailableName, InParentTable);
+				UnsetGroupPtr = MakeShared<FCustomTableTreeNode>(InParentTable, LOCTEXT("GroupName_NA", "N/A"));
 				UnsetGroupPtr->SetExpansion(false);
 				ParentGroup.AddChildAndSetParent(UnsetGroupPtr);
 			}

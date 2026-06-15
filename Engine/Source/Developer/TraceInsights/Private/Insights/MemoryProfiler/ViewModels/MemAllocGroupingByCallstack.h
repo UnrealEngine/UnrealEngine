@@ -26,7 +26,7 @@ public:
 
 	virtual ~FCallstackFrameGroupNode() = default;
 
-	virtual const FText GetDisplayName() const override
+	virtual const FText GetDisplayName() const override final
 	{
 		return DisplayName;
 	}

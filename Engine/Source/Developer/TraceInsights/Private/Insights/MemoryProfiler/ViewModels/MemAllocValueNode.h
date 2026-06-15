@@ -4,18 +4,12 @@
 
 #include "CoreTypes.h"
 
-#include "Templates/SharedPointer.h"
-
-// TraceServices
-#include "TraceServices/Model/Memory.h"
-
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/TableTreeNode.h"
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 namespace UE::Insights::MemoryProfiler
 {
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * Class used to store information about an allocation node (used in the SMemAllocTreeView).
@@ -23,10 +17,10 @@ namespace UE::Insights::MemoryProfiler
 class FMemAllocValueNode : public FTableTreeNode
 {
 	INSIGHTS_DECLARE_RTTI(FMemAllocValueNode, FTableTreeNode)
+
 public:
-	/** Initialization constructor for the group node. */
-	explicit FMemAllocValueNode(const FName InName, TWeakPtr<FTable> InParentTable)
-		: FTableTreeNode(InName, InParentTable)
+	explicit FMemAllocValueNode(TWeakPtr<FTable> InParentTable)
+		: FTableTreeNode(InParentTable)
 	{
 	}
 
@@ -34,6 +28,7 @@ public:
 
 	virtual int64 GetValueI64() const = 0;
 };
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::MemoryProfiler

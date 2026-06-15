@@ -277,9 +277,6 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 	FStopwatch Stopwatch;
 	Stopwatch.Start();
 
-	FStopwatch SyncStopwatch;
-	SyncStopwatch.Start();
-
 	if (bResync)
 	{
 		TableRowNodes.Empty();
@@ -291,7 +288,8 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 
 	if (Session.IsValid() && MemAllocTable.IsValid())
 	{
-		TraceServices::IAllocationsProvider::EQueryStatus QueryStatus;
+		TraceServices::IAllocationsProvider::EQueryStatus QueryStatus = TraceServices::IAllocationsProvider::EQueryStatus::Unknown;
+
 		UpdateQuery(QueryStatus);
 
 		if (QueryStatus == TraceServices::IAllocationsProvider::EQueryStatus::Done)
@@ -310,33 +308,23 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 				}
 				TableRowNodes.Reserve(TotalAllocCount);
 
-				uint32 HeapAllocCount = 0;
-				uint32 SwapAllocCount = 0;
-				const FName BaseNodeName(TEXT("alloc"));
-				const FName BaseHeapName(TEXT("heap"));
-				const FName BaseSwapName(TEXT("swap"));
 				for (int32 AllocIndex = TableRowNodes.Num(); AllocIndex < TotalAllocCount; ++AllocIndex)
 				{
 					const FMemoryAlloc* Alloc = MemAllocTable->GetMemAlloc(AllocIndex);
 
-					if (Alloc->bIsHeap)
+					// Filter out the "Heap" allocs
+					if (!bIncludeHeapAllocs && Alloc->bIsHeap)
 					{
-						++HeapAllocCount;
-						if (!bIncludeHeapAllocs)
-						{
-							continue;
-						}
+						continue;
 					}
 
-					if (Alloc->bIsSwap)
+					// Filter out the "Swap" allocs
+					if (!bIncludeSwapAllocs && Alloc->bIsSwap)
 					{
-						++SwapAllocCount;
-						if (!bIncludeSwapAllocs)
-						{
-							continue;
-						}
+						continue;
 					}
 
+					// Filter by package name
 					if (!PackageFilter.IsEmpty())
 					{
 						const TCHAR* PackageString = Alloc->GetPackage();
@@ -346,21 +334,15 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 						}
 					}
 
-					FName NodeName(Alloc->bIsHeap ? BaseHeapName : (Alloc->bIsSwap ? BaseSwapName : BaseNodeName), static_cast<int32>(Alloc->GetStartEventIndex() + 1));
-					FMemAllocNodePtr NodePtr = MakeShared<FMemAllocNode>(NodeName, MemAllocTable, AllocIndex);
+					FMemAllocNodePtr NodePtr = MakeShared<FMemAllocNode>(MemAllocTable, AllocIndex);
 					TableRowNodes.Add(NodePtr);
-				}
-				
-				// ensure only valid when no package filter is active
-				if (PackageFilter.IsEmpty())
-				{
-					ensure(TableRowNodes.Num() == TotalAllocCount - (bIncludeHeapAllocs ? 0 : HeapAllocCount) - (bIncludeSwapAllocs ? 0 : SwapAllocCount));
 				}
 			}
 		}
 	}
 
-	SyncStopwatch.Stop();
+	Stopwatch.Update();
+	const double SyncTime = Stopwatch.GetAccumulatedTime();
 
 	if (bResync || TableRowNodes.Num() != PreviousNodeCount)
 	{
@@ -393,7 +375,6 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.01)
 	{
-		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
 		UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d nodes (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num(), TableRowNodes.Num() - PreviousNodeCount);
 	}
@@ -511,6 +492,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 	if (!Session.IsValid())
 	{
 		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid analysis session!");
+		OutStatus = TraceServices::IAllocationsProvider::EQueryStatus::Unknown;
 		return;
 	}
 
@@ -518,6 +500,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 	if (!AllocationsProvider)
 	{
 		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid allocations provider!");
+		OutStatus = TraceServices::IAllocationsProvider::EQueryStatus::Unknown;
 		return;
 	}
 	const TraceServices::IAllocationsProvider& Provider = *AllocationsProvider;
@@ -624,7 +607,8 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 					{
 						TraceServices::FProviderReadScopeLock MetadataProviderReadLock(*MetadataProvider);
 						MetadataProvider->EnumerateMetadata(Allocation->GetAllocThreadId(), MetadataId,
-							[AssetMetadataType, Schema, &Alloc, DefinitionProvider](uint32 StackDepth, uint16 Type, const void* Data, uint32 Size) -> bool
+							[AssetMetadataType, Schema, &Alloc, DefinitionProvider]
+							(uint32 StackDepth, uint16 Type, const void* Data, uint32 Size) -> bool
 							{
 								if (Type == AssetMetadataType)
 								{
@@ -996,14 +980,16 @@ void SMemAllocTableTreeView::InitFilterConfigurator(FFilterConfigurator& InOutFi
 		nullptr,
 		FFilterService::Get()->GetStringOperators());
 	FilterContext.AddFilterData<FString>(LLMFilterIndex, FString());
-	LLMTagFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
-	{
-		this->PopulateLLMTagSuggestionList(Text, OutSuggestions);
-	});
+	LLMTagFilter->SetCallback(
+		[this](const FString& Text, TArray<FString>& OutSuggestions)
+		{
+			this->PopulateLLMTagSuggestionList(Text, OutSuggestions);
+		});
 	InOutFilterConfigurator.Add(LLMTagFilter);
 
 	TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> AllocThreadFilterOperators = MakeShared<TArray<TSharedPtr<IFilterOperator>>>();
-	AllocThreadFilterOperators->Add(StaticCastSharedRef<IFilterOperator>(MakeShared<FFilterOperator<int64>>(EFilterOperator::Eq, TEXT("Is"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
+	AllocThreadFilterOperators->Add(StaticCastSharedRef<IFilterOperator>(
+		MakeShared<FFilterOperator<int64>>(EFilterOperator::Eq, TEXT("Is"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
 
 	TSharedRef<FFilterWithSuggestions> AllocThreadFilter = MakeShared<FFilterWithSuggestions>(
 		AllocThreadFilterIndex,
@@ -1013,7 +999,8 @@ void SMemAllocTableTreeView::InitFilterConfigurator(FFilterConfigurator& InOutFi
 		MakeShared<FThreadFilterValueConverter>(),
 		AllocThreadFilterOperators);
 	FilterContext.AddFilterData<int64>(AllocThreadFilterIndex, 0);
-	AllocThreadFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
+	AllocThreadFilter->SetCallback(
+		[this](const FString& Text, TArray<FString>& OutSuggestions)
 		{
 			this->PopulateThreadSuggestionList(Text, OutSuggestions);
 		});
@@ -1027,7 +1014,8 @@ void SMemAllocTableTreeView::InitFilterConfigurator(FFilterConfigurator& InOutFi
 		MakeShared<FThreadFilterValueConverter>(),
 		AllocThreadFilterOperators);
 	FilterContext.AddFilterData<int64>(FreeThreadFilterIndex, 0);
-	FreeThreadFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
+	FreeThreadFilter->SetCallback(
+		[this](const FString& Text, TArray<FString>& OutSuggestions)
 		{
 			this->PopulateThreadSuggestionList(Text, OutSuggestions);
 		});
@@ -1038,6 +1026,11 @@ void SMemAllocTableTreeView::InitFilterConfigurator(FFilterConfigurator& InOutFi
 
 void SMemAllocTableTreeView::PopulateLLMTagSuggestionList(const FString& Text, TArray<FString>& OutSuggestions) const
 {
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(*Session.Get());
 	if (!AllocationsProvider)
 	{
@@ -1049,15 +1042,18 @@ void SMemAllocTableTreeView::PopulateLLMTagSuggestionList(const FString& Text, T
 
 	{
 		TraceServices::FProviderReadScopeLock _(*AllocationsProvider);
-		AllocationsProvider->EnumerateTags([&Suggestions, &Text](const TCHAR* Display, const TCHAR* FullPath, TraceServices::TagIdType CurrentTag, TraceServices::TagIdType ParentTag)
-		{
-			if (Text.IsEmpty() || FCString::Stristr(FullPath, *Text))
-			{
-				Suggestions.Add(FullPath);
-			}
 
-			return true;
-		});
+		AllocationsProvider->EnumerateTags(
+			[&Suggestions, &Text]
+			(const TCHAR* Display, const TCHAR* FullPath, TraceServices::TagIdType CurrentTag, TraceServices::TagIdType ParentTag)
+			{
+				if (Text.IsEmpty() || FCString::Stristr(FullPath, *Text))
+				{
+					Suggestions.Add(FullPath);
+				}
+
+				return true;
+			});
 	}
 
 	OutSuggestions = Suggestions.Array();
@@ -1068,33 +1064,42 @@ void SMemAllocTableTreeView::PopulateLLMTagSuggestionList(const FString& Text, T
 
 void SMemAllocTableTreeView::PopulateThreadSuggestionList(const FString& Text, TArray<FString>& OutSuggestions) const
 {
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
 	const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 	bool bIsInteger = Text.IsNumeric() && !Text.Contains(TEXT("."));
 	TStringBuilder<128> Builder;
-	ThreadProvider.EnumerateThreads([&Text, &OutSuggestions, &Builder, bIsInteger](const TraceServices::FThreadInfo& ThreadInfo)
-	{
-		bool bAddSuggestion = false;
-		if (bIsInteger)
+
+	ThreadProvider.EnumerateThreads(
+		[&Text, &OutSuggestions, &Builder, bIsInteger]
+		(const TraceServices::FThreadInfo& ThreadInfo)
 		{
-			if (ThreadInfo.Id == FCString::Atoi(*Text))
+			bool bAddSuggestion = false;
+			if (bIsInteger)
+			{
+				if (ThreadInfo.Id == FCString::Atoi(*Text))
+				{
+					bAddSuggestion = true;
+				}
+			}
+			if (FCString::Stristr(ThreadInfo.Name, *Text))
 			{
 				bAddSuggestion = true;
 			}
-		}
-		if (FCString::Stristr(ThreadInfo.Name, *Text))
-		{
-			bAddSuggestion = true;
-		}
 
-		if (bAddSuggestion)
-		{
-			Builder.Appendf(TEXT("%s (id:%d)"), ThreadInfo.Name, ThreadInfo.Id);
-			OutSuggestions.Add(Builder.ToString());
-			Builder.Reset();
-		}
-	});
+			if (bAddSuggestion)
+			{
+				Builder.Appendf(TEXT("%s (id:%d)"), ThreadInfo.Name, ThreadInfo.Id);
+				OutSuggestions.Add(Builder.ToString());
+				Builder.Reset();
+			}
+		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -35,21 +35,20 @@ class FMemTagBudgetGroupNode : public FTableTreeNode
 	INSIGHTS_DECLARE_RTTI(FMemTagBudgetGroupNode, FTableTreeNode)
 
 public:
-	/** Initialization constructor for a table record node. */
-	explicit FMemTagBudgetGroupNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const TCHAR* InCachedBudgetGroupName, bool IsGroup)
-		: FTableTreeNode(InName, InParentTable, InRowIndex, IsGroup)
-		, CachedBudgetGroupName(InCachedBudgetGroupName)
-	{
-	}
-
 	/** Initialization constructor for the group node. */
-	explicit FMemTagBudgetGroupNode(const FName InName, TWeakPtr<FTable> InParentTable, const TCHAR* InCachedBudgetGroupName)
-		: FTableTreeNode(InName, InParentTable)
+	explicit FMemTagBudgetGroupNode(TWeakPtr<FTable> InParentTable, const TCHAR* InCachedBudgetGroupName)
+		: FTableTreeNode(InParentTable)
+		, DisplayName(FText::FromString(InCachedBudgetGroupName))
 		, CachedBudgetGroupName(InCachedBudgetGroupName)
 	{
 	}
 
 	virtual ~FMemTagBudgetGroupNode() = default;
+
+	virtual const FText GetDisplayName() const override final
+	{
+		return DisplayName;
+	}
 
 	virtual FLinearColor GetIconColor() const override
 	{
@@ -87,6 +86,7 @@ public:
 	}
 
 private:
+	FText DisplayName;
 	const TCHAR* CachedBudgetGroupName = nullptr;
 	int64 SizeBudget = 0;
 };

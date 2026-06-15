@@ -5,27 +5,11 @@
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
-#define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemTagNode"
-
-#define INSIGHTS_ENSURE ensure
-//#define INSIGHTS_ENSURE(...)
-
-// Default pre-sorting (group nodes sorts above leaf nodes)
-#define INSIGHTS_DEFAULT_PRESORTING_NODES(A, B) \
-	{ \
-		if (ShouldCancelSort()) \
-		{ \
-			return CancelSort(); \
-		} \
-		if (A->IsGroup() != B->IsGroup()) \
-		{ \
-			return A->IsGroup(); \
-		} \
-	}
-
 // Sort by name (ascending).
-#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetName().LexicalLess(B->GetName());
+#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return (A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0);
 //#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetDefaultSortOrder() < B->GetDefaultSortOrder();
+
+#define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemTagNode"
 
 namespace UE::Insights::MemoryProfiler
 {
@@ -52,22 +36,46 @@ void FMemTagNodeSortingByTracker::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ES
 	{
 		NodesToSort.Sort([this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
 		{
-			INSIGHTS_DEFAULT_PRESORTING_NODES(A, B);
+			if (ShouldCancelSort())
+			{
+				return CancelSort();
+			}
 
-			INSIGHTS_ENSURE(A.IsValid() && A->Is<FMemTagNode>());
-			const TSharedPtr<FMemTagNode> MemTagNodeA = StaticCastSharedPtr<FMemTagNode, FBaseTreeNode>(A);
+			if (!A.IsValid())
+			{
+				return false;
+			}
 
-			INSIGHTS_ENSURE(B.IsValid() && B->Is<FMemTagNode>());
-			const TSharedPtr<FMemTagNode> MemTagNodeB = StaticCastSharedPtr<FMemTagNode, FBaseTreeNode>(B);
+			if (!B.IsValid())
+			{
+				return true;
+			}
 
-			if (MemTagNodeA->GetMemTrackerId() == MemTagNodeB->GetMemTrackerId())
+			if (A->IsGroup() != B->IsGroup())
+			{
+				return A->IsGroup();
+			}
+
+			if (!A->Is<FMemTagNode>())
+			{
+				return false;
+			}
+			const FMemTagNode& MemTagNodeA = A->As<FMemTagNode>();
+
+			if (!B->Is<FMemTagNode>())
+			{
+				return true;
+			}
+			const FMemTagNode& MemTagNodeB = B->As<FMemTagNode>();
+
+			if (MemTagNodeA.GetMemTrackerId() == MemTagNodeB.GetMemTrackerId())
 			{
 				INSIGHTS_DEFAULT_SORTING_NODES(A, B)
 			}
 			else
 			{
 				// Sort by trackers (ascending).
-				return int32(MemTagNodeA->GetMemTrackerId()) < int32(MemTagNodeB->GetMemTrackerId());
+				return int32(MemTagNodeA.GetMemTrackerId()) < int32(MemTagNodeB.GetMemTrackerId());
 			}
 		});
 	}
@@ -75,22 +83,46 @@ void FMemTagNodeSortingByTracker::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ES
 	{
 		NodesToSort.Sort([this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
 		{
-			INSIGHTS_DEFAULT_PRESORTING_NODES(A, B);
+			if (ShouldCancelSort())
+			{
+				return CancelSort();
+			}
 
-			INSIGHTS_ENSURE(A.IsValid() && A->Is<FMemTagNode>());
-			const TSharedPtr<FMemTagNode> MemTagNodeA = StaticCastSharedPtr<FMemTagNode, FBaseTreeNode>(A);
+			if (!A.IsValid())
+			{
+				return false;
+			}
 
-			INSIGHTS_ENSURE(B.IsValid() && B->Is<FMemTagNode>());
-			const TSharedPtr<FMemTagNode> MemTagNodeB = StaticCastSharedPtr<FMemTagNode, FBaseTreeNode>(B);
+			if (!B.IsValid())
+			{
+				return true;
+			}
 
-			if (MemTagNodeA->GetMemTrackerId() == MemTagNodeB->GetMemTrackerId())
+			if (A->IsGroup() != B->IsGroup())
+			{
+				return A->IsGroup();
+			}
+
+			if (!A->Is<FMemTagNode>())
+			{
+				return false;
+			}
+			const FMemTagNode& MemTagNodeA = A->As<FMemTagNode>();
+
+			if (!B->Is<FMemTagNode>())
+			{
+				return true;
+			}
+			const FMemTagNode& MemTagNodeB = B->As<FMemTagNode>();
+
+			if (MemTagNodeA.GetMemTrackerId() == MemTagNodeB.GetMemTrackerId())
 			{
 				INSIGHTS_DEFAULT_SORTING_NODES(A, B)
 			}
 			else
 			{
 				// Sort by trackers (descending).
-				return int32(MemTagNodeB->GetMemTrackerId()) < int32(MemTagNodeA->GetMemTrackerId());
+				return int32(MemTagNodeB.GetMemTrackerId()) < int32(MemTagNodeA.GetMemTrackerId());
 			}
 		});
 	}
@@ -100,7 +132,5 @@ void FMemTagNodeSortingByTracker::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ES
 
 } // namespace UE::Insights::MemoryProfiler
 
-#undef INSIGHTS_DEFAULT_SORTING_NODES
-#undef INSIGHTS_DEFAULT_PRESORTING_NODES
-#undef INSIGHTS_ENSURE
 #undef LOCTEXT_NAMESPACE
+#undef INSIGHTS_DEFAULT_SORTING_NODES

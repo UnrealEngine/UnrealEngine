@@ -187,13 +187,12 @@ private:
 
 	int32 TabIndex = -1;
 	TSharedPtr<FMemoryRuleSpec> Rule = nullptr;
-	double TimeMarkers[4];
+	double TimeMarkers[4] = { 0.0, 0.0, 0.0, 0.0 };
 	bool bIncludeHeapAllocs = false;
 	bool bIncludeSwapAllocs = false;
 	TSet<FString> PackageFilter;
 	TraceServices::IAllocationsProvider::FQueryHandle Query = 0;
 	FText QueryInfo;
-	FText QueryInfoTooltip;
 	FText SelectionStatsText;
 	FStopwatch QueryStopwatch;
 	bool bHasPendingQueryReset = false;

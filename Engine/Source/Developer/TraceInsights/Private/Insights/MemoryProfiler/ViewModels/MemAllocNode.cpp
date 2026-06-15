@@ -17,16 +17,69 @@ INSIGHTS_IMPLEMENT_RTTI(FMemAllocNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+const FText FMemAllocNode::GetDisplayName() const
+{
+	const FMemoryAlloc* Alloc = GetMemAlloc();
+	if (!Alloc)
+	{
+		return FText();
+	}
+
+	if (Alloc->IsHeap())
+	{
+		return LOCTEXT("AllocNode_heap", "heap");
+		//return FText::FromString(FString::Printf(TEXT("heap_%lld"), Alloc.GetStartEventIndex() + 1));
+	}
+	else if (Alloc->IsSwap())
+	{
+		return LOCTEXT("AllocNode_swap", "swap");
+		//return FText::FromString(FString::Printf(TEXT("swap_%lld"), Alloc.GetStartEventIndex() + 1));
+	}
+	else
+	{
+		return LOCTEXT("AllocNode_alloc", "alloc");
+		//return FText::FromString(FString::Printf(TEXT("alloc_%lld"), Alloc.GetStartEventIndex() + 1));
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FMemAllocNode::GetDefaultSortOrder() const
+{
+	const FMemoryAlloc* Alloc = GetMemAlloc();
+	if (!Alloc)
+	{
+		return 0;
+	}
+
+	// FMemoryAlloc::StartEventIndex is actually uint32
+	return uint32(Alloc->GetStartEventIndex());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint32 FMemAllocNode::GetAllocCallstackId() const
 {
-	return IsValidMemAlloc() ? GetMemAllocChecked().GetAllocCallstackId() : 0u;
+	const FMemoryAlloc* Alloc = GetMemAlloc();
+	if (!Alloc)
+	{
+		return 0;
+	}
+
+	return Alloc->GetAllocCallstackId();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 uint32 FMemAllocNode::GetFreeCallstackId() const
 {
-	return IsValidMemAlloc() ? GetMemAllocChecked().GetFreeCallstackId() : 0u;
+	const FMemoryAlloc* Alloc = GetMemAlloc();
+	if (!Alloc)
+	{
+		return 0;
+	}
+
+	return Alloc->GetFreeCallstackId();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -75,17 +128,16 @@ FText FMemAllocNode::GetTopSourceFileEx(ECallstackType InCallstackType) const
 
 FText FMemAllocNode::GetFullCallstackOrSourceFiles(ECallstackType InCallstackType, uint8 Flags) const
 {
-	if (!IsValidMemAlloc())
+	const FMemoryAlloc* Alloc = GetMemAlloc();
+	if (!Alloc)
 	{
 		return FText();
 	}
 
-	const FMemoryAlloc& Alloc = GetMemAllocChecked();
 	const TraceServices::FCallstack* Callstack =
 		InCallstackType == ECallstackType::AllocCallstack
-			? Alloc.GetAllocCallstack()
-			: Alloc.GetFreeCallstack();
-
+			? Alloc->GetAllocCallstack()
+			: Alloc->GetFreeCallstack();
 	if (!Callstack)
 	{
 		return GetCallstackNotAvailableString();
@@ -123,17 +175,16 @@ FText FMemAllocNode::GetFullCallstackOrSourceFiles(ECallstackType InCallstackTyp
 
 FText FMemAllocNode::GetTopFunctionOrSourceFile(ECallstackType InCallstackType, uint8 Flags) const
 {
-	if (!IsValidMemAlloc())
+	const FMemoryAlloc* Alloc = GetMemAlloc();
+	if (!Alloc)
 	{
 		return FText();
 	}
 
-	const FMemoryAlloc& Alloc = GetMemAllocChecked();
 	const TraceServices::FCallstack* Callstack =
 		InCallstackType == ECallstackType::AllocCallstack
-			? Alloc.GetAllocCallstack()
-			: Alloc.GetFreeCallstack();
-
+			? Alloc->GetAllocCallstack()
+			: Alloc->GetFreeCallstack();
 	if (!Callstack)
 	{
 		return GetCallstackNotAvailableString();

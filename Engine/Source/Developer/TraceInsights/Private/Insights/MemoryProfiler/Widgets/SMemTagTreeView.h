@@ -93,16 +93,6 @@ struct FMemTagBudgetPlatformDesc
 class SMemTagTreeView : public SSessionTableTreeView
 {
 public:
-	enum class EInvestigationMode
-	{
-		Default,
-		Diff,
-		MinMax,
-
-		Count
-	};
-
-public:
 	/** Default constructor. */
 	SMemTagTreeView();
 
@@ -286,7 +276,7 @@ private:
 
 	void SetColorToNode(FMemTagNode& MemTagNode, FLinearColor CustomColor) const;
 	void SetRandomColorToNode(FMemTagNode& MemTagNode) const;
-	FLinearColor GetEditableColor() const;
+	FLinearColor GetEditableColor() const { return EditableColorValue; }
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);
 
@@ -368,8 +358,6 @@ private:
 
 	//////////////////////////////////////////////////
 
-	EInvestigationMode Mode = EInvestigationMode::Default;
-
 	// A, B, B-A
 	double StatsTimeA = 0.0;
 	double StatsTimeB = 0.0;
@@ -377,6 +365,8 @@ private:
 	// Sample Count, Min, Max, Average
 	double StatsStartTime = 0.0;
 	double StatsEndTime = 0.0;
+
+	uint64 NextRebuildTimestamp = 0;
 
 	bool bShouldUpdateStats = false;
 	bool bShouldUpdateBudgets = false;

@@ -886,9 +886,21 @@ void SMemTagTreeView::UpdateSelectionStatsText()
 
 		NumSelectedTagsText = FText::AsNumber(TotalCount);
 		SelectedTagsText = FText::Format(LOCTEXT("SelectionStatsFmt", "selected {0}|plural(one=tag,other=tags)"), FText::AsNumber(TotalCount));
-		SelectionSizeAText = TotalSizeA == 0 ? FText::FromString(TEXT("0")) : FText::AsMemory(TotalSizeA, &FormattingOptionsMem);
-		SelectionSizeBText = TotalSizeB == 0 ? FText::FromString(TEXT("0")) : FText::AsMemory(TotalSizeB, &FormattingOptionsMem);
-		SelectionDiffText = TotalSizeA == TotalSizeB ? FText::FromString(TEXT("0")) : FText::AsMemory(TotalSizeB - TotalSizeA, &FormattingOptionsMem);
+		const FText ZeroValueText = LOCTEXT("ZeroValue", "0");
+		SelectionSizeAText = TotalSizeA == 0 ? ZeroValueText : FText::AsMemory(TotalSizeA, &FormattingOptionsMem);
+		SelectionSizeBText = TotalSizeB == 0 ? ZeroValueText : FText::AsMemory(TotalSizeB, &FormattingOptionsMem);
+		if (TotalSizeA == TotalSizeB)
+		{
+			SelectionDiffText = ZeroValueText;
+		}
+		else if (TotalSizeA < TotalSizeB)
+		{
+			SelectionDiffText = FText::AsMemory(uint64(TotalSizeB - TotalSizeA), &FormattingOptionsMem);
+		}
+		else // if (TotalSizeA > TotalSizeB)
+		{
+			SelectionDiffText = FText::Format(LOCTEXT("NegativeValueFmt", "-{0}"), FText::AsMemory(uint64(TotalSizeA - TotalSizeB), &FormattingOptionsMem));
+		}
 	}
 	else
 	{
@@ -983,29 +995,6 @@ void SMemTagTreeView::InternalCreateGroupings()
 	int32 Index = 1; // after the Flat ("All") grouping
 
 	AvailableGroupings.Insert(MakeShared<FMemTagBudgetNodeGrouping>(SharedThis(this)), Index++);
-
-#if 0
-	// Groups memory tags by their hierarchy.
-	class FMemTagGroupingByHierarchy : public
-	{
-		{
-			TMap<FName, FMemTagNodePtr> GroupNodeSet;
-			for (const FMemTagNodePtr& NodePtr : MemTagNodes)
-			{
-				const FName GroupName = NodePtr->GetParentTagNode() ? NodePtr->GetParentTagNode()->GetName() : FName(TEXT("<LLM>"));
-				FMemTagNodePtr GroupPtr = GroupNodeSet.FindRef(GroupName);
-				if (!GroupPtr)
-				{
-					GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FMemTagNode>(GroupName));
-				}
-				GroupPtr->AddChildAndSetParent(NodePtr);
-				TreeView->SetItemExpansion(GroupPtr, true);
-			}
-			GroupNodeSet.GenerateValueArray(GroupNodes);
-		}
-	};
-	AvailableGroupings.Insert(MakeShared<FMemTagGroupingByHierarchy>(), Index++);
-#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1037,9 +1026,8 @@ void SMemTagTreeView::Tick(const FGeometry& AllottedGeometry, const double InCur
 
 	// We need to check if the list of memory tags has changed.
 	// But, ensure we do not check too often.
-	static uint64 NextTimestamp = 0;
-	uint64 Time = FPlatformTime::Cycles64();
-	if (Time > NextTimestamp && !bIsUpdateRunning)
+	const uint64 Time = FPlatformTime::Cycles64();
+	if (Time > NextRebuildTimestamp && !bIsUpdateRunning)
 	{
 		RebuildTree(false);
 
@@ -1049,7 +1037,7 @@ void SMemTagTreeView::Tick(const FGeometry& AllottedGeometry, const double InCur
 		// 100000 tags --> check each 10.1s
 		const double WaitTimeSec = 0.1 + (double)NumTags / 10000.0;
 		const uint64 WaitTime = static_cast<uint64>(WaitTimeSec / FPlatformTime::GetSecondsPerCycle64());
-		NextTimestamp = Time + WaitTime;
+		NextRebuildTimestamp = Time + WaitTime;
 	}
 
 	bShouldUpdateStats = CheckIfShouldUpdateStats();
@@ -2126,13 +2114,6 @@ void SMemTagTreeView::EditColorForSelectedMemTags()
 
 		OpenColorPicker(PickerArgs);
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FLinearColor SMemTagTreeView::GetEditableColor() const
-{
-	return EditableColorValue;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
