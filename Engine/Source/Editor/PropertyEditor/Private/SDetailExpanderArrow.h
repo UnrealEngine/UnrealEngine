@@ -8,6 +8,14 @@
 class SButton;
 class SDetailTableRowBase;
 
+class SDetailExpanderArrow;
+
+template <>
+struct TWidgetTypeTraits<SDetailExpanderArrow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDetailExpanderArrow : public SCompoundWidget
 {
 public:

@@ -46,6 +46,14 @@ struct FDetailsViewObjectRoot;
 
 typedef STreeView< TSharedRef<FDetailTreeNode> > SDetailTree;
 
+class SDetailsViewBase;
+
+template <>
+struct TWidgetTypeTraits<SDetailsViewBase>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDetailsViewBase : public IDetailsViewPrivate
 {
 public:

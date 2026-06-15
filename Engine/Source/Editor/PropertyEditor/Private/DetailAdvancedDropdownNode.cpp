@@ -12,6 +12,14 @@
 #include "DetailsViewStyle.h"
 #include "SDetailsView.h"
 
+class SAdvancedDropdownRow;
+
+template <>
+struct TWidgetTypeTraits<SAdvancedDropdownRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAdvancedDropdownRow : public SDetailTableRowBase
 {
 public:

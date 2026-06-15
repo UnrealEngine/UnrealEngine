@@ -74,6 +74,9 @@ public:
 	}
 
 private:
+	// Lets the global TWidgetTypeTraits specialization below name this private nested widget.
+	template <typename> friend struct TWidgetTypeTraits;
+
 	class SInvalidDetailWidget : public SSpacer
 	{
 		SLATE_BEGIN_ARGS( SInvalidDetailWidget )
@@ -94,6 +97,12 @@ public:
 	TOptional<float> MaxWidth;
 private:
 	class FDetailWidgetRow* ParentDecl;
+};
+
+template <>
+struct TWidgetTypeTraits<FDetailWidgetDecl::SInvalidDetailWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 

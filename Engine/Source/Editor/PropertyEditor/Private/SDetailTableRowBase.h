@@ -19,6 +19,14 @@
 class UToolMenu;
 class UDetailRowMenuContext;
 
+class SDetailTableRowBase;
+
+template <>
+struct TWidgetTypeTraits<SDetailTableRowBase>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDetailTableRowBase : public STableRow< TSharedPtr< FDetailTreeNode > >
 {
 public:

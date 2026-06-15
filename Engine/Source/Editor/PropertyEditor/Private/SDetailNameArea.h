@@ -14,7 +14,15 @@
 class AActor;
 class UBlueprint;
 
-/** 
+class SDetailNameArea;
+
+template <>
+struct TWidgetTypeTraits<SDetailNameArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+/**
  * Displays the name area which is not recreated when the detail view is refreshed
  */
 class SDetailNameArea : public SCompoundWidget

@@ -17,6 +17,14 @@
 
 using EExpansionArrowUsage = IDetailRootObjectCustomization::EExpansionArrowUsage;
 
+class SDetailMultiTopLevelObjectTableRow;
+
+template <>
+struct TWidgetTypeTraits<SDetailMultiTopLevelObjectTableRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDetailMultiTopLevelObjectTableRow : public SDetailTableRowBase
 {
 public:

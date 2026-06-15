@@ -20,6 +20,13 @@
 class IDetailKeyframeHandler;
 struct FDetailLayoutCustomization;
 class SDetailSingleItemRow;
+class SArrayRowHandle;
+
+template <>
+struct TWidgetTypeTraits<SArrayRowHandle>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 class SArrayRowHandle : public SCompoundWidget
 {
@@ -43,8 +50,14 @@ private:
 	TWeakPtr<SDetailSingleItemRow> ParentRow;
 };
 
+template <>
+struct TWidgetTypeTraits<SDetailSingleItemRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
- * A widget for details that span the entire tree row and have no columns                                                              
+ * A widget for details that span the entire tree row and have no columns
  */
 class SDetailSingleItemRow : public SDetailTableRowBase
 {

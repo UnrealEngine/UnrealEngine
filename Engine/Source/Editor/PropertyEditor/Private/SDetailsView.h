@@ -16,6 +16,14 @@ class AActor;
 class IDetailRootObjectCustomization;
 class FDetailsViewObjectFilter;
 
+class SDetailsView;
+
+template <>
+struct TWidgetTypeTraits<SDetailsView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDetailsView : public SDetailsViewBase
 {
 	friend class FPropertyDetailsUtilities;

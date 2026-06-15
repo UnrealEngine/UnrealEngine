@@ -15,6 +15,14 @@ class FDetailLayoutBuilderImpl;
 class IDetailRootObjectCustomization;
 class IStructureDataProvider;
 
+class SStructureDetailsView;
+
+template <>
+struct TWidgetTypeTraits<SStructureDetailsView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SStructureDetailsView : public SDetailsViewBase, public IStructureDetailsView
 {
 

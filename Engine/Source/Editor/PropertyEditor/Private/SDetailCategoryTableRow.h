@@ -13,6 +13,14 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+class SDetailCategoryTableRow;
+
+template <>
+struct TWidgetTypeTraits<SDetailCategoryTableRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDetailCategoryTableRow : public SDetailTableRowBase
 {
 public:
