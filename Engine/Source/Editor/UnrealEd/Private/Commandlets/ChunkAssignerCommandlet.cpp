@@ -11,12 +11,15 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Async/ParallelFor.h"
+#include "CookedPackageStore.h"
 #include "CookMetadata.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Internationalization/Internationalization.h"
+#include "IO/IoBuffer.h"
 #include "IoStoreChunkAssignment.h"
+#include "Serialization/LargeMemoryReader.h"
 #include "Misc/App.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/ConfigCacheIni.h"
@@ -28,6 +31,7 @@
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/BufferArchive.h"
 #include "Settings/ProjectPackagingSettings.h"
+#include "ZenStoreHttpClient.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChunkAssignerCommandlet)
@@ -210,6 +214,7 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const TMap<FName, TA
 static int32 UpdateAssetRegistry(
 	const FString& InputPath,
 	const FString& OutputPath,
+	const FString& CookDir,
 	const bool bIsDevelopmentAR,
 	const FAssetRegistrySerializationOptions& SaveOptions,
 	const TMap<FName, TArray<int32>>& PackageChunks)
@@ -253,14 +258,54 @@ static int32 UpdateAssetRegistry(
 		bSuccessWrite &= FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *OutputPath);
 		uint64 DevArXxHash = HashTask.GetResult();
 
-		// Update Cooked Metadata information.
-		const FString CookedMetaPath = OutputPath.Replace(TEXT("DevelopmentAssetRegistry.bin"), TEXT("CookMetadata.ucookmeta"));
+		// Reassigning chunks rewrites the development asset registry, so the cook metadata's associated-registry
+		// hash must be re-stamped to match or downstream container creation rejects it (see
+		// FindAndLoadMetadataFiles). On a cook machine the .ucookmeta sits on disk next to the registry; on a
+		// snapshot-import machine it lives only in the Zen store, so materialize it from the same oplog and write
+		// the re-stamped copy to disk so the rest of staging finds a hash-consistent registry/metadata pair.
+		FString CookedMetaPath = OutputPath.Replace(TEXT("DevelopmentAssetRegistry.bin"), TEXT("CookMetadata.ucookmeta"));
+		FPaths::NormalizeFilename(CookedMetaPath);
+
+		UE::Cook::FCookMetadataState MetadataState;
+		bool bHaveCookMetadata = false;
 		if (FPaths::FileExists(CookedMetaPath))
 		{
-			UE::Cook::FCookMetadataState MetadataState;
-			MetadataState.ReadFromFile(CookedMetaPath);
+			bHaveCookMetadata = MetadataState.ReadFromFile(CookedMetaPath);
+		}
+		else if (!CookDir.IsEmpty())
+		{
+			FCookedPackageStore PackageStore(CookDir);
+			const FString ProjectStorePath = FPaths::Combine(CookDir, TEXT("ue.projectstore"));
+			if (PackageStore.LoadProjectStore(*ProjectStorePath).IsOk())
+			{
+				const FIoChunkId CookMetadataChunkId = PackageStore.GetChunkIdFromFileName(CookedMetaPath);
+				if (CookMetadataChunkId.IsValid())
+				{
+					if (TIoStatusOr<FIoBuffer> ReadResult = PackageStore.ReadChunk(CookMetadataChunkId); ReadResult.IsOk())
+					{
+						FIoBuffer CookMetadataBuffer = ReadResult.ConsumeValueOrDie();
+						FLargeMemoryReader MetadataReader(CookMetadataBuffer.GetData(), CookMetadataBuffer.GetSize());
+						bHaveCookMetadata = MetadataState.Serialize(MetadataReader);
+					}
+				}
+			}
+
+			if (!bHaveCookMetadata)
+			{
+				UE_LOGF(LogUnrealChunkAssigner, Warning,
+					"Could not load cook metadata from disk or the Zen store to re-stamp the development asset registry hash; downstream container creation may reject it. [%ls]",
+					*CookedMetaPath);
+			}
+		}
+
+		if (bHaveCookMetadata)
+		{
 			MetadataState.SetAssociatedDevelopmentAssetRegistryHash(DevArXxHash);
-			MetadataState.SaveToFile(CookedMetaPath);
+			if (!MetadataState.SaveToFile(CookedMetaPath))
+			{
+				UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to write updated cook metadata: %ls", *CookedMetaPath);
+				return 1;
+			}
 		}
 	}
 	else
@@ -424,7 +469,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		AssetRegistry.InitializeSerializationOptions(SaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForGame);
 		SaveOptions.bSerializeAssetRegistry = true;
 
-		if (int32 Ret = UpdateAssetRegistry(AssetRegistryFile, OutputFile, false, SaveOptions, PackageChunks))
+		if (int32 Ret = UpdateAssetRegistry(AssetRegistryFile, OutputFile, CookDir, false, SaveOptions, PackageChunks))
 		{
 			return Ret;
 		}
@@ -441,7 +486,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		AssetRegistry.InitializeSerializationOptions(DevSaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
 		DevSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
 
-		if (int32 Ret = UpdateAssetRegistry(DevAssetRegistryFile, OutputFile, true, DevSaveOptions, PackageChunks))
+		if (int32 Ret = UpdateAssetRegistry(DevAssetRegistryFile, OutputFile, CookDir, true, DevSaveOptions, PackageChunks))
 		{
 			return Ret;
 		}

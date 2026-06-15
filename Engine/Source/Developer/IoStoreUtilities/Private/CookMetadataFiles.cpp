@@ -166,25 +166,17 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 			return true;
 		};
 
-		if (InPackageStore && InPackageStore->HasZenStoreClient() && AssetRegistryChunkId.IsValid())
+		FIoChunkId CookMetadataChunkId = FIoChunkId::InvalidChunkId;
+		if (InPackageStore && InPackageStore->HasZenStoreClient())
 		{
-			FIoChunkId CookMetadataChunkId = InPackageStore->GetChunkIdFromFileName(CookMetadataFileName);
-			if (!CookMetadataChunkId.IsValid())
-			{
-				UE_LOGF(LogIoStore, Error, "Failed to find cook metadata file - chunk missing from package store. [%ls]", *CookMetadataFileName);
-				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
-				{
-					return ECookMetadataFiles::None;
-				}
-			}
+			CookMetadataChunkId = InPackageStore->GetChunkIdFromFileName(CookMetadataFileName);
+		}
 
-			FIoBuffer Buffer;
-			Buffer = InPackageStore->ReadChunk(CookMetadataChunkId).ConsumeValueOrDie();
-
-			FLargeMemoryReader MemoryReader(Buffer.GetData(), Buffer.GetSize());
-			if (!OutCookMetadata->Serialize(MemoryReader))
+		if (IFileManager::Get().FileExists(*CookMetadataFileName))
+		{
+			if (!OutCookMetadata->ReadFromFile(CookMetadataFileName))
 			{
-				UE_LOGF(LogIoStore, Error, "Failed to deserialize cook metadata from package store (%ls)", *CookMetadataFileName);
+				UE_LOGF(LogIoStore, Error, "Failed to deserialize cook metadata file - invalid data. [%ls]", *CookMetadataFileName);
 				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 				{
 					return ECookMetadataFiles::None;
@@ -195,11 +187,15 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 				return ECookMetadataFiles::None;
 			}
 		}
-		else if (IFileManager::Get().FileExists(*CookMetadataFileName))
+		else if (CookMetadataChunkId.IsValid())
 		{
-			if (!OutCookMetadata->ReadFromFile(CookMetadataFileName))
+			FIoBuffer Buffer;
+			Buffer = InPackageStore->ReadChunk(CookMetadataChunkId).ConsumeValueOrDie();
+
+			FLargeMemoryReader MemoryReader(Buffer.GetData(), Buffer.GetSize());
+			if (!OutCookMetadata->Serialize(MemoryReader))
 			{
-				UE_LOGF(LogIoStore, Error, "Failed to deserialize cook metadata file - invalid data. [%ls]", *CookMetadataFileName);
+				UE_LOGF(LogIoStore, Error, "Failed to deserialize cook metadata from package store (%ls)", *CookMetadataFileName);
 				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 				{
 					return ECookMetadataFiles::None;
