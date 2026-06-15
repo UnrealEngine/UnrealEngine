@@ -541,7 +541,7 @@ public:
 					ExpectedState.SetWriterThreadId(FPlatformTLS::GetCurrentThreadId());
 				}
 
-				GetDestructionSentinelStackTls().RemoveAtSwap(DestructionSentinelIndex);
+				GetDestructionSentinelStackTls().RemoveAt(DestructionSentinelIndex, EAllowShrinking::No);
 				--DestructionSentinelIndex;
 			}
 		}
