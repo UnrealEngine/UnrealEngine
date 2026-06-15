@@ -2787,7 +2787,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (pending.change.userRequest) {
 			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${pending.change.owner}):\n${failure.description}.`)
 
-			const clLink = `<${this.p4.swarmURL}/changes/${pending.change.cl}|Change ${pending.change.cl}>`
+			const clLink = makeClLink(pending.change.cl, `Change ${pending.change.cl}`)
 			let message = `While reconsidering ${clLink}`
 
 			if (!failure.details) {
@@ -2795,7 +2795,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 
 			if (postIntegrate && pending.change.targetWorkspaceForShelf) {
-				message += `\n\nShelved ${pending.newCl} in workspace ${pending.change.targetWorkspaceForShelf}`
+				message += `\n\nShelved ${makeClLink(pending.newCl)} in workspace ${pending.change.targetWorkspaceForShelf}`
 
 				if (pending.change.targetWorkspaceIsPartialMatch) {
 					message += `\n\n*NOTE: The target workspace was not an exact match for the shelved files. `
