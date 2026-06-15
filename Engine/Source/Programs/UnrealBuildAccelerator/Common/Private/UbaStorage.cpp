@@ -1098,7 +1098,8 @@ namespace uba
 		if (!m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile, info.sharedMemoryTempFileSparse))
 			FatalError(9887, TC("Failed to create shared memory"));
 
-		m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024);
+		if (!m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024))
+			FatalError(9887, TC("Failed to initalize CasDataBuffer"));
 
 		if (info.sharedMemoryInitialCommit)
 			m_sharedMemory.Reserve(AlignUp(info.sharedMemoryInitialCommit, PageSize));
