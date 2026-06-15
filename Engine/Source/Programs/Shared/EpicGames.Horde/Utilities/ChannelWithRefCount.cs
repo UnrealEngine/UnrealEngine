@@ -4,7 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Channels;
 
-namespace EpicGames.Core
+namespace EpicGames.Horde.Utilities
 {
 	/// <summary>
 	/// Implements a <see cref="Channel{T}"/> which signals completion according to a reference count.

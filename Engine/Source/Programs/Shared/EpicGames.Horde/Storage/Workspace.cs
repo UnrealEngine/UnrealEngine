@@ -13,7 +13,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Nodes;
-using EpicGames.Serialization;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Storage
