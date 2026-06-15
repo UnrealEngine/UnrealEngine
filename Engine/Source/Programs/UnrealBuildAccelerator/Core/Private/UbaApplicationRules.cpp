@@ -251,6 +251,11 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool ShouldWriteFilesBeforeWaitOnExit() const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationCvtresExe : public ApplicationRulesLinkExe { virtual bool Time64AlwaysReturnZero() const override { return true; } };
@@ -312,6 +317,11 @@ namespace uba
 		}
 
 		virtual bool SupportsPlaceholder(StringView fileName) const override { return SupportsLinkerPlaceholder(fileName); }
+
+		virtual bool ShouldWriteFilesBeforeWaitOnExit() const override
+		{
+			return true;
+		}
 	};
 
 	// ==== Clang tool chain ====

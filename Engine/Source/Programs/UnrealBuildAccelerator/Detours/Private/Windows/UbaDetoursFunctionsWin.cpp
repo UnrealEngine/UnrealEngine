@@ -622,7 +622,7 @@ void CloseCaches()
 
 		// Let them leak
 		if (info.memoryFile && !info.memoryFile->isLocalOnly)
-			info.memoryFile->memoryView.Reset();
+			info.memoryFile->memoryView.DetachMemory();
 		//if (info.memoryFile && info.memoryFile != &g_emptyMemoryFile)
 		//	delete info.memoryFile;
 	}

@@ -155,7 +155,7 @@ namespace uba
 				out.is64Bit = (magic == 0x20B);
 
 				if (out.fileSize > offset + 0x18 + 0x70 + 4)
-					out.isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
+					out.isDotnet = (*(u32*)(data + offset + 0x18 + 0x70)) != 0;
 			}
 		}
 		return fa.Close();
@@ -760,8 +760,19 @@ namespace uba
 			bool cancelled = IsCancelled();
 			cancelLock.Leave();
 
-			if (exitCode == 0)
-				exitCode = InternalExitProcess(cancelled);
+			auto& rules = *m_startInfo.rules;
+
+			bool writeBeforeExit = true;
+			bool shouldWrite = true;
+
+			if (writeBeforeExit)
+				shouldWrite = m_startInfo.writeOutputFilesOnFail || rules.IsExitCodeSuccess(exitCode);
+			else
+			{
+				if (exitCode == 0)
+					exitCode = InternalExitProcess(cancelled);
+				shouldWrite = m_startInfo.writeOutputFilesOnFail || rules.IsExitCodeSuccess(m_nativeProcessExitCode);
+			}
 
 			// For some reason a parent can exit before a child. I've seen it happen on ClangEditor win64 and also with some experimental features enabled on msvc
 			// We need to wait also because we need all written files to be added in shared file system
@@ -780,16 +791,17 @@ namespace uba
 				if (!m_parentProcess)
 					m_session.ProcessCancelled(*this);
 			}
-			else
+			else if (shouldWrite)
 			{
-				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
-				{
-					if (!m_parentProcess && m_extractExportsVersion)
-						m_session.ExtractSymbolsForProcessTree(*this);
-					if (!WriteFilesToDisk())
-						exitCode = UBA_EXIT_CODE(1);
-				}
+				if (!m_parentProcess && m_extractExportsVersion)
+					m_session.ExtractSymbolsForProcessTree(*this);
+				if (!WriteFilesToDisk())
+					exitCode = UBA_EXIT_CODE(1);
 			}
+
+			if (writeBeforeExit)
+				exitCode = InternalExitProcess(cancelled);
+
 
 			u64 childMaxPeakMemory = 0;
 			u64 childMaxDetoursMemory = 0;
