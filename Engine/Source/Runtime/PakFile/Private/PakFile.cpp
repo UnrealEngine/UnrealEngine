@@ -1065,9 +1065,9 @@ bool FPakFlatDirectoryIndex::Construct(TArray<uint8>&& InBlob)
 	auto Take = [&Cursor](int64 Bytes) -> int64 { const int64 At = Cursor; Cursor += Bytes; return At; };
 	const int64 SortedHashesAt  = Take((int64)NumPathHashes * sizeof(uint64));
 	const int64 HashLocationsAt = Take((int64)NumPathHashes * sizeof(FPakEntryLocation));
-	const int64 DirAnchorOffsetAt = Take((int64)(NumDirAnchors + 1) * sizeof(int32));
-	const int64 DirFileStartAt    = Take((int64)(NumDirs + 1)  * sizeof(int32));
-	const int64 FileNameOffsetAt  = Take((int64)(TotalFiles + 1) * sizeof(int32));
+	const int64 DirAnchorOffsetAt = Take(((int64)NumDirAnchors + 1) * sizeof(int32));
+	const int64 DirFileStartAt    = Take(((int64)NumDirs + 1)  * sizeof(int32));                                                                                                                                                                                                                     
+	const int64 FileNameOffsetAt  = Take(((int64)TotalFiles + 1) * sizeof(int32));                                                                                                                                                                                                                   
 	const int64 FileLocationAt    = Take((int64)TotalFiles * sizeof(FPakEntryLocation));
 	const int64 DirBlobAt         = Take(DirBlobBytes);
 	const int64 FileBlobAt        = Take(FileBlobBytes);
