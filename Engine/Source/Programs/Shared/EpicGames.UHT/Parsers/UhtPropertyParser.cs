@@ -1047,7 +1047,7 @@ namespace EpicGames.UHT.Parsers
 			// Adjust property settings for property macros.
 			if (propertyMacroType.IsVerseField())
 			{
-				newProperty.PropertyExportFlags |= UhtPropertyExportFlags.VerseField;
+				newProperty.PropertyExportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
 			}
 
 			// Adjust the name for verse

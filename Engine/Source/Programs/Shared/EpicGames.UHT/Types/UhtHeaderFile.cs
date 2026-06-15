@@ -115,6 +115,76 @@ namespace EpicGames.UHT.Types
 		Passive,
 	}
 
+
+
+	/// <summary>
+	/// In some instances, things such as properties need to reference dynamically created
+	/// types.  Currently, TVerseFunction contains a function signature that needs to be
+	/// represented by a function definition.
+	/// </summary>
+	public readonly struct UhtAnonymousTypeReference
+	{
+		/// <summary>
+		/// The anonymous type being referenced
+		/// </summary>
+		public UhtType AnonymousType { get; }
+
+		/// <summary>
+		/// The type that is referencing the anonymous type
+		/// </summary>
+		public UhtType ReferencingType { get; }
+
+		/// <summary>
+		/// Either the referencing type or the outer that is a direct child of the package
+		/// </summary>
+		public UhtType RootType { get; }
+
+		/// <summary>
+		/// Create an instance of the structure
+		/// </summary>
+		/// <param name="anonymousType">Delegate object being referenced</param>
+		/// <param name="referencingType">Property referencing the delegate</param>
+		public UhtAnonymousTypeReference(UhtType anonymousType, UhtType referencingType)
+		{
+			AnonymousType = anonymousType;
+			ReferencingType = referencingType;
+			UhtType? rootType = referencingType.Outer;
+
+			// We need to find the UhtType that is parented by a package
+			while (rootType != null && rootType.Outer is not UhtPackage)
+			{
+				rootType = rootType.Outer;
+			}
+			if (rootType == null)
+			{
+				throw new UhtIceException("Referencing type doesn't have a valid outer or unable to find type directly parented to a package");
+			}
+			RootType = rootType;
+		}
+
+		/// <summary>
+		/// Read a signature delegate from the input cache
+		/// </summary>
+		/// <param name="reader"></param>
+		public UhtAnonymousTypeReference(UhtInputCacheReader reader)
+		{
+			AnonymousType = (reader.ReadType() as UhtFunction)!;
+			ReferencingType = reader.ReadType()!;
+			RootType = reader.ReadType() !;
+		}
+
+		/// <summary>
+		/// Write the signature delegate
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteType(AnonymousType);
+			writer.WriteType(ReferencingType);
+			writer.WriteType(RootType);
+		}
+	}
+
 	/// <summary>
 	/// Represents a header file.
 	/// </summary>
@@ -234,6 +304,11 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public List<UhtHeaderFile> IncludedHeaders { get; } = [];
+
+		/// <summary>
+		/// Collection of all anonymous types created during the parsing phase
+		/// </summary>
+		public List<UhtAnonymousTypeReference> AnonymousTypes { get; internal set; } = [];
 
 		#region IUHTMessageSite implementation
 		/// <inheritdoc/>
@@ -425,6 +500,7 @@ namespace EpicGames.UHT.Types
 			writer.WriteUInt64((ulong)HeaderFileExportFlags);
 			writer.WriteVariableLengthArray(_referencedHeaders, (writer, x) => writer.WriteString(x.FilePath));
 			writer.WriteVariableLengthArray(IncludedHeaders, (writer, x) => writer.WriteString(x.FilePath));
+			writer.WriteVariableLengthArray(AnonymousTypes, (writer, x) => x.Write(writer));
 		}
 
 		/// <summary>
@@ -438,6 +514,7 @@ namespace EpicGames.UHT.Types
 			HeaderFileExportFlags = (UhtHeaderFileExportFlags)reader.ReadUInt64();
 			ReadHeaderFiles(reader, _referencedHeaders);
 			ReadHeaderFiles(reader, IncludedHeaders);
+			AnonymousTypes = [.. reader.ReadVariableLengthArray((reader) => { return new UhtAnonymousTypeReference(reader); })];
 		}
 
 		/// <summary>
@@ -447,6 +524,21 @@ namespace EpicGames.UHT.Types
 		public void AddChild(UhtType child)
 		{
 			_children.Add(child);
+		}
+
+		/// <summary>
+		/// Add the given child prior to the specified before type
+		/// </summary>
+		/// <param name="child">Child to add</param>
+		/// <param name="before">Type to add before</param>
+		public void AddChildBefore(UhtType child, UhtType before)
+		{
+			int index = _children.IndexOf(before);
+			if (index == -1)
+			{
+				throw new UhtIceException("Attempt to add type before when the before type wasn't found in the children's list");
+			}
+			_children.Insert(index, child);
 		}
 
 		/// <summary>

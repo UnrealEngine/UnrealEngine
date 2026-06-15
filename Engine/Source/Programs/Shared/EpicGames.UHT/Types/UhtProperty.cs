@@ -126,7 +126,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// This property is wrapped by UE_VERSE_FIELD
 		/// </summary>
-		VerseField = 1 << 20,
+		IsWrappedInRestValue = 1 << 20,
 	};
 
 	/// <summary>
@@ -655,6 +655,28 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
+	/// When using the new Verse VM, there are cases where properties aren't
+	/// emitted in the code generation as they are with the old VerseVM
+	/// </summary>
+	public enum UhtVerseValueEmitMode
+	{ 
+		/// <summary>
+		/// Emit the property as is without any changes
+		/// </summary>
+		AsIs,
+
+		/// <summary>
+		/// Emit a Verse Value property but also emit the defined property type as the legacy type
+		/// </summary>
+		WithLegacy,
+
+		/// <summary>
+		/// Emit a Verse Value property but without the legacy value
+		/// </summary>
+		WithoutLegacy,
+	}
+
+	/// <summary>
 	/// Property member context provides extra context when formatting the member declaration and definitions.
 	/// </summary>
 	public interface IUhtPropertyMemberContext : IUhtObjectLinker
@@ -1046,9 +1068,9 @@ namespace EpicGames.UHT.Types
 		protected virtual UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.None;
 
 		/// <summary>
-		/// If true, then with the new VM, wrap the type in a rest value
+		/// Informs code generation if the property needs a Verse Value emitted instead of the original property (new VM only)
 		/// </summary>
-		public virtual bool CodeGenWrapInRestValue => PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseField);
+		public virtual UhtVerseValueEmitMode VerseValueEmitMode => PropertyExportFlags.HasFlag(UhtPropertyExportFlags.IsWrappedInRestValue) ? UhtVerseValueEmitMode.WithLegacy : UhtVerseValueEmitMode.AsIs;
 
 		/// <summary>
 		/// Name of the code generation structure used when doing params code gen

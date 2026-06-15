@@ -457,6 +457,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				includesToAdd.Add("UObject/VerseValueProperty.h");
 				includesToAdd.Add("VerseValue.h");
 			}
+			if (headerInfo.Headers.VerseFunctionProperty)
+			{
+				includesToAdd.Add("VerseFunctionProperty.h");
+			}
 			if (headerInfo.Headers.PartialCount > 0)
 			{
 				includesToAdd.Add("UObject/UObjectPartials.h");
@@ -1492,7 +1496,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								=> $"\t\t.NativeFunction = &{fullyQualifiedOuterName}::exec{function.SourceName},\r\n",
 							// Non-native function 
 							// Can't use cross-dll assignment in modular builds here 
-							(EFunctionFlags.None, _, _) => ".NativeFunction = UE_IF(IS_MONOLITHIC, &UObject::ProcessInternal, nullptr),\r\n",
+							(EFunctionFlags.None, _, _) => "\t\t.NativeFunction = UE_IF(IS_MONOLITHIC, &UObject::ProcessInternal, nullptr),\r\n",
 							// No thunk for whatever reason - e.g. net service function
 							_ => $"",
 						})
@@ -1500,21 +1504,32 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append(isNet ? $"\t\t.RPCId = {function.RPCId}, \r\n" : null)
 						.Append(isNet ? $"\t\t.RPCResponseId = {function.RPCResponseId}, \r\n" : null)
 						.Append("\t},\r\n");
-					if (function.FunctionType == UhtFunctionType.SparseDelegate)
+					switch (function.FunctionType)
 					{
-						builder.Append("\tUE::CodeGen::ConstInit::FSparseDelegateParams{\r\n")
-						.Append("\t\tUTF8TEXT(").AppendUTF8LiteralString(function.SparseOwningClassName).Append("), \r\n")
-						.Append("\t\tUTF8TEXT(").AppendUTF8LiteralString(function.SparseDelegateName).Append("), \r\n")
-						.Append("\t},\r\n");
-					}
-					if (function.IsVerseField)
-					{
-						builder.Append("\tUE::CodeGen::ConstInit::FVerseFunctionParams{\r\n")
-							.Append("\t\t.AlternateNameUTF8 = IF_WITH_VERSE_VM(")
-							.Append("UTF8TEXT(").AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append("), ")
-							.Append("UTF8TEXT(").AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(") ")
-							.Append("), \r\n")
-							.Append("\t},\r\n");
+						case UhtFunctionType.Function:
+							if (function.IsVerseField)
+							{
+								builder
+									.Append("\tUE::CodeGen::ConstInit::FVerseFunctionParams{\r\n")
+									.Append("\t\t.AlternateNameUTF8 = IF_WITH_VERSE_VM(")
+									.Append("UTF8TEXT(").AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append("), ")
+									.Append("UTF8TEXT(").AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(") ")
+									.Append("), \r\n")
+									.Append("\t},\r\n");
+							}
+							break;
+
+						case UhtFunctionType.Delegate:
+							break;
+
+						case UhtFunctionType.SparseDelegate:
+							builder
+								.Append("\tUE::CodeGen::ConstInit::FSparseDelegateParams{\r\n")
+								.Append("\t\tUTF8TEXT(").AppendUTF8LiteralString(function.SparseOwningClassName).Append("), \r\n")
+								.Append("\t\tUTF8TEXT(").AppendUTF8LiteralString(function.SparseDelegateName).Append("), \r\n")
+								.Append("\t},\r\n");
+							break;
+
 					}
 					builder.Append(" };\r\n");
 				}
@@ -1655,17 +1670,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendInstances(properties, (builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.CodeGenWrapInRestValue)
+						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IsLegacy = false;
-							builder.AppendConstInitDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-							context.IsLegacy = true;
+							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
+							{
+								context.IsLegacy = false;
+								builder.AppendConstInitDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
+								context.IsLegacy = true;
+							}
 							UhtProperty.AppendConstInitDecl(builder, property, identifier, tabs, "VRestValueProperty");
 							builder.AppendLine("#else");
 						}
 						builder.AppendConstInitDecl(property, context, identifier, tabs);
-						if (property.CodeGenWrapInRestValue)
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -1689,17 +1708,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					(builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.CodeGenWrapInRestValue)
+						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IsLegacy = false;
-							builder.AppendParamsDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-							context.IsLegacy = true;
+							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
+							{
+								context.IsLegacy = false;
+								builder.AppendParamsDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
+								context.IsLegacy = true;
+							}
 							UhtProperty.AppendParamsDecl(builder, identifier, tabs, "FVerseValuePropertyParams");
 							builder.AppendLine("#else");
 						}
 						builder.AppendParamsDecl(property, context, identifier, tabs);
-						if (property.CodeGenWrapInRestValue)
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -1725,21 +1748,31 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.AppendInstances(properties, (builder, property) =>
 				{
 					UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-					if (property.CodeGenWrapInRestValue)
+					UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
+					if (emitMode != UhtVerseValueEmitMode.AsIs)
 					{
 						builder.AppendLine("#if WITH_VERSE_VM");
-						context.IsLegacy = false;
-						builder.AppendConstInitDef(property, context, identifier.AppendSuffix("_Legacy"), (builder) => property.AppendConstInitPtr(builder, identifier, tabs, ""), "0", tabs);
-						context.IsLegacy = true;
-						UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
-						context.IsLegacy = false;
-						property.AppendConstInitPtr(builder, identifier.AppendSuffix("_Legacy"), 0, ", ");
-						context.IsLegacy = true;
-						UhtProperty.AppendConstInitDefEnd(builder, property, context);
+						if (emitMode == UhtVerseValueEmitMode.WithLegacy)
+						{
+							context.IsLegacy = false;
+							builder.AppendConstInitDef(property, context, identifier.AppendSuffix("_Legacy"), (builder) => property.AppendConstInitPtr(builder, identifier, tabs, ""), "0", tabs);
+							context.IsLegacy = true;
+							UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
+							context.IsLegacy = false;
+							property.AppendConstInitPtr(builder, identifier.AppendSuffix("_Legacy"), 0, ", ");
+							context.IsLegacy = true;
+							UhtProperty.AppendConstInitDefEnd(builder, property, context);
+						}
+						else
+						{
+							UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
+							builder.Append("nullptr, ");
+							UhtProperty.AppendConstInitDefEnd(builder, property, context);
+						}
 						builder.AppendLine("#else");
 					}
 					builder.AppendConstInitDef(property, context, identifier, null, null, tabs);
-					if (property.CodeGenWrapInRestValue)
+					if (emitMode != UhtVerseValueEmitMode.AsIs)
 					{
 						builder.AppendLine("#endif");
 					}
@@ -1757,18 +1790,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					(builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.CodeGenWrapInRestValue)
+						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IsLegacy = false;
-							builder.AppendParamsDef(property, context, identifier.AppendSuffix("_Legacy"), "0", tabs);
-							context.IsLegacy = true;
-							UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseLegacyValue", true);
-							UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
+							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
+							{
+								context.IsLegacy = false;
+								builder.AppendParamsDef(property, context, identifier.AppendSuffix("_Legacy"), "0", tabs);
+								context.IsLegacy = true;
+								UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseLegacyValue", true);
+								UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
+							}
+							else
+							{
+								UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseValue", true);
+								UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
+							}
 							builder.AppendLine("#else");
 						}
 						builder.AppendParamsDef(property, context, identifier, null, tabs);
-						if (property.CodeGenWrapInRestValue)
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -1779,17 +1821,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					(builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.CodeGenWrapInRestValue)
+						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IsLegacy = false;
-							builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
-							context.IsLegacy = true;
+							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
+							{
+								context.IsLegacy = false;
+								builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
+								context.IsLegacy = true;
+							}
 							builder.AppendParamsPtr(property, context, identifier, tabs + 1);
 							builder.AppendLine("#else");
 						}
 						builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1);
-						if (property.CodeGenWrapInRestValue)
+						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -3383,6 +3429,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
 			{
 				builder.Append("\tcheckf(false, TEXT(\"Verse coroutines can not be invoked from their UFunction\"));\r\n");
+				return builder;
+			}
+
+			// TEMPORARY: If the function contains a TVerseFunction, then we can't emit a thunk ATM
+			if (function.Children.Any(x => x is UhtVerseFunctionProperty))
+			{
+				builder.Append("\tcheckf(false, TEXT(\"TVerseFunctions are not currently supported in UE generated thunks\"));\r\n");
 				return builder;
 			}
 

@@ -1324,6 +1324,17 @@ namespace EpicGames.UHT.Types
 				}
 			}
 		}
+
+		/// <summary>
+		/// Anonymous types will be created relative to the header file.  As part of symbol table generation,
+		/// all the duplicates in a given package (but in different headers) will be eliminated.  This method
+		/// is called to update references to a duplicate type to the single remaining type.
+		/// </summary>
+		/// <param name="anonymousType">Unique anonymous type instance</param>
+		public virtual void UpdateAnonymousType(UhtType anonymousType)
+		{
+			this.LogError($"Attempt to update a anonymous type for ${EngineClassName} which doesn't use anonymous types");
+		}
 		#endregion
 
 		#region FindType support

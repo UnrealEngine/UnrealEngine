@@ -119,6 +119,11 @@ namespace EpicGames.UHT.Utils
 		public bool VerseValueProperty { get; set; } = false;
 
 		/// <summary>
+		/// If true, VerseFunctionProperty.h is required 
+		/// </summary>
+		public bool VerseFunctionProperty { get; set; } = false;
+
+		/// <summary>
 		/// Collection of referenced headers
 		/// </summary>
 		public HashSet<UhtHeaderFile> ReferencedHeaders { get; } = [];

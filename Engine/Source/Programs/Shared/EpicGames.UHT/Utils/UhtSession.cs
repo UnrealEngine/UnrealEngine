@@ -2216,6 +2216,8 @@ namespace EpicGames.UHT.Utils
 				_sourceNameSymbolTable = new UhtSymbolTable(TypeCount);
 				_engineNameSymbolTable = new UhtSymbolTable(TypeCount);
 
+				MigrateAnonymousTypes();
+
 				PopulateSymbolTable();
 
 				ResolveWellKnownTypes();
@@ -2676,6 +2678,55 @@ namespace EpicGames.UHT.Utils
 			if (typeToHide.EngineType.HasEngineName())
 			{
 				_engineNameSymbolTable.Hide(typeToHide, typeToHide.EngineName);
+			}
+		}
+
+		/// <summary>
+		/// Anonymous types are created in the headers that need them.  This routine takes the
+		/// types in the individual headers and migrates them to the owning package.
+		/// Duplicates based on the generated source name are eliminated.
+		/// </summary>
+		private void MigrateAnonymousTypes()
+		{
+			Dictionary<string, UhtType> anonymousTypeLookup = [];
+			List<UhtAnonymousTypeReference> anonymousTypes = [];
+			foreach (UhtModule module in Modules)
+			{
+				anonymousTypes.Clear();
+				foreach (UhtHeaderFile headerFile in module.Headers)
+				{
+					anonymousTypes.AddRange(headerFile.AnonymousTypes);
+				}
+				anonymousTypes.Sort((x, y) =>
+				{
+					int xHeaderIndex = x.RootType.HeaderFile.HeaderFileTypeIndex;
+					int yHeaderIndex = y.RootType.HeaderFile.HeaderFileTypeIndex;
+					if (xHeaderIndex != yHeaderIndex)
+					{
+						return xHeaderIndex < yHeaderIndex ? -1 : 1;
+					}
+					int xLineNumber = x.RootType.LineNumber;
+					int yLineNumber = y.RootType.LineNumber;
+					if (xLineNumber != yLineNumber)
+					{
+						return xLineNumber < yLineNumber ? -1 : 1;
+					}
+					return 0;
+				});
+
+				anonymousTypeLookup.Clear();
+				foreach (UhtAnonymousTypeReference anonTypeRef in anonymousTypes)
+				{
+					if (anonymousTypeLookup.TryGetValue(anonTypeRef.AnonymousType.SourceName, out UhtType? existingType))
+					{
+						anonTypeRef.ReferencingType.UpdateAnonymousType(existingType);
+					}
+					else
+					{
+						anonymousTypeLookup.Add(anonTypeRef.AnonymousType.SourceName, anonTypeRef.AnonymousType);
+						anonTypeRef.RootType.HeaderFile.AddChildBefore(anonTypeRef.AnonymousType, anonTypeRef.RootType);
+					}
+				}
 			}
 		}
 

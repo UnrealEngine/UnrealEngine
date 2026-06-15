@@ -18,7 +18,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineClassName => "VerseClassProperty";
 
 		/// <inheritdoc/>
-		public override bool CodeGenWrapInRestValue => true;
+		public override UhtVerseValueEmitMode VerseValueEmitMode => UhtVerseValueEmitMode.WithLegacy;
 
 		/// <summary>
 		/// Construct a new property

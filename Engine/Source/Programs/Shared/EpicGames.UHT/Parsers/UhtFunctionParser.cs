@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -605,6 +606,87 @@ namespace EpicGames.UHT.Parsers
 				}
 				return UhtParseResult.Handled;
 			}
+		}
+
+		/// <summary>
+		/// Parse a function signature used as the type 'retval(arglist)'
+		/// </summary>
+		/// <param name="function">Destination function for signature</param>
+		/// <param name="tokenReader">Token reader</param>
+		/// <returns></returns>
+		public static UhtFunction ParseAnonymousFunctionSignature(UhtFunction function, IUhtTokenReader tokenReader)
+		{
+			UhtAccessSpecifier accessSpecifier = UhtAccessSpecifier.None;
+			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Public))
+			{
+				accessSpecifier = UhtAccessSpecifier.Public;
+			}
+			else if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Protected))
+			{
+				accessSpecifier = UhtAccessSpecifier.Protected;
+			}
+			else if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Private))
+			{
+				accessSpecifier = UhtAccessSpecifier.Private;
+			}
+			UhtPropertyParseArgs args = new(function, tokenReader, accessSpecifier);
+
+			// Parse the return type
+			UhtProperty? returnValueProperty = null;
+			UhtPropertyParser.ParseTopLevel(args, EPropertyFlags.None,
+				function.GetPropertyParseOptions(), UhtPropertyCategory.Return,
+				(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken) =>
+				{
+					property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
+					returnValueProperty = property;
+				});
+
+			// Now parse the macro body
+			tokenReader.Require('(');
+
+			ParseParameterList(args, function.GetPropertyParseOptions());
+
+			// Add back in the return value
+			if (returnValueProperty != null && returnValueProperty is not UhtVoidProperty)
+			{
+				function.AddChild(returnValueProperty);
+			}
+
+			// Generate the argument list string
+			BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
+			StringBuilder builder = borrowStringBuilder.StringBuilder;
+
+			UhtProperty? returnType = function.ReturnProperty;
+			if (returnType != null)
+			{
+				builder.AppendPropertyText(returnType, UhtPropertyTextType.EventFunctionArgOrRetVal);
+			}
+			else
+			{
+				builder.Append("void");
+			}
+			builder.Append('(');
+			bool first = true;
+			foreach (UhtType property in function.ParameterProperties.Span)
+			{
+				UhtProperty? arg = property as UhtProperty;
+				if (arg != null)
+				{
+					if (!first)
+					{
+						builder.Append(", ");
+					}
+					first = false;
+					builder.AppendFullDecl(arg, UhtPropertyTextType.EventFunctionArgOrRetVal, true);
+				}
+			}
+			builder.Append(')');
+
+			function.SourceName = $"__Anon{function.EngineClassName}__{Crc.StriHash(builder.ToString())}";
+
+			// The macro line must be set here
+			function.MacroLineNumber = tokenReader.InputLine;
+			return function;
 		}
 
 		private static void FinalizeFunctionSpecifiers(UhtFunction function)
