@@ -2603,7 +2603,7 @@ namespace Gauntlet
 			string StatusMessage = string.Format(" #### {0} {1} {2} ({3}, ExitCode={4})", RoleArtifacts.SessionRole.RoleType, RoleState, InRoleResult.Summary, InRoleResult.ProcessResult, InRoleResult.ExitCode);
 			if (HasFailed && !GetCachedConfiguration().IgnoreRoleFailures)
 			{
-				Log.Error(KnownLogEvents.Gauntlet_TestEvent, StatusMessage);
+				Log.Error(KnownLogEvents.Gauntlet, StatusMessage);
 			}
 			else
 			{
