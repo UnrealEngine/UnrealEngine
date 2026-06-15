@@ -15,6 +15,7 @@
 import { PerforceContext, IntegratedRecord } from '../common/perforce'
 import { ContextualLogger } from '../common/logger'
 import { PendingChange, Failure } from './branch-interfaces'
+import { recordBackoutRestoreDecision } from './backout-restore-log'
 
 export type BackoutFileClassification =
 	'normal' |
@@ -900,7 +901,30 @@ async function classifyBackoutRestore(
 // shelves + blocks), 'failed' (don't submit -- caller revertAndDeletes), and
 // 'redundant' (already restored on a prior pass -- caller skips as nothing-to-do
 // rather than re-applying the backed-out content).
+// Entry point. Thin wrapper over the implementation that records each
+// meaningful decision (restored / blocked / failed / redundant) into the admin
+// panel's decision log. The common 'proceed' outcome -- the feature looked and
+// did nothing -- is noise and is not recorded.
 export async function applyBackoutStompRestore(params: BackoutRestoreParams): Promise<BackoutRestoreOutcome> {
+	const outcome = await applyBackoutStompRestoreImpl(params)
+
+	if (outcome.outcome !== 'proceed') {
+		recordBackoutRestoreDecision({
+			target: params.tgtName,
+			sourceCl: params.pending.change.source_cl,
+			newCl: params.pending.newCl,
+			outcome: outcome.outcome,
+			fileCount: outcome.outcome === 'restored' ? outcome.restored.length : 0,
+			detail: outcome.outcome === 'blocked' ? outcome.shortMessage
+				: outcome.outcome === 'failed' ? String(outcome.error.message || outcome.error)
+				: undefined,
+		})
+	}
+
+	return outcome
+}
+
+async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promise<BackoutRestoreOutcome> {
 	const { pending, p4Target, logger } = params
 
 	// Re-entrancy guard. The submit-retry loop (submitChangelist on a

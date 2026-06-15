@@ -47,6 +47,12 @@ let ENVIRONMENT: {[param: string]: any}
 			env: 'ROBO_DEV_MODE_USER',
 			dflt: ''
 		},
+		devModeAdmin: {
+			match: /^(-devModeAdmin)$/,
+			parse: str => str === "false" ? false : true,
+			env: 'ROBO_DEV_MODE_ADMIN',
+			dflt: true
+		},
 		previewOnly: {
 			match: /^(-previewOnly)$/,
 			parse: str => str === "false" ? false : true,
@@ -872,6 +878,38 @@ class RoboWebApp implements AppInterface {
 		return this.wantsHtml() ? this.wrapApiHtml(JSON.stringify(data, null, 2), 'P4 Tasks') : data
 	}
 
+	// Admin tweakables panel: live, admin-only, ephemeral overrides. See
+	// tweakables.ts. The admin tag is the gate here; the bot side records who.
+	@SecureHandler('GET', '/admin', {requiredTags: ['admin'], filetype: 'text/html'})
+	adminPage() {
+		return readUtf8File('public/admin.html')
+	}
+
+	@SecureHandler('GET', '/api/admin/tweakables', {requiredTags: ['admin']})
+	async getTweakables() {
+		return (await this.sendMessage('getTweakables')).data
+	}
+
+	@SecureHandler('POST', '/api/admin/tweakables/*', {requiredTags: ['admin']})
+	async setTweakable(key: string) {
+		if (!this.authData) {
+			throw new Error('Secure call but no auth data?')
+		}
+
+		const query = this.getQueryFromSecure()
+		if (query.value === undefined) {
+			return {statusCode: 400, message: 'Missing "value" query parameter'}
+		}
+
+		this.webAppLogger.info(`Tweakable '${key}' change requested by ${this.authData.user}`)
+		return await this.sendMessage('setTweakable', [key, query.value, this.authData.user])
+	}
+
+	@SecureHandler('GET', '/api/admin/backout-restore-log', {requiredTags: ['admin']})
+	async getBackoutRestoreLog() {
+		return (await this.sendMessage('getBackoutRestoreLog')).data
+	}
+
 	@SecureHandler('POST', '/api/crashserver', {requiredTags: ['admin']})
 	async crashServer() {
 		if (!this.authData) {
@@ -1024,10 +1062,11 @@ class RoboWebApp implements AppInterface {
 			}
 			else {
 				const user = ENVIRONMENT.devModeUser || 'dev'
+				const tags = ENVIRONMENT.devModeAdmin ? new Set(['fte', 'admin']) : new Set(['fte'])
 				this.authData = {
 					user,
 					displayName: `${user} (dev mode)`,
-					tags: new Set(['fte', 'admin'])
+					tags
 				}
 			}
 		}
