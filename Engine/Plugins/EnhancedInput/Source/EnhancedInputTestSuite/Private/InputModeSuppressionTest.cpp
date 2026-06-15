@@ -11,7 +11,7 @@
 // Tests covering the legacy-input suppression and viewport-routing-override extension
 // points added on FInputModeDataBase / APlayerController. See Enhanced_Input_UI_Unification_Plan.md.
 
-constexpr auto SuppressionTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto SuppressionTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;
 
 // Build a UControllablePlayer wrapping a custom PC subclass. Mirrors AControllablePlayer in
 // InputTestFramework.cpp but lets the test pick the controller class.

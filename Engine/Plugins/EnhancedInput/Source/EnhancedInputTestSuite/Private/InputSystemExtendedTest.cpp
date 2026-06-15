@@ -9,7 +9,7 @@
 // Extended system tests covering AccumulationBehavior, Axis3D value flow,
 // and the modifier application order between mapping-level and action-level.
 
-constexpr auto BasicSystemExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto BasicSystemExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;
 
 static UControllablePlayer& ABasicSystemExtTest(FAutomationTestBase* Test, EInputActionValueType ForValueType)
 {

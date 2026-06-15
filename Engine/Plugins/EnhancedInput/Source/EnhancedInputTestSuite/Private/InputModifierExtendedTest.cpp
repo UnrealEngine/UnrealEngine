@@ -8,7 +8,7 @@
 // Extended modifier tests covering SwizzleAxis, per-axis Negate, Radial DeadZone,
 // ResponseCurveExponential, ScaleByDeltaTime, and modifier application order.
 
-constexpr auto BasicModifierExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto BasicModifierExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;
 
 // Helper: set up a world+player+context+action, return a Data reference.
 static UControllablePlayer& ABasicModifierExtTest(FAutomationTestBase* Test, EInputActionValueType ForValueType)

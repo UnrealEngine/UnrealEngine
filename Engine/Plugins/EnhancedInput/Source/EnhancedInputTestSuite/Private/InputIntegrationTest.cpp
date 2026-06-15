@@ -3,7 +3,7 @@
 #include "InputTestFramework.h"
 #include "Misc/AutomationTest.h"
 
-constexpr auto BasicIntegrationTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;	// TODO: Run as Smoke/Client? No world on RunSmokeTests startup...
+constexpr auto BasicIntegrationTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;	// TODO: Run as Smoke/Client? No world on RunSmokeTests startup...
 
 static UInputTrigger* GActionTrigger = nullptr;	// Basic action level trigger applied by ABasicTriggerTest setup.
 

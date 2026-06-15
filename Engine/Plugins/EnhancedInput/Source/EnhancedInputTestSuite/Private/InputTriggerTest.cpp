@@ -7,7 +7,7 @@
 
 
 
-constexpr auto BasicTriggerTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;	// TODO: Run as Smoke/Client? No world on RunSmokeTests startup...
+constexpr auto BasicTriggerTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;	// TODO: Run as Smoke/Client? No world on RunSmokeTests startup...
 constexpr auto DisabledBasicTriggerTestFlags = BasicTriggerTestFlags | EAutomationTestFlags::Disabled;
 
 // Dumping ground for local trigger tests
@@ -39,7 +39,7 @@ void TriggerGetsValue(FInputActionValue Value, float DeltaTime = 0.f)
 
 // Forced to true to stop multiple errors from the THEN() TestTrueExpr wrapper
 #define TriggerStateIs(STATE) \
-	(TestEqual(ScopedSubTestDescription, *UEnum::GetValueAsString(TEXT("EnhancedInput.ETriggerState"), LastTestTriggerState), *UEnum::GetValueAsString(TEXT("EnhancedInput.ETriggerState"), STATE)) || true)
+	(TestEqual(ScopedSubTestDescription, *UEnum::GetValueAsString(TEXT("/Script/EnhancedInput.ETriggerState"), LastTestTriggerState), *UEnum::GetValueAsString(TEXT("/Script/EnhancedInput.ETriggerState"), STATE)) || true)
 
 
 // ******************************

@@ -8,7 +8,7 @@
 // These are integration-style tests using a full UControllablePlayer+world, which lets time-based
 // triggers receive proper DeltaTime through the input stack.
 
-constexpr auto BasicTriggerExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto BasicTriggerExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;
 
 // Local helper: creates world+player+context+action+key mapping and applies trigger T at the action level.
 // Returns the applied trigger instance cast to T*.

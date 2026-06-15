@@ -7,9 +7,16 @@
 #include "EnhancedInputComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputMappingContext.h"
-#include "Tests/AutomationEditorCommon.h"
+#include "Misc/AutomationTest.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "NativeGameplayTags.h"
+
+#if WITH_EDITOR
+#include "Tests/AutomationEditorCommon.h"
+#else
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputTestFramework)
 
@@ -50,8 +57,25 @@ void UMockInputUserSettings::Initialize(ULocalPlayer* LP)
 
 UWorld* AnEmptyWorld()
 {
-#if WITH_AUTOMATION_TESTS
+#if WITH_EDITOR && WITH_AUTOMATION_TESTS
 	return FAutomationEditorCommonUtils::CreateNewMap();
+#elif WITH_AUTOMATION_TESTS
+	// Standalone test programs (e.g. EnhancedInputTests) have no editor map facilities. The input
+	// tests only need the world as an outer with a persistent level for the test player controller
+	// and never tick or render it, so skip world initialization entirely - this also avoids creating
+	// world subsystems that would otherwise be torn down uncleanly at exit.
+	const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("EnhancedInputTestWorld"));
+	const UWorld::InitializationValues IVS = UWorld::InitializationValues()
+		.InitializeScenes(false)
+		.AllowAudioPlayback(false)
+		.RequiresHitProxies(false)
+		.CreatePhysicsScene(false)
+		.CreateNavigation(false)
+		.CreateAISystem(false)
+		.ShouldSimulatePhysics(false)
+		.CreateFXSystem(false)
+		.SetTransactional(false);
+	return UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld*/ false, WorldName, GetTransientPackage(), /*bAddToRoot*/ true, ERHIFeatureLevel::Num, &IVS, /*bInSkipInitWorld*/ true);
 #else
 	return nullptr;
 #endif
