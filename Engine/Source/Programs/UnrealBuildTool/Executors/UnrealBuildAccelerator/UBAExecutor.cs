@@ -8,6 +8,7 @@ using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -20,7 +21,7 @@ using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace UnrealBuildTool
 {
-	class UBAExecutor : ActionExecutor
+	partial class UBAExecutor : ActionExecutor
 	{
 		public UnrealBuildAcceleratorConfig UBAConfig { get; init; }
 
@@ -1066,10 +1067,10 @@ namespace UnrealBuildTool
 
 				if (exitCode == 0)
 				{
-					if (action.bForceWarningsAsError && logLines.Any(x => x.Contains(": warning: ", StringComparison.OrdinalIgnoreCase)))
+					if (action.bForceWarningsAsError && logLines.Any(x => ClangWarningSeverityRegex().IsMatch(x)))
 					{
 						exitCode = 1;
-						logLines = [.. logLines.Select(x => x.Replace(": warning: ", ": error: ", StringComparison.OrdinalIgnoreCase))];
+						logLines = [.. logLines.Select(x => ClangWarningSeverityRegex().Replace(x, "${lead}error"))];
 					}
 					else
 					{
@@ -1325,6 +1326,9 @@ namespace UnrealBuildTool
 		}
 
 		readonly HashSet<uint> _usedBuckets = new();
+
+		[GeneratedRegex(@"(?<lead>:[ \t]*(?:\x1b\[[0-9;]*m)*)warning(?=:)", RegexOptions.IgnoreCase)]
+		private static partial Regex ClangWarningSeverityRegex();
 
 		uint GetCacheBucket(ILogger logger, LinkedAction action)
 		{
