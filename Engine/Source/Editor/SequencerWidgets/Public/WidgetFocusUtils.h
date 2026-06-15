@@ -11,6 +11,9 @@
 class SWidget;
 struct FKeyEvent;
 struct FPointerEvent;
+struct FFocusEvent;
+class FWidgetPath;
+class FWeakWidgetPath;
 
 /**
  * FPendingWidgetFocus is a utility class that stores a pending focus function when a SWidget is hovered over.
@@ -40,11 +43,15 @@ private:
 	
 	UE_API void OnPreInputKeyDown(const FKeyEvent&);
 	UE_API void OnPreInputButtonDown(const FPointerEvent&);
+	void OnFocusChanging(const FFocusEvent& InFocusEvent,
+		const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget,
+		const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
 	UE_API bool CanFocusBeStolen() const;
 
 	TFunction<void()> PendingFocusFunction;
 	FDelegateHandle PreInputKeyDownHandle;
 	FDelegateHandle PreInputButtonDownHandle;
+	FDelegateHandle OnFocusChangingHandle;
 
 	TArray<FName> KeepingFocus;
 };
