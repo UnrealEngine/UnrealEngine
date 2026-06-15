@@ -34,7 +34,7 @@ function renderBranchList(data) {
 		var comp = a.bot.localeCompare(b.bot);
 		if (comp !== 0)
 			return comp;
-		return a.def.upperName.localeCompare(b.def.upperName);
+		return getDisplayName(a).localeCompare(getDisplayName(b));
 	});
 
 	// Create main div and a list that will serve as our naviagation bar
