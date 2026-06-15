@@ -1602,8 +1602,15 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FString LogFilename = State->GetLogFilename();
 			FOutputDeviceFile::CreateBackupCopy(*LogFilename);
 			State->OutputLogFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Silent | FILEWRITE_AllowRead));
-			State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineBuilder);
-			State->OutputLogFile->Flush();
+			if (State->OutputLogFile)
+			{
+				State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineBuilder);
+				State->OutputLogFile->Flush();
+			}
+			else
+			{
+				UE_LOGF(LogBuildServiceInstance, Warning, "Failed to create output log file at '%ls'.", *LogFilename);
+			}
 			State->Status = EBuildTransferStatus::Active;
 			State->TransferStartTime = FMonotonicTimePoint::Now();
 		}
@@ -1614,8 +1621,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FWriteScopeLock _(State->Lock);
 			State->TransferEndTime = FMonotonicTimePoint::Now();
 			State->Status = EBuildTransferStatus::Failed;
-			State->OutputLogFile->Logf(TEXT("Failed to launch."));
-			State->OutputLogFile.Reset();
+			if (State->OutputLogFile)
+			{
+				State->OutputLogFile->Logf(TEXT("Failed to launch."));
+				State->OutputLogFile.Reset();
+			}
 			continue;
 		}
 
@@ -1686,8 +1696,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				State->Status = EBuildTransferStatus::Canceled;
 				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
 				UE_LOGF(LogBuildServiceInstance, Display, "Transfer canceled after %.1f minutes.", DurationSeconds / 60.0f);
-				State->OutputLogFile->Logf(TEXT("Transfer canceled after %.1f minutes."), DurationSeconds / 60.0f);
-				State->OutputLogFile.Reset();
+				if (State->OutputLogFile)
+				{
+					State->OutputLogFile->Logf(TEXT("Transfer canceled after %.1f minutes."), DurationSeconds / 60.0f);
+					State->OutputLogFile.Reset();
+				}
 				RecordTransferStateEvent(State);
 
 				break;
@@ -1705,8 +1718,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				State->Status = EBuildTransferStatus::Succeeded;
 				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
 				UE_LOGF(LogBuildServiceInstance, Display, "Transfer completed successfully after %.1f minutes.", DurationSeconds/60.0f);
-				State->OutputLogFile->Logf(TEXT("Transfer completed successfully after %.1f minutes."), DurationSeconds/60.0f);
-				State->OutputLogFile.Reset();
+				if (State->OutputLogFile)
+				{
+					State->OutputLogFile->Logf(TEXT("Transfer completed successfully after %.1f minutes."), DurationSeconds/60.0f);
+					State->OutputLogFile.Reset();
+				}
 				RecordTransferStateEvent(State);
 			}
 			else
@@ -1717,8 +1733,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Failed;
 				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
-				State->OutputLogFile->Logf(TEXT("Unexpected return code (%d) from transfer after %.1f minutes"), State->ReturnCode, DurationSeconds/60.0f);
-				State->OutputLogFile.Reset();
+				if (State->OutputLogFile)
+				{
+					State->OutputLogFile->Logf(TEXT("Unexpected return code (%d) from transfer after %.1f minutes"), State->ReturnCode, DurationSeconds/60.0f);
+					State->OutputLogFile.Reset();
+				}
 				RecordTransferStateEvent(State);
 			}
 		}
