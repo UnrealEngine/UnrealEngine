@@ -169,7 +169,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				if (!hasCallstack)
 				{
 					// add job step salt if no Callstack property was found
-					key += $":{_context.NodeName}";
+					key += $":{_context.TemplateId}";
 				}
 				keys.Add(key, IssueKeyType.None);
 				issueEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", key, issueEvent.Render());

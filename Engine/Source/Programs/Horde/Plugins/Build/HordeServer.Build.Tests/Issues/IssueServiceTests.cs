@@ -2607,7 +2607,7 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual("Gauntlet:test", issues[0].Fingerprints[0].Type);
 				Assert.AreEqual(10, issues[0].Fingerprints[0].Keys.Count);
 				Assert.AreEqual("hash:", issues[0].Fingerprints[0].Keys.First().Name.Substring(0, 5));
-				Assert.AreEqual($":Update Version Files", issues[0].Fingerprints[0].Keys.First().Name.Substring(37));
+				Assert.AreEqual($":test-template", issues[0].Fingerprints[0].Keys.First().Name.Substring(37));
 				Assert.AreEqual("Automation test errors in Update Version Files", issues[0].Summary);
 			}
 			// #4
