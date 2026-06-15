@@ -19,16 +19,11 @@
     "experimentalDecorators": true,
     "preserveConstEnums": true,
     "removeComments": false,
-    
-    "noImplicitAny": true,
-    "strictNullChecks": true,
-    "strictPropertyInitialization": true,
-    "alwaysStrict": true,
-    "useUnknownInCatchVariables": true,
+
+    "strict": true,
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
-    "noImplicitThis": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },

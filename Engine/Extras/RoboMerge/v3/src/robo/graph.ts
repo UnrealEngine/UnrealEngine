@@ -874,7 +874,7 @@ export class Trace {
 
 		// will have to check if the source node is served by multiple bots, and if so, calculate targets for each of them
 		// for now, just pick one
-		const arbitraryEdge = outEdges.values().next().value
+		const arbitraryEdge = outEdges.values().next().value!
 		const botname = arbitraryEdge.bot
 		const isDefaultBot = arbitraryEdge.flags.has('general')
 

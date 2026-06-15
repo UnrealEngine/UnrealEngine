@@ -43,7 +43,7 @@ export function writeFile(path: string, content: string) {
 
 export function appendToFile(path: string, content: string) {
 	return new Promise<void>((done, fail) => {
-		System.appendFile(path, content, 'ascii', (err: Error) => {
+		System.appendFile(path, content, 'ascii', (err: NodeJS.ErrnoException | null) => {
 			if (err) {
 				fail(err)
 			}
