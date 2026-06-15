@@ -84,6 +84,11 @@ AUTORTFM_DISABLE static VUniqueString& ToUniqueString(FAllocationContext Context
 	return ToUniqueString(Context, Symbol.AsStringView());
 }
 
+static bool CanAccessEpicInternal(const uLang::CScope* Scope)
+{
+	return Scope != nullptr && Scope->CanAccessEpicInternal();
+}
+
 AUTORTFM_DISABLE static uLang::CUTF8String DecoratedName(const uLang::CDefinition& Definition)
 {
 	using namespace uLang;
@@ -524,6 +529,7 @@ public:
 		const FVmCodeGeneratorConfig& Config,
 		VUniqueString& FilePath,
 		VUniqueString& ProcedureName,
+		bool bCanAccessEpicInternal,
 		uint32 NumPositionalParams,
 		uint32 NumNamedParams,
 		CSymbolToResult* Outer,
@@ -532,7 +538,7 @@ public:
 		const bool bIsCurrentlyCompilingConstructorBody = false)
 		: Config(Config)
 		// TODO: Handle optional parameters
-		, Emitter(Config.Context, FilePath, ProcedureName, NumPositionalParams, NumNamedParams)
+		, Emitter(Config.Context, FilePath, ProcedureName, bCanAccessEpicInternal, NumPositionalParams, NumNamedParams)
 		, SymbolToResult(Config, Outer)
 		, AllProcedures(AllProcedures)
 		, GlobalInitializers(GlobalInitializers)
@@ -546,6 +552,7 @@ public:
 			Config,
 			Emitter.GetFilePath(),
 			ProcedureName,
+			Emitter.CanAccessEpicInternal(),
 			NumPositionalParams,
 			NumNamedParams,
 			&SymbolToResult,
@@ -2989,6 +2996,7 @@ public:
 			Config,
 			GetPath(Config.Context, Function),
 			ToUniqueString(Config.Context, Function.GetDecoratedName()),
+			CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 			FVmCodeGeneratorImpl::NumPositionalParams(Function),
 			FVmCodeGeneratorImpl::NumNamedParams(Function),
 			&SymbolToResult,
@@ -4000,6 +4008,7 @@ public:
 					Config,
 					GetPath(Config.Context, ArchetypeInstantiation),
 					VUniqueString::New(Config.Context, "InitSuper"),
+					Emitter.CanAccessEpicInternal(),
 					1,
 					0,
 					&SymbolToResult,
@@ -4858,6 +4867,7 @@ public:
 				Config,
 				GetPath(Config.Context, Definition),
 				VUniqueString::New(Config.Context, ConstructorProcedure),
+				CanAccessEpicInternal(Definition.DefinitionAsLogicalScopeNullable()),
 				NumClassParams,
 				0,
 				Outer,
@@ -4874,6 +4884,7 @@ public:
 						Config,
 						GetPath(Config.Context, Definition),
 						VUniqueString::New(Config.Context, BlocksProcedure),
+						CanAccessEpicInternal(Definition.DefinitionAsLogicalScopeNullable()),
 						0,
 						0,
 						Outer,
@@ -5605,6 +5616,7 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				ToUniqueString(Config.Context, Function.GetDecoratedName()),
+				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				FVmCodeGeneratorImpl::NumPositionalParams(Function),
 				FVmCodeGeneratorImpl::NumNamedParams(Function),
 				&SymbolToResult,
@@ -5637,6 +5649,7 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				FunctionName,
+				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				NumPosParams,
 				NumNamedParams,
 				&SymbolToResult,
@@ -5743,6 +5756,7 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				ToUniqueString(Config.Context, Function.GetDecoratedName()),
+				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				FVmCodeGeneratorImpl::NumPositionalParams(Function),
 				FVmCodeGeneratorImpl::NumNamedParams(Function),
 				&SymbolToResult,
@@ -5775,6 +5789,7 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				FunctionName,
+				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				NumPosParams,
 				NumNamedParams,
 				&SymbolToResult,
@@ -5905,6 +5920,7 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				VUniqueString::New(Config.Context, ConstructorProcedureName),
+				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				NumConstructorParams + FVmCodeGeneratorImpl::NumPositionalParams(Function),
 				FVmCodeGeneratorImpl::NumNamedParams(Function),
 				&SymbolToResult,
@@ -5942,6 +5958,7 @@ public:
 			Config,
 			GetPath(Config.Context, Function),
 			VUniqueString::New(Config.Context, ConstructorBodyWrapperProcedureName),
+			CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 			FVmCodeGeneratorImpl::NumPositionalParams(Function),
 			FVmCodeGeneratorImpl::NumNamedParams(Function),
 			&SymbolToResult,
@@ -6148,7 +6165,7 @@ public:
 		constexpr uint32 NumParams = 0;
 		constexpr uint32 NumNamedParams = 0;
 		FVmCodeGeneratorImpl PackageCodeGenerator(
-			Config, FilePath, ProcedureName, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
+			Config, FilePath, ProcedureName, CanAccessEpicInternal(AstPackage->_RootModule), NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
 
 		// Compile a separate procedure for each module, wrapped in BeginModule/EndModule.
 		// They will be invoked in topological order with CDO constructors.
@@ -6165,7 +6182,7 @@ public:
 
 			FVmCodeGeneratorImpl& ModuleCodeGenerator = ModuleCodeGenerators.Emplace(
 				ModulePart->GetModule(),
-				FVmCodeGeneratorImpl(Config, FilePath, ProcedureName, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers));
+				FVmCodeGeneratorImpl(Config, FilePath, ProcedureName, CanAccessEpicInternal(ModulePart), NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers));
 
 			FConstantIndex ModuleConstant = ModuleCodeGenerator.Emitter.AllocateConstant(ModulePlaceholder);
 			ModuleConstants.Add(ModuleConstant);
@@ -6359,7 +6376,7 @@ public:
 		constexpr uint32 NumParams = 0;
 		constexpr uint32 NumNamedParams = 0;
 		FVmCodeGeneratorImpl CodeGenerator(
-			Config, FilePath, ProcedureName, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
+			Config, FilePath, ProcedureName, false, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
 		for (TPair<const uLang::CScope*, FGlobalInitializer>& Pair : GlobalInitializers)
 		{
 			CodeGenerator.ScheduleGlobalInitializer(Pair.Key, Pair.Value, Modules);
@@ -6443,7 +6460,7 @@ public:
 	static VFunction& CompileUpdatePersistentWeakMapPlayer(const FVmCodeGeneratorConfig& Config)
 	{
 		VUniqueString& FunctionName = VUniqueString::New(Config.Context, "__UpdatePersistentWeakMapPlayer__");
-		FOpEmitter Emitter(Config.Context, FunctionName, FunctionName, 2, 0);
+		FOpEmitter Emitter(Config.Context, FunctionName, FunctionName, true, 2, 0);
 
 		FLocation Location = EmptyLocation();
 		FOpEmitter::FLabel BeginLabel = Emitter.AllocateLabel();

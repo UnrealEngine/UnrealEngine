@@ -299,6 +299,10 @@ public:
 	COREUOBJECT_API static FFrame* PushThreadLocalTopStackFrame(FFrame* NewTopStackFrame);
 	COREUOBJECT_API static void PopThreadLocalTopStackFrame(FFrame* NewTopStackFrame);
 	COREUOBJECT_API static FFrame* GetThreadLocalTopStackFrame();
+
+#if WITH_VERSE_BPVM
+	AUTORTFM_DISABLE COREUOBJECT_API static class UVerseFunction* ResolveVerseCaller(int32 CallerDepth, bool& bOutIsNativeCaller);
+#endif
 };
 
 
