@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
+#include "UAF/AbstractSkeleton/SetReference.h"
 #include "Widgets/Views/STreeView.h"
 
 class FUICommandList;
@@ -16,7 +17,7 @@ namespace UE::UAF::Editor
 	
 	struct FSetCollectionTreeItem
 	{
-		FUAFSet Set;
+		FUAFSetReference Set;
 		TArray<FSetCollectionTreeItemPtr> Children;
 		FSimpleDelegate OnRequestRename;
 		bool bVisible = true;

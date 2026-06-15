@@ -231,7 +231,7 @@ namespace UE::UAF::Editor
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<Editor::FSetBindingEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetBindingEditor_SetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
@@ -241,14 +241,14 @@ namespace UE::UAF::Editor
 				})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FTreeItem> TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<Editor::FSetBindingEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetBindingEditor_SetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						TSharedPtr<FTreeItem> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem>(TargetTreeItem);
 
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 
-						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->SetGuid);
+						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->Sets[0].SetGuid);
 						ensure(bSuccess);
 						
 						return FReply::Handled();

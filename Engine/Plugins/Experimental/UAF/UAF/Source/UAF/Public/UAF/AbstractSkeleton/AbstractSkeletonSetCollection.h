@@ -69,10 +69,14 @@ public:
 
 	UE_API bool RenameSet(const FUAFSetGuid& SetGuid, const FName NewSetName);
 
+	UE_API bool ReparentSet(const FUAFSetGuid& SetGuid, const FUAFSetGuid& NewParentSetGuid);
+
 	// Removes this set and moves its children to this set's parent
 	UE_API bool RemoveSet(const FUAFSetGuid& SetGuid);
 
-	UE_API bool ReparentSet(const FUAFSetGuid& SetGuid, const FUAFSetGuid& NewParentSetGuid);
+	enum class EOrdering { Before, After };
+
+	UE_API bool ReorderSiblingSets(const FUAFSetGuid& SetA, EOrdering Ordering, const FUAFSetGuid& SetB);
 
 	// Returns the sets in this set collection sorted topologically
 	UE_API const TArrayView<const FUAFSet> GetSetHierarchy() const;
@@ -80,6 +84,8 @@ public:
 	// Returns true if SetGuid is a descendant of AncestorSetGuid.
 	// This is for strict descendants, i.e. a set is not a descendant of itself.
 	UE_API bool IsDescendantOf(const FUAFSetGuid& SetGuid, const FUAFSetGuid& AncestorSetGuid) const;
+
+	UE_API bool IsSiblingOf(const FUAFSetGuid& SetGuid, const FUAFSetGuid& SiblingSetGuid) const;
 	
 	UE_API FName FindSetName(const FUAFSetGuid& SetGuid) const;
 	UE_API FUAFSetGuid FindSetGuid(const FName SetName) const;

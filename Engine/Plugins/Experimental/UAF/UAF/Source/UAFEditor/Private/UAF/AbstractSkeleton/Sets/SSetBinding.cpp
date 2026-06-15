@@ -399,7 +399,8 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						const TSharedRef<Editor::FSetBindingEditor_SetDragDropOp> DragDropOp = Editor::FSetBindingEditor_SetDragDropOp::New(Set.Guid, Set.SetName);
+						const UAbstractSkeletonSetCollection* SetCollection = SetBindingWidget.SetBinding.Get()->GetSetCollection();
+						const TSharedRef<FSetDragDropOp> DragDropOp = FSetDragDropOp::New({ FUAFSetReference(SetCollection, Set.Guid) });
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 

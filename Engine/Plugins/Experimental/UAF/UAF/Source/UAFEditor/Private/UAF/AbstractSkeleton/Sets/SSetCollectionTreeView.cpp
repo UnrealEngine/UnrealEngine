@@ -62,52 +62,125 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						TArray<FUAFSet> Sets;
+						TArray<FUAFSetReference> Sets;
 						for (const auto& Selected : GetSelectedItems())
 						{
 							Sets.Add(Selected->Set);
 						}
-						const TSharedRef<FSetCollectionEditor_SetDragDropOp> DragDropOp = FSetCollectionEditor_SetDragDropOp::New(MoveTemp(Sets));
+						
+						const TSharedRef<FSetDragDropOp> DragDropOp = FSetDragDropOp::New(MoveTemp(Sets));
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 
 					return FReply::Unhandled();
 				})
-			.OnDragEnter_Lambda([InItem, this](const FDragDropEvent& DragDropEvent)
-			{
-				const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
-				if (DragDropOp.IsValid())
-				{
-					DragDropOp->SetOperation(FSetCollectionEditor_SetDragDropOp::EOperation::Reparent, InItem->Set.SetName);
-				}
-			})
 			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
 			{
-				const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
+				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
-					DragDropOp->ClearOperation();
+					DragDropOp->bIsOverInvalidTarget = false;
+					DragDropOp->ClearDropActionDescription();
 				}
 			})
-			.OnCanAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FSetCollectionTreeItemPtr TargetTreeItem) -> TOptional<EItemDropZone>
+			.OnCanAcceptDrop_Lambda([InItem, this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FSetCollectionTreeItemPtr TargetTreeItem) -> TOptional<EItemDropZone>
 			{
 				using namespace UE::UAF;
 
 				TOptional<EItemDropZone> ReturnedDropZone;
 
-				const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
+				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
-					bool bAnyDraggedSetAncestorOfTarget = false;
+					TOptional<FText> ErrorDescription;
 
-					for (const FUAFSet& DraggedSet : DragDropOp->GetDraggedSets())
+					if (DropZone == EItemDropZone::OntoItem)
 					{
-						bAnyDraggedSetAncestorOfTarget |= SetCollection->IsDescendantOf(TargetTreeItem->Set.Guid, DraggedSet.Guid);
+						bool bAnyDraggedSetIsTarget = false;
+						bool bAnyDraggedSetAncestorOfTarget = false;
+
+						for (const FUAFSetReference& DraggedSet : DragDropOp->Sets)
+						{
+							bAnyDraggedSetIsTarget |= DraggedSet.SetGuid == TargetTreeItem->Set.SetGuid;
+							bAnyDraggedSetAncestorOfTarget |= SetCollection->IsDescendantOf(TargetTreeItem->Set.SetGuid, DraggedSet.SetGuid);
+						}
+
+						if (!bAnyDraggedSetIsTarget && !bAnyDraggedSetAncestorOfTarget)
+						{
+							ReturnedDropZone = EItemDropZone::OntoItem;
+						}
+						else if (bAnyDraggedSetIsTarget)
+						{
+							ErrorDescription = LOCTEXT("CannotReparentToSelf", "Cannot reparent a set to itself");
+						}
+						else
+						{
+							ErrorDescription = LOCTEXT("CannotReparentToDescendant", "Cannot reparent a set to one of its descendants");
+						}
+					}
+					else
+					{
+						bool bAnyDraggedSetAncestorOfTarget = false;
+						for (const FUAFSetReference& DraggedSet : DragDropOp->Sets)
+						{
+							bAnyDraggedSetAncestorOfTarget |= SetCollection->IsDescendantOf(TargetTreeItem->Set.SetGuid, DraggedSet.SetGuid);
+						}
+
+						if (bAnyDraggedSetAncestorOfTarget)
+						{
+							ErrorDescription = LOCTEXT("CannotReparentToDescendant", "Cannot reparent a set to one of its descendants");
+						}
+						else
+						{
+							bool bAreDraggedSetsAllSiblings = true;
+
+							for (int32 SetIndex = 0; SetIndex < DragDropOp->Sets.Num() - 1; ++SetIndex)
+							{
+								if (!SetCollection->IsSiblingOf(DragDropOp->Sets[SetIndex].SetGuid, DragDropOp->Sets[SetIndex + 1].SetGuid))
+								{
+									bAreDraggedSetsAllSiblings = false;
+									break;
+								}
+							}
+
+							const bool bDraggedSetsAreSiblingsOfTarget = bAreDraggedSetsAllSiblings
+								&& SetCollection->IsSiblingOf(DragDropOp->Sets[0].SetGuid, TargetTreeItem->Set.SetGuid);
+
+							if (bDraggedSetsAreSiblingsOfTarget)
+							{
+								ReturnedDropZone = DropZone;
+							}
+						}
 					}
 
-					if (!bAnyDraggedSetAncestorOfTarget)
+					if (ReturnedDropZone.IsSet())
 					{
-						ReturnedDropZone = EItemDropZone::OntoItem;
+						DragDropOp->bIsOverInvalidTarget = false;
+						const FName TargetName = InItem->Set.FindName();
+						FText Description;
+						if (ReturnedDropZone.GetValue() == EItemDropZone::OntoItem)
+						{
+							Description = FText::Format(LOCTEXT("ReparentSet", "Reparent {0} to {1}"), DragDropOp->SetsText, FText::FromName(TargetName));
+						}
+						else if (ReturnedDropZone.GetValue() == EItemDropZone::AboveItem)
+						{
+							Description = FText::Format(LOCTEXT("ReorderSetBefore", "Reorder {0} before {1}"), DragDropOp->SetsText, FText::FromName(TargetName));
+						}
+						else
+						{
+							Description = FText::Format(LOCTEXT("ReorderSetAfter", "Reorder {0} after {1}"), DragDropOp->SetsText, FText::FromName(TargetName));
+						}
+						DragDropOp->SetDropActionDescription({ .Icon = FUAFStyle::Get().GetBrush("AbstractSkeleton.Set"), .Description = Description });
+					}
+					else if (ErrorDescription.IsSet())
+					{
+						DragDropOp->bIsOverInvalidTarget = true;
+						DragDropOp->SetDropActionDescription({ .Icon = FAppStyle::Get().GetBrush("Icons.ErrorWithColor"), .Description = ErrorDescription.GetValue() });
+					}
+					else
+					{
+						DragDropOp->bIsOverInvalidTarget = false;
+						DragDropOp->ClearDropActionDescription();
 					}
 				}
 
@@ -115,15 +188,31 @@ namespace UE::UAF::Editor
 			})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FSetCollectionTreeItemPtr TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("ReparentSets", "Reparent Set(s)"));
-						SetCollection->Modify();
 
-						for (const FUAFSet& Set : DragDropOp->GetDraggedSets())
+						if (DropZone == EItemDropZone::OntoItem)
 						{
-							SetCollection->ReparentSet(Set.Guid, TargetTreeItem->Set.Guid);
+							for (const FUAFSetReference& Set : DragDropOp->Sets)
+							{
+								SetCollection->ReparentSet(Set.SetGuid, TargetTreeItem->Set.SetGuid);
+							}
+						}
+						else if (DropZone == EItemDropZone::AboveItem)
+						{
+							for (const FUAFSetReference& Set : DragDropOp->Sets)
+							{
+								SetCollection->ReorderSiblingSets(Set.SetGuid, UAbstractSkeletonSetCollection::EOrdering::Before, TargetTreeItem->Set.SetGuid);
+							}
+						}
+						else if (DropZone == EItemDropZone::BelowItem)
+						{
+							for (const FUAFSetReference& Set : DragDropOp->Sets)
+							{
+								SetCollection->ReorderSiblingSets(Set.SetGuid, UAbstractSkeletonSetCollection::EOrdering::After, TargetTreeItem->Set.SetGuid);
+							}
 						}
 
 						return FReply::Handled();
@@ -151,10 +240,10 @@ namespace UE::UAF::Editor
 						{
 							return FilterText;
 						})
-					.Text(FText::FromName(InItem->Set.SetName))
+					.Text(FText::FromName(InItem->Set.FindName()))
 					.OnVerifyTextChanged_Lambda([InItem, this](const FText& InText, FText& OutErrorMessage)
 						{
-							const FName OldName = InItem->Set.SetName;
+							const FName OldName = InItem->Set.FindName();
 							const FName NewName = FName(InText.ToString());
 
 							if (OldName == NewName)
@@ -181,7 +270,7 @@ namespace UE::UAF::Editor
 						{
 							const FName NewName = FName(InText.ToString());
 
-							RenameSet(InItem->Set.Guid, NewName);	
+							RenameSet(InItem->Set.SetGuid, NewName);	
 						})
 				]
 			];
@@ -247,7 +336,7 @@ namespace UE::UAF::Editor
 	{
 		for (FSetCollectionTreeItemPtr TreeItem : GetAllTreeItems())
 		{
-			if (TreeItem->Set.Guid == SetGuid)
+			if (TreeItem->Set.SetGuid == SetGuid)
 			{
 				return TreeItem;
 			}
@@ -265,7 +354,7 @@ namespace UE::UAF::Editor
 
 			for (const FSetCollectionTreeItemPtr& Item : Selection)
 			{
-				const FUAFSetGuid SetGuidToRemove = Item->Set.Guid;
+				const FUAFSetGuid SetGuidToRemove = Item->Set.SetGuid;
 				ensure(SetCollection->RemoveSet(SetGuidToRemove));
 			}
 		}
@@ -286,7 +375,7 @@ namespace UE::UAF::Editor
 		}
 
 		TArray<FSetCollectionTreeItemPtr> Selection = GetSelectedItems();
-		const FUAFSetGuid ParentSetGuid = (Selection.Num() == 1) ? Selection[0]->Set.Guid : FUAFSetGuid();
+		const FUAFSetGuid ParentSetGuid = (Selection.Num() == 1) ? Selection[0]->Set.SetGuid : FUAFSetGuid();
 		
 		FUAFSetGuid NewSetGuid = SetCollection->AddSet(SetName, ParentSetGuid);
 
@@ -312,7 +401,7 @@ namespace UE::UAF::Editor
 		{
 			if (!IsItemExpanded(TreeItem) && !TreeItem->Children.IsEmpty())
 			{
-				CollapsedSetNames.Add(TreeItem->Set.SetName);
+				CollapsedSetNames.Add(TreeItem->Set.FindName());
 			}
 		}
 
@@ -324,7 +413,7 @@ namespace UE::UAF::Editor
 		for (const FUAFSet& Set : SetCollection->GetSetHierarchy())
 		{
 			FSetCollectionTreeItemPtr SetItem = MakeShared<FSetCollectionTreeItem>();
-			SetItem->Set = Set;
+			SetItem->Set = FUAFSetReference(SetCollection, Set.Guid);
 
 			if (!Set.ParentGuid.IsValid())
 			{
@@ -335,7 +424,7 @@ namespace UE::UAF::Editor
 				if (!TreeItemMap.Contains(Set.ParentGuid))
 				{
 					FSetCollectionTreeItemPtr ParentItem = MakeShared<FSetCollectionTreeItem>();
-					ParentItem->Set = Set;
+					ParentItem->Set = FUAFSetReference(SetCollection, Set.Guid);
 
 					TreeItemMap.Add(Set.ParentGuid, ParentItem);
 				}
@@ -349,15 +438,15 @@ namespace UE::UAF::Editor
 		}
 
 		// Restore expanded state of tree items and selection
-		const FName SelectedSetName = Selected.IsEmpty() ? NAME_None : Selected[0]->Set.SetName;
+		const FName SelectedSetName = Selected.IsEmpty() ? NAME_None : Selected[0]->Set.FindName();
 		for (FSetCollectionTreeItemPtr TreeItem : GetAllTreeItems())
 		{
-			if (!CollapsedSetNames.Contains(TreeItem->Set.SetName))
+			if (!CollapsedSetNames.Contains(TreeItem->Set.FindName()))
 			{
 				SetItemExpansion(TreeItem, true);
 			}
 
-			if (TreeItem->Set.SetName == SelectedSetName)
+			if (TreeItem->Set.FindName() == SelectedSetName)
 			{
 				SetSelection(TreeItem);
 			}
@@ -392,9 +481,11 @@ namespace UE::UAF::Editor
 
 	FReply SSetCollectionTreeView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		if (TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>())
+		if (TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>())
 		{
-			DragDropOp->SetOperation(FSetCollectionEditor_SetDragDropOp::EOperation::Reparent, NAME_None);
+			DragDropOp->SetDropActionDescription({
+				.Icon = FUAFStyle::Get().GetBrush("AbstractSkeleton.Set"),
+				.Description = FText::Format(LOCTEXT("UnparentSet", "Unparent {0}"), DragDropOp->SetsText) });
 
 			return FReply::Handled();
 		}
@@ -403,24 +494,28 @@ namespace UE::UAF::Editor
 	
 	void SSetCollectionTreeView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		if (TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>())
+		if (TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>())
 		{
-			DragDropOp->ClearOperation();
+			DragDropOp->ClearDropActionDescription();
 		}
 	}
 	
 	FReply SSetCollectionTreeView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		if (TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>())
+		if (TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>())
 		{
-			const FScopedTransaction Transaction(LOCTEXT("UnparentSets", "Unparent Set(s)"));
-			SetCollection->Modify();
-
-			for (const FUAFSet& Set : DragDropOp->GetDraggedSets())
+			if (DragDropOp->bIsOverInvalidTarget)
 			{
-				SetCollection->ReparentSet(Set.Guid, FUAFSetGuid());
+				return FReply::Handled();
 			}
-					
+
+			const FScopedTransaction Transaction(LOCTEXT("UnparentSets", "Unparent Set(s)"));
+
+			for (const FUAFSetReference& Set : DragDropOp->Sets)
+			{
+				SetCollection->ReparentSet(Set.SetGuid, FUAFSetGuid());
+			}
+
 			return FReply::Handled();
 		}
 
@@ -447,7 +542,7 @@ namespace UE::UAF::Editor
 		TArray<FSetCollectionTreeItemPtr> Selected = GetSelectedItems();
 		if (!Selected.IsEmpty())
 		{
-			RequestedSetGuidToRename = Selected[0]->Set.Guid;
+			RequestedSetGuidToRename = Selected[0]->Set.SetGuid;
 		}
 	}
 
@@ -489,7 +584,7 @@ namespace UE::UAF::Editor
 					bAnyChildVisible |= Child->bVisible;
 				}
 
-				bool bSelfVisible = bAnyChildVisible || Item->Set.SetName.ToString().Contains(FilterString, ESearchCase::Type::IgnoreCase);
+				bool bSelfVisible = bAnyChildVisible || Item->Set.FindName().ToString().Contains(FilterString, ESearchCase::Type::IgnoreCase);
 				Item->bVisible = bSelfVisible;
 			};
 
