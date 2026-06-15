@@ -95,7 +95,7 @@ public:
 	static void GetChangedAssetsForCode(class IAssetRegistry& AssetRegistry, const FString& ChangedHeaderLocalFilename, TArray<FString>& OutChangedPackageNames);
 
 protected:
-	virtual bool CanValidateAsset_Implementation(UObject* InAsset) const override;
+	virtual bool CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InObject, FDataValidationContext& InContext) const override;
 
 	static TArray<FString> TestMapsFolders;
 

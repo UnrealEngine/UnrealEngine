@@ -21,7 +21,7 @@ UEditorValidator_Blueprints::UEditorValidator_Blueprints()
 
 bool UEditorValidator_Blueprints::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const
 {
-	return Super::CanValidateAsset_Implementation(InAsset) && (InAsset ? InAsset->IsA(UBlueprint::StaticClass()) : false);
+	return Super::CanValidateAsset_Implementation(InAssetData, InAsset, InContext) && (InAsset ? InAsset->IsA(UBlueprint::StaticClass()) : false);
 }
 
 EDataValidationResult UEditorValidator_Blueprints::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& Context)

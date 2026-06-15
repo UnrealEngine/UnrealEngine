@@ -354,11 +354,11 @@ bool UEditorValidator::ShouldAllowFullValidation()
 	return IsRunningCommandlet() || bAllowFullValidationInEditor;
 }
 
-bool UEditorValidator::CanValidateAsset_Implementation(UObject* InAsset) const
+bool UEditorValidator::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InObject, FDataValidationContext& InContext) const
 {
-	if (InAsset)
+	if (InObject)
 	{
-		FString PackageName = InAsset->GetOutermost()->GetName();
+		FString PackageName = InObject->GetOutermost()->GetName();
 		if (!IsInUncookedFolder(PackageName))
 		{
 			return true;

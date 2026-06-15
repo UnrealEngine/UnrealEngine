@@ -33,7 +33,7 @@ bool UEditorValidator_Load::IsEnabled() const
 
 bool UEditorValidator_Load::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const
 {
-	return Super::CanValidateAsset_Implementation(InAsset) && InAsset != nullptr;
+	return Super::CanValidateAsset_Implementation(InAssetData, InAsset, InContext) && InAsset != nullptr;
 }
 
 EDataValidationResult UEditorValidator_Load::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& Context)
