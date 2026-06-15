@@ -270,6 +270,26 @@ namespace {
 		TFunction<void (const FString&)> Closure;
 		IMPLEMENT_REFCOUNTING(FWebBrowserClosureVisitor);
 	};
+
+#if PLATFORM_LINUX
+FString EscapeForSingleQuotedJSString(const FString& In)
+{
+	FString Out;
+	Out.Reserve(In.Len() + 8);
+	for (const TCHAR Ch : In)
+	{
+		if (Ch == TEXT('\\'))      { Out += TEXT("\\\\"); }
+		else if (Ch == TEXT('\'')) { Out += TEXT("\\'"); }
+		else if (Ch == TEXT('\n')) { Out += TEXT("\\n"); }
+		else if (Ch == TEXT('\t')) { Out += TEXT("\\t"); }
+		else if (Ch == TEXT('\r')) { /* drop carriage returns */ }
+		else if (Ch == (TCHAR)0x2028) { Out += TEXT("\\u2028"); } // JS line separators terminate a string literal
+		else if (Ch == (TCHAR)0x2029) { Out += TEXT("\\u2029"); }
+		else { Out += Ch; }
+	}
+	return Out;
+}
+#endif
 }
 
 
@@ -1219,6 +1239,45 @@ bool FCEFWebBrowserWindow::OnKeyDown(const FKeyEvent& InKeyEvent)
 			return false;
 		}
 #endif
+
+#if PLATFORM_LINUX
+		// Intercept Ctrl+C/X/V and route them through Slate's clipboard. We can't let them reach CEF
+		// because CEF's concurrent use of the X11 clipboard causes hangs when it runs in the game thread.
+		if (InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown() && !InKeyEvent.IsShiftDown() && !InKeyEvent.IsCommandDown())
+		{
+			const FKey Key = InKeyEvent.GetKey();
+			if (Key == EKeys::C || Key == EKeys::X)
+			{
+				if (!LastTextSelection.IsEmpty())
+				{
+					FPlatformApplicationMisc::ClipboardCopy(*LastTextSelection);
+					if (Key == EKeys::X)
+					{
+						if (CefRefPtr<CefFrame> Frame = InternalCefBrowser->GetFocusedFrame())
+						{
+							Frame->Delete();
+						}
+					}
+				}
+				return true;
+			}
+			else if (Key == EKeys::V)
+			{
+				FString PasteText;
+				FPlatformApplicationMisc::ClipboardPaste(PasteText);
+				if (!PasteText.IsEmpty())
+				{
+					if (CefRefPtr<CefFrame> Frame = InternalCefBrowser->GetFocusedFrame())
+					{
+						const FString Script = FString::Printf(TEXT("document.execCommand('insertText', false, '%s');"), *EscapeForSingleQuotedJSString(PasteText));
+						Frame->ExecuteJavaScript(TCHAR_TO_UTF8(*Script), Frame->GetURL(), 0);
+					}
+				}
+				return true;
+			}
+		}
+#endif // PLATFORM_LINUX
+
 		PreviousKeyDownEvent = InKeyEvent;
 		CefKeyEvent KeyEvent;
 		PopulateCefKeyEvent(InKeyEvent, KeyEvent);
@@ -3098,7 +3157,11 @@ void FCEFWebBrowserWindow::OnTextSelectionChanged(
 {
 	if (InternalCefBrowser != nullptr && InternalCefBrowser->IsSame(Browser))
 	{
-#if !PLATFORM_LINUX
+#if PLATFORM_LINUX
+		// Cache the text selection so OnKeyDown can intercept Ctrl+C/Ctrl+X
+		// and re-route them to Slate's clipboard instead of CEF's
+		LastTextSelection = WCHAR_TO_TCHAR(SelectedText.ToWString().c_str());
+#else
 		Ime->CEFTextSelectionChanged(SelectedText, SelectionRange);
 #endif
 	}
