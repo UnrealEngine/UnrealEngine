@@ -503,11 +503,11 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static FScopeId IndexScope(const UField* Field)
+static FScopeId IndexScope(const UObject* Object)
 {
 	// This wouldn't be needed in an intrusive or cached solution
 	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
-	for (const UObject* Outer = Field->GetOuter(); Outer; Outer = Outer->GetOuter())
+	for (const UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
 	{
 		ReversedOuters.Add(GUE.Names.NameScope(Outer->GetFName()));
 	}
@@ -516,28 +516,17 @@ static FScopeId IndexScope(const UField* Field)
 
 FType IndexType(const UField* Field)
 {
-	return { IndexScope(Field), GUE.Names.MakeTypename(Field->GetFName()) };
-}
-
-static FType IndexType(const UField* Field, const char* Suffix)
-{
-	TUtf8StringBuilder<64> Str;
-	Field->GetFName().AppendString(Str);
-	Str.Append(Suffix);
-	FTypenameId Typename = GUE.Names.MakeTypename(*Str);
-	return { IndexScope(Field), Typename };
+	return { IndexScope(Field->GetOuter()), GUE.Names.MakeTypename(Field->GetFName()) };
 }
 
 FType IndexMetaType(const UField* Field)
 {
-	// todo: slight risk of name collisions with real assets and a bit wasteful (duplicates the IndexType base name)
-	return IndexType(Field, "_Meta");
+	return { IndexScope(Field), GUE.Names.MakeTypename("Meta") };
 }
 
 FType IndexStructDefaultInstance(const UStruct* Struct)
 {
-	// todo: slight risk of name collisions with real assets and a bit wasteful (duplicates the IndexStruct base name)
-	return IndexType(Struct, "_Default");
+	return { IndexScope(Struct), GUE.Names.MakeTypename("Default") };
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)

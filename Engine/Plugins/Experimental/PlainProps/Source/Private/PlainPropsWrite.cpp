@@ -138,11 +138,11 @@ struct FUsedIds
 			if (!Used)
 			{
 				Used = true;
-				KeptNestedScopes.Add(Scope.AsNested());
 
 				FNestedScope Nested = Ids.Resolve(Scope.AsNested());
 				MarkUsed(Nested.Outer);
 				MarkUsed(Nested.Inner.Name);
+				KeptNestedScopes.Add(Scope.AsNested());
 			}
 		}
 	}
