@@ -53,7 +53,6 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage/PackageHarvester.h"
-#include "UObject/SavePackage/PackageOffsetTableBuilder.h"
 #include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/UObjectGlobals.h"
@@ -3735,8 +3734,6 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	// Set the current harvested context to save
 	FSaveContext::FSetSaveRealmToSaveScope Scope(SaveContext, HarvestingContextToSave);
 
-	FPackageOffsetTableBuilder OffsetTable;
-
 	// Create slow task dialog if needed
 	const int32 TotalSaveSteps = 12;
 	FScopedSlowTask SlowTask(TotalSaveSteps, FText(), SaveContext.IsUsingSlowTask());
@@ -3774,6 +3771,8 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	{
 		return SaveContext.Result;
 	}
+
+	FPackageOffsetTableBuilder& OffsetTable = SaveContext.GetLinker()->OffsetTable;
 
 	FStructuredArchive::FRecord StructuredArchiveRoot = SaveContext.GetStructuredArchive()->Open().EnterRecord();
 

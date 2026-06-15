@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/PackageOffsetTable.h"
-#include "UObject/SavePackage/PackageOffsetTableBuilder.h"
+#include "UObject/PackageOffsetTableBuilder.h"
 
 #include "HAL/Platform.h"
 #include "Serialization/Archive.h"

@@ -21,6 +21,7 @@
 #include "UObject/Linker.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
+#include "UObject/PackageOffsetTableBuilder.h"
 #include "UObject/PackageTrailer.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectThreadContext.h"
@@ -80,6 +81,7 @@ public:
 	bool bIsWritingHeaderSoftObjectPaths = false;
 
 	TArray<FFileRegion> FileRegions;
+	FPackageOffsetTableBuilder OffsetTable;
 
 	/**
 	 * Callback for arbitrary serializers to append data to the end of the ExportsArchive.

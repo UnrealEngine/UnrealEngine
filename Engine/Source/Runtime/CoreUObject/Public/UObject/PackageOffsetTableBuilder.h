@@ -12,6 +12,8 @@
 
 #if WITH_OFFSET_TABLE
 
+#define UE_API COREUOBJECT_API
+
 ////////////////////////////////////////////////////////////////////////////////
 class FPackageOffsetTableBuilder
 	: public FPackageOffsetTable
@@ -20,9 +22,9 @@ public:
 	class FSpanScope
 	{
 	public:
-						~FSpanScope();
-						FSpanScope(FSpanScope&& Rhs);
-		FSpanScope&&	NoDiscard() &&;
+		UE_API			~FSpanScope();
+		UE_API			FSpanScope(FSpanScope&& Rhs);
+		UE_API FSpanScope&&	NoDiscard() &&;
 
 	private:
 		friend FPackageOffsetTableBuilder;
@@ -38,7 +40,7 @@ public:
 	};
 
 						FPackageOffsetTableBuilder(uint32 InPrimaryNum=16);
-	[[nodiscard]] FSpanScope Open(FFourCc FourCc, FArchive& Archive);
+	UE_API [[nodiscard]] FSpanScope Open(FFourCc FourCc, FArchive& Archive);
 	uint32				WritePrimary(FArchive& Archive);
 	void				WriteOverflow(FArchive& Archive);
 
@@ -53,6 +55,8 @@ private:
 	uint32				PrimaryNum;
 	bool				bIsOpen = false;
 };
+
+#undef UE_API
 
 #else // WITH_OFFSET_TABLE
 
