@@ -102,6 +102,7 @@ public:
 	void AddSelected() const;
 	void RemoveSelected() const;
 	void Duplicate() const;
+	void ExtractSelectedObjects() const;
 	void DeleteAnimLayer() const;
 	void SetPassthroughKey() const;
 	void SetKey() const;
@@ -220,6 +221,25 @@ void FAnimLayerSourceUIEntry::Duplicate() const
 				if (Index != INDEX_NONE)
 				{
 					AnimLayers->DuplicateAnimLayer(SequencerPtr.Get(), Index);
+				}
+			}
+		}
+		ClearCaches();
+	}
+}
+
+void FAnimLayerSourceUIEntry::ExtractSelectedObjects() const
+{
+	if (AnimLayer)
+	{
+		if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+		{
+			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+			{
+				int32 Index = GetAnimLayerIndex();
+				if (Index != INDEX_NONE)
+				{
+					AnimLayers->ExtractSelectedObjects(SequencerPtr.Get(), Index);
 				}
 			}
 		}
@@ -522,6 +542,7 @@ private:
 	void RemoveSelected();
 	void SelectObjects();
 	void Duplicate();
+	void ExtractSelectedObjects();
 	void MergeLayers();
 	void AdjustmentBlend();
 	void SetPassthroughKey();
@@ -1221,6 +1242,25 @@ void FAnimLayerSourcesView::Duplicate()
 	}
 }
 
+void FAnimLayerSourcesView::ExtractSelectedObjects()
+{
+	TArray<FAnimLayerSourceUIEntryPtr> Selected;
+	SourcesListView->GetSelectedItems(Selected);
+	if (Selected.Num() > 0)
+	{
+		const FScopedTransaction Transaction(LOCTEXT("ExtractSelectedObjects_Transaction", "Extract Selected Objects"), !GIsTransacting);
+		for (const FAnimLayerSourceUIEntryPtr& Ptr : Selected)
+		{
+			Ptr->ExtractSelectedObjects();
+		}
+
+		if (Controller)
+		{
+			Controller->RefreshSourceData(true);
+		}
+	}
+}
+
 void FAnimLayerSourcesView::AdjustmentBlend()
 {
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
@@ -1638,19 +1678,24 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 				{
 					return (Key.IsValid() && Key->GetAnimLayerIndex() == 0);
 				});
-			//if we have a base layer selected only show Merge 
+			//if we have a base layer selected show Extract (into a new Override layer) and Merge
 			if (BaseLayerIndex != INDEX_NONE)
 			{
+				MenuBuilder.BeginSection("AnimLayerContextMenuLayer", LOCTEXT("AnimLayerContextMenuLayer", "Layer"));
+				{
+					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::ExtractSelectedObjects));
+					const FText Label = LOCTEXT("ExtractSelectedObjects", "Extract Selected Objects");
+					const FText ToolTipText = LOCTEXT("ExtractSelectedObjectsBaseTooltip", "Extract the selected controls/objects into a new Override layer, removing their keys from the Base Layer");
+					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+				}
 				if (Selected.Num() > 1)
 				{
-					MenuBuilder.BeginSection("AnimLayerContextMenuLayer", LOCTEXT("AnimLayerContextMenuLayer", "Layer"));
-
 					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::MergeLayers));
 					const FText Label = LOCTEXT("MergeLayers", "Merge Layers");
 					const FText ToolTipText = LOCTEXT("MergeLayerstooltip", "Merge selected layers");
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
-				MenuBuilder.AddMenuSeparator();
+				MenuBuilder.EndSection();
 				return MenuBuilder.MakeWidget();
 
 			}
@@ -1682,6 +1727,12 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::Duplicate));
 					const FText Label = LOCTEXT("Duplicate", "Duplicate");
 					const FText ToolTipText = LOCTEXT("Duplicatetooltip", "Duplicate to new layer");
+					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+				}
+				{
+					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::ExtractSelectedObjects));
+					const FText Label = LOCTEXT("ExtractSelectedObjects", "Extract Selected Objects");
+					const FText ToolTipText = LOCTEXT("ExtractSelectedObjectstooltip", "Extract the selected controls/objects into a new layer, removing them from this layer");
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
 				if (Selected.Num() > 1)

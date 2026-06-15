@@ -1949,39 +1949,170 @@ bool UAnimLayers::DeleteAnimLayer(ISequencer* SequencerPtr, int32 Index)
 	return true;
 }
 
-static void CopySectionIntoAnother(UMovieSceneSection* ToSection, UMovieSceneSection* FromSection)
+// Number of float channels a control contributes, in ControlChannelMap / channel-proxy order.
+static int32 GetNumFloatChannelsForControlType(ERigControlType ControlType)
 {
-	const FFrameNumber Min = TNumericLimits<FFrameNumber>::Lowest();
-	const FFrameNumber Max = TNumericLimits<FFrameNumber>::Max();
-	TRange<FFrameNumber> Range(Min, Max);
-	TArray<UMovieSceneSection*> AbsoluteSections;
-	TArray<UMovieSceneSection*> AdditiveSections;
-
-	AdditiveSections.Add(ToSection);
-	AdditiveSections.Add(FromSection);
-	
-
-	FMovieSceneChannelProxy& ChannelProxy = ToSection->GetChannelProxy();
-	for (const FMovieSceneChannelEntry& Entry : ToSection->GetChannelProxy().GetAllEntries())
+	switch (ControlType)
 	{
-		const FName ChannelTypeName = Entry.GetChannelTypeName();
+	case ERigControlType::Float:
+	case ERigControlType::ScaleFloat:
+		return 1;
+	case ERigControlType::Vector2D:
+		return 2;
+	case ERigControlType::Position:
+	case ERigControlType::Scale:
+	case ERigControlType::Rotator:
+		return 3;
+	case ERigControlType::TransformNoScale:
+		return 6;
+	case ERigControlType::Transform:
+	case ERigControlType::EulerTransform:
+		return 9;
+	default:
+		return 0;
+	}
+}
 
-		if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
+// Build a map of control name -> control type for the rig driving InSection.
+static void GetControlTypeMap(UMovieSceneControlRigParameterSection* InSection, TMap<FName, ERigControlType>& OutControlTypes)
+{
+	UControlRig* ControlRig = InSection ? InSection->GetControlRig() : nullptr;
+	URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
+	if (!Hierarchy)
+	{
+		return;
+	}
+	TArray<FRigControlElement*> Controls;
+	ControlRig->GetControlsInOrder(Controls);
+	for (FRigControlElement* ControlElement : Controls)
+	{
+		if (ControlElement)
 		{
-			TArrayView<FMovieSceneFloatChannel*> BaseFloatChannels = ToSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-			const int32 StartIndex = 0;
-			const int32 EndOffset = ToSection->IsA<UMovieSceneControlRigParameterSection>() ? 2: 1; //if CR section skip weight
-			const int32 EndIndex = BaseFloatChannels.Num() - EndOffset;
-			MovieSceneToolHelpers::MergeSections<FMovieSceneFloatChannel>(ToSection, AbsoluteSections, AdditiveSections, 
-				StartIndex, EndIndex, Range);
+			OutControlTypes.Add(ControlElement->GetFName(), Hierarchy->GetControlType(ControlElement));
 		}
-		else if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+	}
+}
+
+// Copy keys, key by key, for a single control's float channels from one CR section to another (matched by name).
+static void CopyControlFloatChannels(UMovieSceneControlRigParameterSection* ToSection, UMovieSceneControlRigParameterSection* FromSection,
+	const FName& ControlName, int32 NumChannels)
+{
+	if (NumChannels <= 0)
+	{
+		return;
+	}
+	const FChannelMapInfo* ToInfo = ToSection->ControlChannelMap.Find(ControlName);
+	const FChannelMapInfo* FromInfo = FromSection->ControlChannelMap.Find(ControlName);
+	if (!ToInfo || !FromInfo)
+	{
+		return;
+	}
+	TArrayView<FMovieSceneFloatChannel*> ToChannels = ToSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	TArrayView<FMovieSceneFloatChannel*> FromChannels = FromSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	for (int32 Offset = 0; Offset < NumChannels; ++Offset)
+	{
+		const int32 ToIndex = ToInfo->ChannelIndex + Offset;
+		const int32 FromIndex = FromInfo->ChannelIndex + Offset;
+		if (ToChannels.IsValidIndex(ToIndex) && FromChannels.IsValidIndex(FromIndex))
 		{
-			TArrayView<FMovieSceneDoubleChannel*> BaseDoubleChannels = ToSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-			const int32 StartIndex = 0;
-			const int32 EndIndex = BaseDoubleChannels.Num() - 1;
-			MovieSceneToolHelpers::MergeSections<FMovieSceneDoubleChannel>(ToSection, AbsoluteSections, AdditiveSections, 
-				StartIndex, EndIndex, Range);
+			*ToChannels[ToIndex] = *FromChannels[FromIndex];
+			ToChannels[ToIndex]->AutoSetTangents();
+		}
+	}
+}
+
+// Remove (clear) the keys of a single control's float channels on a CR section.
+static void ClearControlFloatChannelKeys(UMovieSceneControlRigParameterSection* InSection, const FName& ControlName, int32 NumChannels)
+{
+	if (NumChannels <= 0)
+	{
+		return;
+	}
+	const FChannelMapInfo* Info = InSection->ControlChannelMap.Find(ControlName);
+	if (!Info)
+	{
+		return;
+	}
+	TArrayView<FMovieSceneFloatChannel*> Channels = InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	for (int32 Offset = 0; Offset < NumChannels; ++Offset)
+	{
+		const int32 Index = Info->ChannelIndex + Offset;
+		if (Channels.IsValidIndex(Index))
+		{
+			Channels[Index]->Reset();
+		}
+	}
+}
+
+// Performs a faithful, key-by-key copy of the animation in FromSection onto ToSection. Unlike a merge/blend this is a
+// straight copy, so it is correct for Override sections as well as Additive ones. When OnlyTheseControls is provided (for
+// Control Rig sections) only the channels belonging to those controls are copied; otherwise everything (minus weight) is copied.
+static void CopySectionIntoAnother(UMovieSceneSection* ToSection, UMovieSceneSection* FromSection, const TArray<FName>* OnlyTheseControls = nullptr)
+{
+	if (!ToSection || !FromSection)
+	{
+		return;
+	}
+	ToSection->Modify();
+
+	if (UMovieSceneControlRigParameterSection* ToCRSection = Cast<UMovieSceneControlRigParameterSection>(ToSection))
+	{
+		UMovieSceneControlRigParameterSection* FromCRSection = Cast<UMovieSceneControlRigParameterSection>(FromSection);
+		if (!FromCRSection)
+		{
+			return;
+		}
+		TMap<FName, ERigControlType> ControlTypes;
+		GetControlTypeMap(ToCRSection, ControlTypes);
+
+		// Copy either the requested controls, or every control present on the destination section.
+		TArray<FName> ControlsToCopy;
+		if (OnlyTheseControls)
+		{
+			ControlsToCopy = *OnlyTheseControls;
+		}
+		else
+		{
+			ToCRSection->ControlChannelMap.GenerateKeyArray(ControlsToCopy);
+		}
+
+		for (const FName& ControlName : ControlsToCopy)
+		{
+			if (const ERigControlType* ControlType = ControlTypes.Find(ControlName))
+			{
+				CopyControlFloatChannels(ToCRSection, FromCRSection, ControlName, GetNumFloatChannelsForControlType(*ControlType));
+			}
+		}
+	}
+	else
+	{
+		// Non Control Rig section (e.g. transform on a bound object): copy all value channels by value, skipping the weight channel.
+		FMovieSceneFloatChannel* WeightChannel = nullptr;
+		if (UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(ToSection))
+		{
+			WeightChannel = TransformSection->GetWeightChannel();
+		}
+
+		TArrayView<FMovieSceneDoubleChannel*> ToDoubleChannels = ToSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		TArrayView<FMovieSceneDoubleChannel*> FromDoubleChannels = FromSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		const int32 NumDouble = FMath::Min(ToDoubleChannels.Num(), FromDoubleChannels.Num());
+		for (int32 Index = 0; Index < NumDouble; ++Index)
+		{
+			*ToDoubleChannels[Index] = *FromDoubleChannels[Index];
+			ToDoubleChannels[Index]->AutoSetTangents();
+		}
+
+		TArrayView<FMovieSceneFloatChannel*> ToFloatChannels = ToSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		TArrayView<FMovieSceneFloatChannel*> FromFloatChannels = FromSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		const int32 NumFloat = FMath::Min(ToFloatChannels.Num(), FromFloatChannels.Num());
+		for (int32 Index = 0; Index < NumFloat; ++Index)
+		{
+			if (ToFloatChannels[Index] == WeightChannel)
+			{
+				continue; //preserve the destination's weight set up by SetUpSectionDefaults
+			}
+			*ToFloatChannels[Index] = *FromFloatChannels[Index];
+			ToFloatChannels[Index]->AutoSetTangents();
 		}
 	}
 }
@@ -2535,8 +2666,7 @@ int32 UAnimLayers::DuplicateAnimLayer(ISequencer* SequencerPtr, int32 Index)
 												NewSectionItem.AnimLayerSet.Names.GetKeys(ControlNames);
 												SetUpControlRigSection(NewSection, ControlNames);
 												//current copy keys
-												int32* Increment = nullptr;
-												MergeControlRigSections(NewSection, Section, InfiniteRange, Increment);
+												CopySectionIntoAnother(NewSection, SectionItem.Section.Get());
 											}
 										}
 									}
@@ -2592,6 +2722,295 @@ int32 UAnimLayers::DuplicateAnimLayer(ISequencer* SequencerPtr, int32 Index)
 			}
 		}
 	}
+	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
+	return NewIndex;
+}
+
+//Clear (remove keys from) all value channels of a non Control Rig section, preserving the weight channel.
+static void ClearTransformSectionKeys(UMovieSceneSection* InSection)
+{
+	if (!InSection)
+	{
+		return;
+	}
+	FMovieSceneFloatChannel* WeightChannel = nullptr;
+	if (UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(InSection))
+	{
+		WeightChannel = TransformSection->GetWeightChannel();
+	}
+	for (FMovieSceneDoubleChannel* Channel : InSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>())
+	{
+		Channel->Reset();
+	}
+	for (FMovieSceneFloatChannel* Channel : InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
+	{
+		if (Channel != WeightChannel)
+		{
+			Channel->Reset();
+		}
+	}
+}
+
+int32 UAnimLayers::ExtractSelectedObjects(ISequencer* SequencerPtr, int32 Index)
+{
+	using namespace UE::AIE;
+	int32 NewIndex = INDEX_NONE;
+	if (Index < 0 || Index >= AnimLayers.Num())
+	{
+		return INDEX_NONE;
+	}
+	UAnimLayer* ExistingAnimLayer = AnimLayers[Index];
+	if (ExistingAnimLayer == nullptr)
+	{
+		return INDEX_NONE;
+	}
+
+	//Extracting from the Base Layer (index 0) duplicates into a new Override layer and only clears the base keys; for any
+	//other layer the extracted items (and their keys) are removed from the source layer.
+	const bool bFromBase = (Index == 0);
+
+	//Find what is selected in the editor that belongs to this layer.
+	TSet<UObject*> SelectedObjects;
+	TMap<UControlRig*, TArray<FName>> SelectedControls;
+	ExistingAnimLayer->GetSelected(SelectedObjects, SelectedControls);
+	if (SelectedObjects.Num() == 0 && SelectedControls.Num() == 0)
+	{
+		UE_LOGF(LogControlRig, Error, "Anim Layers: Nothing selected to extract");
+		return INDEX_NONE;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ExtractSelectedObjects_Transaction", "Extract Selected Objects"), !GIsTransacting);
+	Modify();
+	ExistingAnimLayer->Modify();
+
+	const EAnimLayerType NewLayerType = bFromBase ? EAnimLayerType::Override : ExistingAnimLayer->GetType();
+	UAnimLayer* NewAnimLayer = NewObject<UAnimLayer>(this, NAME_None, RF_Transactional);
+	NewAnimLayer->SetType(NewLayerType);
+	bool bItemAdded = false;
+
+	//---- Control Rigs ----
+	for (const TPair<UControlRig*, TArray<FName>>& CRPair : SelectedControls)
+	{
+		UControlRig* ControlRig = CRPair.Key;
+		const TArray<FName>& SelectedControlNames = CRPair.Value;
+		if (ControlRig == nullptr || SelectedControlNames.Num() == 0)
+		{
+			continue;
+		}
+		FAnimLayerItem* ExistingItem = ExistingAnimLayer->AnimLayerItems.Find(ControlRig);
+		if (ExistingItem == nullptr)
+		{
+			continue;
+		}
+
+		for (FAnimLayerSectionItem& SourceSectionItem : ExistingItem->SectionItems)
+		{
+			UMovieSceneControlRigParameterSection* SourceSection = Cast<UMovieSceneControlRigParameterSection>(SourceSectionItem.Section.Get());
+			if (SourceSection == nullptr)
+			{
+				continue;
+			}
+			//Only the selected controls that actually live in this source section.
+			TArray<FName> ControlsInSection;
+			for (const FName& ControlName : SelectedControlNames)
+			{
+				if (SourceSectionItem.AnimLayerSet.Names.Contains(ControlName))
+				{
+					ControlsInSection.Add(ControlName);
+				}
+			}
+			if (ControlsInSection.Num() == 0)
+			{
+				continue;
+			}
+			UMovieSceneControlRigParameterTrack* CRTrack = SourceSection->GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+			if (CRTrack == nullptr)
+			{
+				continue;
+			}
+			CRTrack->Modify();
+			TGuardValue<bool> GuardSetSection(CRTrack->bSetSectionToKeyPerControl, false);
+			UMovieSceneControlRigParameterSection* NewSection = Cast<UMovieSceneControlRigParameterSection>(CRTrack->CreateNewSection());
+			if (NewSection == nullptr)
+			{
+				continue;
+			}
+			if (bItemAdded == false)
+			{
+				NewAnimLayer->State.Weight = 1.0;
+				NewAnimLayer->State.Type = (int32)NewLayerType;
+				bItemAdded = true;
+			}
+			ensureAlwaysMsgf(NewSection->HasAnyFlags(RF_Transactional), TEXT("CreateNewSection must return an instance with RF_Transactional set! (pass RF_Transactional to NewObject)"));
+			NewSection->SetFlags(RF_Transactional);
+			NewSection->SetTransformMask(FMovieSceneTransformMask{ EMovieSceneTransformChannel::All });
+
+			//Build the new section item containing only the extracted controls.
+			FAnimLayerItem NewAnimLayerItem;
+			FAnimLayerSectionItem NewSectionItem;
+			NewSectionItem.AnimLayerSet.BoundObject = ControlRig;
+			for (const FName& ControlName : ControlsInSection)
+			{
+				if (const FAnimLayerPropertyAndChannels* Channels = SourceSectionItem.AnimLayerSet.Names.Find(ControlName))
+				{
+					NewSectionItem.AnimLayerSet.Names.Add(ControlName, *Channels);
+				}
+			}
+			NewSectionItem.Section = NewSection;
+			NewAnimLayerItem.SectionItems.Add(NewSectionItem);
+			NewAnimLayer->AnimLayerItems.Add(ControlRig, NewAnimLayerItem);
+
+			FMovieSceneFloatChannel* FloatChannel = &NewSection->Weight;
+			SetUpSectionDefaults(SequencerPtr, NewAnimLayer, CRTrack, NewSection, FloatChannel);
+			NewSection->SetBlendType(bFromBase ? EMovieSceneBlendType::Override : SourceSection->GetBlendType().Get());
+			SetUpControlRigSection(NewSection, ControlsInSection);
+
+			//Copy only the extracted controls' keys into the new section.
+			CopySectionIntoAnother(NewSection, SourceSection, &ControlsInSection);
+
+			//Remove the extracted controls' keys from the source section. Clear the keys *before* re-masking, because
+			//re-masking rebuilds the channel proxy and the cleared channels would no longer be reachable.
+			TMap<FName, ERigControlType> SourceControlTypes;
+			GetControlTypeMap(SourceSection, SourceControlTypes);
+			SourceSection->Modify();
+			for (const FName& ControlName : ControlsInSection)
+			{
+				if (const ERigControlType* ControlType = SourceControlTypes.Find(ControlName))
+				{
+					ClearControlFloatChannelKeys(SourceSection, ControlName, GetNumFloatChannelsForControlType(*ControlType));
+				}
+			}
+
+			if (bFromBase == false)
+			{
+				//Remove the extracted controls from the source layer entirely.
+				for (const FName& ControlName : ControlsInSection)
+				{
+					SourceSectionItem.AnimLayerSet.Names.Remove(ControlName);
+				}
+				TArray<FName> RemainingControls;
+				SourceSectionItem.AnimLayerSet.Names.GetKeys(RemainingControls);
+				SetUpControlRigSection(SourceSection, RemainingControls);
+			}
+		}
+
+		if (bFromBase == false)
+		{
+			//If none of the source sections have any controls left, drop the whole item (removes the sections/keys).
+			bool bAllEmpty = true;
+			for (const FAnimLayerSectionItem& SectionItem : ExistingItem->SectionItems)
+			{
+				if (SectionItem.AnimLayerSet.Names.Num() > 0)
+				{
+					bAllEmpty = false;
+					break;
+				}
+			}
+			if (bAllEmpty)
+			{
+				ExistingAnimLayer->RemoveAnimLayerItem(ControlRig);
+			}
+		}
+	}
+
+	//---- Bound objects / actors / components ----
+	for (UObject* BoundObject : SelectedObjects)
+	{
+		if (BoundObject == nullptr)
+		{
+			continue;
+		}
+		FAnimLayerItem* ExistingItem = ExistingAnimLayer->AnimLayerItems.Find(BoundObject);
+		if (ExistingItem == nullptr)
+		{
+			continue;
+		}
+		for (FAnimLayerSectionItem& SourceSectionItem : ExistingItem->SectionItems)
+		{
+			UMovieSceneSection* SourceSection = SourceSectionItem.Section.Get();
+			if (SourceSection == nullptr)
+			{
+				continue;
+			}
+			UMovieSceneTrack* Track = SourceSection->GetTypedOuter<UMovieSceneTrack>();
+			if (Track == nullptr)
+			{
+				continue;
+			}
+			Track->Modify();
+			UMovieSceneSection* NewSection = Track->CreateNewSection();
+			if (NewSection == nullptr)
+			{
+				continue;
+			}
+			if (bItemAdded == false)
+			{
+				NewAnimLayer->State.Weight = 1.0;
+				NewAnimLayer->State.Type = (int32)NewLayerType;
+				bItemAdded = true;
+			}
+			ensureAlwaysMsgf(NewSection->HasAnyFlags(RF_Transactional), TEXT("CreateNewSection must return an instance with RF_Transactional set! (pass RF_Transactional to NewObject)"));
+			NewSection->SetFlags(RF_Transactional);
+			FMovieSceneFloatChannel* FloatChannel = nullptr;
+			if (UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(NewSection))
+			{
+				TransformSection->SetMask(FMovieSceneTransformMask{ EMovieSceneTransformChannel::All });
+				FloatChannel = TransformSection->GetWeightChannel();
+			}
+
+			FAnimLayerItem NewAnimLayerItem;
+			NewAnimLayerItem.SequencerGuid = ExistingItem->SequencerGuid;
+			FAnimLayerSectionItem NewSectionItem;
+			NewSectionItem.AnimLayerSet = SourceSectionItem.AnimLayerSet;
+			NewSectionItem.Section = NewSection;
+			NewAnimLayerItem.SectionItems.Add(NewSectionItem);
+			NewAnimLayer->AnimLayerItems.Add(BoundObject, NewAnimLayerItem);
+
+			SetUpSectionDefaults(SequencerPtr, NewAnimLayer, Track, NewSection, FloatChannel);
+			NewSection->SetBlendType(bFromBase ? EMovieSceneBlendType::Override : SourceSection->GetBlendType().Get());
+
+			//Copy all the keys into the new section.
+			CopySectionIntoAnother(NewSection, SourceSection);
+
+			if (bFromBase)
+			{
+				//Keep the object on the Base Layer but remove its keys.
+				SourceSection->Modify();
+				ClearTransformSectionKeys(SourceSection);
+			}
+		}
+
+		if (bFromBase == false)
+		{
+			//Remove the object from the source layer entirely (removes the section and its keys).
+			ExistingAnimLayer->RemoveAnimLayerItem(BoundObject);
+		}
+	}
+
+	if (bItemAdded)
+	{
+		FString ExistingName = ExistingAnimLayer->GetName().ToString();
+		FString NewLayerName = FString::Printf(TEXT("%s_Extract"), *ExistingName);
+		FText LayerText = FText::FromString(NewLayerName);
+		NewAnimLayer->SetName(LayerText); //need items/sections to be added so we can change their track row names
+		NewIndex = AnimLayers.Add(NewAnimLayer);
+		NewAnimLayer->SetKeyed();
+		SetUpBaseLayerSections();
+		AnimLayerListChangedBroadcast();
+
+		//If we extracted everything from a non base source layer, remove the now empty layer.
+		if (bFromBase == false && ExistingAnimLayer->AnimLayerItems.Num() == 0)
+		{
+			const int32 ExistingIndex = GetAnimLayerIndex(ExistingAnimLayer);
+			if (ExistingIndex != INDEX_NONE)
+			{
+				DeleteAnimLayer(SequencerPtr, ExistingIndex);
+				NewIndex = GetAnimLayerIndex(NewAnimLayer); //index may have shifted after deletion
+			}
+		}
+	}
+
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	SetAnimLayerIndices(false /*bResetSectionOrders*/);
 	return NewIndex;

@@ -351,6 +351,10 @@ public:
 	int32 GetAnimLayerIndex(UAnimLayer* InAnimLayer) const;
 	bool DeleteAnimLayer(ISequencer* InSequencer, int32 Index);
 	int32 DuplicateAnimLayer(ISequencer* InSequencer, int32 Index);
+	//Extract the controls/objects currently selected in the editor out of the layer at Index into a new layer.
+	//For a normal layer the selected items (and their keys) are removed from the source layer; for the Base Layer
+	//the items are duplicated into a new Override layer and only their keys are removed from the Base Layer.
+	int32 ExtractSelectedObjects(ISequencer* InSequencer, int32 Index);
 	int32 AddAnimLayerFromSelection(ISequencer* InSequencer);
 	void GetAnimLayerStates(TArray<FAnimLayerState>& OutStates);
 	bool MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const TArray<int32>& Indices, const FMergeAnimLayerSettings* InSettings);
