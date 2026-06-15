@@ -1097,11 +1097,11 @@ export class StompBackoutRestoreFollowupMerge extends FunctionalTest {
 }
 
 // ============================================================================
-// Q1: a [Backout] whose original we cannot locate on this target must BLOCK.
-// The original edit is tagged to DevB only, so it never reaches DevC. DevC has
-// diverged (Y). The backout is then tagged to DevB+DevC, so it arrives on DevC,
-// but analyzeBackout can find no integration of the original to DevC -> robomerge
-// must block for human review rather than integrate the backed-out content.
+// Q1: a [Backout] whose original we cannot locate on this target must BLOCK for
+// human review -- we can't tell whether it was stomped, so we don't let it slide
+// through. The original edit is tagged to DevB only (never reaches DevC); DevC
+// has diverged (Y). The backout arrives on DevC, analyzeBackout finds no
+// integration of the original, and blocks with 'Stomp backout restore needed'.
 // ============================================================================
 
 export class StompBackoutRestoreOriginalMissing extends FunctionalTest {
@@ -1151,6 +1151,8 @@ export class StompBackoutRestoreOriginalMissing extends FunctionalTest {
 	}
 
 	async verify() {
+		// We can't locate the original on DevC, so backout-restore blocks for human
+		// review rather than integrating the backed-out content unchecked.
 		const edgeState = await this.getEdgeState('DevB', 'DevC')
 		if (!edgeState.isBlocked()) {
 			throw new Error(`DevB -> DevC should be blocked (backout original missing) but isn't`)
