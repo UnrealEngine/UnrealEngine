@@ -92,12 +92,17 @@ namespace AutomationTool.Tasks
 
 			Logger.LogInformation("Remote: '{Remote}'. SessionId: '{SessionId}'. Namespace: '{Namespace}'.", remote, sessionId, _parameters.Namespace);
 
-			using HttpClient httpClient = new HttpClient();
+			using SocketsHttpHandler httpHandler = new SocketsHttpHandler();
+			httpHandler.ConnectTimeout = TimeSpan.FromSeconds(10);
+			httpHandler.PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30);
+
+			using HttpClient httpClient = new HttpClient(httpHandler);
 			httpClient.BaseAddress = remote;
 			httpClient.DefaultRequestHeaders.Accept.Clear();
 			httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
 			httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GetAccessToken());
 			httpClient.DefaultRequestHeaders.Add(CustomHeaders.UnrealSession, sessionId.ToString());
+			httpClient.Timeout = Timeout.InfiniteTimeSpan;
 
 			List<FileReference> toUpload = [];
 			foreach (FileReference file in files)
@@ -172,9 +177,9 @@ namespace AutomationTool.Tasks
 				// UploadChunkAsync tasks were executed out of order
 				bool retainBuffer = totalConcurrency == chunks.Length;
 
-				await Parallel.ForAsync(0, chunks.Length, parallelOptions, async (i, cancellationToken) =>
+				await Parallel.ForAsync(0, chunks.Length, parallelOptions, async (i, token) =>
 				{
-					chunks[i] = (await GetChunkAsync(file, chunkSizes[i], retainBuffer, cancellationToken));
+					chunks[i] = (await GetChunkAsync(file, chunkSizes[i], retainBuffer, token));
 				});
 				Dictionary<IoHash, ChunkMetadata> chunksByHash = chunks.ToDictionary(c => c.Hash, c => c);
 
@@ -195,10 +200,10 @@ namespace AutomationTool.Tasks
 					stream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
 				}
 				using Stream streamForDispose = stream;
-				NeedsResponse putModuleResponse = await PutModuleAsync(httpClient, moduleName, stream, chunks);
+				NeedsResponse putModuleResponse = await PutModuleAsync(httpClient, moduleName, stream, chunks, cancellationToken);
 
-				await Parallel.ForEachAsync(putModuleResponse.Needs, parallelOptions, async (ioHash, cancellationToken) =>
-					await UploadChunkAsync(httpClient, file, moduleName, chunksByHash, ioHash, cancellationToken));
+				await Parallel.ForEachAsync(putModuleResponse.Needs, parallelOptions, async (ioHash, token) =>
+					await UploadChunkAsync(httpClient, file, moduleName, chunksByHash, ioHash, token));
 			}
 			finally
 			{
@@ -227,7 +232,7 @@ namespace AutomationTool.Tasks
 
 				if (chunkMetadata.Contents is not null)
 				{
-					await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunkMetadata.Contents.Memory);
+					await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunkMetadata.Contents.Memory, cancellationToken);
 				}
 				else
 				{
@@ -235,7 +240,7 @@ namespace AutomationTool.Tasks
 					using FileStream fileStream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
 					fileStream.Seek(chunkMetadata.Offset, SeekOrigin.Begin);
 					await fileStream.ReadExactlyAsync(chunk.Memory, cancellationToken);
-					await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunk.Memory);
+					await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunk.Memory, cancellationToken);
 				}
 			}
 			else
@@ -366,38 +371,42 @@ namespace AutomationTool.Tasks
 			}
 		}
 
-		private async Task<NeedsResponse> PutModuleAsync(HttpClient httpClient, string moduleName, Stream stream, ChunkMetadata[] chunks)
+		private async Task<NeedsResponse> PutModuleAsync(HttpClient httpClient, string moduleName, Stream stream, ChunkMetadata[] chunks,
+			CancellationToken cancellationToken = default)
 		{
 			(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, stream);
 			byte[] putSymbolsPayload = CreatePutSymbolsPayload(chunks, moduleName, pdbIdentifier, pdbAge, stream.Length);
 			Uri requestUri = new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}", UriKind.Relative);
 
-			using HttpResponseMessage response = await CallWithRetriesAsync(async () =>
+			using HttpResponseMessage response = await CallWithRetriesAsync(async (token) =>
 			{
 				using ByteArrayContent requestContent = new ByteArrayContent(putSymbolsPayload);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
-				return await httpClient.PutAsync(requestUri, requestContent);
-			}, requestUri);
+				return await httpClient.PutAsync(requestUri, requestContent, token);
+			}, requestUri, cancellationToken: cancellationToken);
 
 			return await response.Content.ReadAsCompactBinaryAsync<NeedsResponse>();
 		}
 
-		private async Task PutBlobAsync(HttpClient httpClient, string moduleName, IoHash hash, ReadOnlyMemory<byte> chunk)
+		private async Task PutBlobAsync(HttpClient httpClient, string moduleName, IoHash hash, ReadOnlyMemory<byte> chunk,
+			CancellationToken cancellationToken = default)
 		{
 			using MemoryStream compressedStream = new MemoryStream();
 			CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Mermaid, OodleCompressionLevel.VeryFast, chunk);
 			byte[] compressedChunk = compressedStream.GetBuffer();
 			Uri requestUri = new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}/blobs/{hash}", UriKind.Relative);
 
-			using HttpResponseMessage response = await CallWithRetriesAsync(async () =>
+			using HttpResponseMessage response = await CallWithRetriesAsync(async (token) =>
 			{
 				using ByteArrayContent requestContent = new ByteArrayContent(compressedChunk, 0, (int)compressedStream.Length);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
-				return await httpClient.PutAsync(requestUri, requestContent);
-			}, requestUri);
+				return await httpClient.PutAsync(requestUri, requestContent, token);
+			}, requestUri, cancellationToken: cancellationToken);
 		}
 
-		private static async Task<HttpResponseMessage> CallWithRetriesAsync(Func<Task<HttpResponseMessage>> func, Uri requestUri, int maxAttempts = 10, double initialBackoffSeconds = 0.5, double maxBackoffSeconds = 60.0)
+		private static async Task<HttpResponseMessage> CallWithRetriesAsync(Func<CancellationToken, Task<HttpResponseMessage>> func, Uri requestUri,
+			int maxAttempts = 10, double initialBackoffSeconds = 0.5, double maxBackoffSeconds = 60.0,
+			CancellationToken cancellationToken = default)
 		{
 			TimeSpan backoff = TimeSpan.FromSeconds(initialBackoffSeconds);
 			TimeSpan maxBackoff = TimeSpan.FromSeconds(maxBackoffSeconds);
@@ -408,7 +417,7 @@ namespace AutomationTool.Tasks
 
 				try
 				{
-					result = await func();
+					result = await func(cancellationToken);
 					result.EnsureSuccessStatusCode();
 					return result;
 				}
@@ -441,7 +450,7 @@ namespace AutomationTool.Tasks
 				
 				if (attempt < maxAttempts - 1)
 				{	
-					await Task.Delay(backoff);
+					await Task.Delay(backoff, cancellationToken);
 
 					backoff *= 2;
 
