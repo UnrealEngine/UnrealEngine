@@ -274,8 +274,8 @@ float4 VisualizeMaterialTexCoordScales(in FDebugPSIn DebugInputs, in bool bIsFro
 		float Custom1 = GetMaterialCustomData1(PixelMaterialInputs);
 		float MaterialAO = GetMaterialAmbientOcclusionRaw(PixelMaterialInputs);
 		float PixelDepthOffset = GetMaterialPixelDepthOffset(PixelMaterialInputs);
-#if CLEAR_COAT_BOTTOM_NORMAL && NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-		float3 BottomNormal = ClearCoatBottomNormal0(MaterialParameters);
+#if CLEAR_COAT_BOTTOM_NORMAL && NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
+		float3 BottomNormal = GetClearCoatBottomNormal0(MaterialParameters);
 #endif
 	}
 	Params = MaterialParameters.TexCoordScalesParams;
@@ -398,8 +398,8 @@ float4 VisualizeRequiredTextureResolution(in FDebugPSIn DebugInputs, in bool bIs
 		float Custom1 = GetMaterialCustomData1(PixelMaterialInputs);
 		float MaterialAO = GetMaterialAmbientOcclusionRaw(PixelMaterialInputs);
 		float PixelDepthOffset = GetMaterialPixelDepthOffset(PixelMaterialInputs);
-#if CLEAR_COAT_BOTTOM_NORMAL && NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-		float3 BottomNormal = ClearCoatBottomNormal0(MaterialParameters);
+#if CLEAR_COAT_BOTTOM_NORMAL && NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
+		float3 BottomNormal = GetClearCoatBottomNormal0(MaterialParameters);
 #endif
 	}
 

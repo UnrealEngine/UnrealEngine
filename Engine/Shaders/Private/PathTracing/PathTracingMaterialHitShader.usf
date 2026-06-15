@@ -924,8 +924,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		const float ClearCoatRoughness = GetMaterialCustomData1(PixelMaterialInputs);
 
 	#if CLEAR_COAT_BOTTOM_NORMAL
-		#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-			float3 BottomNormal = ClearCoatBottomNormal0(MaterialParameters);
+		#if NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
+			float3 BottomNormal = GetClearCoatBottomNormal0(MaterialParameters);
 			#if MATERIAL_TANGENTSPACENORMAL
 		    BottomNormal = normalize(TransformTangentVectorToWorld(MaterialParameters.TangentToWorld, BottomNormal));
 			#endif
@@ -1168,8 +1168,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		// Match BasePassPixelShader logic, Specular part of g-buffer is re-use, so hard code the term
 		Payload.SpecularColor = DielectricSpecularToF0(0.25);
 
-		#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-			float3 IrisNormal = normalize( ClearCoatBottomNormal0(MaterialParameters) );
+		#if NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
+			float3 IrisNormal = normalize( GetClearCoatBottomNormal0(MaterialParameters) );
 			#if MATERIAL_TANGENTSPACENORMAL
 				IrisNormal = normalize( TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, IrisNormal ) );
 			#endif

@@ -4212,8 +4212,8 @@ float3 CalculateAnisotropyTangent(in out FMaterialPixelParameters Parameters, FP
 {
 	float3 Normal = Parameters.WorldNormal;
 
-#if CLEAR_COAT_BOTTOM_NORMAL && (NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0)
-	Normal =  ClearCoatBottomNormal0(Parameters);
+#if CLEAR_COAT_BOTTOM_NORMAL && (NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0)
+	Normal =  GetClearCoatBottomNormal0(Parameters);
 	#if MATERIAL_TANGENTSPACENORMAL
 		Normal = TransformTangentVectorToWorld(Parameters.TangentToWorld, Normal);
 	#endif
@@ -4896,7 +4896,7 @@ void GetEyeNormals(
 	inout float3 OutIrisPlaneNormal)
 {
 #if IRIS_NORMAL
-  #if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0 || SUBSTRATE_LEGACY_IRIS_NORMAL > 0
+  #if NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0 || SUBSTRATE_LEGACY_IRIS_NORMAL > 0
 	OutIrisNormal = normalize(InClearCoatNormal);
   #else
 	OutIrisNormal = InNormal;

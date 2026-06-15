@@ -103,11 +103,11 @@ void SetGBufferForShadingModel(
 		{
 			float2 oct2 = UnitVectorToOctahedron(GBuffer.WorldNormal);
 
-			#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
+			#if NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
 				#if MATERIAL_TANGENTSPACENORMAL
-					float3 tempnormal = normalize(TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, ClearCoatBottomNormal0(MaterialParameters) ));
+					float3 tempnormal = normalize(TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, GetClearCoatBottomNormal0(MaterialParameters) ));
 				#else
-					float3 tempnormal =  ClearCoatBottomNormal0(MaterialParameters);
+					float3 tempnormal =  GetClearCoatBottomNormal0(MaterialParameters);
 				#endif
 
 				float2 oct1 = UnitVectorToOctahedron(tempnormal);
@@ -175,8 +175,8 @@ void SetGBufferForShadingModel(
 		#endif
 
 		// IrisNormal CustomData.yz
-		#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-			float3 IrisNormal = normalize( ClearCoatBottomNormal0(MaterialParameters) );
+		#if NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
+			float3 IrisNormal = normalize( GetClearCoatBottomNormal0(MaterialParameters) );
 			#if MATERIAL_TANGENTSPACENORMAL
 				IrisNormal = normalize( TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, IrisNormal ) );
 			#endif

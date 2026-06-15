@@ -1176,8 +1176,8 @@ FExportResult SubstrateMaterialExportOut(
 				#endif
 
 				// IrisNormal CustomData.yz
-				//#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-				//	float3 IrisNormal = normalize( ClearCoatBottomNormal0(MaterialParameters) );
+				//#if NUM_MATERIAL_OUTPUTS_GETCLEARCOATBOTTOMNORMAL > 0
+				//	float3 IrisNormal = normalize( GetClearCoatBottomNormal0(MaterialParameters) );
 				//	#if MATERIAL_TANGENTSPACENORMAL
 				//		IrisNormal = normalize( TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, IrisNormal ) );
 				//	#endif

@@ -1177,7 +1177,9 @@ struct MIR::Internal::FModuleBuilderImpl
 				continue;
 			}
 
-			// FunctionName registration is inconsistent ("GetBentNormal" vs "ClearCoatBottomNormal"), HLSL re-adds "Get".
+			// Custom-output FunctionNames are "Get"-prefixed (e.g. "GetBentNormal", "GetClearCoatBottomNormal");
+			// strip that prefix to recover the bare group name the UMaterialExpression*CustomOutput nodes register
+			// (e.g. "BentNormal"), so the bAlreadyEmitted dedup below matches.  The HLSL backend re-adds "Get".
 			FStringView GroupName(CustomAttribs[First].FunctionName);
 			if (GroupName.StartsWith(TEXT("Get"), ESearchCase::CaseSensitive))
 			{

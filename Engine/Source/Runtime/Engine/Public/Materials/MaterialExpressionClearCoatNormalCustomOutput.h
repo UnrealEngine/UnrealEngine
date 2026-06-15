@@ -28,7 +28,8 @@ class UMaterialExpressionClearCoatNormalCustomOutput : public UMaterialExpressio
 #endif
 
 
-	virtual FString GetFunctionName() const override { return TEXT("ClearCoatBottomNormal"); }
+	// Must match the FunctionName registered for this expression's class in FMaterialAttributeDefinitionMap.
+	virtual FString GetFunctionName() const override { return TEXT("GetClearCoatBottomNormal"); }
 
 };
 
