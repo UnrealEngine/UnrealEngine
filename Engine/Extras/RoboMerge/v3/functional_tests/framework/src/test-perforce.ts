@@ -18,6 +18,10 @@ export interface DescribeResult {
 
 type Type = 'string' | 'integer' | 'boolean'
 
+// p4 resolve modes: -at accept theirs (clobber), -ay accept yours (null merge),
+// -am auto-merge, -as safe-merge.
+export type ResolveMode = 'at' | 'ay' | 'am' | 'as'
+
 type ParseOptions = {
 	expected?: {[field: string]: Type}
 	optional?: {[field: string]: Type}
@@ -86,8 +90,13 @@ export class Perforce {
 		return this.exec(['-u', user, '-c', workspace, 'shelve', '-d', '-c', cl.toString()])
 	}
 
-	resolve(user: string, workspace: string, cl: number, clobber: boolean) {
-		return this.exec(['-u', user, '-c', workspace, 'resolve', clobber ? '-at' : '-ay', '-c', cl.toString(), '//...'])
+	resolve(user: string, workspace: string, mode: ResolveMode, cl?: number) {
+		const args = ['-u', user, '-c', workspace, 'resolve', `-${mode}`]
+		if (cl !== undefined) {
+			args.push('-c', cl.toString())
+		}
+		args.push('//...')
+		return this.exec(args)
 	}
 
 	fstat(p4DepotPath: string): Promise<string>;

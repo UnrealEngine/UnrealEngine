@@ -39,7 +39,7 @@ export class RequestShelf extends SimpleMainAndReleaseTestBase {
 	async verify() {
 		await this.mainClient.unshelve(this.shelfCl)
 		await Promise.all([
-			this.mainClient.resolve(this.shelfCl, true), // clobber
+			this.mainClient.resolve('at', this.shelfCl),
 			this.mainClient.deleteShelved(this.shelfCl)
 		])
 		await this.mainClient.submit(this.shelfCl)

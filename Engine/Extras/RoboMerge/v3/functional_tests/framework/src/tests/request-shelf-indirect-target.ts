@@ -38,7 +38,7 @@ export class RequestShelfIndirectTarget extends MultipleDevAndReleaseTestBase {
 	async verify() {
 		await this.r2client.unshelve(this.shelfCl)
 		await Promise.all([
-			this.r2client.resolve(this.shelfCl, true), // clobber
+			this.r2client.resolve('at', this.shelfCl),
 			this.r2client.deleteShelved(this.shelfCl)
 		])
 		await this.r2client.submit(this.shelfCl)

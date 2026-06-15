@@ -3,7 +3,7 @@ import * as Path from 'path';
 import { BranchState, EdgeState } from './BranchState';
 import bent = require('bent')
 import * as System from './system';
-import { Change, Perforce, VERBOSE } from './test-perforce';
+import { Change, Perforce, ResolveMode, VERBOSE } from './test-perforce';
 
 // This must be kept in sync with dummyslackserver.ts
 class DummyThread {
@@ -102,8 +102,8 @@ export class P4Client {
 		return this.p4.sync(this.user, this.workspace)
 	}
 
-	resolve(cl: number, clobber: boolean) {
-		return this.p4.resolve(this.user, this.workspace, cl, clobber)
+	resolve(mode: ResolveMode, cl?: number) {
+		return this.p4.resolve(this.user, this.workspace, mode, cl)
 	}
 
 	changes(limit: number, pending?: boolean) {
