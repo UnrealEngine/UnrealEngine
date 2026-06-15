@@ -21,6 +21,13 @@ UWorldPartitionActorLoaderInterface::UWorldPartitionActorLoaderInterface(const F
 {}
 
 #if WITH_EDITOR
+
+static bool bLoadStandalonePartitionnedLevelInstancesInEditor = false;
+FAutoConsoleVariableRef CVarLoadStandalonePartitionnedLevelInstancesInEditor(
+	TEXT("wp.editor.LoadStandalonePartitionnedLevelInstancesInEditor"),
+	bLoadStandalonePartitionnedLevelInstancesInEditor,
+	TEXT("When set, standalone world partitionned LevelInstances will be loaded according to loading regions in the editor"));
+
 TArray<TSharedRef<IWorldPartitionActorLoaderInterface::FActorDescFilter>> IWorldPartitionActorLoaderInterface::ActorDescFilters;
 IWorldPartitionActorLoaderInterface::FOnActorLoaderInterfaceRefreshState IWorldPartitionActorLoaderInterface::ActorLoaderInterfaceRefreshState;
 
@@ -365,6 +372,15 @@ UWorldPartition* IWorldPartitionActorLoaderInterface::GetLoadedChildWorldPartiti
 
 	return nullptr;
 }
+
+bool IWorldPartitionActorLoaderInterface::ILoaderAdapter::ShouldLoadContainer(const FWorldPartitionHandle& InActor) const
+{
+	bool bLoadSubContainer = InActor->IsSubContainerInstance() && bLoadStandalonePartitionnedLevelInstancesInEditor;
+	bool bLoadChildContainer = InActor->IsChildContainerInstance();
+
+	return (bLoadChildContainer || bLoadSubContainer);
+}
+
 #endif
 
 #undef LOCTEXT_NAMESPACE

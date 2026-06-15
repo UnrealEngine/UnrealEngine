@@ -29,6 +29,7 @@ public:
 	ENGINE_API FLevelInstanceActorDesc();
 	ENGINE_API virtual ~FLevelInstanceActorDesc() override;
 		
+	ENGINE_API virtual bool IsSubContainerInstance() const override;
 	ENGINE_API virtual bool IsChildContainerInstance() const override;
 
 	virtual EWorldPartitionActorFilterType GetChildContainerFilterType() const { return IsChildContainerInstance() ? EWorldPartitionActorFilterType::Loading : EWorldPartitionActorFilterType::None; }
@@ -66,10 +67,12 @@ protected:
 	FWorldPartitionActorFilter Filter;
 	bool bIsChildContainerInstance;
 	bool bHasStandaloneHLOD;
+	bool bIsSubContainerInstance;
 
 	FSoftObjectPath PropertyOverrideAsset;
 	TSharedPtr<FLevelInstancePropertyOverrideDesc> PropertyOverrideDesc;
 private:
+	ENGINE_API bool IsSubContainerInstanceInternal() const;
 	ENGINE_API bool IsChildContainerInstanceInternal() const;
 	ENGINE_API void RegisterChildContainer();
 	ENGINE_API void UnregisterChildContainer();

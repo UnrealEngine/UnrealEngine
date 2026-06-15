@@ -39,6 +39,7 @@ FLevelInstanceActorDesc::FLevelInstanceActorDesc()
 	, ChildContainer(nullptr)
 	, bIsChildContainerInstance(false)
 	, bHasStandaloneHLOD(false)
+	, bIsSubContainerInstance(false)
 {}
 
 FLevelInstanceActorDesc::~FLevelInstanceActorDesc()
@@ -60,6 +61,7 @@ void FLevelInstanceActorDesc::Init(const AActor* InActor)
 	Filter = LevelInstance->GetFilter();
 	
 	bIsChildContainerInstance = IsChildContainerInstanceInternal();
+	bIsSubContainerInstance = IsSubContainerInstanceInternal();
 
 	bHasStandaloneHLOD = LevelInstance->HasStandaloneHLOD();
 
@@ -132,6 +134,7 @@ void FLevelInstanceActorDesc::Init(const FWorldPartitionActorDescInitData& DescD
 	FWorldPartitionActorDesc::Init(DescData);
 	
 	bIsChildContainerInstance = IsChildContainerInstanceInternal();
+	bIsSubContainerInstance = IsSubContainerInstanceInternal();
 }
 
 FString FLevelInstanceActorDesc::GetChildContainerName() const
@@ -210,6 +213,31 @@ void FLevelInstanceActorDesc::SetContainer(UActorDescContainer* InContainer)
 	{
 		UnregisterChildContainer();
 	}
+}
+
+bool FLevelInstanceActorDesc::IsSubContainerInstance() const
+{
+	return bIsSubContainerInstance;
+}
+
+bool FLevelInstanceActorDesc::IsSubContainerInstanceInternal() const
+{
+	if (DesiredRuntimeBehavior != ELevelInstanceRuntimeBehavior::LevelStreaming)
+	{
+		return false;
+	}
+
+	if (WorldAsset.IsNull())
+	{
+		return false;
+	}	
+
+	if (!ULevel::GetIsLevelPartitionedFromPackage(GetChildContainerPackage()))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 bool FLevelInstanceActorDesc::IsChildContainerInstance() const

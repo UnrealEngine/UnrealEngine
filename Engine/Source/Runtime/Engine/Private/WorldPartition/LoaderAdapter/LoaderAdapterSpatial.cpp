@@ -7,6 +7,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 
+
 #if WITH_EDITOR
 ILoaderAdapterSpatial::ILoaderAdapterSpatial(UWorld* InWorld)
 	: ILoaderAdapter(InWorld)
@@ -41,8 +42,8 @@ void ILoaderAdapterSpatial::HandleIntersectingContainer(UWorldPartition* InWorld
 			FWorldPartitionHandle ActorHandle(InWorldPartition, ActorDescInstance->GetGuid());
 			InOperation(ActorHandle);
 
-			if (ActorDescInstance->GetIsSpatiallyLoaded() && ActorDescInstance->IsChildContainerInstance())
-			{
+			if (ActorDescInstance->GetIsSpatiallyLoaded() && ShouldLoadContainer(ActorHandle))
+			{				
 				if (UWorldPartition* ContainerWorldPartition = GetLoadedChildWorldPartition(ActorHandle))
 				{
 					const FBox InnerBoundingBox = ContainerWorldPartition->IsStreamingEnabledInEditor() ? *GetBoundingBox() : FBox(FVector(-HALF_WORLD_MAX), FVector(HALF_WORLD_MAX));

@@ -359,6 +359,7 @@ public:
 
 	inline bool IsDefaultActorDesc() const { return bIsDefaultActorDesc; }
 		
+	virtual bool IsSubContainerInstance() const { return false; }
 	virtual bool IsChildContainerInstance() const { return false; }
 	virtual FName GetChildContainerPackage() const { return NAME_None; }
 	virtual FString GetChildContainerName() const { return FString(); }

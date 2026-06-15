@@ -71,6 +71,7 @@ public:
 		ENGINE_API FActorReferenceMap& GetContainerReferences(UActorDescContainerInstance* InContainerInstance);
 		ENGINE_API const FActorReferenceMap* GetContainerReferencesConst(UActorDescContainerInstance* InContainerInstance) const;
 		ENGINE_API UWorldPartition* GetLoadedChildWorldPartition(const FWorldPartitionHandle& Handle) const;
+		ENGINE_API bool ShouldLoadContainer(const FWorldPartitionHandle& InActor) const;
 
 	private:
 		UWorld* World;

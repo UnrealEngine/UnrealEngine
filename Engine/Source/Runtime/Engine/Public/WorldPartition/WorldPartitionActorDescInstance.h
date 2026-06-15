@@ -87,6 +87,7 @@ public:
 	virtual FGuid GetContentBundleGuid() const { return ActorDesc->GetContentBundleGuid(); }
 	virtual const FSoftObjectPath& GetExternalDataLayerAsset() const { return ActorDesc->GetExternalDataLayerAsset(); }
 
+	virtual bool IsSubContainerInstance() const { return ActorDesc->IsSubContainerInstance(); }
 	virtual bool IsChildContainerInstance() const { return ChildContainerInstance || ActorDesc->IsChildContainerInstance(); }
 	virtual FName GetChildContainerPackage() const { return ActorDesc->GetChildContainerPackage(); }
 	virtual FString GetChildContainerName() const { return ActorDesc->GetChildContainerName(); }
