@@ -40,6 +40,13 @@ void FAnimNode_ResetRoot::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 	// Reset Root
 	const FCompactPoseBoneIndex RootBoneIndex = FCompactPoseBoneIndex(0);
 	const FTransform RootTransform = BoneContainer.GetRefPoseTransform(RootBoneIndex);
+
+	// Early exit if the root is already at ref-pose to avoid unnecessarily dirtying component-space transforms.
+	const FTransform CurrentRootTransform = CSPose.GetComponentSpaceTransform(RootBoneIndex);
+	if (CurrentRootTransform.Equals(RootTransform))
+	{
+		return;
+	}
 	
 	OutBoneTransforms.Reserve(RootChildren.Num() + 1);
 	OutBoneTransforms.Add(FBoneTransform(RootBoneIndex, RootTransform));
