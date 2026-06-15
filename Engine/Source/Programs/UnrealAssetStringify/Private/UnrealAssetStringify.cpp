@@ -9,6 +9,8 @@
 
 #include "RequiredProgramMainCPPInclude.h"
 
+#include <stdio.h>
+
 #if PLATFORM_WINDOWS
 #include <io.h>
 #include <fcntl.h>
@@ -31,6 +33,15 @@ static void WriteJsonToStdout(const FUtf8String& Json)
 		fwrite(CharArray.GetData(), sizeof(UTF8CHAR), CharArray.Num() - 1, stdout);
 	}
 	fflush(stdout);
+
+#if !UE_BUILD_SHIPPING
+	// Debugger convenience: the VS Output window is the OutputDebugString channel,
+	// not the stdout stream. Echo there only when a debugger is attached.
+	if (FPlatformMisc::IsDebuggerPresent())
+	{
+		FPlatformMisc::LowLevelOutputDebugString(*FString(CharArray.GetData()));
+	}
+#endif // !UE_BUILD_SHIPPING
 }
 
 static void PrintUsage()
