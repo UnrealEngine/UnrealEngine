@@ -1137,6 +1137,12 @@ void UMaterialExpressionFeatureLevelSwitch::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 {
+	if (Em.IsCompatibilityProfile())
+	{
+		// Make sure the default pin is always connected to some expression even if we don't build it.
+		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
+	}
+
 	EMaterialQualityLevel::Type QualityLevelToCompile = Em.GetQualityLevel();
 	if (QualityLevelToCompile != EMaterialQualityLevel::Num)
 	{
@@ -1145,18 +1151,15 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 		FValueRef Result = Em.TryInput(&Inputs[QualityLevelToCompile]);
 		if (!Result)
 		{
-			Result = Em.Input(&Default);
-		}
-		else if (Em.IsCompatibilityProfile())
-		{
-			// Make sure the default pin is always connected to some expression even if we don't build it.
-			MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
+			// Compatibility profile passes through invalid inputs, rather than erroring, with the exception of the error
+			// at the top of this function, where nothing is connected to Default.
+			Result = Em.IsCompatibilityProfile() ? Em.TryInput(&Default) : Em.Input(&Default);
 		}
 		Em.Output(0, Result);
 	}
 	else
 	{
-		Em.Output(0, Em.Input(&Default));
+		Em.Output(0, Em.IsCompatibilityProfile() ? Em.TryInput(&Default) : Em.Input(&Default));
 	}
 }
 
