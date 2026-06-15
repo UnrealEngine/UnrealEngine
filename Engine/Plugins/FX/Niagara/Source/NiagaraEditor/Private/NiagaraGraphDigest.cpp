@@ -1715,16 +1715,9 @@ FNiagaraCompilationNode::FNiagaraCompilationNode(ENodeType InNodeType, const UEd
 		{
 			const UEdGraphPin* Pin = SourceNode->Pins[PinIt];
 
-			// skip add & orphaned pins
-			if (IsAddPin(Pin) || Pin->bOrphanedPin)
+			// skip null, add & orphaned pins
+			if (Pin == nullptr || IsAddPin(Pin) || Pin->bOrphanedPin)
 			{
-				continue;
-			}
-
-			if (Pin->bOrphanedPin)
-			{
-				// todo error reporting
-				UE_LOGF(LogNiagaraEditor, Warning, "Node pin is no longer valid.  This pin must be disconnected or reset to default so it can be removed.");
 				continue;
 			}
 
@@ -1732,6 +1725,12 @@ FNiagaraCompilationNode::FNiagaraCompilationNode(ENodeType InNodeType, const UEd
 			bool bConnectedToInvalidNode = false;
 			for (const UEdGraphPin* LinkedPin : Pin->LinkedTo)
 			{
+				// corrupt content can leave a null LinkedTo entry
+				if (LinkedPin == nullptr)
+				{
+					continue;
+				}
+
 				if (!SourceOwningGraph->Nodes.Contains(LinkedPin->GetOwningNode()))
 				{
 					bConnectedToInvalidNode = true;
