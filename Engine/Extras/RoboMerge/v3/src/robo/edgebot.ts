@@ -1295,13 +1295,23 @@ abstract class EdgeBotEntryPoints implements IPCControls {
 	acknowledge!: EdgeBotImpl["acknowledge"]
 	unacknowledge!: EdgeBotImpl["unacknowledge"]
 	forceSetLastClWithContext!: EdgeBotImpl["forceSetLastClWithContext"]
-	setGateCl!: EdgeBotImpl["setGateCl"]
 	resetIntegrationTimestamp!: EdgeBotImpl["resetIntegrationTimestamp"]
 
 	// async methods
+	setGateCl!: EdgeBotImpl["setGateCl"]
 	revertPendingCLWithShelf!: EdgeBotImpl["revertPendingCLWithShelf"]
 	performMerge!: EdgeBotImpl["performMerge"]
 }
+
+// Entry points split by whether they return a Promise. proxy() handles synchronous
+// methods; proxyAsync() handles Promise-returning ones (so the activity indicator stays
+// set until the work resolves, not just until the promise is created). These constraints
+// make routing a method through the wrong wrapper a compile error.
+type EdgeBotEntryPointKey = keyof EdgeBotEntryPoints
+type AsyncEdgeBotEntryPointKey = {
+	[K in EdgeBotEntryPointKey]: ReturnType<EdgeBotEntryPoints[K]> extends Promise<any> ? K : never
+}[EdgeBotEntryPointKey]
+type SyncEdgeBotEntryPointKey = Exclude<EdgeBotEntryPointKey, AsyncEdgeBotEntryPointKey>
 
 /* This wrapper class allows us to control what is accessing the EdgeBotImpl internals, and
  *	allows us to monitor when an edge is active */
@@ -1338,9 +1348,9 @@ export class EdgeBot
 		this.acknowledge = this.proxy("acknowledge")
 		this.unacknowledge = this.proxy("unacknowledge")
 		this.forceSetLastClWithContext = this.proxy("forceSetLastClWithContext")
-		this.setGateCl = this.proxy("setGateCl")
 		this.resetIntegrationTimestamp = this.proxy("resetIntegrationTimestamp")
 
+		this.setGateCl = this.proxyAsync("setGateCl")
 		this.revertPendingCLWithShelf = this.proxyAsync("revertPendingCLWithShelf")
 		this.performMerge = this.proxyAsync("performMerge")
 
@@ -1349,29 +1359,32 @@ export class EdgeBot
 		}
 	}
 
-	// Could extend this by offering _log_action() calls
-	proxy<FuncName extends keyof EdgeBotEntryPoints>(func: FuncName) {
-		return (...args: Parameters<EdgeBotEntryPoints[FuncName]>) => {
+	// Could extend this by offering _log_action() calls.
+	// The inner `as (...args: any[]) => any` cast is unavoidable: `this.impl[func]` is a
+	// union of all the entry point signatures collapsed over the generic, and TS can't prove
+	// `args` matches every member's parameters (correlated-union limitation, TS#47109).
+	proxy<FuncName extends SyncEdgeBotEntryPointKey>(func: FuncName): EdgeBotEntryPoints[FuncName] {
+		return ((...args: Parameters<EdgeBotEntryPoints[FuncName]>) => {
 			this.impl.setActivity(func)
 			try {
-				return this.impl[func].apply(this.impl, args)
+				return (this.impl[func] as (...args: any[]) => any).apply(this.impl, args)
 			}
 			finally {
 				this.impl.setActivity()
 			}
-		}
+		}) as EdgeBotEntryPoints[FuncName]
 	}
 
-	proxyAsync<FuncName extends keyof EdgeBotEntryPoints>(func: FuncName) {
-		return async (...args: Parameters<EdgeBotEntryPoints[FuncName]>) => {
+	proxyAsync<FuncName extends AsyncEdgeBotEntryPointKey>(func: FuncName): EdgeBotEntryPoints[FuncName] {
+		return (async (...args: Parameters<EdgeBotEntryPoints[FuncName]>) => {
 			this.impl.setActivity(func)
 			try {
-				return await this.impl[func].apply(this.impl, args)
+				return await (this.impl[func] as (...args: any[]) => any).apply(this.impl, args)
 			}
 			finally {
 				this.impl.setActivity()
 			}
-		}
+		}) as EdgeBotEntryPoints[FuncName]
 	}
 
 	tick() {

@@ -803,7 +803,8 @@ export abstract class FunctionalTest {
 	wasMessagePostedToSlack(channel: string, cl: number, target: string) {
 		const targetName = this.fullBranchName(target).toUpperCase()
 		return getJson(DUMMY_SLACK_DOMAIN + '/posted/' + channel)
-			.then((perTargetThreads: [string, DummyThread[]][]) => {
+			.then(json => {
+				const perTargetThreads = json as unknown as [string, DummyThread[]][]
 				for (const [target, dummyThreads] of perTargetThreads) {
 					if (target === targetName) {
 						return dummyThreads.filter(dt => dt.CL == cl).length == 1

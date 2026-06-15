@@ -441,7 +441,7 @@ export class GraphBot implements BotEventHandler {
 	sendTestMessage(username: string) {
 		this.botLogger.info(`Sending test DM to ${username}`)
 
-		const fakeHelper = (_blockage : Blockage) => {
+		const fakeHelper = (_blockage : Blockage | null) => {
 			const urls: BlockageNodeOpUrls = {
 				acknowledgeUrl: OperationUrlHelper.createAcknowledgeUrl(this.externalUrl, 'botname', 'sourcebranch', '0'),
 				createShelfUrl: OperationUrlHelper.createCreateShelfUrl(this.externalUrl, 'botname', 'sourcebranch', '0', 'targetbranch', 'targetstream'),

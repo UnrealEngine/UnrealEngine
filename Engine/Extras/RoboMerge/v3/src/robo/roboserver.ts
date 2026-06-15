@@ -105,8 +105,9 @@ if (ENVIRONMENT.previewOnly) {
 }
 
 function readUtf8File(path: string) {
-	return new Promise<string>((done, _fail) => 
-		fs.readFile(path, 'utf8', (_err: Error, content: string) => done(content)))
+	return new Promise<string>((done, fail) =>
+		fs.readFile(path, 'utf8', (err: NodeJS.ErrnoException | null, content: string) =>
+			err ? fail(err) : done(content)))
 }
 
 interface SecureRequestOpts extends RequestOpts {
