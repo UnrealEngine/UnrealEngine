@@ -505,8 +505,17 @@ bool FCommonAnalogCursor::CanReleaseMouseCapture() const
 
 bool FCommonAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
+	const FKey Key = InAnalogInputEvent.GetKey();
+	// Don't unconditionally consume the right stick in virtual pointer mode, unless a widget is scrolling
+	if (IsUsingVirtualPointer() &&
+		(Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY) &&
+		(!bShouldHandleRightAnalog || ActionRouter.GatherActiveAnalogScrollRecipients().Num() == 0))
+	{
+		return false;
+	}
+
 	// UE-380247: gamepad now drives the cursor (zero values don't flip back - sticky between strokes).
-	if (InAnalogInputEvent.GetKey().IsGamepadKey() && !FMath::IsNearlyZero(InAnalogInputEvent.GetAnalogValue()))
+	if (Key.IsGamepadKey() && !FMath::IsNearlyZero(InAnalogInputEvent.GetAnalogValue()))
 	{
 		bLastCursorInputWasGamepad = true;
 	}
