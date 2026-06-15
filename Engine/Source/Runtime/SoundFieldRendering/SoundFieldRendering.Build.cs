@@ -12,7 +12,6 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"Engine",
 					"SignalProcessing",
-					"AudioMixer",
 					"AudioExtensions"
 				}
 			);

@@ -24,7 +24,6 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Engine",
-					"NonRealtimeAudioRenderer",
 					"AudioMixerCore",
 					"SignalProcessing",
 					"AudioPlatformConfiguration",
@@ -36,6 +35,11 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			// NonRealtimeAudioRenderer is an IAudioDeviceModule that is loaded by name
+			// (see FAudioDeviceManager). AudioMixer has no link-time dependency on it, so
+			// it is dynamically loaded rather than linked, to avoid a circular reference.
+			DynamicallyLoadedModuleNames.Add("NonRealtimeAudioRenderer");
+
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 					"UEOgg",
 					"Vorbis",
@@ -44,13 +48,6 @@ namespace UnrealBuildTool.Rules
 					"UELibSampleRate"
 					);
 
-			// Circular references that need to be cleaned up
-			CircularlyReferencedDependentModules.AddRange(
-				new string[] {
-					"NonRealtimeAudioRenderer",
-					"SoundFieldRendering"
-				}
-			);
 		}
 	}
 }

@@ -8,7 +8,6 @@
 #include "DSP/BufferVectorOperations.h"
 
 SOUNDFIELDRENDERING_API FName GetUnrealAmbisonicsFormatName();
-SOUNDFIELDRENDERING_API TUniquePtr<ISoundfieldDecoderStream> CreateDefaultSourceAmbisonicsDecoder(Audio::FMixerDevice* InDevice);
 SOUNDFIELDRENDERING_API ISoundfieldEncodingSettingsProxy& GetAmbisonicsSourceDefaultSettings();
 
 
@@ -71,10 +70,6 @@ private:
 
 	// Partially vectorized decode operations for 2nd and 4th order operations.
 	static SOUNDFIELDRENDERING_API void EvenOrderDecodeLoop(const int32 NumFrames, const int32 NumOutputChannels, const float* pAmbiFrame, const int32 NumAmbiChannels, float* SpeakerGainsPtr, float* OutputBufferPtrBuffer);
-
-	// Helper function to get the default channel positions for a channel array.
-	UE_DEPRECATED(5.8, "Channel position info can be retrieved from the FMixerDevice")
-	static SOUNDFIELDRENDERING_API TArray<Audio::FChannelPositionInfo>* GetDefaultChannelPositions(int32 InNumChannels);
 
 	Audio::FAlignedFloatBuffer VirtualSpeakerScratchBuffers;
 	Audio::FAlignedFloatBuffer FoaVirtualSpeakerWordLockedGains;

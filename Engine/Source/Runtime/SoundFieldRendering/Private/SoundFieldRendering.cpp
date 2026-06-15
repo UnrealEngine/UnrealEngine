@@ -4,8 +4,7 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "DSP/Dsp.h"
-#include "AudioMixer.h"
-#include "AudioMixerDevice.h"
+#include "DSP/ChannelMap.h"
 #include "DSP/BufferVectorOperations.h"
 
 
@@ -421,7 +420,21 @@ void FSoundFieldDecoder::DecodeAudioToSevenOneAndDownmixToDevice(const FAmbisoni
 	if (!bDecodeDirectToOutBuffer)
 	{
 		FMemory::Memzero(OutputData.GetData(), OutputData.Num() * sizeof(float));
-		Audio::FMixerDevice::Get2DChannelMap(false, 8, NumOutputChannels, false, MixdownGainsMap);
+
+		// Build the 7.1 -> device downmix gain matrix. This matches the cached map that
+		// FMixerDevice::Get2DChannelMap(false, 8, NumOutputChannels, false, ...) produced,
+		// using SignalProcessing directly so that this module does not depend on AudioMixer.
+		Audio::FChannelMapParams ChannelMapParams;
+		ChannelMapParams.NumInputChannels = 8;
+		ChannelMapParams.NumOutputChannels = NumOutputChannels;
+		ChannelMapParams.Order = Audio::EChannelMapOrder::OutputMajorOrder;
+		ChannelMapParams.MonoUpmixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower;
+		ChannelMapParams.bIsCenterChannelOnly = false;
+
+		TArray<float> ChannelMap;
+		Audio::Create2DChannelMap(ChannelMapParams, ChannelMap);
+		MixdownGainsMap.Reset();
+		MixdownGainsMap.Append(ChannelMap);
 		Audio::DownmixAndSumIntoBuffer(8, NumOutputChannels, VirtualSpeakerScratchBuffers, OutputData, MixdownGainsMap.GetData());
 	}
 
@@ -525,22 +538,6 @@ void FSoundFieldDecoder::RotateFirstOrderAmbisonicsBed(const FAmbisonicsSoundfie
 			InputBufferPtr += 4;
 		}
 	}
-}
-
-TArray<Audio::FChannelPositionInfo>* FSoundFieldDecoder::GetDefaultChannelPositions(int32 InNumChannels)
-{
-	// TODO: Make default channel positions available through a static function. currently we have to retrieve the channel positions from the audio device.
-	if (GEngine)
-	{
-		FAudioDevice* AudioDevice = GEngine->GetMainAudioDeviceRaw();
-		Audio::FMixerDevice* MixerDevice = static_cast<Audio::FMixerDevice*>(AudioDevice);
-		if (MixerDevice)
-		{
-			return MixerDevice->GetDefaultPositionMap(InNumChannels);
-		}
-	}
-
-	return nullptr;
 }
 
 void FSoundFieldDecoder::FoaRotationInPlace(Audio::FAlignedFloatBuffer& InOutBuffer, const float XRotDegrees, const float YRotDegrees, const float ZRotDegrees)
@@ -715,27 +712,6 @@ FName GetUnrealAmbisonicsFormatName()
 {
 	static FName AmbisonicsSoundfieldFormatName = FName("Unreal Ambisonics");
 	return AmbisonicsSoundfieldFormatName;
-}
-
-TUniquePtr<ISoundfieldDecoderStream> CreateDefaultSourceAmbisonicsDecoder(Audio::FMixerDevice* InDevice)
-{
-	check(InDevice);
-
-	ISoundfieldFactory* UnrealAmbisonicsFactory = ISoundfieldFactory::Get(GetUnrealAmbisonicsFormatName());
-	if (UnrealAmbisonicsFactory)
-	{
-		FAudioPluginInitializationParams InitParams;
-		InitParams.AudioDevicePtr = InDevice;
-		InitParams.BufferLength = InDevice->GetNumOutputFrames();
-		InitParams.NumOutputChannels = InDevice->GetNumDeviceChannels();
-		InitParams.NumSources = InDevice->GetMaxSources();
-		InitParams.SampleRate = InDevice->GetSampleRate();
-		return UnrealAmbisonicsFactory->CreateDecoderStream(InitParams, GetAmbisonicsSourceDefaultSettings());
-	}
-	else
-	{
-		return nullptr;
-	}
 }
 
 SOUNDFIELDRENDERING_API ISoundfieldEncodingSettingsProxy& GetAmbisonicsSourceDefaultSettings()

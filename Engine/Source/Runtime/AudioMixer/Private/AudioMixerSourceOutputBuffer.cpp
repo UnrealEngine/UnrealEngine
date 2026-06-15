@@ -9,6 +9,29 @@
 
 namespace Audio
 {
+	// Creates an ambisonics decoder stream for a soundfield source. This lives here (rather
+	// than in SoundFieldRendering) so that SoundFieldRendering has no link dependency on
+	// AudioMixer (FMixerDevice). GetUnrealAmbisonicsFormatName / GetAmbisonicsSourceDefaultSettings
+	// remain exported from SoundFieldRendering.
+	static TUniquePtr<ISoundfieldDecoderStream> CreateDefaultSourceAmbisonicsDecoder(FMixerDevice* InDevice)
+	{
+		check(InDevice);
+
+		ISoundfieldFactory* UnrealAmbisonicsFactory = ISoundfieldFactory::Get(GetUnrealAmbisonicsFormatName());
+		if (UnrealAmbisonicsFactory)
+		{
+			FAudioPluginInitializationParams InitParams;
+			InitParams.AudioDevicePtr = InDevice;
+			InitParams.BufferLength = InDevice->GetNumOutputFrames();
+			InitParams.NumOutputChannels = InDevice->GetNumDeviceChannels();
+			InitParams.NumSources = InDevice->GetMaxSources();
+			InitParams.SampleRate = InDevice->GetSampleRate();
+			return UnrealAmbisonicsFactory->CreateDecoderStream(InitParams, GetAmbisonicsSourceDefaultSettings());
+		}
+
+		return nullptr;
+	}
+
 	// Utility function to convert cartesian coordinates to spherical coordinates
 	static void ConvertCartesianToSpherical(const FVector& InVector, float& OutAzimuth, float& OutElevation, float& OutRadius)
 	{
