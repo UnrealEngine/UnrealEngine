@@ -15,6 +15,9 @@ import { Status } from './status';
 import { trackChange } from './trackchange';
 import { getPreview } from './preview'
 import * as p4util from '../common/p4util';
+import { applyTweakable, getTweakableView } from './tweakables';
+import { getBackoutRestoreLog } from './backout-restore-log';
+import { postMessageToChannel } from './notifications';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
 
@@ -71,6 +74,13 @@ export class IPC {
 			case 'preview': return this.preview(msg.args![0] as string, msg.args![1] as (string|undefined))
 
 			case 'slackForward': return this.slackForward(msg.args![0] as string | undefined, msg.args![1] as string)
+
+			case 'getTweakables': return { ...OPERATION_SUCCESS, data: getTweakableView() }
+			case 'setTweakable': return this.setTweakable(
+				msg.args![0] as string,
+				msg.args![1],
+				msg.args![2] as string)
+			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
 
 			case 'doNodeOp': return this.doOperation(
 				msg.args![0] as string,
@@ -379,6 +389,39 @@ export class IPC {
 				message: String(err)
 			}
 		}
+	}
+
+	// Apply one live admin tweakable change. Admin authorization is enforced at
+	// the web layer (SecureHandler requiredTags: ['admin']); this records who
+	// made the change and broadcasts it. Changes are ephemeral -- see tweakables.ts.
+	private setTweakable(key: string, rawValue: any, who: string): OperationReturnType {
+		const result = applyTweakable(key, rawValue)
+		if (!result.ok) {
+			return { statusCode: result.status, message: result.error }
+		}
+
+		const summary = `${result.label}: ${result.oldValue} -> ${result.newValue}`
+		this.ipcLogger.info(`Tweakable changed by ${who || 'unknown'} -- ${summary}` +
+			(result.overridden ? '' : ' (reset to deployed value)'))
+
+		this.broadcastTweakableChange(who, summary)
+
+		return { ...OPERATION_SUCCESS, data: getTweakableView() }
+	}
+
+	// Best-effort Slack broadcast of an admin tweakable change. Skipped when no
+	// admin channel is configured; a failure here never fails the change itself
+	// (the override is already applied).
+	private broadcastTweakableChange(who: string, summary: string) {
+		const channel = RoboArgs.slackAdminChannel
+		if (!channel) {
+			return
+		}
+		const message = `:gear: Admin tweakable changed by *${who || 'unknown'}*\n` +
+			`${summary}\n` +
+			`_Live but ephemeral -- this resets to the deployed config on restart._`
+		postMessageToChannel(message, channel).catch(err =>
+			this.ipcLogger.printException(err, 'Failed to broadcast tweakable change to Slack'))
 	}
 
 	private setVerbose(enabled: boolean): OperationReturnType {

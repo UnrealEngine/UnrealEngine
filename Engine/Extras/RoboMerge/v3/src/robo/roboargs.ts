@@ -8,9 +8,38 @@ export class RoboArgs {
 	private static _args: Args
 	private static _vault: Vault
 
+	// Live, admin-set overrides for a subset of args, applied from the admin
+	// tweakables panel while the service is running. These are ephemeral: they
+	// live only in process memory and are lost on restart, at which point every
+	// value returns to the deployed env/argv config. The set of keys that may be
+	// overridden is governed by the tweakables registry (tweakables.ts), not by
+	// this class.
+	private static _overrides: Map<string, any> = new Map()
+
 	static Init(args: Args) {
 		this._args = args
 		this._vault = new Vault(args.vault)
+		this._overrides.clear()
+	}
+
+	// Returns the live override for `key` if one is set, otherwise the boot value.
+	private static effective<T>(key: string, bootValue: T): T {
+		return this._overrides.has(key) ? this._overrides.get(key) as T : bootValue
+	}
+
+	// Set a live override. Validation of key/value is the registry's job; this
+	// just stores it. Pass-through reads of the matching getter see it at once.
+	static setOverride(key: string, value: any) {
+		this._overrides.set(key, value)
+	}
+
+	// Drop a live override, returning the getter to its boot value.
+	static clearOverride(key: string) {
+		this._overrides.delete(key)
+	}
+
+	static isOverridden(key: string) {
+		return this._overrides.has(key)
 	}
 
 	static get args() {
@@ -22,7 +51,7 @@ export class RoboArgs {
 	}
 
 	static get exclusiveLockOpenedsToRun() {
-		return this._args.exclusiveLockOpenedsToRun
+		return this.effective('exclusiveLockOpenedsToRun', this._args.exclusiveLockOpenedsToRun)
 	}
 
 	static get externalUrl() {
@@ -34,21 +63,25 @@ export class RoboArgs {
 	}
 
 	static get maxStompFileCount() {
-		return this._args.maxStompFileCount
+		return this.effective('maxStompFileCount', this._args.maxStompFileCount)
 	}
 
 	static get stompVerifyBatchSize() {
 		// Guard against ROBO_STOMP_VERIFY_BATCH_SIZE=0 (which would make
 		// `i += batchSize` chunking loops never advance and hang stomp verify).
-		return Math.max(1, this._args.stompVerifyBatchSize)
+		return Math.max(1, this.effective('stompVerifyBatchSize', this._args.stompVerifyBatchSize))
 	}
 
 	static get maxReconsiderFiles() {
-		return this._args.maxReconsiderFiles
+		return this.effective('maxReconsiderFiles', this._args.maxReconsiderFiles)
 	}
 
 	static get slackAlertChannel() {
 		return this._args.slackAlertChannel
+	}
+
+	static get slackAdminChannel() {
+		return this._args.slackAdminChannel
 	}
 
 	static get useMongo() {
@@ -68,6 +101,6 @@ export class RoboArgs {
 	}
 
 	static get stompBackoutRestoreGloballyDisabled() {
-		return !!this._args.stompBackoutRestoreGloballyDisabled
+		return !!this.effective('stompBackoutRestoreGloballyDisabled', this._args.stompBackoutRestoreGloballyDisabled)
 	}
 }

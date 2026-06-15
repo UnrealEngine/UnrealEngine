@@ -440,4 +440,61 @@
 			}}]
 		]
 	};
+
+	// Admin tweakables panel fixtures. Shape matches TweakableView in
+	// src/robo/tweakables.ts. One entry (maxStompFileCount) is shown overridden
+	// so the drift badge is visible in the preview.
+	window.__mockTweakables = [
+		{
+			key: 'stompBackoutRestoreGloballyDisabled',
+			label: 'Disable stomp backout-restore',
+			description: 'Kill switch for the auto-restore-on-backout logic. Turn ON to stop the new behavior immediately if it misbehaves.',
+			type: 'bool',
+			envVar: 'ROBO_STOMP_BACKOUT_RESTORE_GLOBALLY_DISABLED',
+			bootValue: false, effectiveValue: false, overridden: false
+		},
+		{
+			key: 'maxStompFileCount',
+			label: 'Max stomp file count',
+			description: 'Upper bound on the number of files a single stomp may touch. Lower it to contain a runaway stomp.',
+			type: 'int', envVar: 'ROBO_MAX_STOMP_FILE_COUNT', min: 0, max: 1000000,
+			bootValue: 20000, effectiveValue: 500, overridden: true
+		},
+		{
+			key: 'stompVerifyBatchSize',
+			label: 'Stomp verify batch size',
+			description: 'Files probed per batch during stomp verification. Lower it to ease P4 load during a storm.',
+			type: 'int', envVar: 'ROBO_STOMP_VERIFY_BATCH_SIZE', min: 1, max: 1000000,
+			bootValue: 1000, effectiveValue: 1000, overridden: false
+		},
+		{
+			key: 'maxReconsiderFiles',
+			label: 'Max reconsider files',
+			description: 'Upper bound on files examined by a reconsider.',
+			type: 'int', envVar: 'ROBO_MAX_RECONSIDER_FILES', min: 0, max: 10000000,
+			bootValue: 50000, effectiveValue: 50000, overridden: false
+		},
+		{
+			key: 'exclusiveLockOpenedsToRun',
+			label: 'Exclusive-lock opened batch',
+			description: 'Batch size for exclusive-lock opened-file queries.',
+			type: 'int', envVar: 'ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN', min: 0, max: 1000000,
+			bootValue: 100, effectiveValue: 100, overridden: false
+		},
+		{
+			key: 'logVerbosity',
+			label: 'Log verbosity',
+			description: 'Live log level. Raise to verbose/debug to investigate an incident, then lower it again.',
+			type: 'enum', envVar: 'ROBO_LOG_LEVEL',
+			enumValues: ['error', 'warn', 'info', 'troubleshoot', 'verbose', 'debug', 'silly'],
+			bootValue: 'info', effectiveValue: 'info', overridden: false
+		}
+	];
+
+	window.__mockBackoutLog = [
+		{ time: new Date(hoursAgo(1)).toISOString(),  target: 'Dev-Beta',   sourceCl: 53193001, newCl: 53193410, outcome: 'restored',  fileCount: 4, detail: '' },
+		{ time: new Date(hoursAgo(3)).toISOString(),  target: 'Dev-Perkin', sourceCl: 53180522, newCl: 53180644, outcome: 'blocked',   fileCount: 0, detail: 'Backout of CL 53180522 to Dev-Perkin needs manual stomp restore on 2 file(s)' },
+		{ time: new Date(hoursAgo(9)).toISOString(),  target: 'Dev-Pootle', sourceCl: 53120010, newCl: 53120311, outcome: 'redundant', fileCount: 0, detail: '' },
+		{ time: new Date(hoursAgo(26)).toISOString(), target: 'Dev-Beta',   sourceCl: 52990777, newCl: 52990801, outcome: 'restored',  fileCount: 1, detail: '' }
+	];
 })();

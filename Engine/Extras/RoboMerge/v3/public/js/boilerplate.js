@@ -439,11 +439,14 @@ function handleUserPermissions(user) {
 	}
 
 	let isFTE = false;
+	let isAdmin = false;
 	if (user.privileges && Array.isArray(user.privileges)) {
 		for (const tag of user.privileges) {
 			if (tag === 'fte') {
 				isFTE = true;
-				break;
+			}
+			if (tag === 'admin') {
+				isAdmin = true;
 			}
 		}
 	}
@@ -459,6 +462,11 @@ function handleUserPermissions(user) {
 		$('#lastCrashButton').show();
 		$('#p4TasksButton').show();
 		$('#branchesButton').show();
+	}
+
+	// Admins get the live tweakables panel.
+	if (isAdmin) {
+		$('#adminButton').show();
 	}
 }
 
@@ -607,6 +615,13 @@ function generateRobomergeFooter() {
 	p4AllBotsButton.text("All bots graph")
 	p4AllBotsButton.hide()
 	buttonDiv.append(p4AllBotsButton)
+
+	let adminButton = $('<button id="adminButton">')
+	adminButton.addClass("btn btn-sm btn-outline-dark")
+	adminButton.click(function() { window.open('/admin', '_blank') })
+	adminButton.text("Admin")
+	adminButton.hide()
+	buttonDiv.append(adminButton)
 
 	let trackChangeButton = $('<button id="trackChangeButton">')
 	trackChangeButton.addClass("btn btn-sm btn-outline-dark")
