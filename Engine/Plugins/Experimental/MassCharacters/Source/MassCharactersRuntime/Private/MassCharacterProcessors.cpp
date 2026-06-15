@@ -21,6 +21,7 @@
 #include "MassRepresentationAnimationProcessor.h"
 #include "MassRepresentationFragments.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
+#include "MassRepresentationProcessor.h"
 
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
@@ -201,14 +202,9 @@ UMassCharacterInstanceProcessor::UMassCharacterInstanceProcessor()
 
 	bAutoRegisterWithProcessingPhases = true;
 
-	// This takes a considerable time and only affects rendering, so it can run later in the frame
-	// and free up time for high priority tasks such as anim task dispatch
-	ProcessingPhase = EMassProcessingPhase::PostPhysics;
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
 
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterVisualization;
-
-	// Data dependency on FTransformFragment written by CharacterInterpolation (PrePhysics) is
-	// guaranteed by phase ordering — cross-phase ExecuteAfter is not enforced by the scheduler.
 
 	// Requires Game Thread to call into ISMC unfortunately
 	bRequiresGameThreadExecution = true;
@@ -933,12 +929,14 @@ UMassCharacterInstancedAnimationProcessor::UMassCharacterInstancedAnimationProce
 
 	bAutoRegisterWithProcessingPhases = true;
 
-	// Run in PostPhysics so we execute after UMassCharacterInstancedAnimationCalculatorProcessor,
-	// which writes AnimationIndex in the same phase. UMassConsumeInstancedSkinnedMeshAnimationProcessor
-	// runs in PrePhysics and will pick up our output on the following frame — one frame of latency
-	// is acceptable for crowd animation data.
-	ProcessingPhase = EMassProcessingPhase::PostPhysics;
-	ExecutionOrder.ExecuteAfter.Add(UMassCharacterInstancedAnimationCalculatorProcessor::StaticClass()->GetFName());
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterVisualization;
+
+	// Must run after InstanceProcessor writes representation state, and before
+	// UMassConsumeInstancedSkinnedMeshAnimationProcessor (Representation group) consumes the data.
+	ExecutionOrder.ExecuteAfter.Add(UMassCharacterInstanceProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
 }
 
 void UMassCharacterInstancedAnimationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)

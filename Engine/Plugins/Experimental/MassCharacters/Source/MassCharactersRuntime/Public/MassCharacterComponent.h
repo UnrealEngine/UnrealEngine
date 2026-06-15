@@ -66,7 +66,7 @@ public:
 
 
 	bool UpdateCosmeticsReadyState();
-	UE_API void SetSkeletalMeshVisibility(EMassCharacterSkeletalMeshVisibility NewVisibility);
+	UE_API virtual void SetSkeletalMeshVisibility(EMassCharacterSkeletalMeshVisibility NewVisibility);
 	bool IsSkeletalMeshVisible() const;
 
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
