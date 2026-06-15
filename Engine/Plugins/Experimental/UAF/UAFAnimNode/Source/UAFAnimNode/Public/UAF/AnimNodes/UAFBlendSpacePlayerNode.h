@@ -62,6 +62,8 @@ namespace UE::UAF
 	class FUAFBlendSpacePlayerNode : public FUAFAnimNode, public IUAFAnimNodeTimeline
 	{
 	public:
+		typedef FUAFBlendSpacePlayerNodeDesc DescType;
+
 		UE_API FUAFBlendSpacePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendSpacePlayerNodeDesc& Data);
 
 		// FUAFAnimNode impl
