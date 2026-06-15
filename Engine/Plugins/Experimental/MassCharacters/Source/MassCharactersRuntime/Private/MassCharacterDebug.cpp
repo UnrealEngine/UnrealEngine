@@ -13,7 +13,11 @@
 #include "MassRepresentationTypes.h"
 
 #if WITH_MASSGAMEPLAY_DEBUG
+#include "Animation/AnimSequenceTransformProviderData.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
+#include "MassVisualizationComponent.h"
 #include "CanvasItem.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
@@ -68,9 +72,71 @@ namespace UE::Mass::Characters::Debug
 		Query.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassCharacterInstancedAnimationFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<FMassRepresentationAnimationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+		Query.AddRequirement<FMassCharacterVisualizationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddConstSharedRequirement<FMassCharacterDebugVisualizationParameters>(EMassFragmentPresence::Optional);
 		Query.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadOnly);
 	}
+
+	/** Per-chunk cache for resolving ASTPDI and TrackId from visualization data.
+	 *  Shared by Execute() and DumpDebugState so the resolution logic can't drift. */
+	struct FASTDPIResolveCache
+	{
+		TOptional<FMassInstancedSkinnedMeshInfoArrayView> InfoView;
+		int32 CachedVizIndex = INDEX_NONE;
+		const UAnimSequenceTransformProviderDataInstance* CachedASTPDI = nullptr;
+		const FMassInstancedSkinnedMeshComponentSharedData* CachedSharedData = nullptr;
+
+		void Init(UMassVisualizationComponent* VizComp)
+		{
+			if (VizComp)
+			{
+				InfoView = VizComp->GetMutableInstanceVisualInfos();
+			}
+		}
+
+		/** Resolve the ASTPDI and TrackId for a given entity. Updates the cache if VizIndex changes. */
+		int32 ResolveTrackId(FMassEntityHandle EntityHandle, int32 VizIndex)
+		{
+			if (VizIndex != CachedVizIndex)
+			{
+				CachedVizIndex = VizIndex;
+				CachedASTPDI = nullptr;
+				CachedSharedData = nullptr;
+				if (InfoView.IsSet() && InfoView->IsValidIndex(VizIndex))
+				{
+					FMassInstancedSkinnedMeshInfo& Info = (*InfoView)[VizIndex];
+					if (FMassLODInstancedSkinnedMeshSignificanceRange* Range = Info.GetLODSignificanceRange(0.0f))
+					{
+						if (Range->SkinnedMeshComponentRefs.Num() > 0 && Range->InstancedSkinnedMeshSharedDataPtr)
+						{
+							if (const FMassInstancedSkinnedMeshComponentSharedData* SharedData =
+								Range->InstancedSkinnedMeshSharedDataPtr->GetDataForKey(Range->SkinnedMeshComponentRefs[0]))
+							{
+								CachedSharedData = SharedData;
+								if (const UInstancedSkinnedMeshComponent* ISKM = SharedData->GetInstancedSkinnedMeshComponent())
+								{
+									CachedASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(ISKM->GetTransformProvider());
+								}
+							}
+						}
+					}
+				}
+			}
+
+			int32 TrackId = INDEX_NONE;
+			if (CachedASTPDI && CachedSharedData)
+			{
+				const FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& TrackMap = CachedSharedData->GetEntityToTrackMap();
+				Experimental::FHashElementId TrackElementId = TrackMap.FindId(EntityHandle);
+				if (TrackElementId.IsValid())
+				{
+					TrackId = TrackMap.GetByElementId(TrackElementId).Value;
+				}
+			}
+			return TrackId;
+		}
+	};
 
 	/** Builds debug text lines for a single entity across the given category mask. Shared by Execute() and DumpDebugState.
 	 *  LocalViewers is the list of viewers belonging to local player controllers (same source used by the server). */
@@ -83,6 +149,10 @@ namespace UE::Mass::Characters::Debug
 		const FMassNetworkIDFragment& NetIDFragment,
 		const FMassVelocityFragment& VelocityFragment,
 		const FMassCharacterInstancedAnimationFragment& AnimFragment,
+		const FMassRepresentationAnimationFragment* ISKMAnimFragment,
+		const FMassSkinnedMeshResolvedAnimState* ResolvedAnimState,
+		const UAnimSequenceTransformProviderDataInstance* ASTPDI,
+		int32 TrackId,
 		const UMassCharacterSubsystem* CharacterSubsystem,
 		UMassCharacterSignificanceHandler* SignificanceHandler,
 		TConstArrayView<const FViewerInfo*> LocalViewers,
@@ -219,6 +289,53 @@ namespace UE::Mass::Characters::Debug
 		if (IsEnabled(EMassCharacterDebugCategory::Animation))
 		{
 			OutDebugData.DebugLines.Add(FString::Printf(TEXT("AnimIdx: %d"), AnimFragment.AnimationIndex));
+
+			// AutoPlay request data (starting position, not live playback position)
+			if (ISKMAnimFragment)
+			{
+				const FAnimSequenceTrackAutoPlayData& AutoPlay = ISKMAnimFragment->AnimData;
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("AutoPlay: Seq=%d StartPos=%.2f Rate=%.2f Blend=%.2f"),
+					AutoPlay.SequenceIndex, AutoPlay.Position, AutoPlay.PlayRate, AutoPlay.BlendTime));
+			}
+
+			// Resolved ISKM state (actual live playback position from ASTP tracks, one frame behind)
+			if (ResolvedAnimState)
+			{
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("Resolved: Seq=(%ls) %d Pos=%.2f Rate=%.2f"),
+					*GetNameSafe(ResolvedAnimState->AnimSequence.Get()), ResolvedAnimState->SequenceIndex, ResolvedAnimState->Position, ResolvedAnimState->PlayRate));
+			}
+
+			// Blend space layers (BlendPosition updates per frame, StartPos is initial only)
+			for (int32 i = 0; i < AnimFragment.BlendSpaceLayers.Num(); ++i)
+			{
+				const FMassBlendSpaceLayerData& Layer = AnimFragment.BlendSpaceLayers[i];
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("  BS[%d] L=%d BSIdx=%d Position=(%.2f,%.2f) StartPos=%.2f Rate=%.2f"),
+					i, Layer.LayerIndex, Layer.Data.BlendSpaceIndex,
+					Layer.Data.BlendPosition.X, Layer.Data.BlendPosition.Y,
+					Layer.Data.Position, Layer.Data.PlayRate));
+
+				if (ASTPDI && TrackId != INDEX_NONE)
+				{
+					const FAnimSequenceTrackPosition TrackPos = ASTPDI->GetPosition(TrackId, Layer.LayerIndex);
+					const FVector2f ResolvedBlendPos = ASTPDI->GetBlendSpacePosition(TrackId, Layer.LayerIndex);
+					OutDebugData.DebugLines.Add(FString::Printf(TEXT("    Resolved: Pos=%.4f Blend=(%.2f,%.2f)"),
+						TrackPos.TargetPosition, ResolvedBlendPos.X, ResolvedBlendPos.Y));
+				}
+			}
+
+			// Manual layers (Position is initial only, ISKM tracks playback internally)
+			for (int32 i = 0; i < AnimFragment.ManualLayers.Num(); ++i)
+			{
+				const FMassManualLayerData& Layer = AnimFragment.ManualLayers[i];
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("  Man[%d] L=%d Seq=%d StartPos=%.2f Blend=%.2f"),
+					i, Layer.LayerIndex, Layer.Data.SequenceIndex,
+					Layer.Data.Position, Layer.Data.BlendTime));
+			}
+
+			const TCHAR* CurrentRepStr = bIsActor ? TEXT("Actor") : (bIsMeshInstance ? TEXT("ISKM") : TEXT("None"));
+			const bool bIsSwapping = RepresentationFragment.CurrentRepresentation != RepresentationFragment.PrevRepresentation;
+			OutDebugData.DebugLines.Add(FString::Printf(TEXT("AnimRep: %s %s"),
+				CurrentRepStr, bIsSwapping ? TEXT("[SWAPPING]") : TEXT("")));
 		}
 
 		// Network category
@@ -313,20 +430,38 @@ static void DumpDebugState(UWorld* World)
 			return;
 		}
 
+		UMassVisualizationComponent* VizComp = CharacterSubsystem->GetVisualizationComponent();
+
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList = Context.GetFragmentView<FMassCharacterReplicatedTransformFragment>();
 		const TConstArrayView<FMassRepresentationFragment> RepresentationList = Context.GetFragmentView<FMassRepresentationFragment>();
 		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
 		const TConstArrayView<FMassCharacterInstancedAnimationFragment> AnimList = Context.GetFragmentView<FMassCharacterInstancedAnimationFragment>();
+		const TConstArrayView<FMassRepresentationAnimationFragment> ISKMAnimList = Context.GetFragmentView<FMassRepresentationAnimationFragment>();
+		const TConstArrayView<FMassCharacterVisualizationFragment> VisualizationList = Context.GetFragmentView<FMassCharacterVisualizationFragment>();
+
+		FASTDPIResolveCache ResolveCache;
+		ResolveCache.Init(VizComp);
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 			FMassCharacterDebugData DebugData;
 
+			const FMassRepresentationAnimationFragment* ISKMAnimPtr = ISKMAnimList.Num() > 0 ? &ISKMAnimList[EntityIt] : nullptr;
+			const FMassSkinnedMeshResolvedAnimState* ResolvedState = VizComp ? VizComp->FindResolvedAnimState(EntityHandle) : nullptr;
+
+			int32 EntityTrackId = INDEX_NONE;
+			if (VisualizationList.Num() > 0)
+			{
+				EntityTrackId = ResolveCache.ResolveTrackId(EntityHandle, VisualizationList[EntityIt].VisualizationHandle.ToIndex());
+			}
+
 			BuildEntityDebugText(DebugData, EntityHandle, TransformList[EntityIt], ReplicatedTransformList[EntityIt],
 				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimList[EntityIt],
+				ISKMAnimPtr, ResolvedState,
+				ResolveCache.CachedASTPDI, EntityTrackId,
 				CharacterSubsystem, SignificanceHandler, LocalViewers, EMassCharacterDebugCategory::All);
 
 			const FVector Location = TransformList[EntityIt].GetTransform().GetLocation();
@@ -469,7 +604,7 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 	DebugLineBatcher->Flush();
 
 	ULineBatchComponent* LineBatcher = DebugLineBatcher.Get();
-	EntityQuery.ForEachEntityChunk(Context, [this, World, LineBatcher, bHasViewer, &LocalViewers, SignificanceHandler, MaxDistSq, CategoryMask](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, LineBatcher, bHasViewer, &LocalViewers, SignificanceHandler, MaxDistSq, CategoryMask](FMassExecutionContext& Context)
 	{
 		const UMassCharacterSubsystem* CharacterSubsystem = Context.GetSubsystem<UMassCharacterSubsystem>();
 		if (!CharacterSubsystem)
@@ -483,6 +618,13 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
 		const TConstArrayView<FMassCharacterInstancedAnimationFragment> AnimList = Context.GetFragmentView<FMassCharacterInstancedAnimationFragment>();
+		const TConstArrayView<FMassRepresentationAnimationFragment> ISKMAnimList = Context.GetFragmentView<FMassRepresentationAnimationFragment>();
+		const TConstArrayView<FMassCharacterVisualizationFragment> VisualizationList = Context.GetFragmentView<FMassCharacterVisualizationFragment>();
+
+		UMassVisualizationComponent* VizComp = CharacterSubsystem->GetVisualizationComponent();
+
+		FASTDPIResolveCache ResolveCache;
+		ResolveCache.Init(VizComp);
 
 		// Per-archetype debug box override (from UMassCharacterDebugVisualizationTrait); falls back to the global default.
 		const FMassCharacterDebugVisualizationParameters* DebugParams = Context.GetConstSharedFragmentPtr<FMassCharacterDebugVisualizationParameters>();
@@ -514,8 +656,19 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 			FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 			FMassCharacterDebugData& DebugData = DebugDataMap.FindOrAdd(EntityHandle);
 
+			const FMassRepresentationAnimationFragment* ISKMAnimPtr = ISKMAnimList.Num() > 0 ? &ISKMAnimList[EntityIt] : nullptr;
+			const FMassSkinnedMeshResolvedAnimState* ResolvedState = VizComp ? VizComp->FindResolvedAnimState(EntityHandle) : nullptr;
+
+			int32 EntityTrackId = INDEX_NONE;
+			if (VisualizationList.Num() > 0)
+			{
+				EntityTrackId = ResolveCache.ResolveTrackId(EntityHandle, VisualizationList[EntityIt].VisualizationHandle.ToIndex());
+			}
+
 			BuildEntityDebugText(DebugData, EntityHandle, TransformList[EntityIt], ReplicatedTransformList[EntityIt],
 				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimList[EntityIt],
+				ISKMAnimPtr, ResolvedState,
+				ResolveCache.CachedASTPDI, EntityTrackId,
 				CharacterSubsystem, SignificanceHandler, LocalViewers, CategoryMask);
 
 			// Box draws into our dedicated batcher (cleared at start of next Execute, persists during pause since we don't run).
