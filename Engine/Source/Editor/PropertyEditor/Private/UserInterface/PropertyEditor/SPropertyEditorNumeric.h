@@ -38,6 +38,15 @@
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
 template <typename NumericType>
+class SPropertyEditorNumeric;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SPropertyEditorNumeric<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template <typename NumericType>
 class SPropertyEditorNumeric : public SCompoundWidget
 {
 public:

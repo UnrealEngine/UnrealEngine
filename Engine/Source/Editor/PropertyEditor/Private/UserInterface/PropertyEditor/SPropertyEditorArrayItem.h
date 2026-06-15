@@ -27,6 +27,14 @@ struct FTitleMetadataFormatter
 	static TSharedPtr<FTitleMetadataFormatter> TryParse(TSharedPtr<IPropertyHandle> RootProperty, const FString& TitlePropertyRaw);
 };
 
+class SPropertyEditorArrayItem;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorArrayItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorArrayItem : public SCompoundWidget
 {
 public:

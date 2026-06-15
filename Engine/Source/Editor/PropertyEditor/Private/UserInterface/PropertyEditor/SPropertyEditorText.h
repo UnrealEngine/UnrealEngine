@@ -19,6 +19,14 @@ class SMultiLineEditableTextBox;
 struct FFocusEvent;
 struct FGeometry;
 
+class SPropertyEditorText;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorText>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorText : public SCompoundWidget
 {
 public:

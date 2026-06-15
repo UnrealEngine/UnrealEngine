@@ -9,6 +9,14 @@
 struct FGeometry;
 struct FKeyEvent;
 
+class SPropertyEditorInteractiveActorPicker;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorInteractiveActorPicker>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorInteractiveActorPicker : public SButton
 {
 public:

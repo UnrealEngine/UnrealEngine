@@ -12,6 +12,14 @@ class FDragDropEvent;
 class FDragDropOperation;
 class FPropertyEditor;
 
+class SPropertyEditorArray;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorArray>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorArray : public SCompoundWidget
 {
 public:

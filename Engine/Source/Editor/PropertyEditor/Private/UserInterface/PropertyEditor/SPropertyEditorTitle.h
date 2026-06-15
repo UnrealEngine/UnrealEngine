@@ -13,6 +13,14 @@
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "Widgets/Text/STextBlock.h"
 
+class SPropertyEditorTitle;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorTitle>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorTitle : public SCompoundWidget
 {
 

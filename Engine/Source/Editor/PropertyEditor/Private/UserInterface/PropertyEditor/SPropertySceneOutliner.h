@@ -11,6 +11,14 @@
 
 class AActor;
 
+class SPropertySceneOutliner;
+
+template <>
+struct TWidgetTypeTraits<SPropertySceneOutliner>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertySceneOutliner : public SCompoundWidget
 {
 public:

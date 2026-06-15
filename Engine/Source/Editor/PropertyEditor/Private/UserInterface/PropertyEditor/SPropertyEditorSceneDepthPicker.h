@@ -9,6 +9,14 @@
 struct FGeometry;
 struct FKeyEvent;
 
+class SPropertyEditorSceneDepthPicker;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorSceneDepthPicker>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorSceneDepthPicker : public SButton
 {
 public:

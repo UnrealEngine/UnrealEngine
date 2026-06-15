@@ -12,6 +12,14 @@
 #include "Widgets/Input/SComboButton.h"
 #include "ClassViewerModule.h"
 
+class SPropertyEditorEditInline;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorEditInline>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorEditInline : public SCompoundWidget
 {
 public:

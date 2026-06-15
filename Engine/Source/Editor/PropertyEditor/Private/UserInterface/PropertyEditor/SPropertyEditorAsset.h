@@ -28,6 +28,14 @@ class UFactory;
 class FDetailWidgetRow;
 struct FAssetButtonActionExtension;
 
+class SPropertyEditorAsset;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorAsset>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget used to edit Asset-type properties (UObject-derived properties).
  * Can also be used (with a NULL FPropertyEditor) to edit a raw weak object pointer.

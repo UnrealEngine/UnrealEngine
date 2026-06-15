@@ -19,6 +19,14 @@
 class IClassViewerFilter;
 class FClassViewerFilterFuncs;
 
+class SPropertyEditorClass;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorClass>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget used to edit Class properties (UClass type properties).
  * Can also be used (with a null FPropertyEditor) to edit a raw weak class pointer.

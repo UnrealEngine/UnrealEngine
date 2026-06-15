@@ -15,6 +15,14 @@
 
 class FPropertyEditor;
 
+class SPropertyEditorOptional;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorOptional>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /*
 * This class represents a `value editor widget` for optional types in the details panel.
 * 

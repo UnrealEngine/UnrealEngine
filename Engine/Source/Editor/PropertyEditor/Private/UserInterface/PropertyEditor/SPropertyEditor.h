@@ -9,6 +9,14 @@
 
 class FPropertyEditor;
 
+class SPropertyEditor;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditor : public SCompoundWidget
 {
 public:

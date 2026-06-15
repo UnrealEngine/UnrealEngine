@@ -13,6 +13,14 @@
 
 class FText;
 
+class SPropertyEditorDateTime;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorDateTime>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorDateTime : public SCompoundWidget
 {
 public:

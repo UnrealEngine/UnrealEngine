@@ -11,6 +11,14 @@ struct FFocusEvent;
 struct FGeometry;
 struct FPointerEvent;
 
+class SPropertyEditorBool;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorBool>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorBool : public SCompoundWidget
 {
 public:

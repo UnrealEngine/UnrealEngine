@@ -13,6 +13,14 @@
 
 class SPropertyComboBox;
 
+class SPropertyEditorCombo;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorCombo>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorCombo : public SCompoundWidget
 {
 public:

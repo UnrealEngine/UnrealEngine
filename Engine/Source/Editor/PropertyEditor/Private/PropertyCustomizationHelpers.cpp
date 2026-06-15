@@ -50,6 +50,17 @@
 
 namespace PropertyCustomizationHelpers
 {
+	class SPropertyEditorButton;
+}
+
+template <>
+struct TWidgetTypeTraits<PropertyCustomizationHelpers::SPropertyEditorButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace PropertyCustomizationHelpers
+{
 	class SPropertyEditorButton : public SCompoundWidget
 	{
 	public:

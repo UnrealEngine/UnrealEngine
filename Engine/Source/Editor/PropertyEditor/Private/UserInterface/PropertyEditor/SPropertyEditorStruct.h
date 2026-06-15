@@ -15,6 +15,14 @@
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "PropertyCustomizationHelpers.h"
 
+class SPropertyEditorStruct;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorStruct>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget used to edit struct type properties (UObject type properties, with a sub-type of UScriptStuct).
  * Can also be used (with a null FPropertyEditor) to edit a raw weak struct pointer.

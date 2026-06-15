@@ -9,6 +9,14 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SMenuAnchor.h"
 
+class SPropertyAssetPicker;
+
+template <>
+struct TWidgetTypeTraits<SPropertyAssetPicker>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyAssetPicker : public SCompoundWidget
 {
 public:

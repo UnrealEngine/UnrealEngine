@@ -11,6 +11,14 @@
 
 class SColorBlock;
 
+class SPropertyEditorColor;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorColor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyEditorColor : public SCompoundWidget
 {
 public:

@@ -21,6 +21,14 @@ class SWidget;
 struct FGeometry;
 struct FKeyEvent;
 
+class SPropertyComboBox;
+
+template <>
+struct TWidgetTypeTraits<SPropertyComboBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyComboBox : public SSearchableComboBox
 {
 public:

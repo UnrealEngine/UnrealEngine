@@ -61,6 +61,14 @@ namespace EPropertyButton
 	};
 }
 
+class SPropertyNameWidget;
+
+template <>
+struct TWidgetTypeTraits<SPropertyNameWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyNameWidget : public SCompoundWidget
 {
 public:
@@ -73,6 +81,14 @@ public:
 
 private:
 	TSharedPtr< class FPropertyEditor > PropertyEditor;
+};
+
+class SPropertyValueWidget;
+
+template <>
+struct TWidgetTypeTraits<SPropertyValueWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 class SPropertyValueWidget : public SCompoundWidget
@@ -104,6 +120,14 @@ private:
 	/** The widget row this value widget is part of */
 	TOptional<FDetailWidgetRow*> WidgetRow;
 
+};
+
+class SEditConditionWidget;
+
+template <>
+struct TWidgetTypeTraits<SEditConditionWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 class SEditConditionWidget : public SCompoundWidget
