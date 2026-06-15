@@ -1499,6 +1499,12 @@ namespace UnrealBuildTool
 				{
 					throw new BuildException("Compiler version {0} too old to enable header units. Need version {1} or newer", Target.WindowsPlatform.Environment.CompilerVersion, headerUnitsVersion);
 				}
+
+				if (Target.bUseHeaderUnitsForPch && Target.bAllowLTCG)
+				{
+					Logger.LogInformation("Compiler does not support combining header units and ltcg. Header units disabled (Reported to microsoft)");
+					Target.bUseHeaderUnitsForPch = false;
+				}
 			}
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
