@@ -50,6 +50,20 @@ class SBuildActivity : public SCompoundWidget
 		BuildActivities.Add(NewActivity);
 	}
 
+	enum class EAggregateProgress
+	{
+		NoProgress,
+		Indeterminate,
+		InProgress
+	};
+
+	// Reports the combined progress of ongoing transfers. OutPercent receives the averaged
+	// progress (0..100) and is only meaningful when the result is InProgress.
+	UE_API EAggregateProgress GetAggregateProgress(float& OutPercent) const;
+
+	// Number of transfers currently in the Failed state.
+	UE_API int32 GetFailedTransferCount() const;
+
 private:
 	friend class SBuildActivityTableRow;
 

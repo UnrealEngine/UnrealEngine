@@ -255,6 +255,71 @@ TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
 	return MenuBuilder.MakeWidget();
 }
 
+SBuildActivity::EAggregateProgress SBuildActivity::GetAggregateProgress(float& OutPercent) const
+{
+	using namespace UE::Zen::Build;
+
+	int32 NumInProgress = 0;
+	float PercentSum = 0.0f;
+	bool bAnyActive = false;
+
+	for (const FBuildActivityPtr& Activity : BuildActivities)
+	{
+		if (!Activity.IsValid())
+		{
+			continue;
+		}
+
+		FBuildServiceInstance::EBuildTransferStatus Status = Activity->Transfer.GetStatus();
+		if (Status == FBuildServiceInstance::EBuildTransferStatus::Active)
+		{
+			bAnyActive = true;
+		}
+		else if (Status != FBuildServiceInstance::EBuildTransferStatus::Queued)
+		{
+			continue;
+		}
+
+		++NumInProgress;
+
+		FString Label;
+		FString Detail;
+		float Percent = 0.0f;
+		if (Activity->Transfer.GetOverallProgress(Label, Detail, Percent))
+		{
+			PercentSum += Percent;
+		}
+	}
+
+	if (NumInProgress == 0)
+	{
+		OutPercent = 0.0f;
+		return EAggregateProgress::NoProgress;
+	}
+
+	OutPercent = FMath::Clamp(PercentSum / static_cast<float>(NumInProgress), 0.0f, 100.0f);
+	if (bAnyActive && (OutPercent > 0.0f))
+	{
+		return EAggregateProgress::InProgress;
+	}
+	return EAggregateProgress::Indeterminate;
+}
+
+int32 SBuildActivity::GetFailedTransferCount() const
+{
+	using namespace UE::Zen::Build;
+
+	int32 NumFailed = 0;
+	for (const FBuildActivityPtr& Activity : BuildActivities)
+	{
+		if (Activity.IsValid() && Activity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Failed)
+		{
+			++NumFailed;
+		}
+	}
+	return NumFailed;
+}
+
 bool SBuildActivity::CanCancelBuildActivity() const
 {
 	using namespace UE::Zen::Build;

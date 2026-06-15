@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/CompilationResult.h"
 #include "Misc/MessageDialog.h"
@@ -680,6 +681,117 @@ class FBuildStorageToolApp
 		}
 	}
 
+#if PLATFORM_WINDOWS
+	void UpdateTaskbarProgress(bool bForceClear = false)
+	{
+		if (!Window.IsValid() || !BuildActivity.IsValid())
+		{
+			return;
+		}
+
+		TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
+		if (!NativeWindow.IsValid())
+		{
+			return;
+		}
+
+		HWND WindowHandle = reinterpret_cast<HWND>(NativeWindow->GetOSWindowHandle());
+		if (WindowHandle == nullptr)
+		{
+			return;
+		}
+
+		FWindowsApplication* WindowsApplication = static_cast<FWindowsApplication*>(FSlateApplication::Get().GetPlatformApplication().Get());
+		if (WindowsApplication == nullptr)
+		{
+			return;
+		}
+
+		TSharedPtr<FTaskbarList> TaskbarList = WindowsApplication->GetTaskbarList();
+		if (!TaskbarList.IsValid())
+		{
+			return;
+		}
+
+		const int32 NumFailed = BuildActivity->GetFailedTransferCount();
+		if (NumFailed > LastFailedTransferCount)
+		{
+			bDownloadFailed = true;
+		}
+		else if (NumFailed == 0)
+		{
+			bDownloadFailed = false;
+		}
+		LastFailedTransferCount = NumFailed;
+
+		float Percent = 0.0f;
+		ETaskbarProgressState::Type DesiredState = ETaskbarProgressState::NoProgress;
+		uint64 DesiredValue = 0;
+
+		if (!bForceClear)
+		{
+			switch (BuildActivity->GetAggregateProgress(Percent))
+			{
+			case SBuildActivity::EAggregateProgress::InProgress:
+				{
+					DesiredState = ETaskbarProgressState::Normal;
+					DesiredValue = static_cast<uint64>(Percent);
+					break;
+				}
+
+			case SBuildActivity::EAggregateProgress::Indeterminate:
+				{
+					DesiredState = ETaskbarProgressState::Indeterminate;
+					break;
+				}
+
+			case SBuildActivity::EAggregateProgress::NoProgress:
+				{
+					break;
+				}
+			}
+
+			if (bDownloadFailed)
+			{
+				DesiredState = ETaskbarProgressState::Error;
+				if (DesiredValue == 0)
+				{
+					DesiredValue = 100;
+				}
+			}
+		}
+
+		if (DesiredState == ETaskbarProgressState::Error)
+		{
+			// The error color only renders once a non-zero value has been written, and the
+			// value must be set before the state. Re-assert both every tick so caching never
+			// leaves the taskbar stuck on the previous (green) state.
+			TaskbarList->SetProgressValue(WindowHandle, DesiredValue, 100);
+			TaskbarList->SetProgressState(WindowHandle, ETaskbarProgressState::Error);
+			LastTaskbarValue = DesiredValue;
+			LastTaskbarState = DesiredState;
+		}
+		else
+		{
+			if (DesiredState != LastTaskbarState)
+			{
+				TaskbarList->SetProgressState(WindowHandle, DesiredState);
+				LastTaskbarState = DesiredState;
+			}
+
+			if (DesiredState == ETaskbarProgressState::Normal && DesiredValue != LastTaskbarValue)
+			{
+				TaskbarList->SetProgressValue(WindowHandle, DesiredValue, 100);
+				LastTaskbarValue = DesiredValue;
+			}
+		}
+	}
+#else // PLATFORM_WINDOWS
+	void UpdateTaskbarProgress(bool bForceClear = false)
+	{
+	}
+#endif // !PLATFORM_WINDOWS
+
 public:
 	FBuildStorageToolApp(FSlateApplication& InSlate, const FBuildStorageToolParameters& InToolParameters)
 		: Slate(InSlate), ToolParameters(InToolParameters)
@@ -806,6 +918,9 @@ public:
 						.OnBuildTransferStarted_Lambda([this]
 							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform, FStringView CommitIdentifier)
 							{
+								// When the user initiates a new download, consider the current (eventual) download failure resolved such that 
+								//  the failure state applies to the newly initiated downloads only
+								bDownloadFailed = false;
 								BuildActivity->AddBuildTransfer(Transfer, Name, Platform, CommitIdentifier);
 							})
 					]
@@ -876,6 +991,8 @@ public:
 			Slate.PumpMessages();
 			Slate.Tick();
 
+			UpdateTaskbarProgress();
+
 			const float FrameTime = !FPlatformApplicationMisc::IsThisApplicationForeground() && (FPlatformTime::Seconds() - FSlateApplication::Get().GetLastUserInteractionTime()) > 5 ? BackgroundFrameTime : IdealFrameTime;
 			FPlatformProcess::Sleep(FMath::Max<float>(0.f, FrameTime - static_cast<float>(FPlatformTime::Seconds() - LastTime)));
 
@@ -889,6 +1006,8 @@ public:
 		}
 
 		Slate.UnregisterInputPreProcessor(PasteHandler);
+
+		UpdateTaskbarProgress(/*bForceClear = */true);
 
 		// Make sure the window is hidden, because it might take a while for the background thread to finish.
 		Window->HideWindow();
@@ -1028,6 +1147,16 @@ private:
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
 	TSharedPtr<SBuildSelection> BuildSelection;
 	TSharedPtr<SBuildActivity> BuildActivity;
+
+	// Latches when a transfer fails and is cleared when a new download is started, so the
+	//  taskbar surfaces an error until the user retries or starts another download.
+	bool bDownloadFailed = false;
+	int32 LastFailedTransferCount = 0;
+
+#if PLATFORM_WINDOWS
+	ETaskbarProgressState::Type LastTaskbarState = ETaskbarProgressState::NoProgress;
+	uint64 LastTaskbarValue = 0;
+#endif // PLATFORM_WINDOWS
 };
 
 int BuildStorageToolMain(const TCHAR* CmdLine)
