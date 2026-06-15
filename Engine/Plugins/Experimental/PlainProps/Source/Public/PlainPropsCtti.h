@@ -67,8 +67,8 @@ constexpr bool ValidateEnumFlags()
 		inline static constexpr std::string_view AllNames = S; \
 		inline static constexpr auto Names = ::PlainProps::Private::ParseArgs<AllNames>; \
 		static constexpr NS :: T Constants[] = { __VA_ARGS__ }; \
-		static constexpr uint32 NumEnumerators = sizeof(Constants)/sizeof(NS :: T); \
-		static_assert(NumEnumerators == static_cast<uint32>(Names.size())); \
+		static constexpr ::uint32 NumEnumerators = sizeof(Constants)/sizeof(NS :: T); \
+		static_assert(NumEnumerators == static_cast<::uint32>(Names.size())); \
 	}; \
 	T##_Ctti CttiOfPtr(NS :: T*);
 

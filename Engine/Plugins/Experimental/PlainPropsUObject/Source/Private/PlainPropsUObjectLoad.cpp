@@ -31,30 +31,30 @@ static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
 	return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
 }
 
-static bool IsStructMeta(FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& IsStructMetaCache)
+static bool IsMetaType(FBindId MetaBase, FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& IsMetaCache)
 {
 	check(LoadStructIds.IsValidIndex(SchemaHandle.Id.Idx));
 	const FBindId BindId(LoadStructIds[SchemaHandle.Id.Idx]);
-	if (bool* bCachedIsStructMeta = IsStructMetaCache.Find(BindId))
+	if (bool* bCachedIsMeta = IsMetaCache.Find(BindId))
 	{
-		return *bCachedIsStructMeta;
+		return *bCachedIsMeta;
 	}
 
-	if (BindId == GUE.Structs.Struct)
+	if (BindId == MetaBase)
 	{
-		return IsStructMetaCache.Emplace(BindId, true);
+		return IsMetaCache.Emplace(BindId, true);
 	}
 
 	const FOptionalStructSchemaHandle OptionalSuper = FSchemaVisitor(SchemaHandle).GetDeclSuper();
 	if (!OptionalSuper)
 	{
-		return IsStructMetaCache.Emplace(BindId, false);
+		return IsMetaCache.Emplace(BindId, false);
 	}
 
 	const FStructSchemaId SuperSchemaId = OptionalSuper.Id.Get();
 	check(LoadStructIds.IsValidIndex(SuperSchemaId.Idx));
-	const bool bIsStructMeta = IsStructMeta({ SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, IsStructMetaCache);
-	return IsStructMetaCache.Emplace(BindId, bIsStructMeta);
+	const bool bIsMeta = IsMetaType(MetaBase, { SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, IsMetaCache);
+	return IsMetaCache.Emplace(BindId, bIsMeta);
 }
 
 FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
@@ -114,7 +114,7 @@ FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, T
 	}
 
 	// Declare and bind meta schemas before creating load plans
-	BindStructMetas();
+	BindMetas();
 
 	// Finally create load plans
 	Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
@@ -130,10 +130,11 @@ FBatchLoader::~FBatchLoader()
 	DestroyTranslatedSchemas(TranslatedSchemas);
 }
 
-void FBatchLoader::BindStructMetas()
+void FBatchLoader::BindMetas()
 {
 	TSet<FStructSchemaId> VisitedSchemas;
 	TMap<FBindId, bool> IsStructMetaCache;
+	TMap<FBindId, bool> IsEnumMetaCache;
 	for (const FStructView& StructView : Objects)
 	{
 		if (VisitedSchemas.Contains(StructView.Schema.Id))
@@ -142,10 +143,15 @@ void FBatchLoader::BindStructMetas()
 		}
 
 		VisitedSchemas.Add(StructView.Schema.Id);
-		if (IsStructMeta(StructView.Schema, LoadStructIds, IsStructMetaCache))
+		const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
+		if (IsMetaType(GUE.Structs.Struct, StructView.Schema, LoadStructIds, IsStructMetaCache))
 		{
-			const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
 			BindStructMeta(BindId, StructView.Schema, LoadStructIds);
+			++NumMetaBound;
+		}
+		else if (IsMetaType(GUE.Structs.Enum, StructView.Schema, LoadStructIds, IsEnumMetaCache))
+		{
+			BindEnumMeta(BindId, StructView.Schema, LoadStructIds);
 			++NumMetaBound;
 		}
 	}
@@ -169,7 +175,11 @@ void FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
 {
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
-		LoadMeta(Struct, ObjectIndex);
+		LoadStructMeta(Struct, ObjectIndex);
+	}
+	else if (UEnum* Enum = Cast<UEnum>(Dst))
+	{
+		LoadEnumMeta(Enum, ObjectIndex);
 	}
 	else
 	{
@@ -205,14 +215,29 @@ void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 	}
 }
 
-void FBatchLoader::LoadMeta(UStruct* Struct, int32 ObjectIndex)
+void FBatchLoader::LoadEnumMeta(UEnum* Enum, int32 ObjectIndex)
+{
+	LoadObject(Enum, GetStructView(ObjectIndex));
+
+	FEnumId EnumId = GUE.Names.IndexEnum(IndexType(Enum));
+	bool bRedeclaring = !!GUE.Enums.Find(EnumId);
+	if(bRedeclaring)
+	{
+		UE::DropEnum(EnumId, Enum);
+	}
+	UE::DeclareEnum(EnumId, Enum);
+
+	UE_LOGFMT(LogPlainPropsUObject, Log, "{Action} dynamic enum {EnumId}", bRedeclaring ? "Re-declaring" : "Declaring", GUE.Debug.Print(EnumId));
+}
+
+void FBatchLoader::LoadStructMeta(UStruct* Struct, int32 ObjectIndex)
 {
 	LoadObject(Struct, GetStructView(ObjectIndex));
 
 	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
 	Struct->Link(*Struct->GetLinker(), true);
 
-	FBindId BindId = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
+	FBindId BindId = GUE.Names.IndexBindId(PlainProps::UE::IndexType(Struct));
 	bool bRebind = !!GUE.Schemas.FindStruct(BindId);
 	if (bRebind)
 	{

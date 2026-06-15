@@ -12,8 +12,8 @@ namespace PlainProps::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-FType			IndexStruct(const UStruct*);
-FType			IndexStructMeta(const UStruct*);
+FType			IndexType(const UField*);
+FType			IndexMetaType(const UField*);
 const UStruct*	SkipEmptyBases(const UStruct*);
 
 
@@ -38,22 +38,26 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SaveExport);
 
-		const UStruct* Struct;
-
-		if ((Struct = Cast<UStruct>(Export.Object)))
+		if (UField* Field = Cast<UField>(Export.Object))
 		{
-			// Save data defined UStructs as meta structs (_C_META)
 			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
-			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexMetaType(Field));
 			if (GUE.Customs.FindStruct(Id))
 			{
-				BatchSaver.SaveMeta(Id, Struct);
+				if (UStruct* Struct = Cast<UStruct>(Field))
+				{
+					BatchSaver.SaveStructMeta(Id, Struct);
+				}
+				else
+				{
+					BatchSaver.SaveEnumMeta(Id, CastChecked<UEnum>(Field));
+				}
 				continue;
 			}
 		}
 
-		Struct = SkipEmptyBases(Export.Object->GetClass());
-		FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
+		const UStruct* Struct = SkipEmptyBases(Export.Object->GetClass());
+		FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexType(Struct));
 		if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
 		{
 			BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());

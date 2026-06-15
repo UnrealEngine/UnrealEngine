@@ -2870,6 +2870,15 @@ enum class EGetByNameFlags
 
 ENUM_CLASS_FLAGS(EGetByNameFlags)
 
+#if WITH_EDITOR
+namespace UE::Private::EnumHelpers
+{
+	// INTERNAL USE ONLY -- normalizes a UEnum's enumerator values to be sequential counting up from zero,
+	// mirroring the transformation UUserDefinedEnum::Serialize applies on persistent load.
+	COREUOBJECT_API void MakeEnumValuesSequentialFromZero(UEnum& Enum);
+}
+#endif
+
 //
 // Reflection data for an enumeration.
 //
@@ -3488,6 +3497,10 @@ public:
 		}
 		return 1 + *Algo::MaxElement(Values);
 	}
+
+#if WITH_EDITOR
+	friend void UE::Private::EnumHelpers::MakeEnumValuesSequentialFromZero(UEnum& Enum);
+#endif
 
 protected:
 	class FNameData

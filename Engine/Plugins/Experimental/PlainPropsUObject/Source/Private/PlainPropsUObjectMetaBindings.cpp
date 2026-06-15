@@ -486,6 +486,48 @@ void FEnumPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoa
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+UEnumBinding::UEnumBinding(TPropertySpecifier<NumMembers>& Spec)
+: NamesSerializer(Spec, MakeArrayView(&MemberIds[M::Names], 1))
+, CppFormId(GetEnumId<Ids, ECppForm>())
+, UnderlyingTypeId(GetEnumId<Ids, EUnderlyingType>())
+{
+	Spec.Members[M::Names] = NamesSerializer.SpecMember();
+	Spec.Members[M::CppForm] = Specify<ECppForm>(CppFormId);
+	Spec.Members[M::UnderlyingType] = Specify<EUnderlyingType>(UnderlyingTypeId);
+}
+
+
+void UEnumBinding::Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const
+{
+	const int32 NumNames = Src.NumEnums();
+	TArray<TPair<FName, int64>> NameValuePairs;
+	NameValuePairs.Reserve(NumNames);
+	for (int32 Index = 0; Index < NumNames; ++Index)
+	{
+		NameValuePairs.Emplace(Src.GetNameByIndex(Index), Src.GetValueByIndex(Index));
+	}
+
+	Dst.Add(MemberIds[M::Names], NamesSerializer.SaveMember(NameValuePairs, Ctx));
+	Dst.AddEnum(MemberIds[M::CppForm], CppFormId, Src.GetCppForm());
+	Dst.AddEnum(MemberIds[M::UnderlyingType], UnderlyingTypeId, Src.GetUnderlyingType());
+}
+
+void UEnumBinding::Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	check(Method == ECustomLoadMethod::Assign);
+	FMemberLoader Members(Src);
+
+	TArray<TPair<FName, int64>> NameValuePairs;
+	NamesSerializer.LoadMember(NameValuePairs, Members);
+
+	const ECppForm CppForm = Members.GrabLeaf().As<ECppForm>();
+	const EUnderlyingType UnderlyingType = Members.GrabLeaf().As<EUnderlyingType>();
+	check(!Members.HasMore());
+
+	// Call the base UEnum::SetEnums so child class overrides are bypassed.
+	Dst.UEnum::SetEnums(NameValuePairs, CppForm, UnderlyingType, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::No);
+}
+
 UStructBinding::UStructBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Members[M::SuperStruct] = GUE.Structs.ObjectPtr;
@@ -1158,7 +1200,7 @@ struct FUserDefinedStructDefaultInstanceBinding : ICustomBinding
 			}
 		}
 #endif
-		const FBindId BindId = GUE.Names.IndexBindId(IndexStruct(UserDefinedStruct));
+		const FBindId BindId = GUE.Names.IndexBindId(IndexType(UserDefinedStruct));
 		BindStructDefaults(BindId, UserDefinedStruct);
 	}
 
@@ -1199,7 +1241,6 @@ struct FClassDefaultInstanceBinding final : ICustomBinding
 	}
 };
 
-// Allocates a struct meta binding from an UStruct instance
 class FStructFieldBinder
 {
 public:
@@ -1207,6 +1248,41 @@ public:
 	: CachedBindings(InCachedBindings)
 	, Owner(Id)
 	{
+	}
+
+	void DeclareAndBind(FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Binding meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
+		FSchemaVisitor Visitor(Struct);
+
+		// Get the declared super
+		FOptionalStructSchemaHandle SuperHandle = Visitor.GetDeclSuper();
+		check(SuperHandle);
+		FDualStructId Super(RuntimeIds[SuperHandle.Id.Get().Idx]);
+
+		// Skip the used/reused super member
+		check(Visitor.HasSuper());
+		(void)Visitor.GrabMember();
+
+		// Grab all struct members
+		while (Visitor.HasMore())
+		{
+			FMemberId Name = Visitor.PeekName().Get();
+			checkf(Visitor.PeekKind() == EMemberKind::Struct, TEXT("%s"), *GUE.Debug.Print(Owner));
+			FOptionalStructSchemaHandle MemberStruct = Visitor.GrabStruct();
+			checkf(MemberStruct, TEXT("Dynamic struct member in %s"), *GUE.Debug.Print(Owner));
+
+			FDualStructId Id(RuntimeIds[MemberStruct.Id.Get().Idx]);
+			CachedBindings.BindFromSchema(Id);
+			Members.Emplace(Id);
+			Specs.Emplace(Id);
+			Names.Emplace(Name);
+		}
+
+		FStructDeclarationPtr Declaration = Declare(Super);
+		// Todo: Ownership / memory leak
+		ICustomBinding* Leak = new FStructBindingMeta(Super, Names, Members);
+		GUE.Customs.BindStruct(Owner, *Leak, FStructDeclarationPtr(Declaration), {});
 	}
 
 	void DeclareAndBind(const UStruct* Struct)
@@ -1227,7 +1303,7 @@ public:
 		}
 		else if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
 		{
-			FType Type = IndexStruct(Struct->GetClass());
+			FType Type = IndexType(Struct->GetClass());
 			return FDualStructId(GUE.Names.IndexDeclId(Type)); // e.g. UBlueprintGeneratedClass
 		}
 		else if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
@@ -1271,63 +1347,69 @@ private:
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
 };
 
-// Allocates a struct meta binding from a load batch and a schema id
-class FSchemaFieldBinder
+struct FEnumMetaBinding final : ICustomBinding
 {
-public:
-	explicit FSchemaFieldBinder(FBindId InOwner, FFieldBindings& InCachedBindings = GCachedBindings)
-	: CachedBindings(InCachedBindings)
-	, Owner(InOwner)
+	explicit FEnumMetaBinding(FBindId InSuper)
+	: Super(InSuper)
 	{
 	}
 
-	void DeclareAndBind(FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Binding meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
-		FSchemaVisitor Visitor(Struct);
+		SaveSuperDelta(Dst, static_cast<const UEnum*>(Src), Base.Super(), Super, Ctx);
+	}
 
-		// Get the declared super
-		FOptionalStructSchemaHandle SuperHandle = Visitor.GetDeclSuper();
-		check(SuperHandle);
-		FDualStructId Super(RuntimeIds[SuperHandle.Id.Get().Idx]);
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		FMemberLoader Members(Src);
+		TryLoadSuper(static_cast<UEnum*>(Dst), Members);
+		check(!Members.HasMore());
+	}
 
-		// Skip the used/reused super member
-		check(Visitor.HasSuper());
-		(void)Visitor.GrabMember();
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override { return A != B; }
 
-		// Grab all struct members
-		while (Visitor.HasMore())
-		{
-			FMemberId Name = Visitor.PeekName().Get();
-			checkf(Visitor.PeekKind() == EMemberKind::Struct, TEXT("%s"), *GUE.Debug.Print(Owner));
-			FOptionalStructSchemaHandle MemberStruct = Visitor.GrabStruct();
-			checkf(MemberStruct, TEXT("Dynamic struct member in %s"), *GUE.Debug.Print(Owner));
+	const FBindId Super;
+};
 
-			FDualStructId Id(RuntimeIds[MemberStruct.Id.Get().Idx]);
-			CachedBindings.BindFromSchema(Id);
-			Members.Emplace(Id);
-			Specs.Emplace(Id);
-			Names.Emplace(Name);
-		}
+class FEnumFieldBinder
+{
+public:
+	explicit FEnumFieldBinder(FBindId Id)
+		: Owner(Id)
+	{}
 
+	void DeclareAndBind(const UEnum* Enum)
+	{
+		FDualStructId Super(GUE.Names.IndexDeclId(IndexType(Enum->GetClass())));
 		FStructDeclarationPtr Declaration = Declare(Super);
 		// Todo: Ownership / memory leak
-		ICustomBinding* Leak = new FStructBindingMeta(Super, Names, Members);
+		ICustomBinding* Leak = new FEnumMetaBinding(Super);
 		GUE.Customs.BindStruct(Owner, *Leak, FStructDeclarationPtr(Declaration), {});
 	}
 
-private:
-	FStructDeclarationPtr Declare(FDeclId Super) const
+	void DeclareAndBind(FStructSchemaHandle Enum, TConstArrayView<FStructId> RuntimeIds)
 	{
-		return PlainProps::Declare({LowerCast(Owner), Super, 0, EMemberPresence::AllowSparse, Names, {Specs}});
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Binding enum meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
+
+		// The enum owner schema carries no members of its own, only a declared super.
+		FOptionalStructSchemaHandle SuperHandle = FSchemaVisitor(Enum).GetDeclSuper();
+		check(SuperHandle);
+		FDualStructId Super(RuntimeIds[SuperHandle.Id.Get().Idx]);
+
+		FStructDeclarationPtr Declaration = Declare(Super);
+		// Todo: Ownership / memory leak
+		ICustomBinding* Leak = new FEnumMetaBinding(Super);
+		GUE.Customs.BindStruct(Owner, *Leak, FStructDeclarationPtr(Declaration), {});
 	}
 
-	FFieldBindings&									CachedBindings;
-	const FBindId									Owner;
+	FStructDeclarationPtr Declare(FDeclId Super) const
+	{
+		return PlainProps::Declare({ LowerCast(Owner), Super, 0, EMemberPresence::AllowSparse });
+	}
 
-	TArray<FMemberId, TInlineAllocator<64>>			Names;
-	TArray<FBindId, TInlineAllocator<64>>			Members;
-	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
+private:
+	const FBindId	Owner;
 };
 
 static EStructDefaultInstanceKind GetStructDefaultInstanceKind(const UStruct* Struct)
@@ -1396,8 +1478,32 @@ void BindStructMeta(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStr
 	{
 		return;
 	}
-	FSchemaFieldBinder Binder(Id);
+	FStructFieldBinder Binder(Id);
 	Binder.DeclareAndBind(Struct, RuntimeIds);
+}
+
+void BindEnumMeta(FBindId Id, const UEnum* Enum)
+{
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return;
+	}
+
+	if (!Enum->IsNative())
+	{
+		FEnumFieldBinder Binder(Id);
+		Binder.DeclareAndBind(Enum);
+	}
+}
+
+void BindEnumMeta(FBindId Id, FStructSchemaHandle Enum, TConstArrayView<FStructId> RuntimeIds)
+{
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return;
+	}
+	FEnumFieldBinder Binder(Id);
+	Binder.DeclareAndBind(Enum, RuntimeIds);
 }
 
 } // namespace PlainProps::UE

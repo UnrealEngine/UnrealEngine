@@ -399,6 +399,7 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , Function(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Function")}))
 , ScriptStruct(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ScriptStruct")}))
 , UserDefinedStruct(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("UserDefinedStruct")}))
+, Enum(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Enum")}))
 , SoftObjectPath(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("SoftObjectPath")}))
 , ClassPtr(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ClassPtr")}))
 , ObjectPtr(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ObjectPtr")}))
@@ -513,7 +514,7 @@ static FScopeId IndexScope(const UField* Field)
 	return GUE.Names.NestReversedScopes(ReversedOuters);
 }
 
-static FType IndexType(const UField* Field)
+FType IndexType(const UField* Field)
 {
 	return { IndexScope(Field), GUE.Names.MakeTypename(Field->GetFName()) };
 }
@@ -527,15 +528,10 @@ static FType IndexType(const UField* Field, const char* Suffix)
 	return { IndexScope(Field), Typename };
 }
 
-FType IndexStruct(const UStruct* Struct)
+FType IndexMetaType(const UField* Field)
 {
-	return IndexType(Struct);
-}
-
-FType IndexStructMeta(const UStruct* Struct)
-{
-	// todo: slight risk of name collisions with real assets and a bit wasteful (duplicates the IndexStruct base name)
-	return IndexType(Struct, "_Meta");
+	// todo: slight risk of name collisions with real assets and a bit wasteful (duplicates the IndexType base name)
+	return IndexType(Field, "_Meta");
 }
 
 FType IndexStructDefaultInstance(const UStruct* Struct)
@@ -1325,13 +1321,29 @@ static bool FitsInWidth(int64 Value, ELeafWidth Width)
 	return (Value >> Bits) == 0 || Value == (static_cast<int64>(static_cast<uint64>(Value) << Shift) >> Shift);
 }
 
-static FEnumId DeclareEnum(UEnum* Enum)
+void DropEnum(FEnumId Id, const UEnum* Enum)
 {
-	FType Type = IndexType(Enum);
-	FEnumId Id = GUE.Names.IndexEnum(Type);
+	// todo: currently possible to have invalid calls because of the Roundtrip test code (DropPackages calls happening on both Baseline/Plainprops package)
 	if (GUE.Enums.Find(Id))
 	{
-		return Id;
+		GUE.Enums.Drop(Id);
+		FEnumId DropId = GUE.DynamicIds.DropEnum(Enum);
+		check(DropId == Id);
+	}
+
+	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexMetaType(Enum));
+	if (GUE.Customs.FindStruct(MetaId))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
+		GUE.Customs.DropStruct(MetaId);
+	}
+}
+
+bool DeclareEnum(FEnumId Id, const UEnum* Enum)
+{
+	if (GUE.Enums.Find(Id))
+	{
+		return false;
 	}
 
 	EEnumMode Mode = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? EEnumMode::Flag : EEnumMode::Flat;
@@ -1366,9 +1378,10 @@ static FEnumId DeclareEnum(UEnum* Enum)
 	checkSlow(Enumerators.Num() == Num || Enum->ContainsExistingMax() || Enum->HasMetaData(TEXT("Hidden"), Num));
 #endif
 
+	FType Type = IndexType(Enum);
 	GUE.Enums.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
 	GUE.DynamicIds.AddEnum(Enum, Id);
-	return Id;
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4869,7 +4882,7 @@ bool BindStructOnly(FBindId Id, const UStruct* Struct)
 	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
 	GUE.DynamicIds.AddStruct(Struct, Id);
 
-	BindStructMeta(GUE.Names.IndexBindId(IndexStructMeta(Struct)), Struct);
+	BindStructMeta(GUE.Names.IndexBindId(IndexMetaType(Struct)), Struct);
 
 	return true;
 }
@@ -4917,7 +4930,7 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 			}
 		}
 	}
-	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexMetaType(Struct));
 	if (GUE.Customs.FindStruct(MetaId))
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
@@ -4983,7 +4996,8 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 			continue;
 		}
 
-		DeclareEnum(*It);
+		DeclareEnum(GUE.Names.IndexEnum(IndexType(*It)), *It);
+		BindEnumMeta(GUE.Names.IndexBindId(IndexMetaType(*It)), *It);
 	}
 
 	// Bind all UScriptStruct/UClass/UFunction
@@ -5109,7 +5123,8 @@ void FPlainPropsBindingCapture::OnNewEnums(TConstArrayView<UEnum*> NewEnums)
 {
 	for (UEnum* Enum : NewEnums)
 	{
-		DeclareEnum(Enum);
+		DeclareEnum(GUE.Names.IndexEnum(IndexType(Enum)), Enum);
+		BindEnumMeta(GUE.Names.IndexBindId(IndexMetaType(Enum)), Enum);
 	}
 }
 
@@ -5314,13 +5329,17 @@ struct FPlainPropsBindingScope
 	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;
 	TScopedEnumDeclaration<EStructFlags, EEnumMode::Flag, FDefaultRuntime> StructFlags;
 	TScopedEnumDeclaration<EPropertyFlags, EEnumMode::Flag, FDefaultRuntime> PropertyFlags;
+	TScopedEnumDeclaration<UEnum::ECppForm, EEnumMode::Flat, FDefaultRuntime> EnumCppForms;
+	TScopedEnumDeclaration<UEnum::EUnderlyingType, EEnumMode::Flat, FDefaultRuntime> EnumUnderlyingTypes;
 
 	TScopedStructBinding<UStruct, FDefaultRuntime> Struct{GUE.Structs.Struct};
 	TScopedStructBinding<UClass, FDefaultRuntime> Class{GUE.Structs.Class};
 	TScopedStructBinding<UFunction, FDefaultRuntime> Function{GUE.Structs.Function};
 	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct{GUE.Structs.ScriptStruct};
+	TScopedStructBinding<UEnum, FDefaultRuntime> Enum{GUE.Structs.Enum};
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
 	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
+	TScopedStructBinding<TPair<FName, int64>, FDefaultRuntime> NameInt64Pair;
 
 	// Base properties; with unique schemas for saving/loading
 	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> Property{GUE.Properties.Property};

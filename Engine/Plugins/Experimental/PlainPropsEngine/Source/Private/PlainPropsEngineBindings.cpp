@@ -2,22 +2,38 @@
 
 #include "PlainPropsEngineBindings.h"
 #include "PlainPropsUObjectRuntime.h"
+#include "PlainPropsUObjectBindingsInternal.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsRoundtripTest.h" // EBindMode
 #include "PlainPropsBind.h"
 #include "PlainPropsLoad.h"
 #include "PlainPropsSave.h"
 #include "PlainPropsVisualize.h"
+#include "PlainPropsInternalPrivateMemberPtr.h"
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
+#include "Engine/UserDefinedEnum.h"
 #include "GameplayEffect.h"
 #include "MovieSceneFrameMigration.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 
+#if WITH_EDITOR
+#include "Kismet2/EnumEditorUtils.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogPlainPropsEngine);
 
 // Temp hacks for non-intrusive prototype
 UE_DEFINE_PRIVATE_MEMBER_PTR(FIntPoint, GTexture2DImportedSize, UTexture2D, ImportedSize);
+
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(UUserDefinedEnum_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(UUserDefinedEnum, DisplayNameMap, (TMap<FName, FText>));
+#if WITH_EDITORONLY_DATA
+PP_DEFINE_PRIVATE_MEMBER_PTR(UUserDefinedEnum, EnumDescription, FText);
+PP_DEFINE_PRIVATE_MEMBER_PTR(UUserDefinedEnum, UniqueNameIndex, uint32);
+#endif
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 PP_REFLECT_STRUCT(, FMovieSceneFrameRange, void, Value);
 
@@ -185,6 +201,77 @@ struct FGameplayEffectVersionBinding : ICustomBinding
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Custom binding needed because schema binding isn't currently supported for UField subclasses + Load fixup code
+struct UUserDefinedEnumBinding : ICustomBinding
+{
+#if WITH_EDITORONLY_DATA
+	UE_CUSTOM_BIND_MEMBERS(UUserDefinedEnum, DisplayNameMap, EnumDescription, UniqueNameIndex);
+#else
+	UE_CUSTOM_BIND_MEMBERS(UUserDefinedEnum, DisplayNameMap);
+#endif
+	const TMemberSerializer<TMap<FName, FText>> DisplayNameMapSerializer;
+#if WITH_EDITORONLY_DATA
+	const TMemberSerializer<FText> EnumDescriptionSerializer;
+#endif
+
+	UUserDefinedEnumBinding(TPropertySpecifier<NumMembers>& Spec)
+	: DisplayNameMapSerializer(Spec, MakeArrayView(&MemberIds[M::DisplayNameMap], 1))
+#if WITH_EDITORONLY_DATA
+	, EnumDescriptionSerializer(Spec, MakeArrayView(&MemberIds[M::EnumDescription], 1))
+#endif
+	{
+		Spec.Super = GUE.Structs.Enum;
+		Spec.Members[M::DisplayNameMap] = DisplayNameMapSerializer.SpecMember();
+#if WITH_EDITORONLY_DATA
+		Spec.Members[M::EnumDescription] = EnumDescriptionSerializer.SpecMember();
+		Spec.Members[M::UniqueNameIndex] = Specify<uint32>();
+#endif
+	}
+
+	void Save(FMemberBuilder& Dst, const UUserDefinedEnum& Src, const UUserDefinedEnum* Default, const FSaveContext& Ctx) const
+	{
+		using namespace UUserDefinedEnum_Private;
+		SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Structs.Enum, Ctx);
+		Dst.Add(MemberIds[M::DisplayNameMap], DisplayNameMapSerializer.SaveMember(Src.*_DisplayNameMap, Ctx));
+#if WITH_EDITORONLY_DATA
+		Dst.Add(MemberIds[M::EnumDescription], EnumDescriptionSerializer.SaveMember(Src.*_EnumDescription, Ctx));
+		Dst.Add(MemberIds[M::UniqueNameIndex], Src.*_UniqueNameIndex);
+#endif
+	}
+
+	void Load(UUserDefinedEnum& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		using namespace UUserDefinedEnum_Private;
+		FMemberLoader Members(Src);
+		TryLoadSuper(&Dst, Members);
+		DisplayNameMapSerializer.LoadMember(Dst.*_DisplayNameMap, Members);
+#if WITH_EDITORONLY_DATA
+		EnumDescriptionSerializer.LoadMember(Dst.*_EnumDescription, Members);
+		Dst.*_UniqueNameIndex = Members.GrabLeaf().As<uint32>();
+#endif
+		check(!Members.HasMore());
+
+#if WITH_EDITOR
+		::UE::Private::EnumHelpers::MakeEnumValuesSequentialFromZero(Dst);
+		FEnumEditorUtils::UpdateAfterPathChanged(&Dst);
+		FEnumEditorUtils::EnsureAllDisplayNamesExist(&Dst);
+#endif
+	}
+
+	static bool Diff(const UUserDefinedEnum& A, const UUserDefinedEnum& B, const FBindContext&) { return &A != &B; }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+void PreCustomBindEngineTypes()
+{
+	// Todo: Currently needs to happend before PreCustomBindNiagaraTypes as it loads data enums...
+	// Todo: Ownership / memory leak
+	new TScopedStructBinding<TPair<FName, FText>, FDefaultRuntime>();
+	const FDualStructId UserDefinedEnumId(GUE.Names.IndexStruct(IndexType(UUserDefinedEnum::StaticClass())));
+	new TScopedStructBinding<UUserDefinedEnum, FDefaultRuntime, UUserDefinedEnumBinding>(UserDefinedEnumId);
+}
 
 void CustomBindEngineTypes(EBindMode Mode)
 {

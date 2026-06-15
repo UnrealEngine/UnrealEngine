@@ -10,6 +10,7 @@ namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////
 PLAINPROPSUOBJECT_API EBindMode	GetBindModeFromCommandLine();
+void							PreCustomBindEngineTypes();
 void							PreCustomBindNiagaraTypes();
 void							CustomBindEngineTypes(EBindMode);
 void							CustomBindAnimationTypes(EBindMode);
@@ -20,6 +21,7 @@ void							CustomBindTestTypes(EBindMode);
 ////////////////////////////////////////////////////////////////////////////////
 static void PreBindAllEngineTypes()
 {
+	PreCustomBindEngineTypes();
 	PreCustomBindNiagaraTypes();
 }
 

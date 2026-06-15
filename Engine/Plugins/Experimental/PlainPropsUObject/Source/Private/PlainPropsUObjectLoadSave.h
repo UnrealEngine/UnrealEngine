@@ -71,7 +71,8 @@ public:
 	~FBatchSaver();
 	FBatchSaver(FCustomBindings& Customs, int32 NumReserve);
 	void Save(FBindId Id, const UObject* Object, const UObject* Arch);
-	void SaveMeta(FBindId Id, const UStruct* Struct);
+	void SaveStructMeta(FBindId Id, const UStruct* Struct);
+	void SaveEnumMeta(FBindId Id, const UEnum* Enum);
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
 	void Skip(FBindId Id, const UObject* Object);
 	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
@@ -106,9 +107,10 @@ public:
 	void Load(UObject* Dst, int32 ObjectIndex);
 
 private:
-	void BindStructMetas();
+	void BindMetas();
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
-	void LoadMeta(UStruct* Dst, int32 ObjectIndex);
+	void LoadEnumMeta(UEnum* Enum, int32 ObjectIndex);
+	void LoadStructMeta(UStruct* Struct, int32 ObjectIndex);
 	void LoadObject(UObject* Dst, FStructView StructView);
 	void LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex);
 	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);

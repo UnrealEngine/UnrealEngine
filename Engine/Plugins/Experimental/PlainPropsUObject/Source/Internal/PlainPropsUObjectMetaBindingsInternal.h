@@ -191,17 +191,25 @@ PP_REFLECT_FLAG_ENUM(, EPropertyFlags,
 	CPF_ForcePostConstructLink
 );
 
+PP_REFLECT_ENUM(UEnum, ECppForm, 
+	Regular, 
+	Namespaced, 
+	EnumClass
+);
+
+PP_REFLECT_ENUM(UEnum, EUnderlyingType,
+	int8, 
+	int16, 
+	int32, 
+	int64, 
+	uint8, 
+	uint16, 
+	uint32, 
+	uint64
+);
+
 namespace PlainProps::UE
 {
-
-// Todo: Move back to PlainPropsUObjectBindingsInternal.h,
-// where it is used to bind dynamic structs as they are being loaded.
-// It is temporarily exposed here for allowing duplication of a UStruct binding with a different bind id.
-PLAINPROPSUOBJECT_API void BindStruct(FBindId Id, const UStruct* Struct);
-PLAINPROPSUOBJECT_API void DropStruct(FBindId Id, const UStruct* Struct);
-
-bool BindStructOnly(FBindId Id, const UStruct* Struct);
-void BindStructDefaults(FBindId Id, const UStruct* Struct);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
@@ -364,6 +372,22 @@ struct FEnumPropertyBinding final : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native UField meta bindings
+struct UEnumBinding : ICustomBinding
+{
+	using ECppForm = UEnum::ECppForm;
+	using EUnderlyingType = UEnum::EUnderlyingType;
+
+	const TMemberSerializer<TArray<TPair<FName, int64>>> NamesSerializer;
+	const FEnumId CppFormId;
+	const FEnumId UnderlyingTypeId;
+
+	UE_CUSTOM_BIND_MEMBERS(UEnum, Names, CppForm, UnderlyingType);
+	UEnumBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
 
 struct UStructBinding : ICustomBinding
 {
@@ -435,6 +459,7 @@ template<> struct TCustomBind<UStruct> { using Type = UE::UStructBinding; };
 template<> struct TCustomBind<UClass> { using Type = UE::UClassBinding; };
 template<> struct TCustomBind<UFunction> { using Type = UE::UFunctionBinding; };
 template<> struct TCustomBind<UScriptStruct> { using Type = UE::UScriptStructBinding; };
+template<> struct TCustomBind<UEnum> { using Type = UE::UEnumBinding; };
 
 // traits for aux bindings
 template<> struct TOccupancyOf<FImplementedInterface> : FRequireAll {};

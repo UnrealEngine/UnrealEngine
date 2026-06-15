@@ -2,7 +2,8 @@
 
 #include "PlainPropsEngineBindings.h"
 #include "PlainPropsUObjectRuntime.h"
-#include "PlainPropsUObjectMetaBindingsInternal.h" // Temp for UE_CUSTOM_BIND_MEMBERS and BindStruct()
+#include "PlainPropsUObjectBindingsInternal.h" // BindStruct()
+#include "PlainPropsUObjectMetaBindingsInternal.h" // Temp for UE_CUSTOM_BIND_MEMBERS
 #include "PlainPropsRoundtripTest.h" // EBindMode
 #include "PlainPropsBind.h"
 #include "PlainPropsLoad.h"

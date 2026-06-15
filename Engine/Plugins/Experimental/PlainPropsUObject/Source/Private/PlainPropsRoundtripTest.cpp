@@ -15,7 +15,7 @@
 #include "PlainPropsUObjectDiffInternal.h"
 #include "PlainPropsUObjectHooks.h"
 #include "PlainPropsUObjectLoadSave.h"
-#include "PlainPropsUObjectMetaBindingsInternal.h"
+#include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsWrite.h"
 
@@ -552,7 +552,7 @@ struct FInstance
 			Arch->GetClass()->GetDefaultObject(/* create lazily */ true);
 		}
 
-		Id = GUE.Names.IndexBindId(IndexStruct(Class));
+		Id = GUE.Names.IndexBindId(IndexType(Class));
 	}
 };
 
@@ -964,7 +964,7 @@ bool UseObjectOverride(UObject* Object, FArchive& Ar)
 {
 	if (UStruct* Struct = Cast<UStruct>(Object))
 	{
-		FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+		FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexMetaType(Struct));
 		return GUE.Customs.FindStruct(Id) != nullptr;
 	}
 	return false;
@@ -1675,8 +1675,13 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 		{
 			if(const UStruct* Struct = Cast<UStruct>(Object))
 			{
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
+				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexType(Struct));
 				UE::DropStruct(Id, Struct);
+			}
+			else if (const UEnum* Enum = Cast<UEnum>(Object))
+			{
+				FEnumId Id = GUE.Names.IndexEnum(PlainProps::UE::IndexType(Enum));
+				UE::DropEnum(Id, Enum);
 			}
 			return true;
 		});

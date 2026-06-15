@@ -1157,6 +1157,14 @@ bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCpp
 
 #if WITH_EDITOR
 
+namespace UE::Private::EnumHelpers
+{
+	void MakeEnumValuesSequentialFromZero(UEnum& Enum)
+	{
+		Enum.Names.MakeValuesSequentialFromZero();
+	}
+}
+
 FText UEnum::GetToolTipTextByIndex(int32 NameIndex) const
 {
 	FText LocalizedToolTip;

@@ -138,6 +138,7 @@ struct FCommonStructIds
 	FDualStructId				Function;
 	FDualStructId				ScriptStruct;
 	FDualStructId				UserDefinedStruct;
+	FDualStructId				Enum;
 	FDualStructId				SoftObjectPath;
 	FDualStructId				ClassPtr;
 	FDualStructId				ObjectPtr;
@@ -212,6 +213,13 @@ struct FDynamicIds
 	{ 
 		FDualStructId Id({});
 		Structs.RemoveAndCopyValue(Struct, Id);
+		return Id;
+	}
+
+	FEnumId			DropEnum(const UEnum* Enum)
+	{
+		FEnumId Id({});
+		Enums.RemoveAndCopyValue(Enum, Id);
 		return Id;
 	}
 

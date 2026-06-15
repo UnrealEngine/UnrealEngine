@@ -15,9 +15,6 @@ namespace PlainProps::UE
 {
 
 const UStruct* SkipEmptyBases(const UStruct*);
-bool ShouldBind(const UStruct*);
-FType IndexStruct(const UStruct*);
-FType IndexStructMeta(const UStruct*);
 FType IndexStructDefaultInstance(const UStruct*);
 bool HasStructDefaultInstance(const UStruct*);
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet&, FBaseline, FBindId, const FSaveContext&);
@@ -103,7 +100,7 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 	SavedObjects.Emplace(Id, Built);
 }
 
-void FBatchSaver::SaveMeta(FBindId Id, const UStruct* Struct)
+void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 {
 	const int32 ObjectIndex = SavedObjects.Num();
 	Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
@@ -118,6 +115,11 @@ void FBatchSaver::SaveMeta(FBindId Id, const UStruct* Struct)
 			SavedDefaults.Emplace(ObjectIndex, DefaultId, BuiltDefault);
 		}
 	}
+}
+
+void FBatchSaver::SaveEnumMeta(FBindId Id, const UEnum* Enum)
+{
+	Save(Id, Enum, Enum->GetClass()->GetDefaultObject());
 }
 
 void FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
