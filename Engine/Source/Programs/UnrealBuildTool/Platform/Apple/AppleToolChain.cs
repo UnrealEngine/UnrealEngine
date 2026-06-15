@@ -599,8 +599,12 @@ namespace UnrealBuildTool
 		{
 			base.GetCompileArguments_Analyze(CompileEnvironment, Arguments);
 
-			// Disable all clang tidy checks
-			Arguments.Add($"-Xclang -analyzer-tidy-checker=-*");
+			bool bUsePortableToolchain = PortableToolchain != null && !CompileEnvironment.bRequiresPlatformSDK;
+			if (!bUsePortableToolchain)
+			{
+				// Disable all clang tidy checks
+				Arguments.Add($"-Xclang -analyzer-tidy-checker=-*");
+			}
 		}
 
 		/// <inheritdoc/>
