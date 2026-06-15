@@ -805,6 +805,11 @@ public:
 	static UE_API bool IsPreviewJsonVisible(FName PlatformName);
 
 	/**
+	* Is this Json the one the current preview was created from
+	*/
+	static UE_API bool IsPreviewJsonChecked(FString JsonFile);
+
+	/**
 	* Called When Generate Preview Json is selected in the Platforms Preview Sub Menu
 	*/
 	static UE_API void GeneratePreviewJson_Clicked(FString PlatformName);

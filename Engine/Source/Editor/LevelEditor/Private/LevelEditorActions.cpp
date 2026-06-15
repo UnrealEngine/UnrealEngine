@@ -684,6 +684,11 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FStrin
 	}
 }
 
+bool FLevelEditorActionCallbacks::IsPreviewJsonChecked(FString JsonFile)
+{
+	return GetDefault<UEditorPerProjectUserSettings>()->PreviewDeviceJsonPath == JsonFile;
+}
+
 bool FLevelEditorActionCallbacks::IsPreviewJsonVisible(FName PlatformName)
 {
 	FConfigCacheIni* PlatformEngineIni = FConfigCacheIni::ForPlatform(*PlatformName.ToString());
