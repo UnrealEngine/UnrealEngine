@@ -216,6 +216,7 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<v
 			void* ValueData = bIsLoading
 				? MarkSetAndGetInitializedValuePointerToReplace(Data)
 				: GetValuePointerForReadOrReplace(Data);
+			FSerializedPropertyScope SerializedProperty(UnderlyingArchive, GetValueProperty(), nullptr);
 			GetValueProperty()->SerializeItem(ValueSlot, ValueData, ValueDefaults);
 		}
 		else if (bIsLoading)
@@ -247,6 +248,7 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<v
 				case EConvertFromTypeResult::UseSerializeItem:
 					if (ValueTag.Type == GetValueProperty()->GetID())
 					{
+						FSerializedPropertyScope SerializedProperty(UnderlyingArchive, GetValueProperty(), nullptr);
 						ValueTag.SerializeTaggedProperty(ValueSlot, GetValueProperty(), (uint8*)ValueData, (const uint8*)ValueDefaults);
 						bSuccessfullyDeserialized = !UnderlyingArchive.IsCriticalError();
 					}
@@ -279,6 +281,7 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<v
 		else
 		{
 			void* ValueData = GetValuePointerForReadOrReplace(Data);
+			FSerializedPropertyScope SerializedProperty(UnderlyingArchive, GetValueProperty(), nullptr);
 
 			// Construct and serialize a tag for the value.
 			FPropertyTag ValueTag(GetValueProperty(), 0, static_cast<uint8*>(ValueData));
@@ -321,8 +324,9 @@ bool FOptionalProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNul
 		void* ValueData = bIsLoading
 			? MarkSetAndGetInitializedValuePointerToReplace(Data)
 			: GetValuePointerForReadOrReplace(Data);
+		FSerializedPropertyScope SerializedProperty(Ar, GetValueProperty(), nullptr);
 
-		// The NetSerializeItem code path is not supported by all property types and they will not be supported within replicated optionals yet either
+		// The NetSerializeItem code path is not supported by all property types, and they will not be supported within replicated optionals yet either
 		bSuccess = ValueProperty->NetSerializeItem(Ar, Map, ValueData, MetaData);
 	}
 	
@@ -536,6 +540,7 @@ EConvertFromTypeResult FOptionalProperty::ConvertFromType(const FPropertyTag& Ta
 		case EConvertFromTypeResult::UseSerializeItem:
 			if (ValueTag.Type == GetValueProperty()->GetID())
 			{
+				FSerializedPropertyScope SerializedProperty(ValueSlot.GetUnderlyingArchive(), GetValueProperty(), nullptr);
 				GetValueProperty()->SerializeItem(ValueSlot, ValueData);
 				return EConvertFromTypeResult::Serialized;
 			}
