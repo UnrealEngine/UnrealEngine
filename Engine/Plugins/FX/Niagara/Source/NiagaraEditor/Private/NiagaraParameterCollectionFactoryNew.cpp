@@ -26,6 +26,7 @@ UObject* UNiagaraParameterCollectionFactoryNew::FactoryCreateNew(UClass* Class, 
 
 	UNiagaraParameterCollection* NewCollection = NewObject<UNiagaraParameterCollection>(InParent, Class, Name, Flags | RF_Transactional);
 	NewCollection->RefreshCompileId();
+	NewCollection->MakeNamespaceNameUnique();
 
 	return NewCollection;
 }

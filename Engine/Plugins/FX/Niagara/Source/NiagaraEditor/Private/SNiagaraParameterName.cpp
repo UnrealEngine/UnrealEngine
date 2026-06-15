@@ -17,17 +17,26 @@ namespace SNiagaraParameterNamePrivate
 {
 	void TryResolveParameterCollectionPath(FName CollectionName, FNiagaraNamespaceMetadata& NamespaceMetadata)
 	{
+		bool bResolved = false;
 		for (TObjectIterator<UNiagaraParameterCollection> NPCIt; NPCIt; ++NPCIt)
 		{
 			UNiagaraParameterCollection* NPC = *NPCIt;
 			if (::IsValid(NPC) && NPC->IsAsset() && (NPC->GetNamespace() == CollectionName))
 			{
 				CollectionName = FName(*NPC->GetPathName());
+				bResolved = true;
 				break;
 			}
 		}
 
-		NamespaceMetadata.SetDescription(FText::Format(NSLOCTEXT("NiagaraParameterName", "NPCAssetToolTipFormat", "References parameter collection '{0}'."), FText::FromName(CollectionName)));
+		if (bResolved)
+		{
+			NamespaceMetadata.SetDescription(FText::Format(NSLOCTEXT("NiagaraParameterName", "NPCAssetToolTipFormat", "References parameter collection '{0}'."), FText::FromName(CollectionName)));
+		}
+		else
+		{
+			NamespaceMetadata.SetDescription(FText::Format(NSLOCTEXT("NiagaraParameterName", "NPCAssetUnresolvedToolTipFormat", "References parameter collection '{0}', which could not be found. It may have been renamed or deleted."), FText::FromName(CollectionName)));
+		}
 	}
 }
 

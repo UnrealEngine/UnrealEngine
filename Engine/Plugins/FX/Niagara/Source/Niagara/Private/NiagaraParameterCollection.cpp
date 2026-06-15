@@ -657,8 +657,6 @@ void UNiagaraParameterCollection::PostEditChangeProperty(struct FPropertyChanged
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	MakeNamespaceNameUnique();
-
 	if (PropertyChangedEvent.Property)
 	{
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollection, SourceMaterialCollection))
@@ -674,7 +672,7 @@ void UNiagaraParameterCollection::PostEditChangeProperty(struct FPropertyChanged
 		}
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollection, Namespace))
 		{
-			NamespaceChanged();
+			MakeNamespaceNameUnique();
 			OnCollectionChangedDelegate.Broadcast();
 		}
 	}
@@ -907,9 +905,11 @@ void UNiagaraParameterCollection::MakeNamespaceNameUnique()
 			UE_LOGF(LogNiagara, Warning, "Parameter collection namespace conflict found. \"%ls\" is already in use!", *Namespace.ToString());
 			Namespace = UniqueName;
 		}
-		BuildFullNamespace();
-		NamespaceChanged();
 	}
+
+	// Refresh the cached full namespace and migrate parameter names to match the (possibly adjusted) namespace.
+	BuildFullNamespace();
+	NamespaceChanged();
 }
 
 void UNiagaraParameterCollection::RefreshSourceMaterialCollection()

@@ -243,6 +243,11 @@ public:
 
 	FName GetNamespace()const { return Namespace; }
 
+#if WITH_EDITORONLY_DATA
+	/** Ensures this collection's namespace is unique among all collections and migrates parameter names to match. Call after create/duplicate or a namespace edit. */
+	NIAGARA_API void MakeNamespaceNameUnique();
+#endif
+
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE(FOnCollectionChanged);
 	FOnCollectionChanged OnCollectionChangedDelegate;
@@ -259,12 +264,11 @@ public:
 protected:
 	
 #if WITH_EDITORONLY_DATA
-	NIAGARA_API void MakeNamespaceNameUnique();
 	NIAGARA_API void NamespaceChanged();
 	NIAGARA_API void RefreshSourceMaterialCollection();
 #endif
 
-	/** Namespace for this parameter collection. Is enforced to be unique across all parameter collections. */
+	/** Namespace for this parameter collection, enforced unique across all collections. Changing it renames this collection's parameters and will disconnect any emitters, scripts or systems that reference them until those are repointed at the new namespace. */
 	UPROPERTY(EditAnywhere, Category = "Parameter Collection", AssetRegistrySearchable)
 	FName Namespace;
 
