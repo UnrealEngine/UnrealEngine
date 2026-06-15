@@ -1295,6 +1295,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Transformation")
 	ENGINE_API virtual void SetMobility(EComponentMobility::Type NewMobility);
 
+	/** Set the required detail level of this component. Causes a component re-register if the component is already registered. */
+	UFUNCTION(BlueprintCallable, Category="LOD")
+	ENGINE_API void SetDetailMode(EDetailMode NewDetailMode);
+
+	/** Returns the required detail level of this component. */
+	UFUNCTION(BlueprintPure, Category="LOD")
+	ENGINE_API EDetailMode GetDetailMode() const;
+
 	/** Walks up the attachment chain from this SceneComponent and returns the SceneComponent at the top. If AttachParent is NULL, returns this. */
 	ENGINE_API USceneComponent* GetAttachmentRoot() const;
 	

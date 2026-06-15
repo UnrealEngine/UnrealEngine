@@ -3115,6 +3115,21 @@ void USceneComponent::SetMobility(EComponentMobility::Type NewMobility)
 	}
 }
 
+void USceneComponent::SetDetailMode(EDetailMode NewDetailMode)
+{
+	if (NewDetailMode != DetailMode)
+	{
+		// Re-register so that scene proxy visibility (ShouldComponentAddToScene) is re-evaluated against the new detail mode.
+		FComponentReregisterContext ReregisterContext(this);
+		DetailMode = NewDetailMode;
+	}
+}
+
+EDetailMode USceneComponent::GetDetailMode() const
+{
+	return DetailMode.GetValue();
+}
+
 bool USceneComponent::IsSimulatingPhysics(FName BoneName) const
 {
 	return false;

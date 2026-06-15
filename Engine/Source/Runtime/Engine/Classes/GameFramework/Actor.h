@@ -1035,9 +1035,11 @@ protected:
 public:
 #if WITH_EDITOR
 	/** Return the HLOD layer that should include this actor. */
+	UFUNCTION(BlueprintCallable, Category=HLOD, meta=(DevelopmentOnly))
 	ENGINE_API class UHLODLayer* GetHLODLayer() const;
 
 	/** Specify in which HLOD layer this actor should be included. */
+	UFUNCTION(BlueprintCallable, Category=HLOD, meta=(DevelopmentOnly))
 	ENGINE_API void SetHLODLayer(class UHLODLayer* InHLODLayer);
 
 	/** Gets the property name for HLODLayer. */
