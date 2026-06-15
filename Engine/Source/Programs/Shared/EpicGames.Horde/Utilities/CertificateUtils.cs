@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 
-namespace EpicGames.Core
+namespace EpicGames.Horde.Utilities
 {
 	/// <summary>
 	/// Utility methods for certificates
