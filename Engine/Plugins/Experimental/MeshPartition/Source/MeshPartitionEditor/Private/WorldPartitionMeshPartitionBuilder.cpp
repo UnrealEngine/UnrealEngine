@@ -813,6 +813,16 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						}
 						else
 						{
+							// The PackageHash early-out (line above) may have skipped loading the modifier actors when it
+							// found reuse candidates. Any path that lands here will rebuild and so requires resolved modifiers.
+							if (Task.State == ETaskState::Ready)
+							{
+								LoadActors(InMeshPartition, Task);
+								Task.State = ETaskState::ActorLoaded;
+
+								Task.BuildInfo.ModifiersHash = Task.ModifierGroup.UpdateAndComputeModifierGroupHash();
+							}
+
 							// record package and class dependencies
 							GatherDependenciesAndComputeHashes(Task, AssetRegistry);
 
