@@ -8,6 +8,7 @@
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/Views/SSequencerTrackAreaView.h"
 #include "SequencerCommands.h"
+#include "SimpleView/SequencerSimpleViewExtender.h"
 #include "SimpleView/SequencerSimpleViewSettings.h"
 #include "SimpleView/SimpleViewTimeline.h"
 #include "SPopoutTabInlineContent.h"
@@ -16,6 +17,7 @@
 #include "ToolableTimeline/Widgets/SToolableTimeline.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SOverlay.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerSimpleView"
 
@@ -170,7 +172,7 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 
 	//SAssignNew(TrackAreaWidget, SSequencerTrackAreaView, TrackAreaViewModel, TimeSliderController);
 
-	return SNew(SBox)
+	const TSharedRef<SBox> ResultBox = SNew(SBox)
 		.MinDesiredWidth(200.f)
 		[
 			SNew(SVerticalBox)
@@ -191,7 +193,11 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 					.Clipping(EWidgetClipping::ClipToBoundsAlways)
 					.Padding(0)
 					[
-						Timeline->GenerateTimelineWidget()
+						SAssignNew(TimelineToolOverlayContainer, SOverlay)
+						+ SOverlay::Slot()
+						[
+							Timeline->GenerateTimelineWidget()
+						]
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -205,6 +211,28 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTimelineArea()
 				]
 			]
 		];
+
+	// Populate the timeline-area tool overlay with widgets contributed by external modules via
+	// FSequencerSimpleViewExtender::RegisterOverlayWidget. Each factory may return null (opt-out).
+	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
+	{
+		const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
+		for (const FOnCreateSimpleViewOverlayWidget& Delegate : FSequencerSimpleViewExtender::GetRegisteredOverlayWidgets())
+		{
+			if (Delegate.IsBound())
+			{
+				if (TSharedPtr<SWidget> OverlayWidget = Delegate.Execute(SequencerRef))
+				{
+					TimelineToolOverlayContainer->AddSlot()
+					[
+						OverlayWidget.ToSharedRef()
+					];
+				}
+			}
+		}
+	}
+
+	return ResultBox;
 }
 
 TSharedRef<SBox> SSequencerSimpleView::ConstructTransportControls(const TSharedRef<ISequencer>& InSequencer)

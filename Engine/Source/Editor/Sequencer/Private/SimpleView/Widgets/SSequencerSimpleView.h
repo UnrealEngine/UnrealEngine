@@ -12,6 +12,7 @@
 
 class ISequencer;
 class SBox;
+class SOverlay;
 class SSequencer;
 
 namespace UE::Sequencer
@@ -60,6 +61,10 @@ protected:
 
 	/** Section area widget for tracks */
 	//TSharedPtr<SSequencerTrackAreaView> TrackAreaWidget;
+
+	/** Empty SOverlay slot above the timeline widget, populated post-Construct by widgets returned
+	 * from FSequencerSimpleViewExtender::RegisterOverlayWidget delegates. */
+	TSharedPtr<SOverlay> TimelineToolOverlayContainer;
 };
 
 } // namespace UE::Sequencer::SimpleView

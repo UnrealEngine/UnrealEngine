@@ -65,6 +65,14 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<ISequencerEditorObjectBinding>, FOnC
 /** A delegate which will create a track model. */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<UE::Sequencer::FTrackModel>, FOnCreateTrackModel, UMovieSceneTrack*);
 
+/**
+ * A delegate which will create an overlay widget for the section area of a Sequencer view.
+ * Returning null is fine (e.g., a tool that's only applicable in some contexts can opt out
+ * per-Sequencer). The widget is hosted in SSequencer's section-area SOverlay at a known
+ * z-order so external tools can paint anchors / handles on top of tracks.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnCreateSequencerOverlayWidget, TSharedRef<ISequencer>);
+
 /** A delegate which will create an outliner column */
 DECLARE_DELEGATE_RetVal(TSharedRef<UE::Sequencer::IOutlinerColumn>, FOnCreateOutlinerColumn);
 
@@ -270,6 +278,26 @@ public:
 	 * @param InHandle Handle to the delegate to unregister.
 	 */
 	virtual void UnRegisterDecorationEditor(FDelegateHandle InHandle) = 0;
+
+	/**
+	 * Registers a delegate that will create a section-area overlay widget for each Sequencer.
+	 * The returned widget is hosted on top of the track area at a fixed z-order; multiple
+	 * registrations stack in registration order.
+	 *
+	 * @param InOnCreateSequencerOverlayWidget Delegate to register.
+	 * @return A handle to the newly-added delegate.
+	 */
+	virtual FDelegateHandle RegisterSequencerOverlayWidget(FOnCreateSequencerOverlayWidget InOnCreateSequencerOverlayWidget) = 0;
+
+	/**
+	 * Unregisters a previously registered overlay widget delegate.
+	 *
+	 * @param InHandle Handle to the delegate to unregister.
+	 */
+	virtual void UnRegisterSequencerOverlayWidget(FDelegateHandle InHandle) = 0;
+
+	/** @return the array of currently registered overlay widget delegates (consumed by SSequencer at construction). */
+	virtual TArrayView<const FOnCreateSequencerOverlayWidget> GetSequencerOverlayWidgetDelegates() const = 0;
 
 	/**
 	 * Registers a delegate that will create a track view model for a given track

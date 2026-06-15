@@ -5,11 +5,13 @@
 #include "Delegates/Delegate.h"
 #include "Delegates/IDelegateInstance.h"
 #include "MVVM/ViewModelPtr.h"
+#include "Templates/SharedPointer.h"
 #include "ToolableTimeline/ToolableTimelineChannelFilter.h"
 
 #define UE_API SEQUENCER_API
 
 class ISequencer;
+class SWidget;
 
 namespace UE::Sequencer
 {
@@ -23,6 +25,13 @@ namespace UE::Sequencer::ToolableTimeline
 
 /** Enumerates additional view models that a Simple View timeline should treat as selected. Return true to continue enumerating, or false to stop. */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEnumerateAdditionalSimpleViewSelectedModels, const ISequencer&, TFunctionRef<bool(const UE::Sequencer::FViewModelPtr&)>);
+
+/**
+ * Delegate that creates an overlay widget for the SimpleView timeline. The widget is hosted in
+ * an SOverlay on top of FSimpleViewTimeline's GenerateTimelineWidget output. Returning null is
+ * fine (e.g., a tool that's only applicable in some contexts can opt out per-Sequencer).
+ */
+DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnCreateSimpleViewOverlayWidget, TSharedRef<ISequencer>);
 
 namespace UE::Sequencer::SimpleView
 {
@@ -82,6 +91,19 @@ public:
 	 * @return A reference to the multicast delegate that is broadcast whenever additional selected view models are updated.
 	 */
 	UE_API static FSimpleMulticastDelegate& OnAdditionalSelectedModelsChanged();
+
+	/**
+	 * Registers a delegate that creates an overlay widget hosted on top of the SimpleView timeline.
+	 * SSequencerSimpleView calls each registered delegate during construction and inserts the returned
+	 * widget into an SOverlay above the timeline's generated widget.
+	 */
+	UE_API static FDelegateHandle RegisterOverlayWidget(FOnCreateSimpleViewOverlayWidget InDelegate);
+
+	/** Unregisters a previously registered overlay widget delegate. */
+	UE_API static void UnregisterOverlayWidget(const FDelegateHandle& InDelegateHandle);
+
+	/** @return the array of currently registered SimpleView overlay-widget delegates. */
+	UE_API static TArrayView<const FOnCreateSimpleViewOverlayWidget> GetRegisteredOverlayWidgets();
 
 private:
 	friend class ToolableTimeline::FToolableTimelineChannelCache;

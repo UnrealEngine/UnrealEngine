@@ -375,6 +375,26 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
 
+	// Populate the section-area tool overlay with widgets contributed by external modules via
+	// ISequencerModule::RegisterSequencerOverlayWidget. Each factory may return null (opt-out).
+	if (SectionAreaToolOverlayContainer.IsValid())
+	{
+		ISequencerModule& SequencerModuleRef = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+		for (const FOnCreateSequencerOverlayWidget& Delegate : SequencerModuleRef.GetSequencerOverlayWidgetDelegates())
+		{
+			if (Delegate.IsBound())
+			{
+				if (TSharedPtr<SWidget> OverlayWidget = Delegate.Execute(SequencerRef))
+				{
+					SectionAreaToolOverlayContainer->AddSlot()
+					[
+						OverlayWidget.ToSharedRef()
+					];
+				}
+			}
+		}
+	}
+
 	const TSharedRef<FSequencerEditorViewModelImpl> RootViewModel = SequencerRef->GetViewModelImpl();
 	const auto IsLinkedToggleButtonVisible = [WeakRootViewModel = RootViewModel.ToWeakPtr()]()
 	{
@@ -949,6 +969,15 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 					.ZOrder(15)
 					[
 						SNew(STrackAreaOverlay, SequencerRef->GetViewModel())
+					]
+
+					// Empty overlay container; widgets contributed via
+					// ISequencerModule::RegisterSequencerOverlayWidget are added as slots here
+					// during Construct (after this widget tree has been built).
+					+ SOverlay::Slot()
+					.ZOrder(18)
+					[
+						SAssignNew(SectionAreaToolOverlayContainer, SOverlay)
 					]
 
 					// Overlay that draws the scrub position
