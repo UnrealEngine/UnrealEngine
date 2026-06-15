@@ -377,11 +377,12 @@ struct UEnumBinding : ICustomBinding
 	using ECppForm = UEnum::ECppForm;
 	using EUnderlyingType = UEnum::EUnderlyingType;
 
+	UE_CUSTOM_BIND_MEMBERS(UEnum, Names, CppForm, UnderlyingType);
+
 	const TMemberSerializer<TArray<TPair<FName, int64>>> NamesSerializer;
 	const FEnumId CppFormId;
 	const FEnumId UnderlyingTypeId;
 
-	UE_CUSTOM_BIND_MEMBERS(UEnum, Names, CppForm, UnderlyingType);
 	UEnumBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
