@@ -1050,7 +1050,13 @@ FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
 		State = EState::Pending;
 		return { FPoison::Get(), nullptr };
 	}
-	return FValueRef{ Result.GetValue(), nullptr };
+	FValueRef Ref{ Result.GetValue(), nullptr };
+  	if (Ref.IsPoison())
+  	{
+  		// See TryInput()
+  	    State = EState::Error;
+  	}
+  	return Ref;
 }
 
 FValueRef FEmitter::SubgraphInput(int32 InputIndex)

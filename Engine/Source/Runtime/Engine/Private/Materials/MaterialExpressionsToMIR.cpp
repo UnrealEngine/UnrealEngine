@@ -566,8 +566,9 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		int32 InputIndex = Call->FunctionInputs.IndexOfByPredicate([this](const FFunctionExpressionInput& FI) { return FI.ExpressionInput.Get() == this; });
 		if (InputIndex != INDEX_NONE)
 		{
-			OutputValue = bUsePreviewValueAsDefault ? Em.TrySubgraphInput(InputIndex) : Em.SubgraphInput(InputIndex);
-			UE_MIR_CHECKPOINT(Em);
+			// Fetch non-erroring; an unconnected input falls through to the Preview pin and then a type-appropriate default below (object types still error there).                                             
+           	OutputValue = Em.TrySubgraphInput(InputIndex);
+            UE_MIR_CHECKPOINT(Em);
 		}
 		else
 		{
