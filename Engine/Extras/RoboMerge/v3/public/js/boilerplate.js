@@ -991,7 +991,9 @@ function createNodeAndEdgeRowsForBranch(branchData, includeActions, singleEdgeDa
 		singleEdgeRow.append(createEdgeRow(branchData, singleEdgeData, includeActions))
 	}
 	else {
-		Object.keys(branchData.edges).forEach( (edgeKey) => {
+		Object.keys(branchData.edges)
+			.sort((a, b) => getDisplayName(branchData.edges[a]).localeCompare(getDisplayName(branchData.edges[b])))
+			.forEach( (edgeKey) => {
 			const edgeData = branchData.edges[edgeKey]
 			// If one of our edges needs attention, ensure we start out expanded
 			if (edgeData.blockage && !collapseDiv.hasClass('show')) {
