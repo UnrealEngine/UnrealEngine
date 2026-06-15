@@ -20,10 +20,6 @@ namespace PlainProps::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-void	BindStruct(FBindId, const UStruct*);
-void	DropStruct(FBindId Id, const UStruct* Struct);
-FType	IndexStruct(const UStruct*);
-FType	IndexStructMeta(const UStruct*);
 bool	IsHookingEditor();
 void	SchemaBindAllTypes();
 bool	UseObjectOverride(UObject* Object, FArchive& Ar);
