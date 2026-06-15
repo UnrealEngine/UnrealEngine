@@ -100,19 +100,59 @@ static TMap<FName, TArray<int32>> BuildPackageToChunkMap(const TMap<FString, TAr
 	return Result;
 }
 
-static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const TMap<FName, TArray<int32>>& PackageChunks)
+// Loads AllChunksInfo.csv into Lines, preferring the on-disk copy and falling back to the Zen package
+// store. Like the cooked registries, the loose CSV can exist only in the oplog on a snapshot-import
+// machine. Returns false when the file is available in neither location.
+static bool LoadAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir, TArray<FString>& OutLines)
 {
-	if (!FPaths::FileExists(CsvPath))
+	if (FPaths::FileExists(CsvPath))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Display, "No AllChunksInfo.csv found at %ls; skipping", *CsvPath);
-		return 0;
+		return FFileHelper::LoadFileToStringArray(OutLines, *CsvPath);
 	}
 
-	TArray<FString> Lines;
-	if (!FFileHelper::LoadFileToStringArray(Lines, *CsvPath))
+	if (CookDir.IsEmpty())
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to read AllChunksInfo.csv: %ls", *CsvPath);
-		return 1;
+		return false;
+	}
+
+	FCookedPackageStore PackageStore(CookDir);
+	const FString ProjectStorePath = FPaths::Combine(CookDir, TEXT("ue.projectstore"));
+	if (!PackageStore.LoadProjectStore(*ProjectStorePath).IsOk())
+	{
+		return false;
+	}
+
+	// FilenameToChunkIdMap keys are normalized full paths; match that normalization before the lookup.
+	FString NormalizedCsvPath = CsvPath;
+	FPaths::NormalizeFilename(NormalizedCsvPath);
+	const FIoChunkId ChunkId = PackageStore.GetChunkIdFromFileName(NormalizedCsvPath);
+	if (!ChunkId.IsValid())
+	{
+		return false;
+	}
+
+	TIoStatusOr<FIoBuffer> ReadResult = PackageStore.ReadChunk(ChunkId);
+	if (!ReadResult.IsOk())
+	{
+		return false;
+	}
+
+	FIoBuffer Buffer = ReadResult.ConsumeValueOrDie();
+	FString CsvContents;
+	FFileHelper::BufferToString(CsvContents, Buffer.GetData(), static_cast<int32>(Buffer.GetSize()));
+	CsvContents.ParseIntoArrayLines(OutLines, /*bCullEmpty*/ false);
+	return true;
+}
+
+static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir, const TMap<FName, TArray<int32>>& PackageChunks)
+{
+	TArray<FString> Lines;
+	if (!LoadAllChunksInfoCsv(CsvPath, CookDir, Lines))
+	{
+		// AllChunksInfo.csv is an optional debug artifact; absence from both disk and the Zen store is not
+		// an error. Skip the chunk-id rewrite without warning.
+		UE_LOGF(LogUnrealChunkAssigner, Display, "No AllChunksInfo.csv found on disk or in the Zen store at %ls; skipping", *CsvPath);
+		return 0;
 	}
 	if (Lines.Num() <= 1)
 	{
@@ -211,6 +251,56 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const TMap<FName, TA
 	return 0;
 }
 
+// Loads a cooked asset registry, preferring the on-disk copy (it carries the post-writeback hash) and
+// falling back to the Zen package store. On a snapshot-import machine the cooked AssetRegistry.bin /
+// DevelopmentAssetRegistry.bin can exist only in the Zen store, so materialize the loose file from the
+// same oplog when it is missing on disk. The input path doubles as the package-store key for that lookup.
+static bool LoadAssetRegistryState(
+	const FString& InputPath,
+	const FString& CookDir,
+	const bool bIsDevelopmentAR,
+	FAssetRegistryState& OutState)
+{
+	const FAssetRegistrySerializationOptions LoadSerializationOptions(bIsDevelopmentAR ? UE::AssetRegistry::ESerializationTarget::ForDevelopment : UE::AssetRegistry::ESerializationTarget::ForGame);
+	const FAssetRegistryLoadOptions LoadOptions(LoadSerializationOptions);
+
+	if (FPaths::FileExists(InputPath) && FAssetRegistryState::LoadFromDisk(*InputPath, LoadOptions, OutState))
+	{
+		return true;
+	}
+
+	if (CookDir.IsEmpty())
+	{
+		return false;
+	}
+
+	FCookedPackageStore PackageStore(CookDir);
+	const FString ProjectStorePath = FPaths::Combine(CookDir, TEXT("ue.projectstore"));
+	if (!PackageStore.LoadProjectStore(*ProjectStorePath).IsOk())
+	{
+		return false;
+	}
+
+	// FilenameToChunkIdMap keys are normalized full paths; match that normalization before the lookup.
+	FString NormalizedInputPath = InputPath;
+	FPaths::NormalizeFilename(NormalizedInputPath);
+	const FIoChunkId ChunkId = PackageStore.GetChunkIdFromFileName(NormalizedInputPath);
+	if (!ChunkId.IsValid())
+	{
+		return false;
+	}
+
+	TIoStatusOr<FIoBuffer> ReadResult = PackageStore.ReadChunk(ChunkId);
+	if (!ReadResult.IsOk())
+	{
+		return false;
+	}
+
+	FIoBuffer Buffer = ReadResult.ConsumeValueOrDie();
+	FLargeMemoryReader Reader(Buffer.GetData(), Buffer.GetSize());
+	return OutState.Load(Reader, LoadOptions);
+}
+
 static int32 UpdateAssetRegistry(
 	const FString& InputPath,
 	const FString& OutputPath,
@@ -220,12 +310,14 @@ static int32 UpdateAssetRegistry(
 	const TMap<FName, TArray<int32>>& PackageChunks)
 {
 	FAssetRegistryState State;
-	FAssetRegistrySerializationOptions LoadSerializationOptions(bIsDevelopmentAR ? UE::AssetRegistry::ESerializationTarget::ForDevelopment : UE::AssetRegistry::ESerializationTarget::ForGame);
-	const FAssetRegistryLoadOptions LoadOptions(LoadSerializationOptions);
-	if (!FAssetRegistryState::LoadFromDisk(*InputPath, LoadOptions, State))
+	if (!LoadAssetRegistryState(InputPath, CookDir, bIsDevelopmentAR, State))
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to load asset registry: %ls", *InputPath);
-		return 1;
+		// Neither the disk copy nor the Zen store had the registry. Skip the chunk-id rewrite rather than
+		// failing the commandlet, so the rest of staging can proceed.
+		UE_LOGF(LogUnrealChunkAssigner, Warning,
+			"Could not load asset registry from disk or the Zen store; skipping chunk-id rewrite for %ls",
+			*InputPath);
+		return 0;
 	}
 
 	// Collect updates before applying them to avoid modifying the state during enumeration.
@@ -491,9 +583,10 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 			return Ret;
 		}
 
-		// Look for the AllChunkInfo and also update that if it exists.
+		// AllChunksInfo.csv sits next to the development asset registry. Update it from disk or the Zen
+		// store (see LoadAllChunksInfoCsv) when present; it is optional, so a miss is silently skipped.
 		const FString AllChunksInfoFile = FPaths::Combine(FPaths::GetPath(DevAssetRegistryFile), TEXT("AllChunksInfo.csv"));
-		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, PackageChunks))
+		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, CookDir, PackageChunks))
 		{
 			return Ret;
 		}

@@ -244,24 +244,21 @@ namespace AutomationScripts.Oplog
 			CommandletArgs.Append($" -ProjectId=\"{projectId}\"");
 			CommandletArgs.Append($" -OplogId=\"{oplogId}\"");
 
+			// Always pass the registry paths. When a file is missing on disk (e.g. snapshot-import
+			// machines) the commandlet falls back to materializing it from the Zen oplog, so the path
+			// still identifies which loose file to read.
 			FileReference AssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/AssetRegistry.bin");
-			if (AssetRegistryFile.ToFileInfo().Exists)
+			CommandletArgs.Append($" -AssetRegistryFile=\"{AssetRegistryFile.FullName}\"");
+			if (!AssetRegistryFile.ToFileInfo().Exists)
 			{
-				CommandletArgs.Append($" -AssetRegistryFile=\"{AssetRegistryFile.FullName}\"");
-			}
-			else
-			{
-				Logger.LogWarning($"AssetRegistry.bin does not exist at {AssetRegistryFile.FullName}");
+				Logger.LogInformation($"AssetRegistry.bin does not exist on disk at {AssetRegistryFile.FullName}; the commandlet will attempt to read it from the oplog.");
 			}
 
 			FileReference DevelopmentAssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/Metadata/DevelopmentAssetRegistry.bin");
-			if (DevelopmentAssetRegistryFile.ToFileInfo().Exists)
+			CommandletArgs.Append($" -DevelopmentAssetRegistryFile=\"{DevelopmentAssetRegistryFile.FullName}\"");
+			if (!DevelopmentAssetRegistryFile.ToFileInfo().Exists)
 			{
-				CommandletArgs.Append($" -DevelopmentAssetRegistryFile=\"{DevelopmentAssetRegistryFile.FullName}\"");
-			}
-			else
-			{
-				Logger.LogWarning($"DevelopmentAssetRegistry.bin does not exist at {DevelopmentAssetRegistryFile.FullName}");
+				Logger.LogInformation($"DevelopmentAssetRegistry.bin does not exist on disk at {DevelopmentAssetRegistryFile.FullName}; the commandlet will attempt to read it from the oplog.");
 			}
 
 			CommandUtils.RunCommandlet(ProjectFile, UnrealExe: null, "ChunkAssignerCommandlet", CommandletArgs.ToString());
