@@ -4,12 +4,13 @@ using System;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using EpicGames.Core;
 
 #pragma warning disable CA1000 // Do not declare static members on generic types
 #pragma warning disable CA5351 // Do Not Use Broken Cryptographic Algorithms
 #pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
 
-namespace EpicGames.Core
+namespace EpicGames.Perforce.Managed
 {
 	/// <summary>
 	/// Struct representing a weakly typed hash value. Counterpart to <see cref="Digest{T}"/> - a strongly typed digest.
