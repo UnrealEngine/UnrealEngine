@@ -22,6 +22,7 @@ import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
 import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner } from "./targets";
+import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restore";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -572,14 +573,20 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return workspaceName
 	}
 
-	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string, reason?: AlreadyIntegrated['reason']) {
+	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string, reason?: AlreadyIntegrated['reason'], targetServerP4?: PerforceContext) {
 		const event: AlreadyIntegrated = {change: pending.change, action: pending.action, reason}
 		this.sourceNode.onAlreadyIntegrated(event)
 
 		// integration not necessary
 		this.edgeBotLogger.info(msg)
-		await this.p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
-		return new EdgeIntegrationDetails('nothing to do', msg)		
+		if (pending.newCl > 0) {
+			// revert before delete: change -d refuses a CL with open files (the
+			// 'redundant' backout-restore path can reach here with files still open).
+			const p4 = targetServerP4 || this.p4
+			await p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
+			await p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+		}
+		return new EdgeIntegrationDetails('nothing to do', msg)
 	}
 
 	private async integrate(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
@@ -728,21 +735,52 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return new EdgeIntegrationDetails('shelved', pending.newCl)			
 		}
 		else if (failures.length == 0) {
-			// no failures, try to submit
-			const result = await this.submitChangelist(pending, 0, targetServerP4)
-			if (result.result !== 'error') {
-				return result
+			// Backout-stomp restore pre-pass: same logic as the same-server path,
+			// but target ops route through the cross-server target context.
+			const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending, targetServerP4))
+			if (restorePass.outcome === 'blocked') {
+				return await this.shelveAndBlockBackoutRestore(pending, restorePass, targetServerP4)
 			}
-
-			let details: string | undefined
-			const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
-			if (match)
-			{
-				details = match[1].trim()
+			if (restorePass.outcome === 'redundant') {
+				return await this.SkipIntegration(pending, undefined,
+					`Backout of CL ${pending.change.source_cl} already restored on ${this.targetBranch.name}; skipping redundant re-integration`,
+					undefined, targetServerP4)
 			}
+			if (restorePass.outcome === 'failed') {
+				// Analysis or rewrite threw; the pending CL may be in a partially
+				// rewritten state. Revert immediately so we don't leave a half-
+				// restored CL pending on the cross-server target.
+				try {
+					await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
+					pending.newCl = -1
+				}
+				catch (revertErr) {
+					this.edgeBotLogger.printException(revertErr, `Backout restore: revertAndDelete failed after 'failed' outcome on CL ${pending.newCl}`)
+				}
+				failure = {
+					kind: 'Commit failure',
+					description: `Backout-stomp restore failed: ${restorePass.error.message}`,
+					details: restorePass.error.stack
+				}
+				description = `${failure.kind}: ${failure.description}`
+			}
+			else {
+				// no failures, try to submit
+				const result = await this.submitChangelist(pending, 0, targetServerP4)
+				if (result.result !== 'error') {
+					return result
+				}
 
-			failure = { kind: 'Commit failure', description: result.message, details }
-			description = `${failure.kind}: ${failure.description}`
+				let details: string | undefined
+				const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
+				if (match)
+				{
+					details = match[1].trim()
+				}
+
+				failure = { kind: 'Commit failure', description: result.message, details }
+				description = `${failure.kind}: ${failure.description}`
+			}
 		}
 		else {
 			failure  = { kind: 'Transfer error', description }
@@ -752,7 +790,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (pending.newCl > 0) {
 			await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
 			pending.newCl = -1
-	}
+		}
 
 		if (!pending.change.userRequest) {
 			// Pause Edge
@@ -836,7 +874,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		let failure: Failure | null = null
 		if (result.hasConflict()) {
 			failure = {
-				kind: 'Merge conflict', description: result.getConflictsText(), 
+				kind: 'Merge conflict', description: result.getConflictsText(),
 				additionalInfo: {
 					resolveResult: new ResolveResultAdditionalInfo(result),
 					describeResult: await this.p4.describe(pending.newCl),
@@ -854,6 +892,48 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					.map(({name, kind}) => `${name} (${kind} conflict)`)
 					.join('\n')
 			}
+
+			// A 'Merge conflict' here can be a backout of a previously-stomped file:
+			// the rewrite pass clears the conflict by reverting and re-opening at
+			// Vb_pre, making the CL submittable. Fall through to the normal shelve
+			// only when it doesn't apply ('proceed'/'blocked'/'failed').
+			const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending))
+			if (restorePass.outcome === 'blocked') {
+				return await this.shelveAndBlockBackoutRestore(pending, restorePass)
+			}
+			if (restorePass.outcome === 'redundant') {
+				return await this.SkipIntegration(pending, edgeServerAddress,
+					`Backout of CL ${pending.change.source_cl} already restored on ${this.targetBranch.name}; skipping redundant re-integration`)
+			}
+			if (restorePass.outcome === 'restored') {
+				const submitResult = await this.submitChangelist(pending, submitRetries)
+				if (submitResult.result !== 'error') {
+					return submitResult
+				}
+				let details: string | undefined
+				const match = submitResult.message.match(/.*STDERR:([^]*)STDOUT:/)
+				if (match) {
+					details = match[1].trim()
+				}
+				failure = { kind: 'Commit failure', description: submitResult.message, details }
+			}
+			else if (restorePass.outcome === 'failed') {
+				// Rewrite threw mid-loop -> CL is half-rewritten. Revert and delete
+				// rather than shelve a partial conflict; surface a 'Commit failure'.
+				this.edgeBotLogger.printException(restorePass.error, `Backout restore: rewrite failed inside merge-conflict path for CL ${pending.newCl}; reverting`)
+				try {
+					await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+					pending.newCl = -1
+				}
+				catch (revertErr) {
+					this.edgeBotLogger.printException(revertErr, `Backout restore: revertAndDelete failed after 'failed' outcome on CL ${pending.newCl}`)
+				}
+				failure = {
+					kind: 'Commit failure',
+					description: `Backout-stomp restore failed: ${restorePass.error.message}`,
+					details: restorePass.error.stack
+				}
+			}
 		}
 		else
 		{
@@ -869,7 +949,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 								foundDiff = true
 							}
 							else if (!foundDiff) { // abort if another parallel check found a diff to avoid unnecessary work
-								const fstat = (await this.p4.fstat(pending.change.targetWorkspace, opened[i].depotFile, true))[0]
+								const fstat = (await this.p4.fstat(pending.change.targetWorkspace, opened[i].depotFile, {quiet: true}))[0]
 								if (fstat.headType != fstat.type) {
 									foundDiff = true
 								}
@@ -880,7 +960,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				}
 				
 				if (!foundDiff) {
-					await this.p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
+					// SkipIntegration reverts the CL's open files before deleting it.
 					return await this.SkipIntegration(
 						pending,
 						edgeServerAddress,
@@ -922,26 +1002,66 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				failure = { kind: 'Blocked', description: blockedMessage, details: blockedMessage }
 			}
 			else {
-				// no conflicts, try to submit
-				const result = await this.submitChangelist(pending, submitRetries)
-				if (result.result !== 'error') {
-					return result
+				// Backout-stomp restore pre-pass: rewrite each stomped file back to
+				// its pre-stomp content before submit. See applyBackoutStompRestore
+				// for the blocked/failed/redundant outcomes handled below.
+				const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending))
+				if (restorePass.outcome === 'blocked') {
+					return await this.shelveAndBlockBackoutRestore(pending, restorePass)
 				}
-
-				let details: string | undefined
-				const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
-				if (match)
-				{
-					details = match[1].trim()
+				if (restorePass.outcome === 'redundant') {
+					return await this.SkipIntegration(pending, edgeServerAddress,
+						`Backout of CL ${pending.change.source_cl} already restored on ${this.targetBranch.name}; skipping redundant re-integration`)
 				}
+				if (restorePass.outcome === 'failed') {
+					// CL may be half-rewritten; revert now so handlePostIntegrationFailure
+					// doesn't shelve partial content on a userRequest reconsider.
+					try {
+						await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+						pending.newCl = -1
+					}
+					catch (revertErr) {
+						this.edgeBotLogger.printException(revertErr, `Backout restore: revertAndDelete failed after 'failed' outcome on CL ${pending.newCl}`)
+					}
+					failure = {
+						kind: 'Commit failure',
+						description: `Backout-stomp restore failed: ${restorePass.error.message}`,
+						details: restorePass.error.stack
+					}
+				}
+				else {
+					// no conflicts, try to submit
+					const result = await this.submitChangelist(pending, submitRetries)
+					if (result.result !== 'error') {
+						return result
+					}
 
-				failure = { kind: 'Commit failure', description: result.message, details }
+					let details: string | undefined
+					const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
+					if (match)
+					{
+						details = match[1].trim()
+					}
+
+					failure = { kind: 'Commit failure', description: result.message, details }
+				}
 			}
 		}
 
 		// no failure set means the change needs approval
 		if (failure && failure.kind !== 'Approval required') {
-			await this.handlePostIntegrationFailure(failure, pending)
+			// If pending.newCl is -1, the failure path already reverted the CL
+			// (e.g. backout-stomp restore 'failed' outcome). Skip the post-
+			// integration handler so it doesn't try to shelve or delete a CL
+			// that no longer exists. The blockage/notification path still runs.
+			if (pending.newCl > 0) {
+				await this.handlePostIntegrationFailure(failure, pending)
+			}
+			else {
+				// Pre-reverted path still needs to pause the edge so the
+				// failure isn't silently swallowed.
+				this.block(this.createEdgeBlockageInfo(failure, pending), FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+			}
 			await this.sourceNode.handleMergeFailure(failure, pending, true)
 		}
 
@@ -1038,6 +1158,34 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 		}
 		return new EdgeIntegrationDetails('ok', finalCl)
+	}
+
+	// Build the params backout-restore.ts needs from this edge. targetServerP4
+	// routes target ops cross-server; undefined means same-server.
+	private backoutRestoreParams(pending: PendingChange, targetServerP4?: PerforceContext): BackoutRestoreParams {
+		return {
+			pending,
+			p4Source: this.p4,
+			p4Target: targetServerP4 || this.p4,
+			srcRoot: this.sourceBranch.rootPath,
+			tgtRoot: this.targetBranch.rootPath,
+			tgtName: this.targetBranch.name,
+			enabled: this.options.enableStompBackoutRestore !== false && !RoboArgs.stompBackoutRestoreGloballyDisabled,
+			logger: this.edgeBotLogger,
+		}
+	}
+
+	// Handle a 'blocked' backout-restore outcome: shelve the CL, pause the edge,
+	// raise the blockage. targetServerP4 is undefined on same-server paths.
+	private async shelveAndBlockBackoutRestore(
+		pending: PendingChange,
+		blocked: { failure: Failure, shortMessage: string },
+		targetServerP4?: PerforceContext
+	): Promise<EdgeIntegrationDetails> {
+		await this.shelveChangelist(pending, { reason: blocked.failure.description, targetServerP4 })
+		this.block(this.createEdgeBlockageInfo(blocked.failure, pending))
+		this.sourceNode.findOrCreateBlockage(blocked.failure, pending, blocked.shortMessage)
+		return new EdgeIntegrationDetails('shelved', pending.newCl)
 	}
 
 	private async shelveChangelist(pending: PendingChange, shelveOpts?: {forApproval?: boolean, reason?: string, targetServerP4?: PerforceContext}) {

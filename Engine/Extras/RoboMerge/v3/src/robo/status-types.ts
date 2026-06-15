@@ -26,7 +26,8 @@ export type FailureKind =
 	'Disallowed files' |
 	'Approval required' |
 	'Blocked' |
-	'Unit Test error'
+	'Unit Test error' |
+	'Stomp backout restore needed'
 
 export enum AvailableTypeEnum {
 	'available'

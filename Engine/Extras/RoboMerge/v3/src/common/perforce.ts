@@ -329,6 +329,11 @@ export interface IntegratedOpts {
 	quiet?: boolean
 }
 
+export interface FstatOpts {
+	quiet?: boolean
+	includeDigest?: boolean // -Ol: include headDigest in the output
+}
+
 export interface SyncParams {
 	opts?: string[]
 	quiet?: boolean
@@ -2126,12 +2131,17 @@ export class PerforceContext {
 		return result.length == 0
 	}
 
-	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], quiet?: boolean) {
+	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], opts?: FstatOpts) {
 		if (typeof depotPath === "string") {
 			depotPath = [depotPath]
 		}
+		const args = ['fstat']
+		if (opts?.includeDigest) {
+			args.push('-Ol')
+		}
+		args.push(...depotPath)
 		try {
-			return await this.execAndParse(roboWorkspace, ['fstat', ...depotPath], {quiet})
+			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {

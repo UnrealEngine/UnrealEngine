@@ -66,4 +66,8 @@ export class RoboArgs {
 	static get ignoreUnknownTargets() {
 		return !!this._args.ignoreUnknownTargets
 	}
+
+	static get stompBackoutRestoreGloballyDisabled() {
+		return !!this._args.stompBackoutRestoreGloballyDisabled
+	}
 }
