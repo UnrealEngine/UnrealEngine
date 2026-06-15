@@ -3,13 +3,12 @@
 
 #include "Widgets/SLayer.h"
 
-#include "ISinglePropertyView.h"
-#include "PropertyEditorModule.h"
 #include "SlateOptMacros.h"
 #include "UAFLayeringStyle.h"
 #include "Components/VerticalBox.h"
 #include "Layers/LayeringEditorUtils.h"
 #include "Layers/UAFLayer.h"
+#include "Widgets/SLayerMemberView.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -30,18 +29,9 @@ void SLayer::Construct(const FArguments& InArgs)
 	Layer = InArgs._Layer;
 	WeakOwnerLayerStackWidget = InArgs._WeakLayerStackWidget;
 	ensure(Layer.IsValid());
-	
-	FSinglePropertyParams DefaultPropertyArgs;
-	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;
-	DefaultPropertyArgs.bHideResetToDefault = true;
-	DefaultPropertyArgs.bHideAssetThumbnail = true;
-	
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	const TSharedPtr<ISinglePropertyView> CachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(),GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName), DefaultPropertyArgs);
-	const TSharedPtr<ISinglePropertyView> AdditiveCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName), DefaultPropertyArgs);
-	const TSharedPtr<ISinglePropertyView> AdditiveCounterCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName), DefaultPropertyArgs);
-	const TSharedPtr<ISinglePropertyView> AdditiveRolePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole), DefaultPropertyArgs);
-	const TSharedPtr<ISinglePropertyView> CachedMeshSpacePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive), DefaultPropertyArgs);
+
+	// One object-rooted row generator for the layer, shared by the content/blend provider widgets and the rows below.
+	LayerRowGenerator = MakeLayerRowGenerator(Layer.Get());
 
 	Layer->OnRenameRequestedDelegate.BindSP(this, &SLayer::EnterLayerNameEditMode);
 	
@@ -164,7 +154,7 @@ void SLayer::Construct(const FArguments& InArgs)
 								.Padding(10.0f, 5.0f)
 								[
 									Layer.IsValid() && Layer->IsLayerContentProviderValid()
-									? Layer->GetLayerContentProvider().GetMutable().CreateLayerContentWidget(Layer.Get())
+									? Layer->GetLayerContentProvider().GetMutable().CreateLayerContentWidget(Layer.Get(), LayerRowGenerator.ToSharedRef())
 									: SNullWidget::NullWidget
 								]
 								+ SVerticalBox::Slot()
@@ -207,7 +197,7 @@ void SLayer::Construct(const FArguments& InArgs)
 							.Value(0.8)
 							[
 								Layer.IsValid() && Layer->IsLayerBlendProviderValid()
-								? Layer->GetLayerBlendProvider().GetMutable().CreateLayerBlendWidget(Layer.Get())
+								? Layer->GetLayerBlendProvider().GetMutable().CreateLayerBlendWidget(LayerRowGenerator.ToSharedRef())
 								: SNullWidget::NullWidget
 							]
 						]
@@ -283,7 +273,9 @@ void SLayer::Construct(const FArguments& InArgs)
 									.AutoWidth()
 									.Padding(5.0f, 0.0f)
 									[
-										CachedPoseNamePropertyView ? CachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName))
 									]
 								]
 							]
@@ -318,7 +310,9 @@ void SLayer::Construct(const FArguments& InArgs)
 										.AutoWidth()
 										[
 											// Additive binding
-											AdditiveCachedPoseNamePropertyView ? AdditiveCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
+											SNew(SLayerMemberView)
+											.RowGenerator(LayerRowGenerator)
+											.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName))
 										]
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
@@ -330,7 +324,9 @@ void SLayer::Construct(const FArguments& InArgs)
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
 										[
-											CachedMeshSpacePropertyView ? CachedMeshSpacePropertyView.ToSharedRef() : SNullWidget::NullWidget
+											SNew(SLayerMemberView)
+											.RowGenerator(LayerRowGenerator)
+											.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive))
 										]
 									]
 								+ SVerticalBox::Slot()
@@ -352,7 +348,9 @@ void SLayer::Construct(const FArguments& InArgs)
 										.Padding(5.0f, 0.0f)
 										[
 											// Source / Base role selector for this layer's cached dynamic additive
-											AdditiveRolePropertyView ? AdditiveRolePropertyView.ToSharedRef() : SNullWidget::NullWidget
+											SNew(SLayerMemberView)
+											.RowGenerator(LayerRowGenerator)
+											.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole))
 										]
 									+ SHorizontalBox::Slot()
 										.AutoWidth()
@@ -376,7 +374,9 @@ void SLayer::Construct(const FArguments& InArgs)
 									+ SHorizontalBox::Slot()
 										.AutoWidth()
 									[
-										AdditiveCounterCachedPoseNamePropertyView ? AdditiveCounterCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName))
 									]
 								]
 							]

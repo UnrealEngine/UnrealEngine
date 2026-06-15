@@ -8,6 +8,7 @@
 
 class UUAFLayer;
 class SInlineEditableTextBlock;
+class IPropertyRowGenerator;
 
 namespace UE::UAF::Layering
 {
@@ -43,6 +44,7 @@ private:
 	TWeakObjectPtr<UUAFLayer> Layer = nullptr;
 	TWeakPtr<const SLayerStack> WeakOwnerLayerStackWidget = nullptr;
 	TSharedPtr<SInlineEditableTextBlock> LayerNameWidget = nullptr;
+	TSharedPtr<IPropertyRowGenerator> LayerRowGenerator = nullptr;
 };
 	
 }

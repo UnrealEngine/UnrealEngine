@@ -271,10 +271,10 @@ bool FUAFDefaultBlendProvider::CreateLayerBlendAnimNodeDesc(const UE::UAF::Layer
 	return true;
 }
 
-TSharedRef<SWidget> FUAFDefaultBlendProvider::CreateLayerBlendWidget(UUAFLayer* InLayer)
+TSharedRef<SWidget> FUAFDefaultBlendProvider::CreateLayerBlendWidget(const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	return SNew(UE::UAF::Layering::SDefaultBlendProvider)
-		.Layer(InLayer);
+		.RowGenerator(LayerRowGenerator);
 }
 
 const FSlateBrush* FUAFDefaultBlendProvider::GetOverrideLayerBackground() const
@@ -305,33 +305,6 @@ bool FUAFDefaultBlendProvider::GetOverrideIndicatorColor(FSlateColor& OutSlateCo
 	default:
 		return false;
 	}
-}
-
-
-namespace UE::UAF::Layering
-{
-bool FDefaultLayerBlendStructureDataProvider::IsValid() const
-{
-	return BlendProvider != nullptr && BlendProvider->IsValid();
-}
-
-const UStruct* FDefaultLayerBlendStructureDataProvider::GetBaseStructure() const
-{
-	return FUAFDefaultBlendProvider::StaticStruct();
-}
-
-void FDefaultLayerBlendStructureDataProvider::GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const
-{
-	if (IsValid())
-	{
-		const bool bCompatibleStructType = BlendProvider->GetScriptStruct() == ExpectedBaseStructure;
-		if (bCompatibleStructType)
-		{
-			uint8* Memory = BlendProvider->GetMutableMemory();
-			OutInstances.Add(MakeShareable(new FStructOnScope(BlendProvider->GetScriptStruct(), Memory)));
-		}
-	}
-}
 }
 
 #undef LOCTEXT_NAMESPACE //UAFDefaultBlendProvider

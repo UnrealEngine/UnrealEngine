@@ -100,7 +100,7 @@ bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layer
 	return LayerAssetAnimNodeDesc.IsValid();
 }
 
-TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
+TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	OuterLayer = InLayer;
 

@@ -10,6 +10,7 @@
 
 #include "UAFLayerContentProviderBase.generated.h"
 
+class IPropertyRowGenerator;
 class URigVMPin;
 class SWidget;
 class UUAFLayer;
@@ -29,8 +30,8 @@ public:
 	// Creates the anim node description to represent the content of this layer 
 	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) { return false; }
 	
-	// Responsible for creating the widget to represent this layers content in the layer stack editor 
-	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) { return SNullWidget::NullWidget; };  
+	// Responsible for creating the widget to represent this layers content in the layer stack editor
+	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) { return SNullWidget::NullWidget; };
 	
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const {};
