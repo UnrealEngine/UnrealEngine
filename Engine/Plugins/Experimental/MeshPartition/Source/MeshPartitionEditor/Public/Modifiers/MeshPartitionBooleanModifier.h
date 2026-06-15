@@ -198,6 +198,16 @@ public:
 	 */
 	void SetTargetWindingThreshold(const double InTargetWindingThreshold) { TargetWindingThreshold = InTargetWindingThreshold; }
 
+	/**
+	 * @return The configured weight-channel write entries.
+	 */
+	const TArray<MeshPartition::FBooleanModifierWeightEntry>& GetWeightChannels() const { return WeightChannels; }
+
+	/**
+	 * @param InWeightChannels The weight-channel write entries.
+	 */
+	void SetWeightChannels(TArray<MeshPartition::FBooleanModifierWeightEntry> InWeightChannels) { WeightChannels = MoveTemp(InWeightChannels); }
+
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
