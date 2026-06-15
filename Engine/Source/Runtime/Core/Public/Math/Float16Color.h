@@ -34,13 +34,13 @@ public:
 	[[nodiscard]] FFloat16Color();
 
 	/** Copy constructor. */
-	[[nodiscard]] FFloat16Color(const FFloat16Color& Src);
+	[[nodiscard]] FFloat16Color(const FFloat16Color& Src) = default;
 
 	/** Constructor from a linear color. */
 	[[nodiscard]] FFloat16Color(const FLinearColor& Src);
 
 	/** assignment operator */
-	FFloat16Color& operator=(const FFloat16Color& Src);
+	FFloat16Color& operator=(const FFloat16Color& Src) = default;
 
  	/**
 	 * Checks whether two colors are identical.
@@ -53,15 +53,6 @@ public:
 
 
 UE_FORCEINLINE_HINT FFloat16Color::FFloat16Color() { }
-
-
-inline FFloat16Color::FFloat16Color(const FFloat16Color& Src)
-{
-	R = Src.R;
-	G = Src.G;
-	B = Src.B;
-	A = Src.A;
-}
 
 
 UE_FORCEINLINE_HINT FFloat16Color::FFloat16Color(const FLinearColor& Src)
@@ -77,15 +68,6 @@ inline const FLinearColor FFloat16Color::GetFloats() const
 	return Ret;
 }
 
-
-inline FFloat16Color& FFloat16Color::operator=(const FFloat16Color& Src)
-{
-	R = Src.R;
-	G = Src.G;
-	B = Src.B;
-	A = Src.A;
-	return *this;
-}
 
 inline bool FFloat16Color::operator==(const FFloat16Color& Src) const
 {
