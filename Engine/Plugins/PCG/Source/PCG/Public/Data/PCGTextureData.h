@@ -98,12 +98,10 @@ public:
 	UE_API virtual bool IsValid() const;
 
 	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTexture, return nullptr;)
-	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResource, return nullptr;);
-	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
 	virtual int GetTextureSlice() const { return 0; }
 
 protected:
-	/** Async GPU readback: samples via GetTextureRHI()/GetTextureSlice() into a readable RGBA/float staging texture and fills ColorData. */
+	/** Async GPU readback: samples via GetRHI()/GetTextureSlice() into a readable RGBA/float staging texture and fills ColorData. */
 	UE_API virtual bool DispatchReadbackFromGPU();
 
 	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
@@ -170,6 +168,10 @@ public:
 	virtual FIntPoint GetTextureSize() const { return GetResolution(); }
 	UE_DEPRECATED(5.8, "Use GetFormat instead")
 	EPixelFormat GetTextureFormat() const { return Format; }
+	UE_DEPRECATED(5.9, "Use GetRHI instead")
+	FTextureRHIRef GetTextureRHI() const { return GetRHI(); }
+	UE_DEPRECATED(5.9, "Use GetResourceType instead")
+	EPCGTextureResourceType GetTextureResourceType() const { return GetResourceType(); }
 
 protected:
 	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
@@ -210,7 +212,7 @@ public:
 	/** Data is successfully initialized and is ready to use. */
 	bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
 
-	EPCGTextureResourceType GetTextureResourceType() const override { return ResourceType; }
+	virtual EPCGTextureResourceType GetResourceType() const override { return ResourceType; }
 
 	//~Begin UObject Interface
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
@@ -225,7 +227,7 @@ public:
 
 	//~Begin UPCGTexture2DSingleBaseData interface
 	virtual UTexture* GetTexture() const override { return Texture.IsValid() ? Texture.Get() : nullptr; }
-	virtual FTextureRHIRef GetTextureRHI() const override;
+	virtual FTextureRHIRef GetRHI() const override;
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const override { return TextureHandle; }
 	virtual int GetTextureSlice() const override { return TextureIndex; }
 	//~End UPCGTexture2DSingleBaseData interface

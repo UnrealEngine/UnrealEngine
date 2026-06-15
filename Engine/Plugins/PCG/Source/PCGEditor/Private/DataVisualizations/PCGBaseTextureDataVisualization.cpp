@@ -44,15 +44,15 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		TObjectPtr<UTexture> Texture = nullptr;
 		bool bIsTextureArray = false;
 
-		if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::TextureObject)
+		if (WeakData->GetResourceType() == EPCGTextureResourceType::TextureObject)
 		{
 			Texture = WeakData->GetTexture();
-			bIsTextureArray = WeakData->GetTextureRHI() && WeakData->GetTextureRHI()->GetDesc().Dimension == ETextureDimension::Texture2DArray;
+			bIsTextureArray = WeakData->GetRHI() && WeakData->GetRHI()->GetDesc().Dimension == ETextureDimension::Texture2DArray;
 		}
-		else if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::ExportedTexture)
+		else if (WeakData->GetResourceType() == EPCGTextureResourceType::ExportedTexture)
 		{
 			FPCGVisualizationTexture2DParams VisParams;
-			VisParams.TextureRHI = WeakData->GetTextureRHI();
+			VisParams.TextureRHI = WeakData->GetRHI();
 			VisParams.Resolution = WeakData->GetResolution();
 			VisParams.SliceIndex = WeakData->GetTextureSlice();
 

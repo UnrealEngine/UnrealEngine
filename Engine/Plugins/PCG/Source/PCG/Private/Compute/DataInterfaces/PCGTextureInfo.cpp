@@ -12,8 +12,8 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGTexture2DSingleBaseData
 {
 	check(InTextureData);
 
-	ResourceType = InTextureData->GetTextureResourceType();
-	Texture = InTextureData->GetTextureRHI();
+	ResourceType = InTextureData->GetResourceType();
+	Texture = InTextureData->GetRHI();
 	ExportedTexture = InTextureData->GetRefCountedTexture();
 	Transform = InTextureData->GetTransform();
 	Filter = InTextureData->Filter;

@@ -273,7 +273,7 @@ bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetC
 			return true;
 		}
 
-		if (InContext->InputTextureData->GetTextureResourceType() == EPCGTextureResourceType::TextureObject)
+		if (InContext->InputTextureData->GetResourceType() == EPCGTextureResourceType::TextureObject)
 		{
 			UTexture* InputTexture = InContext->InputTextureData->GetTexture();
 
@@ -297,7 +297,7 @@ bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetC
 			}
 		}
 
-		FTextureRHIRef TextureRHI = InContext->InputTextureData->GetTextureRHI();
+		FTextureRHIRef TextureRHI = InContext->InputTextureData->GetRHI();
 
 		if (!ensure(TextureRHI))
 		{

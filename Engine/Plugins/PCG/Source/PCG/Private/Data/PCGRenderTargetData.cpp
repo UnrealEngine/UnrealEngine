@@ -42,7 +42,7 @@ void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTa
 		Height = RenderTarget->SizeY;
 		Format = RenderTarget->GetFormat();
 
-		const FTextureRHIRef InitRHI = GetTextureRHI();
+		const FTextureRHIRef InitRHI = GetRHI();
 		NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
 
 		// Never take resource ownership on assets.
@@ -127,7 +127,7 @@ UTexture* UPCGRenderTargetData::GetTexture() const
 	return RenderTarget;
 }
 
-FTextureRHIRef UPCGRenderTargetData::GetTextureRHI() const
+FTextureRHIRef UPCGRenderTargetData::GetRHI() const
 {
 	// TODO: This makes no attempt to actually acquire the resource after it has been written or, nor does it ensure
 	// resource transitions/barriers. Only works if RT is already populated and does not work if RT is rendered every frame.

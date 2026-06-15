@@ -457,7 +457,7 @@ bool UPCGTexture2DSingleBaseData::GetDescriptionString(const FPCGDescriptionPara
 	const FIntPoint Resolution = GetResolution();
 
 	// Resolve the underlying source so we can spot stale/non-resident textures (mirrors the texture-array description).
-	const EPCGTextureResourceType ResType = GetTextureResourceType();
+	const EPCGTextureResourceType ResType = GetResourceType();
 	FString SourceName;
 	if (ResType == EPCGTextureResourceType::TextureObject)
 	{
@@ -473,7 +473,7 @@ bool UPCGTexture2DSingleBaseData::GetDescriptionString(const FPCGDescriptionPara
 		ResType == EPCGTextureResourceType::TextureObject ? TEXT("TextureObject") :
 		ResType == EPCGTextureResourceType::ExportedTexture ? TEXT("ExportedTexture") : TEXT("Invalid");
 
-	const FTextureRHIRef RHI = GetTextureRHI();
+	const FTextureRHIRef RHI = GetRHI();
 
 	TStringBuilder<2048> Description;
 	Description.Appendf(
@@ -591,7 +591,7 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 	Texture = InTexture;
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
-	const FTextureRHIRef InitRHI = GetTextureRHI();
+	const FTextureRHIRef InitRHI = GetRHI();
 	Format = InitRHI ? InitRHI->GetDesc().Format : PF_Unknown;
 	NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
 
@@ -601,7 +601,7 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 	Bounds = Bounds.TransformBy(Transform);
 
 	// Always defer CPU readback. It will be triggered lazily by ConvertInputsIfNeeded when a downstream element needs it.
-	FTextureRHIRef ResourceRHI = GetTextureRHI();
+	FTextureRHIRef ResourceRHI = GetRHI();
 	const FIntPoint Extent = ResourceRHI ? ResourceRHI->GetDesc().Extent : FIntPoint::ZeroValue;
 	Width = Extent.X;
 	Height = Extent.Y;
@@ -641,6 +641,7 @@ bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHand
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
 	Format = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().Format : PF_Unknown;
+	NumMips = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().NumMips : 0;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
@@ -689,7 +690,7 @@ void UPCGTextureData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	AddUIDToCrc(Ar);
 }
 
-FTextureRHIRef UPCGTextureData::GetTextureRHI() const
+FTextureRHIRef UPCGTextureData::GetRHI() const
 {
 	if (ResourceType == EPCGTextureResourceType::TextureObject)
 	{
@@ -856,7 +857,7 @@ bool UPCGTexture2DSingleBaseData::DispatchReadbackFromGPU()
 		return bIsReadbackComplete;
 	}
 
-	if (FTextureRHIRef TextureRHI = GetTextureRHI())
+	if (FTextureRHIRef TextureRHI = GetRHI())
 	{
 		FPCGTextureReadbackDispatchParams Params;
 		Params.SourceTexture = TextureRHI;
@@ -985,7 +986,7 @@ bool UPCGTextureData::DispatchReadbackFromGPU()
 		}
 	}
 
-	if (!GetTextureRHI())
+	if (!GetRHI())
 	{
 		// Log with the texture name here (visible in this derived class) before delegating; the shared base method only knows a generic name.
 		if (Texture.IsValid())

@@ -216,7 +216,7 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 				// Collect TransitionInfos and TextureRHIs
 				for (const auto& [TextureData, RenderTarget] : Context->TexturesToCopy)
 				{
-					FRHITexture* SourceTexture = TextureData ? TextureData->GetTextureRHI() : nullptr;
+					FRHITexture* SourceTexture = TextureData ? TextureData->GetRHI() : nullptr;
 
 					if (!SourceTexture)
 					{

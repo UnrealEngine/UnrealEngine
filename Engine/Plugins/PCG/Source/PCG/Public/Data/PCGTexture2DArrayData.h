@@ -70,8 +70,8 @@ public:
 	PCG_API bool Initialize(UTexture* InTexture, const FPCGTexture2DArrayDataInitParams& InTransform);
 	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InExportedTextureHandle, const FPCGTexture2DArrayDataInitParams& InTransform);
 	UTexture* GetTexture() const { return Texture.Get(); }
-	PCG_API FTextureRHIRef GetRHI() const;
-	EPCGTextureResourceType GetResourceType() const { return ResourceType; }
+	PCG_API virtual FTextureRHIRef GetRHI() const override;
+	virtual EPCGTextureResourceType GetResourceType() const override { return ResourceType; }
 	FIntPoint GetResolution() const override { return Resolution; }
 	virtual uint16 GetArraySize() const override { return ArraySize; }
 	EPCGTextureFilter GetFilter() const { return Filter; }

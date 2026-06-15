@@ -49,6 +49,8 @@ public:
 	virtual uint8 GetNumMips() const { return NumMips; }
 	virtual FIntPoint GetResolution() const PURE_VIRTUAL(UPCGTexture2DBaseData::GetResolution, return FIntPoint::ZeroValue;);
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return TextureHandle; }
+	virtual FTextureRHIRef GetRHI() const PURE_VIRTUAL(UPCGTexture2DBaseData::GetRHI, return nullptr;);
+	virtual EPCGTextureResourceType GetResourceType() const PURE_VIRTUAL(UPCGTexture2DBaseData::GetResourceType, return EPCGTextureResourceType::Invalid;);
 
 	/** Returns true if the readback process has concluded (success, failure, or not needed). */
 	bool IsReadbackComplete() const { return bIsReadbackComplete; }

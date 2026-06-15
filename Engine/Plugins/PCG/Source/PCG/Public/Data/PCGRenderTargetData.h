@@ -36,8 +36,8 @@ public:
 
 	//~Begin UPCGTexture2DSingleBaseData interface
 	virtual UTexture* GetTexture() const override;
-	virtual FTextureRHIRef GetTextureRHI() const override;
-	virtual EPCGTextureResourceType GetTextureResourceType() const override { return EPCGTextureResourceType::TextureObject; }
+	virtual FTextureRHIRef GetRHI() const override;
+	virtual EPCGTextureResourceType GetResourceType() const override { return EPCGTextureResourceType::TextureObject; }
 	PCG_API virtual bool RequestCPUReadback() override;
 	//~End UPCGTexture2DSingleBaseData interface
 
