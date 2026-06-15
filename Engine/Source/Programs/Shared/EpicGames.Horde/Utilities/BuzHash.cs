@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-namespace EpicGames.Core
+namespace EpicGames.Horde.Utilities
 {
 	/// <summary>
 	/// Rolling hash by cyclic polynomial

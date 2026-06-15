@@ -3,9 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using EpicGames.Horde.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Core.Tests
+namespace EpicGames.Horde.Tests.Utilities
 {
 	[TestClass]
 	public class BuzHashTests
