@@ -4,6 +4,7 @@
 
 #include "AssetReferencingDomains.h"
 #include "AssetReferencingPolicySettings.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DomainAssetReferenceFilter.h"
 #include "Editor.h"
@@ -35,6 +36,13 @@ namespace AssetReferencingPolicySubsystem::Private
 		TEXT("AssetReferencingPolicy.CheckForMissingRefsToExternalActors"),
 		bCheckForMissingRefsToExternalActors,
 		TEXT("Error on missing dependencies to external actors when validating asset references.")
+	);
+
+	bool bFixupRedirectedRefs = false;
+	static FAutoConsoleVariableRef CVarFixupRedirectedRefs(
+		TEXT("AssetReferencingPolicy.FixupRedirectedRefs"),
+		bFixupRedirectedRefs,
+		TEXT("Fixup redirected dependencies before resolving them.")
 	);
 }
 
@@ -86,6 +94,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 
 	const UAssetReferencingPolicySettings* Settings = GetDefault<UAssetReferencingPolicySettings>();
 	UE::AssetRegistry::EDependencyQuery QueryFlags = UE::AssetRegistry::EDependencyQuery::NoRequirements;
+	constexpr bool bIncludeOnlyOnDiskAssets = true;
 
 	if (Settings->bIgnoreEditorOnlyReferences)
 	{
@@ -93,8 +102,41 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		QueryFlags = UE::AssetRegistry::EDependencyQuery::Game;
 	}
 
+	auto FixupRedirectedRefs = [&AssetRegistry](TArray<FAssetData>& DependencyAssets)
+	{
+		int32 NumMissingDependencyAssets = 0;
+		if (AssetReferencingPolicySubsystem::Private::bFixupRedirectedRefs)
+		{
+			for (FAssetData& DependencyAsset : DependencyAssets)
+			{
+				const FSoftObjectPath OriginalAssetPath = DependencyAsset.GetSoftObjectPath();
+
+				FSoftObjectPath RedirectedAssetPath = OriginalAssetPath;
+				UAssetRegistryHelpers::FixupRedirectedAssetPath(RedirectedAssetPath);
+
+				if (OriginalAssetPath != RedirectedAssetPath)
+				{
+					FAssetData RedirectedAssetData = AssetRegistry.GetAssetByObjectPath(RedirectedAssetPath, bIncludeOnlyOnDiskAssets);
+
+					if (!RedirectedAssetData.IsValid() || RedirectedAssetData.IsRedirector())
+					{
+						// This dependency was redirected to a missing asset, or to a redirector to a missing asset.
+						// Assume the asset was deleted.
+						++NumMissingDependencyAssets;
+					}
+
+					if (RedirectedAssetData.IsValid())
+					{
+						DependencyAsset = MoveTemp(RedirectedAssetData);
+					}
+				}
+			}
+		}
+		return NumMissingDependencyAssets;
+	};
+
 	auto ValidateDependencies = 
-		[PackageFName, &InAssetData, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags, 
+		[FixupRedirectedRefs, PackageFName, &InAssetData, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags,
 			const FText& MissingRefMsg, const FText& MissingRefSuffix, 
 			const FText& UnsavedRefMsg, const FText& UnsavedRefSuffix, 
 			const bool bReportErrors = true)
@@ -118,8 +160,10 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 				else
 				{
 					TArray<FAssetData> DependencyAssets;
-					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, true);
-					if (DependencyAssets.Num() == 0)
+					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, bIncludeOnlyOnDiskAssets);
+
+					const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
+					if (DependencyAssets.Num() == NumMissingDependencyAssets)
 					{
 						if (bReportErrors && PackageDependency != TransientName && !InAssetData.IsRedirector()) // Skip "does not exist" for redirectors as they may redirect to not-loaded plugins
 						{
@@ -138,12 +182,13 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 								.Message = MoveTemp(ErrorMsg),
 								.Suffix = MoveTemp(SuffixMsg),
 								});
+
+							// If we are reporting that the referenced asset is missing, skip checking if it is allowed
+							continue;
 						}
 					}
-					else
-					{
-						AllDependencyAssets.Append(DependencyAssets);
-					}
+
+					AllDependencyAssets.Append(MoveTemp(DependencyAssets));
 				}
 			}
 		};
@@ -167,18 +212,22 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		AssetRegistry.GetDependencies(PackageFName, PkgDependencies, UE::AssetRegistry::EDependencyCategory::Package);
 		for (FName Dependency : PkgDependencies)
 		{
-			TArray<FAssetData> DependencyAssets;
-			AssetRegistry.GetAssetsByPackageName(Dependency, DependencyAssets, true);
-			
 			FNameBuilder DependencyStr(Dependency);
 			const bool bIsExternalActorPackage = DependencyStr.ToView().Contains(FPackagePath::GetExternalActorsFolderName());
-			if (bIsExternalActorPackage && DependencyAssets.Num() == 0)
+			if (bIsExternalActorPackage)
 			{
-				Errors.Add(FAssetReferenceError{
-					.Type = EAssetReferenceErrorType::DoesNotExist,
-					.ReferencedAsset = FAssetData(Dependency, FName(FPathViews::GetPath(DependencyStr)), FName(), UObject::StaticClass()->GetClassPathName()),
-					.Message = LOCTEXT("IllegalReference_MissingRefToExternalActor", "references a missing external actor package:"),
-				});
+				TArray<FAssetData> DependencyAssets;
+				AssetRegistry.GetAssetsByPackageName(Dependency, DependencyAssets, bIncludeOnlyOnDiskAssets);
+
+				const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
+				if (DependencyAssets.Num() == NumMissingDependencyAssets)
+				{
+					Errors.Add(FAssetReferenceError{
+						.Type = EAssetReferenceErrorType::DoesNotExist,
+						.ReferencedAsset = FAssetData(Dependency, FName(FPathViews::GetPath(DependencyStr)), FName(), UObject::StaticClass()->GetClassPathName()),
+						.Message = LOCTEXT("IllegalReference_MissingRefToExternalActor", "references a missing external actor package:"),
+						});
+				}
 			}
 		}
 	}
