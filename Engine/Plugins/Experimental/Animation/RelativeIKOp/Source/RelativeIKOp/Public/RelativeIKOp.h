@@ -626,10 +626,10 @@ private:
 	void AmplifyImportanceWeights();
 	
 	// Solve coupled weight matrix (possibly with attach scaling)
-	void SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime);
+	void SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime, bool bApplyDamping);
 	
 	// Build the block-diagonal (uncoupled dim blocks)
-	void BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets);
+	void BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, TArray<double>& TargetWeights, const TArray<int32>& ScaleTargets);
 	
 	// Build scale-rows (fully coupled)
 	void BuildCoupledScaling(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets);

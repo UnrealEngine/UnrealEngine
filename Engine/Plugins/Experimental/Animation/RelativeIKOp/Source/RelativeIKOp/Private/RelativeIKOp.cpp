@@ -688,8 +688,15 @@ void FIKRetargetRelativeIKOp::Run(
 	{
 		// Update bone goals to relative IK positions
     	TArray<FRelativeIKSolveResult> SolveResults;
-    	SolveCoupledPairConstraints(SolveResults, Velocity, InDeltaTime);
+    	const bool bApplyDamping = Settings.bSolveWithPropDamping && bPropDampingInitialized;
+    	SolveCoupledPairConstraints(SolveResults, Velocity, InDeltaTime, bApplyDamping);
     	ApplyDeltas(TargetPoseOverlay, SolveResults);
+		
+		// Mark damping initialized after first solve/apply
+		if (Settings.bSolveWithPropDamping)
+		{
+			bPropDampingInitialized = true;
+		}
     	
     	if (Settings.bEnableIntersectPushOut)
     	{
@@ -838,11 +845,6 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 
 		FVector SourceVertCompPosA = ApplyBodyTransform(SourceTfmA, SourceVertA);
 		FVector SourceVertCompPosB = ApplyBodyTransform(SourceTfmB, SourceVertB);
-		if (bIsFloorConstraint)
-		{
-			SourceVertCompPosB = FVector(SourceVertCompPosA[0],SourceVertCompPosA[1], 0);
-			SourceVertB = InverseBodyTransform(SourceTfmB, SourceVertCompPosB);
-		}
 
 		// Compute Source pair verts as represented in alternate pair body local space: (A in B: A_B) or (B in A: B_A)
 		FVector SourceVertA_B = InverseBodyTransform(SourceTfmB, SourceVertCompPosA);
@@ -863,13 +865,6 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 		// Compute B body vert represented in component space relative to A (_A) and B (_B) bodies
 		FVector TargetVertPosB_B = ApplyBodyTransform(TargetTfmB, SourceVertB);
 		FVector TargetVertPosB_A = ApplyBodyTransform(TargetTfmA, SourceVertB_A);
-		
-		if (bIsFloorConstraint)
-        {
-        	TargetVertPosA_B = TargetVertPosA_A;
-        	TargetVertPosB_B = FVector(TargetVertPosA_A[0],TargetVertPosA_A[1], 0);
-        	TargetVertPosB_A = TargetVertPosB_B;
-        }
 	
 		// These are the target midpoint positions used for spring constraints in PhysicalIK
 		const double RetargetSpringAlpha = Settings.RetargetSpringAlpha;
@@ -907,7 +902,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 			// }
 		}
 		
-		// TODO: Descide if -dist (planar projections) should be left alone since technically they are a weight issue
+		// TODO: Decide if -dist (planar projections) should be left alone since technically they are a weight issue
 		double ScaledSourceVertDist =  InvSourceScale * FMath::Abs(SourceVertDist);
 		double LinearWeight = FMath::Clamp(1.0 - (ScaledSourceVertDist / Settings.DistanceThreshold), 0.0, 1.0);
 		double SourceWeight = GetDistanceWeight(Settings.DistanceWeightMode, ScaledSourceVertDist, Settings.DistanceThreshold, Settings.DistHalfPointLambda);
@@ -1560,7 +1555,7 @@ void FIKRetargetRelativeIKOp::UpdateNodeChainInfo(const FPoseOverlay& OutPoseOve
 }
 
 
-void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime)
+void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime, bool bApplyDamping)
 {
 	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
 	
@@ -1593,18 +1588,30 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 	Eigen::MatrixXd Weights = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 3*NumTargets+NumScales);
 	Eigen::MatrixXd Offsets = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 1);
 	
-	BuildBlockDiagonalDeltas(Weights, Offsets, ScaleTargets);
+	// Store diagonal weights (totals) since damping clears info
+	TArray<double> TargetWeights;
+	BuildBlockDiagonalDeltas(Weights, Offsets, TargetWeights, ScaleTargets);
 	if (NumScales > 0)
 	{
 		BuildCoupledScaling(Weights, Offsets, ScaleTargets);
 	}
 	
-	// Store diagonal weights (totals) since damping clears info
-	TArray<double> KeepWeights;
-	KeepWeights.SetNumZeroed(3*NumTargets);
-	for (int32 Index = 0; Index < KeepWeights.Num(); ++Index)
+	if (bApplyDamping)
 	{
-		KeepWeights[Index] = Weights(Index, Index);
+		for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
+		{
+			int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+			if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+			{
+				continue;
+			}
+
+			for (int32 Dim = 0; Dim < 3; ++Dim)
+			{
+				int32 OffsetIdx = NumTargets * Dim;
+				Offsets(TargetIdx+OffsetIdx) -= Settings.PropBoneRegularization*NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim];
+			}
+		}
 	}
 	
 	// Solve full (possibly coupled matrix
@@ -1648,9 +1655,9 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 		}
 	}
 	
-	if (Settings.bSolveWithPropDamping && bPropDampingInitialized)
+	if (bApplyDamping)
 	{
-		// Damp position update for 
+		// Damp position update for
 		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
 		{
 			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
@@ -1658,9 +1665,10 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 			{
 				continue;
 			}
-			
+
 			// Clamp prop motion
 			const FVector& PropVel = InVelocity[NodeIdx];
+			const double DampingLimit = Settings.PropDampingRange * (1 + NodeDeltaData[NodeIdx].PrevPropDeltaPos.Length());
 			for (int32 Dim = 0; Dim < 3; ++Dim)
 			{
 				const int32 AttachIdx = Dim*NumTargets + TargetIdx;
@@ -1669,37 +1677,17 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 				// TODO: Think about better fps-agnostic params
 				const double DampedDeltaMax = Settings.PropDampingLearningRate * (1 + FMath::Abs(PropVel[Dim]));
 				const double DampedDelta = FMath::Clamp(Deltas(AttachIdx), -DampedDeltaMax,DampedDeltaMax);
-				const double DampingLimit = Settings.PropDampingRange * (1 + NodeDeltaData[NodeIdx].PrevPropDeltaPos.Length());
 				const double NewDampedDelta = FMath::Clamp(DampedDelta, -DampingLimit, DampingLimit);
-				
+
 				Offsets -= Weights.row(AttachIdx).transpose() * NewDampedDelta;
 				Weights.col(AttachIdx).setZero();
 				Weights.row(AttachIdx).setZero();
-				
+
 				Offsets(AttachIdx) = NewDampedDelta;
 				Weights(AttachIdx,AttachIdx) = 1.0;
 				bNeedSolveAgain = true;
-					
-				NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim] += NewDampedDelta;
 			}
 		}
-	}
-	else
-	{
-		for (int32 TargetIdx = 0; TargetIdx < RelativeIKTargetContainer.NumTargets(); ++TargetIdx)
-		{
-			const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
-			if (!AttributeGraphData.Nodes[NodeIdx].bAttachBone)
-			{
-				continue;
-			}
-			for (int32 Dim = 0; Dim < 3; ++Dim)
-			{
-				const int32 AttachIdx = Dim*NumTargets + TargetIdx;
-				NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim] += Deltas(AttachIdx);
-			}
-		}
-		bPropDampingInitialized = true;
 	}
 	
 	if (bNeedSolveAgain)
@@ -1715,30 +1703,26 @@ void FIKRetargetRelativeIKOp::SolveCoupledPairConstraints(TArray<FRelativeIKSolv
 		for (int32 Dim = 0; Dim < 3; ++Dim)
 		{
 			const int32 DimOffsetIdx = NumTargets * Dim;
-			TotalWeight[Dim] = KeepWeights[DimOffsetIdx+TargetIdx];
+			TotalWeight[Dim] = TargetWeights[DimOffsetIdx+TargetIdx];
 		}
-		
-		if (FMath::IsNearlyZero(TotalWeight.GetMax()))
-		{
-			continue;
-		}
-		
+
 		// Do nonlinear saturation early so we have finalish blendweight for further calcs
 		SolveDeltas[TargetIdx].BlendWeight = FVector::Min(FVector::OneVector, TotalWeight*FMath::Clamp(Settings.ContributionSumWeight, 0.0f, 1.0f));
-		
-		// Get delta vec with zeros on low-weight rows
+
 		SolveDeltas[TargetIdx].PositionDelta = FVector{
-			(!FMath::IsNearlyZero(TotalWeight.X)) ? Deltas(0*NumTargets+TargetIdx) : 0.0,
-			(!FMath::IsNearlyZero(TotalWeight.Y)) ? Deltas(1*NumTargets+TargetIdx) : 0.0,
-			(!FMath::IsNearlyZero(TotalWeight.Z)) ? Deltas(2*NumTargets+TargetIdx) : 0.0,
+			Deltas(0*NumTargets+TargetIdx),
+			Deltas(1*NumTargets+TargetIdx),
+			Deltas(2*NumTargets+TargetIdx),
 		};
 	}
 }
 
-void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets)
+void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, TArray<double>& TargetWeights, const TArray<int32>& ScaleTargets)
 {
 	// Setup block in block-diagonal weight matrix (also accumulate relevant offset rows)
 	int32 NumTargets = RelativeIKTargetContainer.NumTargets();
+	TargetWeights.SetNumZeroed(3*NumTargets);
+	
 	// Add Regularization for standard terms
 	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
@@ -1757,7 +1741,6 @@ void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights,
 	{
 		// Add weight (on diagonal) for each effect edge and -weight for each effect pair (off-diagonal)
 		// Also accumulate offsets for all effects regardless of target list
-		const int32 NodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
 		FVector TargetOffset = FVector::ZeroVector;
 		TArrayView<const int32> EffectEdgeNodes = RelativeIKTargetContainer.GetEffectIndices(TargetIdx);
 		for (int32 EdgeNodeIdx : EffectEdgeNodes)
@@ -1777,7 +1760,9 @@ void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights,
 				}
 				
 				int32 OffsetIdx = NumTargets * Dim;
-				Weights(TargetIdx+OffsetIdx, TargetIdx+OffsetIdx) += BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
+				const double ConstraintWeight = BoneConstraint.Weight * BoneConstraint.WeightVec[Dim];
+				Weights(TargetIdx+OffsetIdx, TargetIdx+OffsetIdx) += ConstraintWeight;
+				TargetWeights[TargetIdx+OffsetIdx] += ConstraintWeight;
 			}
 			
 			// Flip lowest bit to get the opposite edgenode index
@@ -1808,12 +1793,7 @@ void FIKRetargetRelativeIKOp::BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights,
 		{
 			int32 OffsetIdx = NumTargets * Dim;
 			Offsets(TargetIdx+OffsetIdx) += TargetOffset[Dim];
-			if (AttributeGraphData.Nodes[NodeIdx].bAttachBone)
-			{
-				Offsets(TargetIdx+OffsetIdx) -= Settings.PropBoneRegularization*NodeDeltaData[NodeIdx].PrevPropDeltaPos[Dim];
-			}
 		}
-		
 	}
 }
 
@@ -1903,13 +1883,18 @@ void FIKRetargetRelativeIKOp::ApplyDeltas(FPoseOverlay& OutPoseOverlay, const TA
 		const FVector& BlendWeight = SolveDeltas[TargetIdx].BlendWeight;
 		const FVector& PosDelta = SolveDeltas[TargetIdx].PositionDelta;
 		const double ScaleDelta = SolveDeltas[TargetIdx].ScaleDelta;
+		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
+		ensure(TargetNodeIdx != INDEX_NONE);
+
+		if (AttributeGraphData.Nodes[TargetNodeIdx].bAttachBone)
+		{
+			NodeDeltaData[TargetNodeIdx].PrevPropDeltaPos += PosDelta;
+		}
+
 		if (FMath::IsNearlyZero(BlendWeight.GetMax()))
 		{
 			continue;
 		}
-		
-		int32 TargetNodeIdx = RelativeIKTargetContainer.GetNodeIndex(TargetIdx);
-		ensure(TargetNodeIdx != INDEX_NONE);
 		
 		int32 TargetSkelIdx = NodeRuntimeData[TargetNodeIdx].TargetSkelIndex;
 		ensure(TargetSkelIdx != INDEX_NONE);
@@ -2257,7 +2242,7 @@ void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 	
 	// Keep array of node names across both prop/body setup
 	TArray<FName> NodeNames;
-	if (BodyNotify != nullptr)
+	if (BodyNotify != nullptr && BodyNotify->NumSamples > 0)
 	{
 		int32 NumBones = BodyNotify->OffsetTransformsForBones.Num();
 		int32 NumEdges = BodyNotify->bBodyPairsIsParentDominates.Num();
@@ -2271,17 +2256,17 @@ void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 				CacheNotifyData.AnimSeqPlayHead,
 				CacheNotifyData.MeshSampleRate,
 				NumBodySamples,
-				BodyNotify->BodyPairs); 
+				BodyNotify->BodyPairs);
 		}
 		
 		TConstArrayView<FVector3f> FramePointView = CacheNotifyData.ApplyTemporalSmoothing(
-			CacheNotifyData.AnimSeqPlayHead, 
+			CacheNotifyData.AnimSeqPlayHead,
 			CacheNotifyData.MeshSampleRate,
 			Settings.TemporalSmoothingRadius,
 			NumBodySamples, NumEdgeNodes,
 			BodyNotify->BodyPairsLocalReference,
 			PairSpeeds);
-		
+
 		// Setup nodes in pair graph
 		NodeNames.Reserve(2*NumBones);
 		AttributeGraphData.Nodes.Reserve(NumBones);
@@ -2336,7 +2321,7 @@ void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 		}
 	}
 	
-	if (PropNotify != nullptr)
+	if (PropNotify != nullptr && PropNotify->NumSamples > 0)
 	{
 		int32 NumPropBones = PropNotify->OffsetTransformsForBones.Num();
 		int32 NumEdges = PropNotify->bPropsPairsIsParentDominates.Num();
