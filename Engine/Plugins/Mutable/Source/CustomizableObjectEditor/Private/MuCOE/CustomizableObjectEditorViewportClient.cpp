@@ -921,10 +921,31 @@ void FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh(const FPreSet
 		SkeletalMeshComponents.Remove(Name);
 	}
 
+	// Capture the current state of the playing animations so we can re-aply them once the update is performed.
+	// This is required as, in some cases, we do reset the pose of the component skeletal mesh as part of the update.
+	SavedPerComponentAnimationState.Reset();
+	for (const TPair<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Entry : SkeletalMeshComponents)
+	{
+		const UDebugSkelMeshComponent* Component = Entry.Value.Get();
+		if (!Component || !Component->PreviewInstance)
+		{
+			continue;
+		}
+
+		FAnimationState CurrentAnimationState;
+		CurrentAnimationState.AnimationAsset = Component->PreviewInstance->GetCurrentAsset();
+		CurrentAnimationState.Time = Component->PreviewInstance->GetCurrentTime();
+		CurrentAnimationState.bPlaying = Component->PreviewInstance->IsPlaying();
+		CurrentAnimationState.bLooping = Component->PreviewInstance->IsLooping();
+		
+		// Cache the animation state for later
+		SavedPerComponentAnimationState.Add(Entry.Key, CurrentAnimationState);
+	}
+
 	// Add new components
 	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < CO->GetComponentCount(); ++ComponentId)
 	{
-		FName Name = CO->GetPrivate()->GetComponentName(ComponentId);
+		const FName Name = CO->GetPrivate()->GetComponentName(ComponentId);
 		if (Instance->GetComponentMeshSkeletalMesh(Name))
 		{
 			if (!SkeletalMeshComponents.Contains(Name))
@@ -965,6 +986,11 @@ void FCustomizableObjectEditorViewportClient::OnInstanceUpdate(UCustomizableObje
 		bUpdated = true;
 		
 		SetAnimation(CustomizableObjectEditorPtr.Pin()->GetCustomSettings()->Animation);
+	}
+	else
+	{
+		// Restore playback state for any component whose AnimPreviewInstance was reinitialized by the mesh swap from the Instance update.
+		RestorePreviewAnimationStates();
 	}
 	
 	Invalidate();
@@ -1567,6 +1593,48 @@ void FCustomizableObjectEditorViewportClient::SetAnimation(UAnimationAsset* Anim
 
 		PreviewMeshComponent->EnablePreview(true, Animation);
 	}
+}
+
+
+void FCustomizableObjectEditorViewportClient::RestorePreviewAnimationStates()
+{
+	for (const TPair<FName, FAnimationState>& SavedAnimationState : SavedPerComponentAnimationState)
+	{
+		UAnimationAsset* AnimationAsset = SavedAnimationState.Value.AnimationAsset.Get();
+		if (!AnimationAsset)
+		{
+			continue;
+		}
+		
+		const TWeakObjectPtr<UDebugSkelMeshComponent>* Entry = SkeletalMeshComponents.Find(SavedAnimationState.Key);
+		UDebugSkelMeshComponent* DebugComponent = Entry ? Entry->Get() : nullptr;
+		if (!DebugComponent)
+		{
+			continue;
+		}
+
+		// Only restore components whose playback was actually reset by the mesh swap.
+		const bool bWasReset =
+			!DebugComponent->IsPreviewOn() ||
+			DebugComponent->PreviewInstance == nullptr ||
+			DebugComponent->PreviewInstance->GetCurrentAsset() != AnimationAsset;
+
+		if (!bWasReset)
+		{
+			continue;
+		}
+
+		DebugComponent->EnablePreview(true, AnimationAsset);
+		if (DebugComponent->PreviewInstance)
+		{
+			DebugComponent->PreviewInstance->SetLooping(SavedAnimationState.Value.bLooping);
+			DebugComponent->PreviewInstance->SetPlaying(SavedAnimationState.Value.bPlaying);
+			DebugComponent->PreviewInstance->SetPosition(SavedAnimationState.Value.Time, false);
+		}
+	}
+
+	// Animation state reset, free the captured data
+	SavedPerComponentAnimationState.Reset();
 }
 
 

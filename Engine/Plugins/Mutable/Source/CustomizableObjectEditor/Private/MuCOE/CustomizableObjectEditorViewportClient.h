@@ -227,6 +227,10 @@ public:
 	/** Play the animation. */
 	void SetAnimation(UAnimationAsset* Animation);
 
+	/** Restore preview animation playback captured in OnPreSetSkeletalMesh, for components whose
+	  * AnimPreviewInstance was reinitialized by a COI update. */
+	void RestorePreviewAnimationStates();
+
 	/** Add Light Component to the scene. */
 	void AddLightToScene(ULightComponent* AddedLight);
 
@@ -333,6 +337,21 @@ private:
 	/** Preview Actor. All preview components are attached to this actor. */
 	TStrongObjectPtr<AActor> Actor;
 	TMap<FName, TWeakObjectPtr<UDebugSkelMeshComponent>> SkeletalMeshComponents;
+
+	/** Snapshot of a preview component's animation playback, taken before a mesh swap. */
+	struct FAnimationState
+	{
+		TWeakObjectPtr<UAnimationAsset> AnimationAsset;
+		
+		float Time = 0.0f;
+		
+		bool bPlaying = false;
+		
+		bool bLooping = true;
+	};
+
+	/** Per-component playback captured in OnPreSetSkeletalMesh and restored in OnInstanceUpdate. */
+	TMap<FName, FAnimationState> SavedPerComponentAnimationState;
 
 	/** True if the widget is being dragged. */
 	bool bManipulating = false;
