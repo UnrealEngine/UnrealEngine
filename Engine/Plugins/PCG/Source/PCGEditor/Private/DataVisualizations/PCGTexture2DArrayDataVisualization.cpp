@@ -3,7 +3,7 @@
 #include "DataVisualizations/PCGTexture2DArrayDataVisualization.h"
 
 #include "DataVisualizations/PCGVisualizationTexture2D.h"
-#include "Widgets/SPCGTextureSliceSelector.h"
+#include "Widgets/SPCGTextureViewportToolbar.h"
 
 #include "Data/PCGTexture2DArrayData.h"
 
@@ -42,55 +42,41 @@ FPCGSetupSceneFunc FPCGTexture2DArrayDataVisualization::GetViewportSetupFunc(con
 			return;
 		}
 
-		const EPCGTextureResourceType ResourceType = WeakData->GetResourceType();
-		TObjectPtr<UTexture> Texture = nullptr;
-		bool bIsTextureArray = false;
-		const uint16 SliceIndex = 0;
+		const int32 ArraySize = FMath::Max(1, static_cast<int32>(WeakData->GetArraySize()));
+		const int32 NumMips = FMath::Max(1, static_cast<int32>(WeakData->GetNumMips()));
 
-		if (ResourceType == EPCGTextureResourceType::TextureObject)
+		const FTextureRHIRef SourceRHI = WeakData->GetRHI();
+		if (!SourceRHI)
 		{
-			Texture = WeakData->GetTexture();
-			bIsTextureArray = true;
+			UE_LOGF(LogPCG, Warning, "Texture2DArray data has no valid texture resource; the data viewport will show an empty texture.");
 		}
-		else if (ResourceType == EPCGTextureResourceType::ExportedTexture)
-		{
-			FPCGVisualizationTexture2DParams VisParams;
-			VisParams.TextureRHI = WeakData->GetRHI();
-			VisParams.Resolution = WeakData->GetResolution();
-			VisParams.SliceIndex = SliceIndex;
 
-			Texture = UPCGVisualizationTexture2D::Create(VisParams);
-			InOutParams.ManagedResources.Add(Texture);
-		}
-		else
-		{
-			UE_LOGF(LogPCG, Error, "Texture2DArray data uses an unsupported resource type for data viewport visualization.");
-			return;
-		}
+		// Extract the initial slice/mip into a sampled wrapper texture that the debug material displays.
+		FPCGVisualizationTexture2DParams VisParams;
+		VisParams.TextureRHI = SourceRHI;
+		VisParams.Resolution = WeakData->GetResolution();
+		VisParams.SliceIndex = 0;
+		VisParams.MipIndex = 0;
+		VisParams.Filter = WeakData->GetFilter();
+
+		UPCGVisualizationTexture2D* Texture = UPCGVisualizationTexture2D::Create(VisParams);
+		InOutParams.ManagedResources.Add(Texture);
 
 		UMaterialInterface* DebugMaterial = Cast<UMaterialInterface>(InOutParams.Resources[1]);
 		UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(DebugMaterial, GetTransientPackage());
-
-		if (bIsTextureArray)
-		{
-			MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTextureArray")), Texture);
-			MaterialInstance->SetScalarParameterValue(FName(TEXT("SliceIndex")), SliceIndex);
-			MaterialInstance->SetScalarParameterValue(FName(TEXT("UseTextureArray")), 1.0f);
-		}
-		else
-		{
-			MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTexture")), Texture);
-		}
-
+		MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTexture")), Texture);
 		InOutParams.ManagedResources.Add(MaterialInstance);
 
-		if (WeakData->GetArraySize() > 1)
-		{
-			InOutParams.ViewportToolbarWidget = SNew(SPCGTextureSliceSelector)
-				.WeakData(WeakData)
-				.WeakMaterial(MaterialInstance)
-				.ViewportClient(InOutParams.EditorViewportClient);
-		}
+		InOutParams.ViewportToolbarWidget = SNew(SPCGTextureViewportToolbar)
+			.ArraySize(ArraySize)
+			.NumMips(NumMips)
+			.Resolution(WeakData->GetResolution())
+			.Format(WeakData->GetFormat())
+			.TextureRHI(SourceRHI)
+			.InitialSlice(0)
+			.InitialFilter(WeakData->GetFilter())
+			.WeakMaterial(MaterialInstance)
+			.ViewportClient(InOutParams.EditorViewportClient);
 
 		TObjectPtr<UStaticMeshComponent> MeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 		MeshComponent->SetStaticMesh(Cast<UStaticMesh>(InOutParams.Resources[0]));

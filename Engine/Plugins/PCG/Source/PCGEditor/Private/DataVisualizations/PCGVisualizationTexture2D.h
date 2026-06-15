@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "PCGCommon.h"
+
 #include "Engine/Texture.h"
 
 #include "RHIFwd.h"
@@ -19,6 +21,8 @@ struct FPCGVisualizationTexture2DParams
 	FTextureRHIRef TextureRHI = nullptr;
 	FIntPoint Resolution = FIntPoint::ZeroValue;
 	uint16 SliceIndex = 0;
+	uint8 MipIndex = 0;
+	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 };
 
 /**
@@ -49,9 +53,13 @@ public:
 
 	FTextureRHIRef GetTextureRHI() const;
 	uint16 GetSliceIndex() const;
+	uint8 GetMipIndex() const;
+	EPCGTextureFilter GetSamplerFilter() const;
 
 protected:
 	FTextureRHIRef TextureRHI = nullptr;
 	FIntPoint Resolution = FIntPoint::ZeroValue;
-	uint16 SliceIndex;
+	uint16 SliceIndex = 0;
+	uint8 MipIndex = 0;
+	EPCGTextureFilter SamplerFilter = EPCGTextureFilter::Bilinear;
 };

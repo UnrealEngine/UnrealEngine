@@ -80,11 +80,18 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 		// Create TextureRHI to match our SourceTextureRHI
 		const FRHITextureDesc& SourceDesc = SourceTextureRHI->GetDesc();
 
+		// Extract a single mip from the source into a plain mip-0 2D texture. The destination extent is the
+		// selected mip's resolution; sampling then shows that mip directly without relying on screen derivatives.
+		const uint8 MipIndex = (uint8)FMath::Clamp((int32)Owner->GetMipIndex(), 0, (int32)SourceDesc.NumMips - 1);
+		const FIntPoint MipExtent(FMath::Max(1, SourceDesc.Extent.X >> MipIndex), FMath::Max(1, SourceDesc.Extent.Y >> MipIndex));
+
+		// Only ShaderResource is needed to sample the copy; preserve SRGB so colors decode correctly. Masking avoids carrying
+		// source-only flags (e.g. Streamable / OfflineProcessed) from live UTexture RHIs into this transient copy.
 		const FRHITextureCreateDesc CreateDesc =
 			FRHITextureCreateDesc::Create2D(TEXT("PCGVisualizationTexture2D"))
-			.SetExtent(SourceDesc.Extent)
+			.SetExtent(MipExtent)
 			.SetFormat(SourceDesc.Format)
-			.SetFlags(SourceDesc.Flags)
+			.SetFlags(ETextureCreateFlags::ShaderResource | (SourceDesc.Flags & ETextureCreateFlags::SRGB))
 			.SetInitialState(ERHIAccess::CopyDest);
 
 		TextureRHI = RHICmdList.CreateTexture(CreateDesc);
@@ -92,9 +99,11 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 		// Prepare to copy the source texture.
 		RHICmdList.Transition(FRHITransitionInfo(SourceTextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc));
 
-		// Copy the source texture.
+		// Copy the selected slice/mip of the source texture into mip 0 of the destination.
 		FRHICopyTextureInfo CopyInfo;
 		CopyInfo.SourceSliceIndex = Owner->GetSliceIndex();
+		CopyInfo.SourceMipIndex = MipIndex;
+		CopyInfo.Size = FIntVector(MipExtent.X, MipExtent.Y, 1);
 		RHICmdList.CopyTexture(SourceTextureRHI, TextureRHI, CopyInfo);
 
 		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
@@ -105,7 +114,9 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 		TextureRHI = PCGVisTexture2DHelpers::CreateDummyTexture(RHICmdList);
 	}
 
-	SamplerStateRHI = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	SamplerStateRHI = (Owner->GetSamplerFilter() == EPCGTextureFilter::Point)
+		? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+		: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
 }
@@ -128,12 +139,13 @@ FTextureResource* UPCGVisualizationTexture2D::CreateResource()
 
 float UPCGVisualizationTexture2D::GetSurfaceWidth() const
 {
-	return Resolution.X;
+	// Resolution holds the base extent; the selected mip's extent is derived from MipIndex so it stays a single source of truth.
+	return FMath::Max(1, Resolution.X >> MipIndex);
 }
 
 float UPCGVisualizationTexture2D::GetSurfaceHeight() const
 {
-	return Resolution.Y;
+	return FMath::Max(1, Resolution.Y >> MipIndex);
 }
 
 FTextureRHIRef UPCGVisualizationTexture2D::GetTextureRHI() const
@@ -146,11 +158,23 @@ uint16 UPCGVisualizationTexture2D::GetSliceIndex() const
 	return SliceIndex;
 }
 
+uint8 UPCGVisualizationTexture2D::GetMipIndex() const
+{
+	return MipIndex;
+}
+
+EPCGTextureFilter UPCGVisualizationTexture2D::GetSamplerFilter() const
+{
+	return SamplerFilter;
+}
+
 void UPCGVisualizationTexture2D::Init(const FPCGVisualizationTexture2DParams& InParams)
 {
 	TextureRHI = InParams.TextureRHI;
 	Resolution = InParams.Resolution;
 	SliceIndex = InParams.SliceIndex;
+	MipIndex = InParams.MipIndex;
+	SamplerFilter = InParams.Filter;
 
 	UpdateResource();
 }
