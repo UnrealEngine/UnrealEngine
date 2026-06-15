@@ -2452,6 +2452,19 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 	TMap<UClass*, UClass*> NewToOldClasses;
 	{
 		TSet<UClass*> Classes;
+
+		// If a class has an ancestor in our batch, that ancestor's GetDerivedClasses call will gather all decendants 
+		// so we can skip calling GetDerivedClasses on those descendants which can be quite expensive
+		TSet<const UClass*> OldClassSet;
+		OldClassSet.Reserve(OldToNewClasses.Num());
+		for (const TPair<UClass*, UClass*>& OldToNewClass : OldToNewClasses)
+		{
+			if (OldToNewClass.Key->GetDefaultObject(false) != nullptr)
+			{
+				OldClassSet.Add(OldToNewClass.Key);
+			}
+		}
+
 		for (const TPair<UClass*, UClass*>& OldToNewClass : OldToNewClasses)
 		{
 			// classes with no CDO do not need to be reinstanced:
@@ -2462,6 +2475,20 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 
 			Classes.Add(OldToNewClass.Value);
 			NewToOldClasses.Add(OldToNewClass.Value, OldToNewClass.Key);
+
+			bool bAncestorAlsoReinstanced = false;
+			for (UClass* Ancestor = OldToNewClass.Key->GetSuperClass(); Ancestor; Ancestor = Ancestor->GetSuperClass())
+			{
+				if (OldClassSet.Contains(Ancestor))
+				{
+					bAncestorAlsoReinstanced = true;
+					break;
+				}
+			}
+			if (bAncestorAlsoReinstanced)
+			{
+				continue;
+			}
 
 			TArray<UClass*> DerivedClasses;
 			// Just like when compiling we have to gather all children, not just immediate children. This is so that we can
