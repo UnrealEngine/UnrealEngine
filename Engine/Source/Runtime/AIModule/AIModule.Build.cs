@@ -34,8 +34,9 @@ namespace UnrealBuildTool.Rules
                 PrivateDependencyModuleNames.Add("UnrealEd");
                 PrivateDependencyModuleNames.Add("SlateCore");
 
-                PrivateDependencyModuleNames.Add("AITestSuite");
-                CircularlyReferencedDependentModules.Add("AITestSuite");
+                // Note: AITestSuite is force-loaded by name in FAIModule::StartupModule
+                // (see AIModule.cpp). It is intentionally NOT a link dependency here, to
+                // avoid a circular module reference (AITestSuite depends on AIModule).
             }
 
             if (Target.bCompileRecast)

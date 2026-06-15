@@ -195,7 +195,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		static readonly KeyValuePair<string, string>[] CircularDependenciesAllowList =
 		[
-			new("AIModule", "AITestSuite"),
 			new("AnimGraph", "BlueprintGraph"),
 			new("AnimGraph", "ContentBrowser"),
 			new("AnimGraph", "GraphEditor"),
