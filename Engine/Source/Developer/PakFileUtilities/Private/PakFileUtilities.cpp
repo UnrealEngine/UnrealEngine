@@ -3225,7 +3225,15 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 		{
 			{
 				FMemoryWriter& SecondaryWriter = FullDirectoryIndexWriter.GetSecondaryWriter();
-				FPakFile::SaveIndexInternal_DirectoryIndex(SecondaryWriter, DirectoryIndex);
+				// Flat FPakFlatDirectoryIndex layout for PakFile_Version_SortedDirectoryIndex+.
+				if (Footer.Info.Version >= FPakInfo::PakFile_Version_SortedDirectoryIndex)
+				{
+					FPakFlatDirectoryIndex::Save(SecondaryWriter, DirectoryIndex, PathHashIndex);
+				}
+				else
+				{
+					FPakFile::SaveIndexInternal_DirectoryIndex(SecondaryWriter, DirectoryIndex);
+				}
 			}
 			FullDirectoryIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num() + PathHashIndexData.Num(), FinalizeIndexBlock);
 		}
@@ -5422,6 +5430,116 @@ bool Repack(const FString& InputPakFile, const FString& OutputPakFile, const FPa
 	return bResult;
 }
 
+// Rewrite only a pak's index in the current (flat) format, leaving every payload byte - and therefore all
+// compression, alignment and entry offsets - exactly as they were. Unlike Repack this never extracts or
+// re-encodes content; it copies the payload region verbatim and re-serializes the index + footer. Requires the
+// pak to carry a FullDirectoryIndex (filenames); PathHashIndex-only paks have no filenames and are rejected.
+bool RebakeIndex(const FString& PakFilename, const FKeyChain& InKeyChain)
+{
+	IPlatformFile& LowerLevel = FPlatformFileManager::Get().GetPlatformFile();
+
+	// Encryption keys are already applied globally by ExecuteUnrealPak, so the index decrypts on load.
+	TRefCountPtr<FPakFile> Pak = MakeRefCount<FPakFile>(&LowerLevel, *PakFilename, /*bIsSigned*/ false);
+	if (!Pak->IsValid())
+	{
+		UE_LOGF(LogPakFile, Error, "RebakeIndex: failed to open '%ls'", *PakFilename);
+		return false;
+	}
+	if (!Pak->HasFilenames())
+	{
+		UE_LOGF(LogPakFile, Error, "RebakeIndex: '%ls' has no FullDirectoryIndex (filenames); cannot rebake.", *PakFilename);
+		return false;
+	}
+
+	const FPakInfo SourceInfo = Pak->GetInfo();
+	const FString MountPoint = Pak->GetMountPoint();
+	const int64 PayloadSize = SourceInfo.IndexOffset; // payload region [0, IndexOffset) precedes the index
+
+	// Collect every (mount-relative filename, FPakEntry) so WritePakFooter can rebuild the index. The FPakEntry
+	// offsets point into the payload region, which we copy unchanged, so they stay valid.
+	TArray<FPakEntryPair> Index;
+	Index.Reserve(Pak->GetNumFiles());
+	for (FPakFile::FFilenameIterator It(*Pak); It; ++It)
+	{
+		FPakEntryPair& Pair = Index.AddDefaulted_GetRef();
+		Pair.Filename = It.Filename();
+		Pair.Info = It.Info();
+	}
+	if (Index.Num() != Pak->GetNumFiles())
+	{
+		UE_LOGF(LogPakFile, Error, "RebakeIndex: '%ls' filenames (%d) != entries (%d); pruned index, cannot rebake faithfully.",
+			*PakFilename, Index.Num(), Pak->GetNumFiles());
+		return false;
+	}
+
+	// Release the pak's open reader handle so the rewritten temp can replace it on platforms that lock open files.
+	Pak.SafeRelease();
+
+	const FString TempPath = PakFilename + TEXT(".rebake.tmp");
+	{
+		TUniquePtr<FArchive> Src(IFileManager::Get().CreateFileReader(*PakFilename));
+		TUniquePtr<FArchive> Out(IFileManager::Get().CreateFileWriter(*TempPath));
+		if (!Src || !Out)
+		{
+			UE_LOGF(LogPakFile, Error, "RebakeIndex: failed to open reader/writer for '%ls'", *PakFilename);
+			return false;
+		}
+
+		// Copy [0, PayloadSize) byte-for-byte (preserves compression, alignment and entry offsets exactly).
+		{
+			const int64 ChunkSize = 16 * 1024 * 1024;
+			TArray<uint8> Buffer;
+			Buffer.SetNumUninitialized((int32)FMath::Clamp<int64>(PayloadSize, 1, ChunkSize));
+			int64 Remaining = PayloadSize;
+			while (Remaining > 0)
+			{
+				const int64 N = FMath::Min<int64>(Remaining, Buffer.Num());
+				Src->Serialize(Buffer.GetData(), N);
+				Out->Serialize(Buffer.GetData(), N);
+				Remaining -= N;
+			}
+		}
+		check(Out->Tell() == PayloadSize);
+
+		// Re-serialize the index + footer at the original offset, emitting the latest (flat) format.
+		FPakInfo NewInfo = SourceInfo;
+		NewInfo.Version = FPakInfo::PakFile_Version_Latest;
+		uint64 TotalEncryptedDataSize = 0;
+		FPakFooterInfo Footer(*PakFilename, MountPoint, NewInfo, Index);
+		Footer.SetEncryptionInfo(InKeyChain, &TotalEncryptedDataSize);
+		WritePakFooter(*Out, Footer);
+
+		Out->Close();
+		Src->Close();
+	}
+
+	if (!IFileManager::Get().Move(*PakFilename, *TempPath))
+	{
+		UE_LOGF(LogPakFile, Error, "RebakeIndex: failed to move temp over '%ls'", *PakFilename);
+		return false;
+	}
+
+	// The payload changed (index region), so regenerate the signature if the pak was signed.
+	const FString SigFile = FPaths::ChangeExtension(PakFilename, TEXT(".sig"));
+	if (IFileManager::Get().FileExists(*SigFile))
+	{
+		const FRSAKeyHandle SigningKey = InKeyChain.GetSigningKey();
+		if (SigningKey == InvalidRSAKeyHandle)
+		{
+			UE_LOGF(LogPakFile, Warning, "RebakeIndex: '%ls' is signed but no signing key supplied; .sig is now stale.", *PakFilename);
+		}
+		else if (!SignPakFile(PakFilename, SigningKey))
+		{
+			UE_LOGF(LogPakFile, Error, "RebakeIndex: failed to re-sign '%ls'", *PakFilename);
+			return false;
+		}
+	}
+
+	UE_LOGF(LogPakFile, Display, "RebakeIndex: '%ls' index rewritten (%d entries, %lld payload bytes preserved).",
+		*PakFilename, Index.Num(), PayloadSize);
+	return true;
+}
+
 
 
 int32 NumberOfWorkerThreadsDesired()
@@ -6289,6 +6407,46 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		}
 
 		return true;
+	}
+
+	if (FParse::Param(CmdLine, TEXT("RebakeIndex")))
+	{
+		if (NonOptionArguments.Num() != 1)
+		{
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -RebakeIndex <PakFile|wildcard> [-cryptokeys=...] [-ForcePakWriteFullDirectoryIndex=true]");
+			return false;
+		}
+
+		// Resolve a single file or a wildcard (same pattern as -Repack).
+		const FString InputDir = FPaths::GetPath(*NonOptionArguments[0]);
+		TArray<FString> InputPakFiles;
+		if (FPaths::FileExists(NonOptionArguments[0]))
+		{
+			InputPakFiles.Add(NonOptionArguments[0]);
+		}
+		else
+		{
+			IFileManager::Get().FindFiles(InputPakFiles, *InputDir, *FPaths::GetCleanFilename(*NonOptionArguments[0]));
+			for (FString& File : InputPakFiles)
+			{
+				File = InputDir / File;
+			}
+		}
+		if (InputPakFiles.Num() == 0)
+		{
+			UE_LOGF(LogPakFile, Error, "No files found matching '%ls'", *NonOptionArguments[0]);
+			return false;
+		}
+
+		bool bAllOk = true;
+		for (const FString& InputPakFile : InputPakFiles)
+		{
+			if (!RebakeIndex(InputPakFile, KeyChain))
+			{
+				bAllOk = false; // keep going; PathHashIndex-only paks are expected to be skipped
+			}
+		}
+		return bAllOk;
 	}
 
 	TArray<FString> CreatePakCommandsList;

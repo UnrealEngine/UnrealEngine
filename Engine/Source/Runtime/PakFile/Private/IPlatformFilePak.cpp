@@ -5977,6 +5977,7 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 			DirTreeIndexSize += GetRecursiveAllocatedSize(PakFile->DirectoryTreeIndex);
 #endif
+			DirTreeIndexSize += PakFile->DirectoryFlatIndex.GetAllocatedSize();
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 			DirectoryHashSize += GetRecursiveAllocatedSize(PakFile->PrunedDirectoryIndex);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PakFile.h"
+#include "Algo/Sort.h"
 #include "Async/MappedFileHandle.h"
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
@@ -13,6 +14,7 @@
 #include "Misc/EncryptionKeyManager.h"
 #include "Misc/Fnv.h"
 #include "Misc/Parse.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -660,11 +662,25 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 			}
 		}
 
-		FMemoryReader SecondaryIndexReader(FullDirectoryIndexData);
+		if (Info.Version >= FPakInfo::PakFile_Version_SortedDirectoryIndex)
 		{
-			SCOPED_BOOT_TIMING("PakFile_SerializeDirectoryIndex");
-			LoadIndexInternal_DirectoryIndex(SecondaryIndexReader, OutDirectoryTMap, OutDirectoryTree,
-				bStoreDirectoryTMap, bStoreDirectoryTree);
+			// Flat index: take ownership of the decrypted bytes and overlay views over them.
+			SCOPED_BOOT_TIMING("PakFile_ConstructFlatDirectoryIndex");
+			if (!DirectoryFlatIndex.Construct(MoveTemp(FullDirectoryIndexData)))
+			{
+				UE_LOGF(LogPakFile, Log, "Corrupt pak FullDirectoryIndex (flat) detected in '%ls'", *PakFilename);
+				return false;
+			}
+			bUseFlatDirectoryIndex = true;
+		}
+		else
+		{
+			FMemoryReader SecondaryIndexReader(FullDirectoryIndexData);
+			{
+				SCOPED_BOOT_TIMING("PakFile_SerializeDirectoryIndex");
+				LoadIndexInternal_DirectoryIndex(SecondaryIndexReader, OutDirectoryTMap, OutDirectoryTree,
+					bStoreDirectoryTMap, bStoreDirectoryTree);
+			}
 		}
 		bHasFullDirectoryIndex = true;
 
@@ -777,6 +793,499 @@ void FPakFile::SaveIndexInternal_DirectoryIndex(FArchive& Ar, const FDirectoryIn
 			Ar << const_cast<FPakEntryLocation&>(FilePair.Value);
 		}
 	}
+}
+
+namespace UE::PakFile::Private
+{
+	// UTF8 byte comparator equivalent to FPathViews::Less for ASCII, used at both bake and runtime so the flat
+	// index's order and lookups stay self-consistent. Avoids per-comparison UTF8->TCHAR conversion. Folds ASCII
+	// case only (full-Unicode case folding is not replicated), which can only matter for a non-ASCII path queried
+	// in a different case than stored.
+	FORCEINLINE static uint8 FlatToUpperAscii(uint8 C) { return (C >= 'a' && C <= 'z') ? (uint8)(C - 32) : C; }
+	FORCEINLINE static bool FlatIsSep(uint8 C) { return C == '/' || C == '\\'; }
+
+	// Mirror of FPathViews::HasRedundantTerminatingSeparator: strip redundant trailing separators before compare.
+	static FUtf8StringView FlatStripRedundantTrailingSep(FUtf8StringView A)
+	{
+		auto HasRedundant = [](FUtf8StringView S) -> bool
+		{
+			const int32 N = S.Len();
+			if (N <= 2)
+			{
+				if (N <= 1) return false;                                    // "", "c", "/"
+				if (!FlatIsSep((uint8)S[1])) return false;                   // "/c" or "cd"
+				if (FlatIsSep((uint8)S[0])) return false;                    // "//"
+				if (S[0] == ':') return false;                               // ":/"
+				return true;                                                 // "c/"
+			}
+			if (!FlatIsSep((uint8)S[N - 1])) return false;                   // "/Some/Path"
+			if (S[N - 2] == ':') return false;                               // "Volume:/"
+			return true;                                                     // "/Some/Path/"
+		};
+		while (HasRedundant(A)) { A.LeftChopInline(1); }
+		return A;
+	}
+
+	// Equivalent of UE4PathViews_Private::StringLessIgnoreCaseIgnoreSeparator on UTF8 bytes.
+	static bool FlatPathLess(FUtf8StringView A, FUtf8StringView B)
+	{
+		A = FlatStripRedundantTrailingSep(A);
+		B = FlatStripRedundantTrailingSep(B);
+		const uint8* AD = reinterpret_cast<const uint8*>(A.GetData());
+		const uint8* AE = AD + A.Len();
+		const uint8* BD = reinterpret_cast<const uint8*>(B.GetData());
+		const uint8* BE = BD + B.Len();
+		for (; AD < AE && BD < BE; ++AD, ++BD)
+		{
+			const uint8 AC = FlatToUpperAscii(*AD);
+			const uint8 BC = FlatToUpperAscii(*BD);
+			if (FlatIsSep(AC))
+			{
+				if (!FlatIsSep(BC)) return true;   // separators sort before non-separators
+			}
+			else if (FlatIsSep(BC))
+			{
+				return false;
+			}
+			else if (AC != BC)
+			{
+				return AC < BC;
+			}
+		}
+		return BD < BE;   // A is a prefix of B => A < B
+	}
+
+	// Path-aware (case-insensitive) equality, consistent with FlatPathLess.
+	FORCEINLINE static bool FlatPathEqual(FUtf8StringView A, FUtf8StringView B)
+	{
+		return !FlatPathLess(A, B) && !FlatPathLess(B, A);
+	}
+
+	// Case-insensitive (ASCII-folded) byte prefix test.
+	static bool FlatStartsWithIgnoreCase(FUtf8StringView Name, FUtf8StringView Prefix)
+	{
+		if (Name.Len() < Prefix.Len())
+		{
+			return false;
+		}
+		const uint8* N = reinterpret_cast<const uint8*>(Name.GetData());
+		const uint8* P = reinterpret_cast<const uint8*>(Prefix.GetData());
+		for (int32 i = 0, Num = Prefix.Len(); i < Num; ++i)
+		{
+			if (FlatToUpperAscii(N[i]) != FlatToUpperAscii(P[i]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Convert a TCHAR query path to UTF8 once per lookup (not per probe). Scratch outlives the returned view.
+	static FUtf8StringView FlatWideToUtf8(FStringView Wide, TArray<UTF8CHAR>& Scratch)
+	{
+		auto Conv = StringCast<UTF8CHAR>(Wide.GetData(), Wide.Len());
+		Scratch.SetNumUninitialized(Conv.Length(), EAllowShrinking::No);
+		FMemory::Memcpy(Scratch.GetData(), Conv.Get(), Conv.Length() * sizeof(UTF8CHAR));
+		return FUtf8StringView(Scratch.GetData(), Scratch.Num());
+	}
+}
+
+void FPakFlatDirectoryIndex::Save(FArchive& Ar, const TMap<FString, FPakDirectory>& DirectoryTMap,
+	const TMap<uint64, FPakEntryLocation>& PathHashIndex)
+{
+	using namespace UE::PakFile::Private;
+	const int32 K = DefaultRestartInterval;
+
+	// Exact-path lookup table: (PathHash -> FPakEntryLocation) sorted by hash so Find can integer-binary-search.
+	const int32 NumPathHashes = PathHashIndex.Num();
+	TArray<uint64> SortedHashes;
+	TArray<FPakEntryLocation> HashLocations;
+	SortedHashes.Reserve(NumPathHashes);
+	HashLocations.Reserve(NumPathHashes);
+	{
+		TArray<TPair<uint64, FPakEntryLocation>> HashPairs;
+		HashPairs.Reserve(NumPathHashes);
+		for (const TPair<uint64, FPakEntryLocation>& Pair : PathHashIndex)
+		{
+			HashPairs.Add(Pair);
+		}
+		Algo::Sort(HashPairs, [](const TPair<uint64, FPakEntryLocation>& A, const TPair<uint64, FPakEntryLocation>& B)
+		{
+			return A.Key < B.Key;
+		});
+		for (const TPair<uint64, FPakEntryLocation>& Pair : HashPairs)
+		{
+			SortedHashes.Add(Pair.Key);
+			HashLocations.Add(Pair.Value);
+		}
+	}
+
+	// Directories sorted by FlatPathLess (the UTF8 comparator the runtime binary-searches with). Sorting also
+	// groups shared prefixes adjacently so the front-coding below collapses them.
+	TArray<const TPair<FString, FPakDirectory>*> Dirs;
+	Dirs.Reserve(DirectoryTMap.Num());
+	for (const TPair<FString, FPakDirectory>& Pair : DirectoryTMap)
+	{
+		Dirs.Add(&Pair);
+	}
+	Algo::Sort(Dirs, [](const TPair<FString, FPakDirectory>* A, const TPair<FString, FPakDirectory>* B)
+	{
+		TArray<UTF8CHAR> SA, SB;
+		return FlatPathLess(FlatWideToUtf8(A->Key, SA), FlatWideToUtf8(B->Key, SB));
+	});
+
+	const int32 NumDirs = Dirs.Num();
+	int32 TotalFiles = 0;
+	for (const TPair<FString, FPakDirectory>* Dir : Dirs)
+	{
+		TotalFiles += Dir->Value.Num();
+	}
+
+	TArray<int32> DirAnchorOffset;
+	TArray<int32> DirFileStart;
+	TArray<int32> FileNameOffset;
+	TArray<FPakEntryLocation> FileLocation;
+	TArray<uint8> DirBlob;
+	TArray<uint8> FileBlob;
+	DirAnchorOffset.Reserve((NumDirs + K - 1) / K + 1);
+	DirFileStart.Reserve(NumDirs + 1);
+	FileNameOffset.Reserve(TotalFiles + 1);
+	FileLocation.Reserve(TotalFiles);
+
+	int32 FileRunning = 0;
+	TArray<UTF8CHAR> PrevName; // previous dir name (UTF8) for shared-prefix computation
+	for (int32 i = 0; i < NumDirs; ++i)
+	{
+		const TPair<FString, FPakDirectory>* Dir = Dirs[i];
+		DirFileStart.Add(FileRunning);
+
+		const auto DirUtf8 = StringCast<UTF8CHAR>(*Dir->Key, Dir->Key.Len());
+		const UTF8CHAR* NamePtr = DirUtf8.Get();
+		const int32 NameLen = DirUtf8.Length();
+
+		const bool bAnchor = (i % K) == 0;
+		if (bAnchor)
+		{
+			DirAnchorOffset.Add(DirBlob.Num());
+		}
+
+		// Front-code against the previous directory; anchors store the full name (SharedLen 0) so they stay
+		// directly comparable during the anchor binary search.
+		int32 SharedLen = 0;
+		if (!bAnchor)
+		{
+			const int32 MaxShared = FMath::Min(NameLen, PrevName.Num());
+			while (SharedLen < MaxShared && NamePtr[SharedLen] == PrevName[SharedLen])
+			{
+				++SharedLen;
+			}
+		}
+		const int32 SuffixLen = NameLen - SharedLen;
+		DirBlob.Append(reinterpret_cast<const uint8*>(&SharedLen), sizeof(int32));
+		DirBlob.Append(reinterpret_cast<const uint8*>(&SuffixLen), sizeof(int32));
+		DirBlob.Append(reinterpret_cast<const uint8*>(NamePtr + SharedLen), SuffixLen);
+
+		PrevName.SetNumUninitialized(NameLen, EAllowShrinking::No);
+		FMemory::Memcpy(PrevName.GetData(), NamePtr, NameLen * sizeof(UTF8CHAR));
+
+		// Files sorted by FlatPathLess so FindFile can binary-search. Keys are already UTF8.
+		TArray<const TPair<FUtf8String, FPakEntryLocation>*> Files;
+		Files.Reserve(Dir->Value.Num());
+		for (const TPair<FUtf8String, FPakEntryLocation>& File : Dir->Value)
+		{
+			Files.Add(&File);
+		}
+		Algo::Sort(Files, [](const TPair<FUtf8String, FPakEntryLocation>* A, const TPair<FUtf8String, FPakEntryLocation>* B)
+		{
+			return FlatPathLess(A->Key, B->Key);
+		});
+
+		for (const TPair<FUtf8String, FPakEntryLocation>* File : Files)
+		{
+			FileNameOffset.Add(FileBlob.Num());
+			FileBlob.Append(reinterpret_cast<const uint8*>(*File->Key), File->Key.Len());
+			FileLocation.Add(File->Value);
+			++FileRunning;
+		}
+	}
+	// Sentinel end offsets so [i+1]-[i] gives the last element's length/count.
+	DirAnchorOffset.Add(DirBlob.Num());
+	DirFileStart.Add(FileRunning);
+	FileNameOffset.Add(FileBlob.Num());
+
+	// Sections in the order Construct() reads them, host-endian. The pad after the header 8-aligns the hash array.
+	int32 Header[7] = { Magic, NumDirs, TotalFiles, K, DirBlob.Num(), FileBlob.Num(), NumPathHashes };
+	Ar.Serialize(Header, sizeof(Header));
+	const int32 Pad = 0;
+	Ar.Serialize(const_cast<int32*>(&Pad), sizeof(int32));
+	Ar.Serialize(SortedHashes.GetData(), (int64)SortedHashes.Num() * sizeof(uint64));
+	Ar.Serialize(HashLocations.GetData(), (int64)HashLocations.Num() * sizeof(FPakEntryLocation));
+	Ar.Serialize(DirAnchorOffset.GetData(), (int64)DirAnchorOffset.Num() * sizeof(int32));
+	Ar.Serialize(DirFileStart.GetData(), (int64)DirFileStart.Num() * sizeof(int32));
+	Ar.Serialize(FileNameOffset.GetData(), (int64)FileNameOffset.Num() * sizeof(int32));
+	Ar.Serialize(FileLocation.GetData(), (int64)FileLocation.Num() * sizeof(FPakEntryLocation));
+	Ar.Serialize(DirBlob.GetData(), DirBlob.Num());
+	Ar.Serialize(FileBlob.GetData(), FileBlob.Num());
+}
+
+bool FPakFlatDirectoryIndex::Construct(TArray<uint8>&& InBlob)
+{
+	// Reset to empty first so a failed parse leaves a well-defined empty index.
+	*this = FPakFlatDirectoryIndex();
+
+	constexpr int64 HeaderBytes = (int64)sizeof(int32) * 7 + sizeof(int32) /*pad*/;
+	if (InBlob.Num() < HeaderBytes)
+	{
+		return false;
+	}
+
+	Blob = MoveTemp(InBlob);
+	const uint8* Base = Blob.GetData();
+	const int32* Header = reinterpret_cast<const int32*>(Base);
+	if (Header[0] != Magic)
+	{
+		Blob.Reset();
+		return false;
+	}
+	NumDirs = Header[1];
+	TotalFiles = Header[2];
+	DirRestartInterval = Header[3];
+	const int32 DirBlobBytes = Header[4];
+	const int32 FileBlobBytes = Header[5];
+	NumPathHashes = Header[6];
+	if (NumDirs < 0 || TotalFiles < 0 || DirRestartInterval <= 0 || DirBlobBytes < 0 || FileBlobBytes < 0 || NumPathHashes < 0)
+	{
+		Blob.Reset();
+		NumDirs = TotalFiles = NumPathHashes = 0;
+		return false;
+	}
+	NumDirAnchors = (NumDirs + DirRestartInterval - 1) / DirRestartInterval;
+
+	int64 Cursor = HeaderBytes;
+	auto Take = [&Cursor](int64 Bytes) -> int64 { const int64 At = Cursor; Cursor += Bytes; return At; };
+	const int64 SortedHashesAt  = Take((int64)NumPathHashes * sizeof(uint64));
+	const int64 HashLocationsAt = Take((int64)NumPathHashes * sizeof(FPakEntryLocation));
+	const int64 DirAnchorOffsetAt = Take((int64)(NumDirAnchors + 1) * sizeof(int32));
+	const int64 DirFileStartAt    = Take((int64)(NumDirs + 1)  * sizeof(int32));
+	const int64 FileNameOffsetAt  = Take((int64)(TotalFiles + 1) * sizeof(int32));
+	const int64 FileLocationAt    = Take((int64)TotalFiles * sizeof(FPakEntryLocation));
+	const int64 DirBlobAt         = Take(DirBlobBytes);
+	const int64 FileBlobAt        = Take(FileBlobBytes);
+
+	// The declared sections must fit within the buffer. Encrypted indexes are padded up to FAES::AESBlockSize, so
+	// the buffer can be a few bytes larger than the exact layout; those trailing pad bytes are ignored (the buffer
+	// was already SHA-validated by DecryptAndValidateIndex).
+	if (Cursor > Blob.Num())
+	{
+		Blob.Reset();
+		NumDirs = TotalFiles = NumDirAnchors = NumPathHashes = 0;
+		return false;
+	}
+
+	SortedPathHashes = reinterpret_cast<const uint64*>(Base + SortedHashesAt);
+	HashLocations    = reinterpret_cast<const FPakEntryLocation*>(Base + HashLocationsAt);
+	DirAnchorOffsets = reinterpret_cast<const int32*>(Base + DirAnchorOffsetAt);
+	DirFileStart     = reinterpret_cast<const int32*>(Base + DirFileStartAt);
+	FileNameOffsets  = reinterpret_cast<const int32*>(Base + FileNameOffsetAt);
+	FileLocations    = reinterpret_cast<const FPakEntryLocation*>(Base + FileLocationAt);
+	DirBlob  = reinterpret_cast<const uint8*>(Base + DirBlobAt);
+	FileBlob = reinterpret_cast<const ANSICHAR*>(Base + FileBlobAt);
+	bValid = true;
+	return true;
+}
+
+FUtf8StringView FPakFlatDirectoryIndex::GetAnchorName(int32 AnchorIndex) const
+{
+	// Anchor entries store SharedLen==0, so the suffix is the full name - a zero-copy view into DirBlob.
+	const uint8* P = DirBlob + DirAnchorOffsets[AnchorIndex];
+	int32 SuffixLen;
+	FMemory::Memcpy(&SuffixLen, P + sizeof(int32), sizeof(int32)); // skip SharedLen (==0)
+	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(P + 2 * sizeof(int32)), SuffixLen);
+}
+
+FUtf8StringView FPakFlatDirectoryIndex::GetDirectoryName(int32 DirIndex, TArray<UTF8CHAR>& Scratch) const
+{
+	check(0 <= DirIndex && DirIndex < NumDirs);
+	// Decode forward from the directory's restart anchor, applying each (SharedLen, Suffix) onto Scratch.
+	const int32 Anchor = DirIndex / DirRestartInterval;
+	const uint8* P = DirBlob + DirAnchorOffsets[Anchor];
+	Scratch.Reset();
+	for (int32 j = Anchor * DirRestartInterval; j <= DirIndex; ++j)
+	{
+		int32 SharedLen;
+		int32 SuffixLen;
+		FMemory::Memcpy(&SharedLen, P, sizeof(int32)); P += sizeof(int32);
+		FMemory::Memcpy(&SuffixLen, P, sizeof(int32)); P += sizeof(int32);
+		Scratch.SetNum(SharedLen, EAllowShrinking::No); // keep shared prefix, drop the rest
+		Scratch.Append(reinterpret_cast<const UTF8CHAR*>(P), SuffixLen);
+		P += SuffixLen;
+	}
+	return FUtf8StringView(Scratch.GetData(), Scratch.Num());
+}
+
+int32 FPakFlatDirectoryIndex::GetNumFilesInDirectory(int32 DirIndex) const
+{
+	check(0 <= DirIndex && DirIndex < NumDirs);
+	return DirFileStart[DirIndex + 1] - DirFileStart[DirIndex];
+}
+
+FUtf8StringView FPakFlatDirectoryIndex::GetFileName(int32 DirIndex, int32 FileIndex) const
+{
+	check(0 <= DirIndex && DirIndex < NumDirs);
+	const int32 Global = DirFileStart[DirIndex] + FileIndex;
+	check(DirFileStart[DirIndex] <= Global && Global < DirFileStart[DirIndex + 1]);
+	const int32 Begin = FileNameOffsets[Global];
+	const int32 End = FileNameOffsets[Global + 1];
+	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(FileBlob + Begin), End - Begin);
+}
+
+FPakEntryLocation FPakFlatDirectoryIndex::GetFileLocation(int32 DirIndex, int32 FileIndex) const
+{
+	check(0 <= DirIndex && DirIndex < NumDirs);
+	const int32 Global = DirFileStart[DirIndex] + FileIndex;
+	check(DirFileStart[DirIndex] <= Global && Global < DirFileStart[DirIndex + 1]);
+	return FileLocations[Global];
+}
+
+int32 FPakFlatDirectoryIndex::LowerBoundDirectory(FStringView RelativeDirectory) const
+{
+	if (NumDirs == 0)
+	{
+		return 0;
+	}
+	using namespace UE::PakFile::Private;
+	// Convert the query to UTF8 once; every comparison below is then a direct UTF8 byte compare (no per-probe
+	// StringCast/FPathViews::Less).
+	TArray<UTF8CHAR> QueryScratch;
+	const FUtf8StringView Query = FlatWideToUtf8(RelativeDirectory, QueryScratch);
+
+	// 1. Binary-search the anchors (full names, zero-copy views into DirBlob) for the first anchor >= Query.
+	int32 ALo = 0;
+	int32 AHi = NumDirAnchors;
+	while (ALo < AHi)
+	{
+		const int32 AMid = ALo + (AHi - ALo) / 2;
+		if (FlatPathLess(GetAnchorName(AMid), Query))
+		{
+			ALo = AMid + 1;
+		}
+		else
+		{
+			AHi = AMid;
+		}
+	}
+
+	// The lower bound lies in the block before the first anchor that is >= the query (or block 0). Decode-scan
+	// forward from that block's start; the front-coding stream is continuous across blocks (anchors reset
+	// SharedLen to 0), so the scan transparently crosses into later blocks if needed.
+	const int32 ScanStart = (ALo > 0) ? (ALo - 1) * DirRestartInterval : 0;
+	const uint8* P = DirBlob + DirAnchorOffsets[ScanStart / DirRestartInterval];
+	TArray<UTF8CHAR> Name;
+	for (int32 i = ScanStart; i < NumDirs; ++i)
+	{
+		int32 SharedLen;
+		int32 SuffixLen;
+		FMemory::Memcpy(&SharedLen, P, sizeof(int32)); P += sizeof(int32);
+		FMemory::Memcpy(&SuffixLen, P, sizeof(int32)); P += sizeof(int32);
+		Name.SetNum(SharedLen, EAllowShrinking::No);
+		Name.Append(reinterpret_cast<const UTF8CHAR*>(P), SuffixLen);
+		P += SuffixLen;
+		if (!FlatPathLess(FUtf8StringView(Name.GetData(), Name.Num()), Query)) // Name >= Query
+		{
+			return i;
+		}
+	}
+	return NumDirs;
+}
+
+int32 FPakFlatDirectoryIndex::FindDirectoryIndex(FStringView RelativeDirectory) const
+{
+	using namespace UE::PakFile::Private;
+	const int32 Lo = LowerBoundDirectory(RelativeDirectory);
+	if (Lo < NumDirs)
+	{
+		TArray<UTF8CHAR> NameScratch, QueryScratch;
+		const FUtf8StringView Query = FlatWideToUtf8(RelativeDirectory, QueryScratch);
+		// Lower bound guarantees !(Name < Query); equal iff also !(Query < Name).
+		if (FlatPathEqual(GetDirectoryName(Lo, NameScratch), Query))
+		{
+			return Lo;
+		}
+	}
+	return INDEX_NONE;
+}
+
+const FPakEntryLocation* FPakFlatDirectoryIndex::FindFile(int32 DirIndex, FStringView CleanFileName) const
+{
+	if (DirIndex < 0 || DirIndex >= NumDirs)
+	{
+		return nullptr;
+	}
+	using namespace UE::PakFile::Private;
+	TArray<UTF8CHAR> QueryScratch;
+	const FUtf8StringView Query = FlatWideToUtf8(CleanFileName, QueryScratch);
+	int32 Lo = DirFileStart[DirIndex];
+	int32 Hi = DirFileStart[DirIndex + 1];
+	while (Lo < Hi)
+	{
+		const int32 Mid = Lo + (Hi - Lo) / 2;
+		const int32 Begin = FileNameOffsets[Mid];
+		const int32 End = FileNameOffsets[Mid + 1];
+		const FUtf8StringView NameUtf8(reinterpret_cast<const UTF8CHAR*>(FileBlob + Begin), End - Begin);
+		if (FlatPathLess(NameUtf8, Query))
+		{
+			Lo = Mid + 1;
+		}
+		else
+		{
+			Hi = Mid;
+		}
+	}
+	if (Lo < DirFileStart[DirIndex + 1])
+	{
+		const int32 Begin = FileNameOffsets[Lo];
+		const int32 End = FileNameOffsets[Lo + 1];
+		const FUtf8StringView NameUtf8(reinterpret_cast<const UTF8CHAR*>(FileBlob + Begin), End - Begin);
+		if (FlatPathEqual(NameUtf8, Query))
+		{
+			return &FileLocations[Lo];
+		}
+	}
+	return nullptr;
+}
+
+const FPakEntryLocation* FPakFlatDirectoryIndex::Find(FStringView RelativeDirectory, FStringView CleanFileName) const
+{
+	const int32 DirIndex = FindDirectoryIndex(RelativeDirectory);
+	if (DirIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	return FindFile(DirIndex, CleanFileName);
+}
+
+const FPakEntryLocation* FPakFlatDirectoryIndex::FindByPathHash(uint64 PathHash) const
+{
+	// Integer lower-bound over the ascending hash table - no string work.
+	int32 Lo = 0;
+	int32 Hi = NumPathHashes;
+	while (Lo < Hi)
+	{
+		const int32 Mid = Lo + (Hi - Lo) / 2;
+		if (SortedPathHashes[Mid] < PathHash)
+		{
+			Lo = Mid + 1;
+		}
+		else
+		{
+			Hi = Mid;
+		}
+	}
+	if (Lo < NumPathHashes && SortedPathHashes[Lo] == PathHash)
+	{
+		return &HashLocations[Lo];
+	}
+	return nullptr;
 }
 
 bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap)
@@ -1938,6 +2447,49 @@ const FPakDirectory* FPakFile::FindPrunedDirectoryInIndexInternal(const FString&
 	return PakDirectory;
 }
 
+bool FPakFile::EnumeratePrunedDirectoryFiles(const TCHAR* InPath, TFunctionRef<bool(FUtf8StringView, const FPakEntryLocation&)> Visitor) const
+{
+	// Caller holds FScopedPakDirectoryIndexAccess.
+	FString RelativePathFromMount;
+	if (!NormalizeDirectoryQuery(InPath, RelativePathFromMount))
+	{
+		return false;
+	}
+
+	if (bUseFlatDirectoryIndex)
+	{
+		const int32 DirIndex = DirectoryFlatIndex.FindDirectoryIndex(RelativePathFromMount);
+		if (DirIndex == INDEX_NONE)
+		{
+			return false;
+		}
+		const int32 NumFilesInDir = DirectoryFlatIndex.GetNumFilesInDirectory(DirIndex);
+		for (int32 FileIndex = 0; FileIndex < NumFilesInDir; ++FileIndex)
+		{
+			if (!Visitor(DirectoryFlatIndex.GetFileName(DirIndex, FileIndex),
+				DirectoryFlatIndex.GetFileLocation(DirIndex, FileIndex)))
+			{
+				break;
+			}
+		}
+		return true;
+	}
+
+	const FPakDirectory* PakDirectory = FindPrunedDirectoryInternal(RelativePathFromMount);
+	if (!PakDirectory)
+	{
+		return false;
+	}
+	for (FPakDirectory::TConstIterator FileIt(*PakDirectory); FileIt; ++FileIt)
+	{
+		if (!Visitor(FileIt.Key(), FileIt.Value()))
+		{
+			break;
+		}
+	}
+	return true;
+}
+
 bool FPakFile::Check()
 {
 	UE_LOGF(LogPakFile, Display, "Checking pak file \"%ls\". This may take a while...", *PakFilename);
@@ -2320,6 +2872,20 @@ const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath
 const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath,
 	const FDirectoryIndex& InDirectoryIndex, const FDirectoryTreeIndex& InDirectoryTreeIndex) const
 {
+	if (bUseFlatDirectoryIndex)
+	{
+		if (FullPath.StartsWith(MountPoint))
+		{
+			FStringView RelativeDirName = FStringView(FullPath).Mid(MountPoint.Len());
+			FStringView CleanFileName;
+			if (!RelativeDirName.IsEmpty())
+			{
+				SplitPathInline(RelativeDirName, CleanFileName);
+				return DirectoryFlatIndex.Find(RelativeDirName, CleanFileName);
+			}
+		}
+		return nullptr;
+	}
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 	if (ShouldUseDirectoryTree())
 	{
@@ -2363,6 +2929,20 @@ const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath
 FPakFile::EFindResult FPakFile::Find(const FString& FullPath, FPakEntry* OutEntry) const
 {
 	//QUICK_SCOPE_CYCLE_COUNTER(PakFileFind);
+
+	if (bUseFlatDirectoryIndex)
+	{
+		// Hash the path once, then integer binary search - no per-probe string comparison.
+		const TCHAR* RelativePathFromMount = GetRelativeFilePathFromMountPointer(FullPath, MountPoint);
+		const FPakEntryLocation* Location = RelativePathFromMount
+			? DirectoryFlatIndex.FindByPathHash(HashPath(RelativePathFromMount, PathHashSeed, Info.Version))
+			: nullptr;
+		if (!Location)
+		{
+			return EFindResult::NotFound;
+		}
+		return GetPakEntry(*Location, OutEntry);
+	}
 
 	const FPakEntryLocation* PakEntryLocation;
 #if ENABLE_PAKFILE_RUNTIME_PRUNING_VALIDATE
@@ -2477,6 +3057,9 @@ FPakFile::FBaseIterator& FPakFile::FBaseIterator::operator++()
 	case EIteratorType::DirectoryIndex:
 		++GetFileIt();
 		break;
+	case EIteratorType::Flat:
+		++FlatFileIndex;
+		break;
 	default:
 		checkNoEntry();
 		break;
@@ -2500,6 +3083,8 @@ FPakFile::FBaseIterator::operator bool() const
 #endif
 	case EIteratorType::DirectoryIndex:
 		return (bool)GetDirectoryIndexIt();
+	case EIteratorType::Flat:
+		return FlatDirIndex < PakFile->DirectoryFlatIndex.NumDirectories();
 	default:
 		checkNoEntry();
 		return false;
@@ -2519,7 +3104,8 @@ const FPakEntry& FPakFile::FBaseIterator::Info() const
 
 bool FPakFile::FBaseIterator::HasFilename() const
 {
-	return (IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree);
+	return (IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree)
+		| (IteratorType == EIteratorType::Flat);
 }
 
 FPakFile::FBaseIterator::FBaseIterator(const FPakFile& InPakFile, bool bInIncludeDeleted, bool bInUsePathHash)
@@ -2534,6 +3120,13 @@ FPakFile::FBaseIterator::FBaseIterator(const FPakFile& InPakFile, bool bInInclud
 		check(PakFile->bHasPathHashIndex);
 		IteratorType = EIteratorType::PathHash;
 		PathHashIt.Emplace(PakFile->PathHashIndex);
+	}
+	else if (PakFile->bUseFlatDirectoryIndex)
+	{
+		// Flat index is immutable and never pruned at runtime, so no DirectoryIndexLock is required.
+		IteratorType = EIteratorType::Flat;
+		FlatDirIndex = 0;
+		FlatFileIndex = 0;
 	}
 	else
 	{
@@ -2579,7 +3172,23 @@ const FString& FPakFile::FBaseIterator::Filename() const
 {
 	if (IteratorType == EIteratorType::PathHash)
 	{
-		// Filenames are not supported, CachedFilename is always empty 
+		// Filenames are not supported, CachedFilename is always empty
+	}
+	else if (IteratorType == EIteratorType::Flat)
+	{
+		checkf((bool)*this, TEXT("It is not legal to call Filename() on an invalid iterator"));
+		if (CachedFilename.IsEmpty())
+		{
+			TArray<UTF8CHAR> DirNameScratch;
+			const FUtf8StringView DirName = PakFile->DirectoryFlatIndex.GetDirectoryName(FlatDirIndex, DirNameScratch);
+			const FUtf8StringView FileName = PakFile->DirectoryFlatIndex.GetFileName(FlatDirIndex, FlatFileIndex);
+			// Convert with explicit lengths; the conversion buffer is not guaranteed NUL-terminated at Len.
+			const auto DirConv = StringCast<TCHAR>(DirName.GetData(), DirName.Len());
+			const auto FileConv = StringCast<TCHAR>(FileName.GetData(), FileName.Len());
+			CachedFilename = PakPathCombine(
+				FStringView(DirConv.Get(), DirConv.Length()),
+				FStringView(FileConv.Get(), FileConv.Length()));
+		}
 	}
 	else
 	{
@@ -2602,6 +3211,8 @@ FPakEntryLocation FPakFile::FBaseIterator::GetPakEntryIndex() const
 		[[fallthrough]];
 	case EIteratorType::DirectoryIndex:
 		return GetFileIt().Value();
+	case EIteratorType::Flat:
+		return PakFile->DirectoryFlatIndex.GetFileLocation(FlatDirIndex, FlatFileIndex);
 	default:
 		checkNoEntry();
 		return FPakEntryLocation();
@@ -2616,6 +3227,28 @@ void FPakFile::FBaseIterator::AdvanceToValid()
 		{
 			++GetPathHashIt();
 		}
+	}
+	else if (IteratorType == EIteratorType::Flat)
+	{
+		const FPakFlatDirectoryIndex& Flat = PakFile->DirectoryFlatIndex;
+		const int32 NumDirs = Flat.NumDirectories();
+		while (FlatDirIndex < NumDirs &&
+			(FlatFileIndex >= Flat.GetNumFilesInDirectory(FlatDirIndex) ||
+				(!bIncludeDeleted && Info().IsDeleteRecord())))
+		{
+			if (FlatFileIndex < Flat.GetNumFilesInDirectory(FlatDirIndex))
+			{
+				// Current file is a delete record being skipped.
+				++FlatFileIndex;
+			}
+			else
+			{
+				// No more files in the current directory, jump to the next one.
+				++FlatDirIndex;
+				FlatFileIndex = 0;
+			}
+		}
+		CachedFilename.Reset();
 	}
 	else
 	{

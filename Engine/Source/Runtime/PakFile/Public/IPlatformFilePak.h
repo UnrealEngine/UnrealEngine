@@ -173,6 +173,7 @@ struct FPakInfo
 		PakFile_Version_PathHashIndex = 10,
 		PakFile_Version_Fnv64BugFix = 11,
 		PakFile_Version_Utf8PakDirectory = 12,
+		PakFile_Version_SortedDirectoryIndex = 13, // FullDirectoryIndex stored as a flat FPakFlatDirectoryIndex.
 
 
 		PakFile_Version_Last,
@@ -748,6 +749,89 @@ namespace UE::PakFile::Private
 #endif
 }
 
+/**
+ * Immutable, flat representation of a pak's FullDirectoryIndex (PakFile_Version_SortedDirectoryIndex+). The
+ * serialized bytes are the runtime layout: after the index is read and decrypted the buffer is held as-is and
+ * every accessor is a view into it, so construction is O(1). Read-only; the pak's index is baked pre-pruned.
+ *
+ * Layout, one buffer; the 4 pad bytes 8-align the uint64 hash table, later int32 sections stay 4-aligned.
+ * NumDirAnchors = ceil(NumDirs / DirRestartInterval); names use the FlatPathLess byte order:
+ *     int32  Magic, NumDirs, NumFiles, DirRestartInterval, DirBlobBytes, FileBlobBytes, NumPathHashes; int32 pad
+ *     uint64 SortedPathHashes[NumPathHashes]     // ascending FPakFile::HashPath values
+ *     int32  HashLocations   [NumPathHashes]     // FPakEntryLocation, parallel to SortedPathHashes
+ *     int32  DirAnchorOffset [NumDirAnchors + 1] // byte offset into DirBlob of each restart block; last = DirBlobBytes
+ *     int32  DirFileStart    [NumDirs + 1]       // first file index of each dir; count = [i+1]-[i]
+ *     int32  FileNameOffset  [NumFiles + 1]      // byte offset into FileBlob; len = [i+1]-[i]
+ *     int32  FileLocation    [NumFiles]          // FPakEntryLocation
+ *     uint8  DirBlob [DirBlobBytes]              // per dir: int32 SharedLen, int32 SuffixLen, UTF8 suffix
+ *     uint8  FileBlob[FileBlobBytes]             // UTF8 file names
+ *
+ * DirBlob is front-coded to collapse the long shared prefixes of deep directory trees: each restart block's
+ * first dir ("anchor") stores SharedLen 0 - a zero-copy view the anchor binary search compares directly - and
+ * only the up to DirRestartInterval dirs inside a located block are reconstructed.
+ */
+struct FPakFlatDirectoryIndex
+{
+public:
+	static constexpr int32 Magic = 0x50464451; // 'PFDQ'
+	static constexpr int32 DefaultRestartInterval = 16;
+
+	FPakFlatDirectoryIndex() = default;
+	FPakFlatDirectoryIndex(FPakFlatDirectoryIndex&&) = default;
+	FPakFlatDirectoryIndex& operator=(FPakFlatDirectoryIndex&&) = default;
+	FPakFlatDirectoryIndex(const FPakFlatDirectoryIndex&) = delete;
+	FPakFlatDirectoryIndex& operator=(const FPakFlatDirectoryIndex&) = delete;
+
+	/** Serialize the flat layout (bake time). PathHashIndex supplies the exact-path lookup table. */
+	PAKFILE_API static void Save(FArchive& Ar, const TMap<FString, FPakDirectory>& DirectoryTMap,
+		const TMap<uint64, FPakEntryLocation>& PathHashIndex);
+
+	/** Take ownership of an index buffer and set up the views. Returns false (leaving the index empty) on an
+	 *  invalid header or undersized buffer. Integers are read host-endian. */
+	PAKFILE_API bool Construct(TArray<uint8>&& InBlob);
+
+	bool IsValid() const { return bValid; }
+	int32 NumDirectories() const { return NumDirs; }
+	int32 NumFiles() const { return TotalFiles; }
+	SIZE_T GetAllocatedSize() const { return Blob.GetAllocatedSize(); }
+
+	/** Reconstruct directory DirIndex's name into Scratch and return a view of it; Scratch must outlive the view. */
+	PAKFILE_API FUtf8StringView GetDirectoryName(int32 DirIndex, TArray<UTF8CHAR>& Scratch) const;
+	PAKFILE_API int32 GetNumFilesInDirectory(int32 DirIndex) const;
+	PAKFILE_API FUtf8StringView GetFileName(int32 DirIndex, int32 FileIndex) const;
+	PAKFILE_API FPakEntryLocation GetFileLocation(int32 DirIndex, int32 FileIndex) const;
+
+	/** First directory index whose name is >= RelativeDirectory, in [0, NumDirectories()]. */
+	PAKFILE_API int32 LowerBoundDirectory(FStringView RelativeDirectory) const;
+	/** Directory index for an exact mount-relative directory, or INDEX_NONE. */
+	PAKFILE_API int32 FindDirectoryIndex(FStringView RelativeDirectory) const;
+	PAKFILE_API const FPakEntryLocation* FindFile(int32 DirIndex, FStringView CleanFileName) const;
+	PAKFILE_API const FPakEntryLocation* Find(FStringView RelativeDirectory, FStringView CleanFileName) const;
+
+	/** Exact-path lookup via the sorted hash table (integer binary search). Returns nullptr if absent. */
+	PAKFILE_API const FPakEntryLocation* FindByPathHash(uint64 PathHash) const;
+
+private:
+	/** Full name of anchor block AnchorIndex - a zero-copy view, since anchors store SharedLen 0. */
+	FUtf8StringView GetAnchorName(int32 AnchorIndex) const;
+
+	TArray<uint8> Blob;
+	const uint64* SortedPathHashes = nullptr;        // [NumPathHashes] ascending
+	const FPakEntryLocation* HashLocations = nullptr;// [NumPathHashes] parallel to SortedPathHashes
+	const int32* DirAnchorOffsets = nullptr;         // [NumDirAnchors + 1] byte offsets into DirBlob
+	const int32* DirFileStart = nullptr;             // [NumDirs + 1]
+	const int32* FileNameOffsets = nullptr;          // [TotalFiles + 1]
+	const FPakEntryLocation* FileLocations = nullptr;// [TotalFiles] (POD int32, viewed in place)
+	const uint8* DirBlob = nullptr;                  // front-coded dir names
+	const ANSICHAR* FileBlob = nullptr;
+	int32 NumDirs = 0;
+	int32 NumDirAnchors = 0;
+	int32 DirRestartInterval = 0;
+	int32 TotalFiles = 0;
+	int32 NumPathHashes = 0;
+	bool bValid = false;
+};
+
 /* Convenience struct for building FPakFile indexes from an enumeration of (Filename,FPakEntry) pairs */
 struct FPakEntryPair
 {
@@ -841,6 +925,9 @@ private:
 
 	FDirectoryTreeIndex DirectoryTreeIndex;
 
+	/** When bUseFlatDirectoryIndex, this is the directory index and DirectoryIndex/DirectoryTreeIndex stay empty. */
+	FPakFlatDirectoryIndex DirectoryFlatIndex;
+
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 	/** Temporary-lifetime copy of the Pruned DirectoryIndex; all Pruned files have been removed form this copy.  This copy is used for validation that no queries are missing during runtime, and will be swapped into the DirectoryIndex when Pak Mounting is complete */
 	FDirectoryIndex PrunedDirectoryIndex;
@@ -879,6 +966,8 @@ private:
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 	bool bUseDirectoryTree;
 #endif
+	/** True if DirectoryFlatIndex is the active FullDirectoryIndex (PakFile_Version_SortedDirectoryIndex+ paks). */
+	bool bUseFlatDirectoryIndex = false;
 	/** ID for the chunk this pakfile is part of. INDEX_NONE if this isn't a pak chunk (derived from filename) */
 	int32 PakchunkIndex;
 
@@ -1153,6 +1242,10 @@ public:
 		}
 
 		FScopedPakDirectoryIndexAccess ScopeAccess(*this);
+		if (bUseFlatDirectoryIndex)
+		{
+			return DirectoryFlatIndex.FindDirectoryIndex(RelativePathFromMount) != INDEX_NONE;
+		}
 		return FindPrunedDirectoryInternal(RelativePathFromMount) != nullptr;
 	}
 
@@ -1169,6 +1262,7 @@ public:
 		PathHash,
 		DirectoryIndex,
 		DirectoryTree,
+		Flat,
 	};
 	/** Base functionality for iterating over the DirectoryIndex. */
 	class FBaseIterator
@@ -1190,6 +1284,9 @@ public:
 		TOptional<FPakDirectory::TConstIterator> FileIt;
 		/** Iterator when using the FPathHashIndex. */
 		TOptional<FPathHashIndex::TConstIterator> PathHashIt;
+		/** Outer (directory) and inner (file) cursors when using EIteratorType::Flat (DirectoryFlatIndex). */
+		int32 FlatDirIndex = 0;
+		int32 FlatFileIndex = 0;
 		/** The cached filename for return in Filename(). */
 		mutable FString CachedFilename;
 		/* The PakEntry for return in Info */
@@ -1646,6 +1743,23 @@ private:
 	static void FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, FStringView RelPathInIndex,
 		const FPakDirectory& PakDirectory, ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
 		const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter);
+
+	/** Flat-index counterparts of the above. A directory's subtree is a contiguous range in DirectoryFlatIndex. */
+	template <typename ShouldVisitFunc, class ContainerType>
+	void FindFilesAtPathInFlatIndexInternal(FStringView RelSearchPath, ContainerType& OutFiles,
+		TArray<FString>& OutDirectories, const FString& FullSearchPath,
+		const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+
+	template <typename ShouldVisitFunc, class ContainerType>
+	void FindFilesAtPathInFlatDirectoryInternal(FStringView RelPathInIndex, int32 DirIndex,
+		ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
+		const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+
+	/** Enumerate the files of a single pruned directory through a visitor, hiding the index backend
+	 *  (flat / tree / TMap). Returns true if the directory exists; Visitor returns false to stop early.
+	 *  Caller must hold FScopedPakDirectoryIndexAccess. */
+	PAKFILE_API bool EnumeratePrunedDirectoryFiles(const TCHAR* InPath,
+		TFunctionRef<bool(FUtf8StringView /*CleanFileName*/, const FPakEntryLocation& /*Location*/)> Visitor) const;
 
 	/** Converts the path to a RelativePathFromMount and normalizes it to the expected format for Pak Directories.  Returns false if Path is not under the MountDir and hence can not be in this PakFile. */
 	PAKFILE_API bool NormalizeDirectoryQuery(const TCHAR* InPath, FString& OutRelativePathFromMount) const;
@@ -2466,18 +2580,21 @@ public:
 			const FString Path(FPaths::GetPath(Filename));
 			FPakFile::FScopedPakDirectoryIndexAccess ScopeAccess(*PakFile);
 
-			const FPakDirectory* PakDirectory = PakFile->FindPrunedDirectory(*Path);
-			if (PakDirectory != nullptr)
-			{
-				for (FPakDirectory::TConstIterator FileIt(*PakDirectory); FileIt; ++FileIt)
+			FString FoundFilename;
+			PakFile->EnumeratePrunedDirectoryFiles(*Path,
+				[&PakFile, &FileEntry, &Path, &FoundFilename](FUtf8StringView CleanFileName, const FPakEntryLocation& Location) -> bool
 				{
 					FPakEntry PakEntry;
-					if (PakFile->GetPakEntry(FileIt.Value(), &PakEntry) != FPakFile::EFindResult::NotFound && PakEntry.Offset == FileEntry.Offset)
+					if (PakFile->GetPakEntry(Location, &PakEntry) != FPakFile::EFindResult::NotFound && PakEntry.Offset == FileEntry.Offset)
 					{
-						const FUtf8String& RealFilename = FileIt.Key();
-						return Path / FString(RealFilename);
+						FoundFilename = Path / FString(CleanFileName);
+						return false; // found it; stop enumerating
 					}
-				}
+					return true;
+				});
+			if (!FoundFilename.IsEmpty())
+			{
+				return FoundFilename;
 			}
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING_VALIDATE

@@ -35,6 +35,14 @@ void FPakFile::FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const 
 
 	TArray<FString> DirectoriesInPak; // List of all unique directories at path
 
+	if (bUseFlatDirectoryIndex)
+	{
+		// Flat index (PakFile_Version_SortedDirectoryIndex+); TargetIndex/TargetTreeIndex are empty and unused.
+		FindFilesAtPathInFlatIndexInternal(RelSearchPath, OutFiles, DirectoriesInPak, FullSearchPath, VisitFilter);
+		OutFiles.Append(MoveTemp(DirectoriesInPak));
+		return;
+	}
+
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 	if (ShouldUseDirectoryTree())
 	{
@@ -218,6 +226,119 @@ void FPakFile::FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, 
 			}
 		}
 		// Add sub-folders in the specified folder only
+		if (VisitFilter.bIncludeDirectories && SubDirIndex >= 0)
+		{
+			FString SubDirPath = FullPathInIndex.Left(SubDirIndex + 1);
+			if (VisitFilter.ShouldVisit(SubDirPath))
+			{
+				OutDirectoriesInPak.AddUnique(MoveTemp(SubDirPath));
+			}
+		}
+	}
+}
+
+template <typename ShouldVisitFunc, class ContainerType>
+void FPakFile::FindFilesAtPathInFlatIndexInternal(FStringView RelSearchPath, ContainerType& OutFiles,
+	TArray<FString>& OutDirectories, const FString& FullSearchPath,
+	const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
+{
+	const int32 NumDirs = DirectoryFlatIndex.NumDirectories();
+	TStringBuilder<512> DirNameWide;
+	TArray<UTF8CHAR> DirNameScratch;
+	auto WideDirName = [this, &DirNameWide, &DirNameScratch](int32 DirIndex) -> FStringView
+	{
+		DirNameWide.Reset();
+		const FUtf8StringView Utf8 = DirectoryFlatIndex.GetDirectoryName(DirIndex, DirNameScratch);
+		const auto Conv = StringCast<TCHAR>(Utf8.GetData(), Utf8.Len());
+		DirNameWide.Append(Conv.Get(), Conv.Length());
+		return DirNameWide.ToView();
+	};
+
+	if (RelSearchPath.IsEmpty())
+	{
+		for (int32 DirIndex = 0; DirIndex < NumDirs; ++DirIndex)
+		{
+			FindFilesAtPathInFlatDirectoryInternal(WideDirName(DirIndex), DirIndex, OutFiles, OutDirectories,
+				FullSearchPath, VisitFilter);
+		}
+		return;
+	}
+
+	// A directory's subtree is a contiguous run: lower-bound to it, then walk while the prefix matches.
+	for (int32 DirIndex = DirectoryFlatIndex.LowerBoundDirectory(RelSearchPath); DirIndex < NumDirs; ++DirIndex)
+	{
+		const FStringView Name = WideDirName(DirIndex);
+		if (!Name.StartsWith(RelSearchPath, ESearchCase::IgnoreCase))
+		{
+			break;
+		}
+		FindFilesAtPathInFlatDirectoryInternal(Name, DirIndex, OutFiles, OutDirectories, FullSearchPath, VisitFilter);
+	}
+}
+
+template <typename ShouldVisitFunc, class ContainerType>
+void FPakFile::FindFilesAtPathInFlatDirectoryInternal(FStringView RelPathInIndex, int32 DirIndex,
+	ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
+	const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
+{
+	FString FullPathInIndex = PakPathCombine(MountPoint, RelPathInIndex);
+	const int32 NumF = DirectoryFlatIndex.GetNumFilesInDirectory(DirIndex);
+
+	// Append the UTF8 file name (as stored in the flat index) to a TCHAR builder for path assembly/filtering.
+	auto AppendFileName = [this, DirIndex](int32 FileIndex, TStringBuilder<1024>& Out)
+	{
+		const FUtf8StringView Utf8 = DirectoryFlatIndex.GetFileName(DirIndex, FileIndex);
+		const auto Conv = StringCast<TCHAR>(Utf8.GetData(), Utf8.Len());
+		Out.Append(Conv.Get(), Conv.Length());
+	};
+
+	// Logic mirrors FindFilesAtPathInPakDirectoryInternal; only the file source differs.
+	if (VisitFilter.bRecursive)
+	{
+		if (VisitFilter.bIncludeFiles)
+		{
+			TStringBuilder<1024> FilePathUnderDirectory;
+			for (int32 FileIndex = 0; FileIndex < NumF; ++FileIndex)
+			{
+				AppendFileName(FileIndex, FilePathUnderDirectory);
+				if (VisitFilter.ShouldVisit(FilePathUnderDirectory.ToView()))
+				{
+					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory.ToView()));
+				}
+				FilePathUnderDirectory.Reset();
+			}
+		}
+		if (VisitFilter.bIncludeDirectories)
+		{
+			if (FullSearchPath != FullPathInIndex)
+			{
+				if (VisitFilter.ShouldVisit(FullPathInIndex))
+				{
+					OutDirectoriesInPak.Add(MoveTemp(FullPathInIndex));
+				}
+			}
+		}
+	}
+	else
+	{
+		int32 SubDirIndex = FullPathInIndex.Len() > FullSearchPath.Len()
+			? FullPathInIndex.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FullSearchPath.Len() + 1)
+			: INDEX_NONE;
+		// Add files in the specified folder only.
+		if (VisitFilter.bIncludeFiles && SubDirIndex == INDEX_NONE)
+		{
+			TStringBuilder<1024> FilePathUnderDirectory;
+			for (int32 FileIndex = 0; FileIndex < NumF; ++FileIndex)
+			{
+				AppendFileName(FileIndex, FilePathUnderDirectory);
+				if (VisitFilter.ShouldVisit(FilePathUnderDirectory.ToView()))
+				{
+					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory.ToView()));
+				}
+				FilePathUnderDirectory.Reset();
+			}
+		}
+		// Add sub-folders in the specified folder only.
 		if (VisitFilter.bIncludeDirectories && SubDirIndex >= 0)
 		{
 			FString SubDirPath = FullPathInIndex.Left(SubDirIndex + 1);
