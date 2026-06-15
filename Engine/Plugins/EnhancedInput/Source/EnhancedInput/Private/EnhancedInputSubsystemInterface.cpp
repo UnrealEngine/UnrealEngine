@@ -604,8 +604,19 @@ void IEnhancedInputSubsystemInterface::InjectChordBlockers(const TArray<int32>& 
 
 				UInputTriggerChordBlocker* ChordBlocker = NewObject<UInputTriggerChordBlocker>(PlayerInput);
 				ChordBlocker->ChordAction = ChordMapping.Action;
-				// TODO: If the chording action is bound at a lower priority than the blocked action its trigger state will be evaluated too late, which may produce unintended effects on the first tick.
 				Mapping.Triggers.Add(ChordBlocker);
+
+				// Record the dependency the blocker just introduced so FinalizeMappingOrder's topological
+				// sort can see it. Without this, two unrelated chord chains that share a key can be sorted
+				// such that the blocked mapping is processed before the chord action's mapping, and the
+				// blocker reads the chord action's stale post-reset TriggerStateTracker.
+				//
+				// Flag the entry as blocker-sourced: its {Source = blocked action, Dependant = chord action}
+				// direction is what the topological sort needs, but it must NOT feed the post-tick
+				// "only trigger last action in chord" delegate suppression, whose semantics are inverted for
+				// a blocker (it would cancel the chord action whenever the blocked action also triggered).
+				PlayerInput->DependentChordActions.Emplace(
+					UEnhancedPlayerInput::FDependentChordTracker{ Mapping.Action, ChordMapping.Action, /*bIsFromChordBlocker*/ true });
 			}
 		}
 	}

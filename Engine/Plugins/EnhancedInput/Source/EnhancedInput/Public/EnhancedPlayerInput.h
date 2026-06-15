@@ -110,6 +110,17 @@ public:
 
 		/** The action that is referenced by the SourceAction's Chord trigger (the chording action). */
 		TObjectPtr<const UInputAction> DependantAction;
+
+		/**
+		 * True when this dependency was synthesized from an injected UInputTriggerChordBlocker rather than
+		 * an authored chord trigger. Blocker dependencies exist so FinalizeMappingOrder's topological sort
+		 * evaluates the chord action's mapping before the blocked mapping (the blocker reads the chord
+		 * action's up-to-date TriggerStateTracker). Their {Source, Dependant} direction is inverted relative
+		 * to authored chords, so they must be excluded from the post-tick "only trigger last action in chord"
+		 * delegate suppression -- otherwise the chord action's delegate would be cancelled whenever the
+		 * blocked action also triggered this tick.
+		 */
+		bool bIsFromChordBlocker = false;
 	};
 
 	UE_API UEnhancedPlayerInput();

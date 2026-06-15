@@ -919,6 +919,193 @@ bool FInputTriggerChordsTransitiveChainTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// When two unrelated chord chains share a key, InjectChordBlockers synthesizes a UInputTriggerChordBlocker
+// on the lower-priority mapping pointing at the higher-priority mapping's action. The blocker reads that
+// action's TriggerStateTracker the same way an authored UInputTriggerChordAction does, so the blocked
+// mapping's action effectively depends on the chord action being processed first in the per-tick loop.
+//
+// FinalizeMappingOrder's topological sort only sees the dependencies recorded in DependentChordActions,
+// which is populated by ReorderMappings from the authored chord triggers. The blocker is added afterwards,
+// so its implicit dependency is invisible to the sort. When the two chord chains share no actions in
+// common, the sort is free to place the blocked mapping before the chord action's mapping; the blocker
+// then reads the chord action's post-reset (None) state, fails to block, and both mappings fire on the
+// same tick. This test pins the bug repro and verifies the fix in InjectChordBlockers records the
+// blocker's dependency in DependentChordActions before FinalizeMappingOrder runs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordBlockerHonoredAcrossUnrelatedChainsTest, "Input.Triggers.Chords.ChordBlockerHonoredAcrossUnrelatedChains", BasicTriggerTestFlags)
+
+bool FInputTriggerChordBlockerHonoredAcrossUnrelatedChainsTest::RunTest(const FString& Parameters)
+{
+	FName TopContext = TEXT("TopContext");
+	FName BottomContext = TEXT("BottomContext");
+	FName ActionA = TEXT("ActionA");			// Higher-priority chorded mapping on shared key.
+	FName ActionX = TEXT("ActionX");			// Lower-priority chorded mapping on the same shared key.
+	FName ActionTargetA = TEXT("ActionTargetA");	// ActionA's chord trigger references this action.
+	FName ActionTargetX = TEXT("ActionTargetX");	// ActionX's chord trigger references this action.
+
+	FKey KeyShared = TestKey;
+	FKey KeyTargetA = TestKey2;
+	FKey KeyTargetX = TestKey3;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	// TopContext is higher priority; its mapping for KeyShared is the chord whose action the blocker
+	// will reference. BottomContext owns the lower-priority KeyShared mapping that gets the blocker.
+	AND(AnInputContextIsAppliedToAPlayer(Data, TopContext, 100));
+	AND(AnInputContextIsAppliedToAPlayer(Data, BottomContext, 1));
+
+	AND(UInputAction* ActionTargetAPtr = AnInputAction(Data, ActionTargetA, EInputActionValueType::Boolean));
+	AND(UInputAction* ActionTargetXPtr = AnInputAction(Data, ActionTargetX, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ActionA, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ActionX, EInputActionValueType::Boolean));
+
+	AND(AnActionIsMappedToAKey(Data, TopContext, ActionA, KeyShared));
+	AND(AnActionIsMappedToAKey(Data, BottomContext, ActionX, KeyShared));
+	AND(AnActionIsMappedToAKey(Data, BottomContext, ActionTargetA, KeyTargetA));
+	AND(AnActionIsMappedToAKey(Data, BottomContext, ActionTargetX, KeyTargetX));
+
+	UInputTriggerChordAction* ChordOnTargetA = NewObject<UInputTriggerChordAction>();
+	ChordOnTargetA->ChordAction = ActionTargetAPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordOnTargetA, TopContext, ActionA, KeyShared));
+
+	UInputTriggerChordAction* ChordOnTargetX = NewObject<UInputTriggerChordAction>();
+	ChordOnTargetX->ChordAction = ActionTargetXPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordOnTargetX, BottomContext, ActionX, KeyShared));
+
+	TRIGGER_SUBTEST("KeyShared alone fires neither chorded action")
+	{
+		WHEN(AKeyIsActuated(Data, KeyShared));
+		AND(InputIsTicked(Data));
+		THEN(!PressingKeyTriggersAction(Data, ActionA));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionX));
+	}
+
+	AKeyIsReleased(Data, KeyShared);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("KeyShared + KeyTargetA fires ActionA only")
+	{
+		WHEN(AKeyIsActuated(Data, KeyTargetA));
+		AND(AKeyIsActuated(Data, KeyShared));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ActionA));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionX));
+	}
+
+	AKeyIsReleased(Data, KeyShared);
+	AKeyIsReleased(Data, KeyTargetA);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("KeyShared + KeyTargetX fires ActionX only")
+	{
+		WHEN(AKeyIsActuated(Data, KeyTargetX));
+		AND(AKeyIsActuated(Data, KeyShared));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ActionX));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionA));
+	}
+
+	AKeyIsReleased(Data, KeyShared);
+	AKeyIsReleased(Data, KeyTargetX);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("KeyShared + both chord targets fires only the higher-priority chord; blocker suppresses ActionX")
+	{
+		// Both chord triggers are satisfied this tick. ActionA owns the higher-priority KeyShared mapping,
+		// so the blocker on ActionX's mapping (ChordAction = ActionA) should fire and suppress ActionX.
+		//
+		// Pre-fix: FinalizeMappingOrder could place ActionX's mapping before ActionA's because the
+		// blocker's dependency wasn't in DependentChordActions; the blocker would read ActionA's stale
+		// post-reset tracker as None, return false from IsBlocking, and ActionX would fire alongside
+		// ActionA. Post-fix: ActionA's mapping is guaranteed to sort before ActionX's because the edge
+		// {ActionX -> ActionA} is recorded by InjectChordBlockers, and the blocker observes ActionA's
+		// up-to-date Triggered state.
+		WHEN(AKeyIsActuated(Data, KeyTargetA));
+		AND(AKeyIsActuated(Data, KeyTargetX));
+		AND(AKeyIsActuated(Data, KeyShared));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ActionA));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionX));
+	}
+
+	return true;
+}
+
+// Companion to ChordBlockerHonoredAcrossUnrelatedChains. InjectChordBlockers records a
+// {Source = blocked action, Dependant = chord action} entry in DependentChordActions so the topological
+// sort in FinalizeMappingOrder evaluates the chord action's mapping before the blocked mapping. That entry
+// is for ORDERING ONLY. Its direction is inverted relative to an authored chord, so it must be excluded from
+// the post-tick "only trigger last action in chord" delegate suppression (gated by
+// UE::Input::ShouldOnlyTriggerLastActionInChord, which is ON by default). If it leaks into that suppression,
+// the chord action's delegate is cancelled on any tick where the blocked action also triggered — and the
+// blocked action can trigger independently when it is additionally mapped to a key that carries no blocker.
+//
+// This test pins that regression: ActionA (a chord on the shared key) and ActionX (blocked on the shared key
+// but ALSO mapped to an unblocked key) both trigger on the same tick. ActionA's delegate must still fire.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordBlockerDoesNotSuppressChordDelegateTest, "Input.Triggers.Chords.ChordBlockerDoesNotSuppressChordActionDelegate", BasicTriggerTestFlags)
+
+bool FInputTriggerChordBlockerDoesNotSuppressChordDelegateTest::RunTest(const FString& Parameters)
+{
+	FName TopContext = TEXT("TopContext");
+	FName BottomContext = TEXT("BottomContext");
+	FName ActionA = TEXT("ActionA");			// Higher-priority chorded mapping on the shared key.
+	FName ActionX = TEXT("ActionX");			// Blocked on the shared key, but also mapped to an unblocked key.
+	FName ActionTargetA = TEXT("ActionTargetA");	// ActionA's chord trigger references this action.
+
+	FKey KeyShared = TestKey;
+	FKey KeyTargetA = TestKey2;
+	FKey KeyUnblocked = TestKey3;	// ActionX is also mapped here, with no blocker, so it can trigger on its own.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	// TopContext is higher priority; its KeyShared mapping is the chord whose action the blocker references.
+	AND(AnInputContextIsAppliedToAPlayer(Data, TopContext, 100));
+	AND(AnInputContextIsAppliedToAPlayer(Data, BottomContext, 1));
+
+	AND(UInputAction* ActionTargetAPtr = AnInputAction(Data, ActionTargetA, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ActionA, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ActionX, EInputActionValueType::Boolean));
+
+	// ActionA: higher-priority chord on the shared key, referencing ActionTargetA (which lives in BottomContext).
+	AND(AnActionIsMappedToAKey(Data, TopContext, ActionA, KeyShared));
+	UInputTriggerChordAction* ChordOnTargetA = NewObject<UInputTriggerChordAction>();
+	ChordOnTargetA->ChordAction = ActionTargetAPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordOnTargetA, TopContext, ActionA, KeyShared));
+
+	AND(AnActionIsMappedToAKey(Data, BottomContext, ActionTargetA, KeyTargetA));
+
+	// ActionX shares the key with ActionA's chord (so InjectChordBlockers injects a blocker referencing ActionA
+	// onto this lower-priority mapping) and is ALSO mapped to a second key that carries no blocker. The
+	// action-level Pressed trigger lets the unblocked mapping fire on press, independently of ActionA.
+	AND(AnActionIsMappedToAKey(Data, BottomContext, ActionX, KeyShared));
+	AND(AnActionIsMappedToAKey(Data, BottomContext, ActionX, KeyUnblocked));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), ActionX));
+
+	TRIGGER_SUBTEST("Blocked action triggering via its unblocked key must not cancel the chord action's delegate")
+	{
+		// KeyTargetA + KeyShared satisfy ActionA's chord, so ActionA triggers. The blocker on ActionX's shared-key
+		// mapping suppresses that mapping, but ActionX still triggers through KeyUnblocked, landing it in
+		// TriggeredActionsThisTick. Pre-fix the blocker's ordering dependency leaked into the delegate-suppression
+		// loop and cancelled ActionA's delegate because ActionX triggered; post-fix the blocker dependency is flagged
+		// (bIsFromChordBlocker) and skipped there, so ActionA fires.
+		WHEN(AKeyIsActuated(Data, KeyTargetA));
+		AND(AKeyIsActuated(Data, KeyShared));
+		AND(AKeyIsActuated(Data, KeyUnblocked));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ActionA));
+		ANDALSO(PressingKeyTriggersAction(Data, ActionX));
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerTouchBooleanReleasedTest, "Input.Triggers.Touch.BooleanReleased", BasicTriggerTestFlags)
 
 bool FInputTriggerTouchBooleanReleasedTest::RunTest(const FString& Parameters)

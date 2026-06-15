@@ -243,8 +243,12 @@ void UEnhancedPlayerInput::FinalizeMappingOrder()
 	// action that position as a sort key, and assign all non-chord mappings the maximum key so they sort
 	// to the back. StableSort preserves IMC priority anywhere the chord constraint doesn't override it.
 	//
-	// Chord blockers were injected against the pre-sort order onto specific mapping objects; the sort just
-	// reshuffles those objects in the list and the blockers continue to work unchanged.
+	// Chord blockers synthesized by InjectChordBlockers are also a UInputTriggerChordAction subclass and
+	// observe their chord action's TriggerStateTracker the same way. InjectChordBlockers appends an entry
+	// to DependentChordActions for every blocker it injects so those implicit dependencies show up in the
+	// graph below alongside the authored chord triggers. The sort treats every entry uniformly; the
+	// bIsFromChordBlocker flag those entries carry only matters to the post-tick delegate suppression in
+	// ProcessInputStack, which skips them (their direction is inverted for that purpose).
 
 	if (DependentChordActions.IsEmpty())
 	{
@@ -1104,6 +1108,15 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 				// then we only want to trigger it the referencing action is not triggered
 				for (const UEnhancedPlayerInput::FDependentChordTracker& DepAction : DependentChordActions)
 				{
+					// Blocker-synthesized dependencies are recorded only so FinalizeMappingOrder can place the
+					// blocked mapping after its chord action's mapping. Their {Source, Dependant} direction is
+					// inverted relative to authored chords, so feeding them into this suppression would
+					// spuriously cancel the chord action whenever the blocked action also triggered this tick.
+					if (DepAction.bIsFromChordBlocker)
+					{
+						continue;
+					}
+
 					if (DepAction.DependantAction && DepAction.DependantAction == DelegateAction)
 					{
 						bCanTrigger &= !TriggeredActionsThisTick.Contains(DepAction.SourceAction);
