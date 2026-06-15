@@ -62,6 +62,9 @@ struct FPropertyState_PropertyState : public FEditorDataStorageColumn
 	// Property class is a verse type
 	UPROPERTY()
 	EPropertyVerseState VerseState = EPropertyVerseState::None;
+	// Property has a value that is a placeholder object
+	UPROPERTY()
+	bool bIsPlaceholder = false;
 };
 
 bool operator==(const FPropertyState_PropertyState& Lhs, const FPropertyState_PropertyState& Rhs);

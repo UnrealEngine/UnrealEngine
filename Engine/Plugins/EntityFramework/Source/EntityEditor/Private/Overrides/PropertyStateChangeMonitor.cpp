@@ -146,11 +146,46 @@ void UPropertyStateChangeTedsFactory::RegisterQueries(UE::Editor::DataStorage::I
 						}
 
 						FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(LeafMostProperty);
-						const UVerseClass* ObjectPropertyVerseClass = ObjectProperty ? Cast<UVerseClass>(ObjectProperty->PropertyClass) : nullptr;
-						if (ObjectPropertyVerseClass)
+						if (ObjectProperty)
 						{
-							NewState.VerseState = ObjectPropertyVerseClass->IsConcrete()
-								? EPropertyVerseState::VerseConcrete : EPropertyVerseState::Verse;
+							const UVerseClass* ObjectPropertyVerseClass = Cast<UVerseClass>(ObjectProperty->PropertyClass);
+							if (ObjectPropertyVerseClass)
+							{
+								NewState.VerseState = ObjectPropertyVerseClass->IsConcrete()
+									? EPropertyVerseState::VerseConcrete : EPropertyVerseState::Verse;
+							}
+
+							if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled())
+							{
+								// ObjectProperty->PropertyClass represents the property's declared type and
+								// therefore won't match a placeholder type.  To detect a placeholder we must
+								// resolve the path to the leaf value and test the object itself.
+								// A placeholder object is distinct from its IDO, so check the raw loaded value.
+								// IDO resolution is used to walk intermediate path segments.
+
+								const TArray<UE::FPropertyPathName> PathNames = Path->ToPropertyPathName();
+								UObject* ResolvedObject = UE::ResolveInstanceDataObject(Object);
+
+								for (int32 PathIndex = 0; PathIndex < PathNames.Num(); ++PathIndex)
+								{
+									if (const UE::FPropertyValueInContainer Value = UE::TryResolvePropertyPath(PathNames[PathIndex], ResolvedObject))
+									{
+										if (const FObjectPropertyBase* ValueObjectProperty = CastField<FObjectPropertyBase>(Value.Property))
+										{
+											UObject* ValueObject = ValueObjectProperty->LoadObjectPropertyValue_InContainer(Value.Container, Value.ArrayIndex);
+											if (PathIndex == PathNames.Num() - 1)
+											{
+												// Leaf: use the raw value for the placeholder check.
+												NewState.bIsPlaceholder = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ValueObject);
+												break;
+											}
+
+											// Intermediate: resolve to navigate the next path segment.
+											ResolvedObject = UE::ResolveInstanceDataObject(ValueObject);
+										}
+									}
+								}
+							}
 						}
 					}
 					else
@@ -280,7 +315,8 @@ bool operator==(const FPropertyState_PropertyState& Lhs, const FPropertyState_Pr
 	const bool HasDefaultableValueSame = Lhs.bHasDefaultableValue == Rhs.bHasDefaultableValue;
 	const bool HasValueSet = Lhs.bHasValueSet == Rhs.bHasValueSet;
 	const bool bConcreteSame = Lhs.VerseState == Rhs.VerseState;
-	return bOverrideEnabledSame && bInheritedSame && OperationSame && HasDefaultableValueSame && HasValueSet && bConcreteSame;
+	const bool bIsPlaceholderSame = Lhs.bIsPlaceholder == Rhs.bIsPlaceholder;
+	return bOverrideEnabledSame && bInheritedSame && OperationSame && HasDefaultableValueSame && HasValueSet && bConcreteSame && bIsPlaceholderSame;
 }
 
 bool operator!=(const FPropertyState_PropertyState& Lhs, const FPropertyState_PropertyState& Rhs)

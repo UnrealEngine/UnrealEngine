@@ -35,6 +35,7 @@ namespace DetailsItemStatusWidget::Private
 		bool bHasDefaultableValue;
 		bool bHasValueSet;
 		bool bStateDetermined = false;
+		bool bIsPlaceholder = false;
 	};
 
 	struct PropertyStateFilter
@@ -52,6 +53,7 @@ namespace DetailsItemStatusWidget::Private
 		TOptional<bool> bHasDefaultableValue;
 		TOptional<bool> bHasValueSet;
 		TOptional<bool> bStateDetermined;
+		TOptional<bool> bIsPlaceholder;
 	};
 
 	static bool MatchFilter(const PropertyState& State, const PropertyStateFilter& Filter)
@@ -65,6 +67,7 @@ namespace DetailsItemStatusWidget::Private
 		bMatches = bMatches && (Filter.bHasDefaultableValue.IsSet() ? (State.bHasDefaultableValue == *Filter.bHasDefaultableValue) : true);
 		bMatches = bMatches && (Filter.bHasValueSet.IsSet() ? (State.bHasValueSet == *Filter.bHasValueSet) : true);
 		bMatches = bMatches && (Filter.VerseState.IsSet() ? (State.VerseState == *Filter.VerseState) : true);
+		bMatches = bMatches && (Filter.bIsPlaceholder.IsSet() ? (State.bIsPlaceholder == *Filter.bIsPlaceholder) : true);
 
 		return bMatches;
 	}
@@ -125,6 +128,20 @@ namespace DetailsItemStatusWidget::Private
 				.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.OverrideNone")
 			},
 			{
+				{ // Placeholder — highest precedence: always alert when the value is a placeholder
+					.Filter = {
+						.bIsPlaceholder = true
+					},
+					.Result = {
+						.Icon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
+						.HoveredIcon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
+						.Tooltip = LOCTEXT("IsPlaceholderToolTip",
+							"An error was encountered while loading this subobject and a placeholder was provided instead.\n"
+							"This is likely due to a Verse compilation error or a renamed Verse class.\n"
+							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
+						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Warning.Solid")
+					},
+				},
 				{ // Undetermined state debug icon
 					.Filter = {
 						.bStateDetermined = false
@@ -342,6 +359,7 @@ namespace DetailsItemStatusWidget::Private
 				State.bOverrideEnabled = StateColumn->bOverrideEnabled;
 				State.bHasDefaultableValue = StateColumn->bHasDefaultableValue;
 				State.bHasValueSet = StateColumn->bHasValueSet;
+				State.bIsPlaceholder = StateColumn->bIsPlaceholder;
 				if (!CVarShowUndeterminedPropertyState.GetValueOnAnyThread())
 				{
 					State.bStateDetermined = true;
