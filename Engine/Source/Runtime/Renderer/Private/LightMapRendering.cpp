@@ -242,7 +242,7 @@ void FMobileDirectionalLightAndSHIndirectPolicy::ModifyCompilationEnvironment(co
 bool FMobileDirectionalLightCSMAndSHIndirectPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
 	if (IsMobileDeferredShadingEnabled(Parameters.Platform) 
-		&& !Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
+		&& !(Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater) || Parameters.MaterialParameters.bIsTranslucentSurfaceLighting))
 	{
 		return false;
 	}
