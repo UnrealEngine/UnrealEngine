@@ -862,6 +862,12 @@ void FNiagaraVariableAttributeBindingCustomization::OnBindingValueChanged()
 		return;
 	}
 
+	// If the default binding has no valid type to validate against there's nothing to enforce - don't reject the user's choice.
+	if (!DefaultVariableBinding->GetType().IsValid())
+	{
+		return;
+	}
+
 	if (TargetVariableBinding->GetType().IsSameBaseDefinition(DefaultVariableBinding->GetType()))
 	{
 		return;

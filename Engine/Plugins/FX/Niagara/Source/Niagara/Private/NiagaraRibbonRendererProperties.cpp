@@ -268,6 +268,11 @@ TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() 
 		BoundAttributes.AddUnique(RibbonInterfaceBinding.AliasedParameter);
 	}
 
+	if (RendererEnabledBinding.IsValid())
+	{
+		BoundAttributes.AddUnique(RendererEnabledBinding.GetParamMapBindableVariable());
+	}
+
 	return BoundAttributes;
 }
 #endif
@@ -363,12 +368,14 @@ void UNiagaraRibbonRendererProperties::GetResourceSizeEx(FResourceSizeEx& Cumula
 void UNiagaraRibbonRendererProperties::InitCDOPropertiesAfterModuleStartup()
 {
 	UNiagaraRibbonRendererProperties* CDO = CastChecked<UNiagaraRibbonRendererProperties>(UNiagaraRibbonRendererProperties::StaticClass()->GetDefaultObject());
+	CDO->InitRendererBaseBindings();
 	CDO->InitBindings();
 
 	for (TWeakObjectPtr<UNiagaraRibbonRendererProperties>& WeakRibbonRendererProperties : NiagaraRibbonRendererPropertiesPrivate::RibbonRendererPropertiesToDeferredInit)
 	{
 		if (WeakRibbonRendererProperties.Get())
 		{
+			WeakRibbonRendererProperties->InitRendererBaseBindings();
 			WeakRibbonRendererProperties->InitBindings();
 		}
 	}
