@@ -299,10 +299,10 @@ namespace HordeServer.Jobs
 		/// <returns>Information about the new agent</returns>
 		public override async Task<RpcBeginStepResponse> BeginStep(RpcBeginStepRequest request, ServerCallContext context)
 		{
-			Boxed<ILog?> log = new Boxed<ILog?>(null);
+			ILog? log = null;
 			for (; ; )
 			{
-				RpcBeginStepResponse? response = await TryBeginStepAsync(request, log, context);
+				(RpcBeginStepResponse? response, log) = await TryBeginStepAsync(request, log, context);
 				if (response != null)
 				{
 					return response;
@@ -310,7 +310,7 @@ namespace HordeServer.Jobs
 			}
 		}
 
-		async Task<RpcBeginStepResponse?> TryBeginStepAsync(RpcBeginStepRequest request, Boxed<ILog?> log, ServerCallContext context)
+		async Task<(RpcBeginStepResponse?, ILog?)> TryBeginStepAsync(RpcBeginStepRequest request, ILog? log, ServerCallContext context)
 		{
 			// Check the job exists and we can access it
 			IJob? job = await _jobService.GetJobAsync(JobId.Parse(request.JobId));
@@ -327,7 +327,7 @@ namespace HordeServer.Jobs
 			IJobStepBatch batch = AuthorizeBatch(job, JobStepBatchId.Parse(request.BatchId), context);
 			if (batch.State != JobStepBatchState.Starting && batch.State != JobStepBatchState.Running)
 			{
-				return new RpcBeginStepResponse { State = RpcBeginStepResponse.Types.Result.Complete };
+				return (new() { State = RpcBeginStepResponse.Types.Result.Complete }, log);
 			}
 
 			// Figure out which step to execute next
@@ -340,9 +340,9 @@ namespace HordeServer.Jobs
 					_logger.LogDebug("Job {JobId} batch {BatchId} is complete", job.Id, batch.Id);
 					if (await _jobService.TryUpdateBatchAsync(job, batch.Id, newState: JobStepBatchState.Stopping) == null)
 					{
-						return null;
+						return (null, log);
 					}
-					return new RpcBeginStepResponse { State = RpcBeginStepResponse.Types.Result.Complete };
+					return (new() { State = RpcBeginStepResponse.Types.Result.Complete }, log);
 				}
 
 				// Check if this step is ready to be executed
@@ -354,12 +354,12 @@ namespace HordeServer.Jobs
 				if (step.State == JobStepState.Waiting)
 				{
 					_logger.LogDebug("Waiting for job {JobId}, batch {BatchId}, step {StepId}", job.Id, batch.Id, step.Id);
-					return new RpcBeginStepResponse { State = RpcBeginStepResponse.Types.Result.Waiting };
+					return (new() { State = RpcBeginStepResponse.Types.Result.Waiting }, log);
 				}
 			}
 
 			// Create a log file if necessary
-			log.Value ??= await _logCollection.AddAsync(job.Id, batch.LeaseId, batch.SessionId, LogType.Json, aclScopeName: streamConfig.Acl.ScopeName);
+			log ??= await _logCollection.AddAsync(job.Id, batch.LeaseId, batch.SessionId, LogType.Json, aclScopeName: streamConfig.Acl.ScopeName);
 
 			// Get the node for this step
 			IGraph graph = await _jobService.GetGraphAsync(job);
@@ -378,12 +378,12 @@ namespace HordeServer.Jobs
 			//				}
 
 			// Update the step state
-			IJob? newJob = await _jobService.TryUpdateStepAsync(job, batch.Id, step.Id, streamConfig, JobStepState.Running, JobStepOutcome.Unspecified, newLogId: log.Value.Id);
+			IJob? newJob = await _jobService.TryUpdateStepAsync(job, batch.Id, step.Id, streamConfig, JobStepState.Running, JobStepOutcome.Unspecified, newLogId: log.Id);
 			if (newJob != null)
 			{
 				RpcBeginStepResponse response = new RpcBeginStepResponse();
 				response.State = RpcBeginStepResponse.Types.Result.Ready;
-				response.LogId = log.Value.Id.ToString();
+				response.LogId = log.Id.ToString();
 				response.StepId = step.Id.ToString();
 				response.Name = node.Name;
 				response.Credentials.Add(credentials);
@@ -540,10 +540,10 @@ namespace HordeServer.Jobs
 					}
 				}
 
-				return response;
+				return (response, log);
 			}
 
-			return null;
+			return (null, log);
 		}
 
 		class GetTokenResponse
