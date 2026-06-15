@@ -266,6 +266,24 @@ namespace Gauntlet
 			}
 
 			/// <summary>
+			/// End the current phase (if one is open) and start a new one.
+			/// </summary>
+			/// <param name="Name">The name of the phase to start.</param>
+			/// <param name="PreviousOutcome">Optional outcome for the phase being closed. If null, it is
+			/// evaluated from the phase's tracked events (errors/critical -> Failed, otherwise Success).</param>
+			/// <param name="Data">Extra object to associate with the new phase.</param>
+			/// <returns>The newly started phase.</returns>
+			public Phase Advance(string Name, TestPhaseOutcome? PreviousOutcome = null, object? Data = null)
+			{
+				if (_current != null && _current.StartedAt != null && _current.Outcome == TestPhaseOutcome.Unknown)
+				{
+					_current.End(PreviousOutcome);
+				}
+
+				return Start(Name, Data);
+			}
+
+			/// <summary>
 			/// Add a new phase. Raise an exception if it already exists.
 			/// </summary>
 			/// <param name="Name">The name of the phase</param>
