@@ -24,6 +24,7 @@ struct FBuildStatistics
 
 	FBuildStatistics(const uLang::SBuildStatistics& Other)
 		: NumPersistentWeakMaps(Other.NumPersistentWeakMaps)
+		, NumPersistentExternalWriteWeakMaps(Other.NumPersistentExternalWriteWeakMaps)
 		, NumEntitlementSubclasses(Other.NumEntitlementSubclasses)
 		, NumFunctions(Other.NumFunctions)
 		, NumClasses(Other.NumClasses)
@@ -60,6 +61,7 @@ struct FBuildStatistics
 	}
 
 	uint32 NumPersistentWeakMaps = 0;
+	uint32 NumPersistentExternalWriteWeakMaps = 0;
 	uint32 NumEntitlementSubclasses = 0;
 	uint32 NumFunctions = 0;
 	uint32 NumClasses = 0;

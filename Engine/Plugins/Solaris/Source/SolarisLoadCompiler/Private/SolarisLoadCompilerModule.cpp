@@ -708,6 +708,7 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 		[this,
 		 CompileDiagnosticsFileName = MoveTemp(CompileDiagnosticsFileName),
 		 NumPersistentWeakMaps = BuildResults->BuildStatistics.NumPersistentWeakMaps,
+		 NumPersistentExternalWriteWeakMaps = BuildResults->BuildStatistics.NumPersistentExternalWriteWeakMaps,
 		 NumEntitlementSubclasses = BuildResults->BuildStatistics.NumEntitlementSubclasses,
 		 UsedExperimentalDefinitions = BuildResults->BuildStatistics.UsedExperimentalDefinitions,
 		 UsedDeprecatedDefinitions = BuildResults->BuildStatistics.UsedDeprecatedDefinitions,
@@ -741,6 +742,8 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 			Writer.Int64(0);
 			Writer.Key(UTF8TEXT("numPersistentWeakMaps"));
 			Writer.Int64(NumPackagesCompiled > 0 ? NumPersistentWeakMaps : 0);
+			Writer.Key(UTF8TEXT("numPersistentExternalWriteWeakMaps"));
+			Writer.Int64(NumPackagesCompiled > 0 ? NumPersistentExternalWriteWeakMaps : 0);
 			Writer.Key(UTF8TEXT("numProductSubclasses"));
 			Writer.Int64(NumPackagesCompiled > 0 ? NumEntitlementSubclasses : 0);
 			Writer.Key(UTF8TEXT("bUsesExperimentalDefinition"));

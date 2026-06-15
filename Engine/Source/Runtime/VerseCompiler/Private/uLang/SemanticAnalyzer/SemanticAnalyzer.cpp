@@ -18172,6 +18172,10 @@ private:
                 });
                 DataDefinition->MarkPersistenceCompatConstraint();
                 _Diagnostics->AppendPersistentWeakMap();
+                if (IsExternallyWritable(DataDefinition->GetPersistenceExternalAccess()))
+                {
+                    _Diagnostics->AppendPersistentExternalWriteWeakMap();
+                }
             }
         }
         else
