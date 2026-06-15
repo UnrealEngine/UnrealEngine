@@ -17,6 +17,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/NotNull.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -225,7 +226,7 @@ const TCHAR* GetDefaultCacheGraphName()
  * If none of the candidate graphs can be constructed, considers -DDC-ForceMemoryCache or -DDC-AllowNoActiveStores
  * to allow proceeding despite the failure, otherwise terminates with a fatal error.
  */
-static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& OutGraphName)
+static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedString& OutGraphName)
 {
 	TArray<FString> CandidateGraphs;
 
@@ -345,10 +346,9 @@ static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& Out
 
 				FPlatformMisc::DeleteStoredValue(StoreId, SectionName, KeyName);
 				FPlatformProcess::CreateProc(FPlatformProcess::ExecutablePath(), FCommandLine::GetOriginal(),
-					/*bLaunchDetached*/true, /*bLaunchHidden*/false, /*bLaunchReallyHidden*/false,
-					/*OutProcessId*/nullptr, /*PriorityModifier*/0, /*OptionalWorkingDirectory*/nullptr, /*PipeWriteChild*/nullptr);
-				FPlatformMisc::RequestExit(/*Force*/false);
-				return nullptr;
+					/*bLaunchDetached*/ true, /*bLaunchHidden*/ false, /*bLaunchReallyHidden*/ false,
+					/*OutProcessId*/ nullptr, /*PriorityModifier*/ 0, /*OptionalWorkingDirectory*/ nullptr, /*PipeWriteChild*/ nullptr);
+				FPlatformMisc::RequestExit(/*bForce*/ true);
 			}
 		}
 	}
@@ -359,7 +359,6 @@ static ICacheEx* TryCreateStaticGraph(FCacheFactory& Factory, FSharedString& Out
 		"Add -DDC-ForceMemoryCache to the command line to bypass this if you need access "
 		"to the editor settings to fix the cache configuration.",
 		GraphNameOrConfig, MissingTypes);
-	return nullptr;
 }
 
 /** A temporary wrapper for a cache that ensures any completion callbacks are callable. */
@@ -753,16 +752,13 @@ static void ConfigureVerifyFromCommandLine(ICacheEx& Cache)
 	Cache.Verify(Filter, Policy, DumpDirectory);
 }
 
-ICacheEx* CreateStaticCache(FSharedString& OutGraphName)
+TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName)
 {
 	FCacheFactory Factory;
-	if (ICacheEx* Cache = TryCreateStaticGraph(Factory, OutGraphName))
-	{
-		ConfigureReplayFromCommandLine(*Cache);
-		ConfigureVerifyFromCommandLine(*Cache);
-		return new Private::FReplayCommandProxy(Cache);
-	}
-	return nullptr;
+	TNotNull<ICacheEx*> Cache = CreateStaticGraph(Factory, OutGraphName);
+	ConfigureReplayFromCommandLine(*Cache);
+	ConfigureVerifyFromCommandLine(*Cache);
+	return new Private::FReplayCommandProxy(Cache);
 }
 
 ICache* TryCreateCache(FStringView GraphNameOrConfig)

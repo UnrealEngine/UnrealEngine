@@ -534,7 +534,7 @@ private:
 };
 
 const TCHAR* GetDefaultCacheGraphName();
-ICacheEx* CreateStaticCache(FSharedString& OutGraphName);
+TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName);
 
 /**
  * Implementation of the derived data cache
@@ -545,10 +545,10 @@ class FDerivedDataCache final : public FDerivedDataCacheInterface, public IDDCCl
 public:
 	/** Constructor, called once to cereate a singleton **/
 	FDerivedDataCache()
-		: CurrentHandle(19248) // we will skip some potential handles to catch errors
+		: Cache(CreateStaticCache(GraphName))
+		, Owner(Cache->GetCacheStoreOwner())
+		, CurrentHandle(19248) // we will skip some potential handles to catch errors
 	{
-		Cache = CreateStaticCache(GraphName);
-		Owner = &Cache->GetCacheStoreOwner();
 
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));
 
@@ -829,12 +829,12 @@ public:
 
 	void AddToAsyncCompletionCounter(int32 Addend) override
 	{
-		Owner->AddToAsyncTaskCounter(Addend);
+		Owner.AddToAsyncTaskCounter(Addend);
 	}
 
 	bool AnyAsyncRequestsRemaining() const override
 	{
-		return Owner->AddToAsyncTaskCounter(0) > 0;
+		return Owner.AddToAsyncTaskCounter(0) > 0;
 	}
 
 	void WaitForQuiescence(bool bShutdown) override
@@ -842,9 +842,9 @@ public:
 		DDC_SCOPE_CYCLE_COUNTER(DDC_WaitForQuiescence);
 		if (bShutdown)
 		{
-			Owner->SetShuttingDown();
+			Owner.SetShuttingDown();
 		}
-		Owner->WaitForIdle();
+		Owner.WaitForIdle();
 	}
 
 	/** Get whether a Shared Data Cache is in use */
@@ -885,14 +885,14 @@ public:
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
 	{
 		TSharedRef<FDerivedDataCacheStatsNode> Stats = MakeShared<FDerivedDataCacheStatsNode>();
-		Owner->LegacyStats(Stats.Get());
+		Owner.LegacyStats(Stats.Get());
 		return Stats;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const override
 	{
-		Owner->LegacyResourceStats(DDCResourceStats);
+		Owner.LegacyResourceStats(DDCResourceStats);
 	}
 
 	virtual void GatherSummaryStats(FDerivedDataCacheSummaryStats& DDCSummaryStats) const override
@@ -938,9 +938,9 @@ private:
 		return Result;
 	}
 
-	ICacheEx* Cache = nullptr;
-	ICacheStoreOwner* Owner = nullptr;
 	FSharedString GraphName;
+	TNotNull<ICacheEx*> Cache;
+	ICacheStoreOwner& Owner;
 
 	/** Counter used to produce unique handles **/
 	FThreadSafeCounter			CurrentHandle;
