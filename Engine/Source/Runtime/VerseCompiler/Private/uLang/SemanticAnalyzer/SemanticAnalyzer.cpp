@@ -18933,17 +18933,6 @@ private:
                 }
             }
 
-            if (const CClass* ParameterizedPropertyInterfaceClass = _Program->_parameterized_property_interface.Get())
-            {
-                if (_Context._Scope == ParameterizedPropertyInterfaceClass->DefinitionAsLogicalScopeNullable())
-                {
-                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
-                        {
-                            ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
-                        });
-                }
-            }
-
             // If the data member has the native attribute, defer a task until after all attributes have been processed to
             // verify that the parent class also has the native attribute.
             if (DataDefAst->_DataMember->IsNative())

@@ -4756,14 +4756,6 @@ public:
 		{
 			Kind = Class.IsStruct() ? VClass::EKind::Struct : VClass::EKind::Class;
 
-			if (uLang::CClass* ParameterizedPropertyInterface = Config.InProgram._parameterized_property_interface.Get())
-			{
-				if (&Class == ParameterizedPropertyInterface)
-				{
-					EnumAddFlags(Flags, VClass::EFlags::RequiresNativeProperties);
-				}
-			}
-
 			if (Class.HasAttributeClass(Config.InProgram._customAttributeHandler, Config.InProgram))
 			{
 				EnumAddFlags(Flags, VClass::EFlags::CustomAttribute);
@@ -4942,7 +4934,6 @@ public:
 			}
 
 			bool bNativeRepresentation = bNativeBound;
-			bool bRequiresNativeProperties = false;
 			bool bPredicts = false;
 
 			TArray<VClass*> InheritedClasses;
@@ -4951,7 +4942,6 @@ public:
 			{
 				VClass& InheritedValueClass = InheritedValue.StaticCast<VClass>();
 				bNativeRepresentation |= InheritedValueClass.IsNativeRepresentation();
-				bRequiresNativeProperties |= InheritedValueClass.RequiresNativeProperties();
 				bPredicts |= InheritedValueClass.IsPredicts();
 				InheritedClasses.Add(&InheritedValueClass);
 			}
@@ -4965,10 +4955,6 @@ public:
 			if (bNativeRepresentation || bPredicts)
 			{
 				EnumAddFlags(Flags, VClass::EFlags::NativeRepresentation);
-			}
-			if (bRequiresNativeProperties)
-			{
-				EnumAddFlags(Flags, VClass::EFlags::RequiresNativeProperties);
 			}
 			if (bPredicts)
 			{

@@ -1592,8 +1592,8 @@ parameterized_property_interface::FClientEntry& parameterized_property_interface
 	EntryInitializer(ClientEntry);
 	
 	// Don't propagate flags like RF_WasLoaded because stable replication won't work
-	FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(this, ReplicationOwner, NAME_None, RF_AllFlags & ~(RF_WasLoaded | RF_LoadCompleted | RF_ArchetypeObject | RF_ClassDefaultObject));
-	ClientEntry.ReplicationCopy = Cast<parameterized_property_interface>(StaticDuplicateObjectEx(Parameters));
+	EObjectFlags FlagMask = RF_AllFlags & ~(RF_WasLoaded | RF_LoadCompleted | RF_ArchetypeObject | RF_ClassDefaultObject);
+	ClientEntry.ReplicationCopy = NewObject<parameterized_property_interface>(ReplicationOwner, GetClass(), NAME_None, GetMaskedFlags(FlagMask), this);
 	ClientEntry.ReplicationCopy->Key = ClientEntry.Key;
 
 	ensure(ClientEntry.ReplicationOwner->IsUsingRegisteredSubObjectList());
