@@ -5016,7 +5016,7 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 						if (OutdatedShaderTypes)
 						{
 							// Remove old shader, if it exists
-							GlobalShaderMap->RemoveShaderTypePermutaion(GlobalShaderType, PermutationId);
+							GlobalShaderMap->RemoveShaderTypePermutation(GlobalShaderType, PermutationId);
 						}
 
 						// Compile this global shader type.

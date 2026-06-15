@@ -392,6 +392,39 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 }
 #endif // WITH_EDITORONLY_DATA
 
+void FShaderMapResourceCode::RemoveShader(const FShaderHash& InHash)
+{
+	const int32 Idx = ShaderHashes.Find(InHash);
+	if (Idx == INDEX_NONE)
+	{
+		return;
+	}
+
+	ShaderHashes.RemoveAt(Idx);
+	ShaderCodeResources.RemoveAt(Idx);
+#if WITH_EDITORONLY_DATA
+	ShaderEditorOnlyDataEntries.RemoveAt(Idx);
+#endif
+
+#if WITH_EDITOR
+	SortedShaderHashes.Remove(InHash);
+#endif
+}
+
+void FShaderMapResourceCode::Empty()
+{
+	ShaderHashes.Empty();
+	ShaderCodeResources.Empty();
+#if WITH_EDITORONLY_DATA
+	ShaderEditorOnlyDataEntries.Empty();
+#endif
+
+#if WITH_EDITOR
+	SortedShaderHashes.Empty();
+#endif
+
+}
+
 #if WITH_EDITOR
 void FShaderMapResourceCode::SortShaderData()
 {

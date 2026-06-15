@@ -603,6 +603,12 @@ public:
 	/** Returns a ResourceIndex value for a Shader based on its hash. */
 	RENDERCORE_API int32 AssignShaderResourceIndex(const FShaderHash& InHash);
 
+	/** Removes a shader and its associated data from all arrays based on its hash. */
+	RENDERCORE_API void RemoveShader(const FShaderHash& InHash);
+
+	/** Removes all shaders and clears all associated arrays. */
+	RENDERCORE_API void Empty();
+
 	/** A hash describing the total contents of *this. Constructed from the contents of ShaderHashes during Finalize. */
 	FShaderHash ResourceHash;
 
@@ -2466,14 +2472,28 @@ public:
 	RENDERCORE_API FShaderPipeline* FindOrAddShaderPipeline(FShaderPipeline* Pipeline);
 
 	/**
-	 * Removes the shader of the given type from the shader map
-	 * @param Type Shader type to remove the entry for 
+	 * Removes the shader of the given type and permutation from the shader map.
+	 * @param TypeName Hashed name of the shader type to remove
+	 * @param PermutationId Permutation ID of the shader to remove
+	 * @return Set of output hashes of the removed shaders
 	 */
-	RENDERCORE_API void RemoveShaderTypePermutaion(const FHashedName& TypeName, int32 PermutationId);
+	RENDERCORE_API TSet<FShaderHash> RemoveShaderTypePermutation(const FHashedName& TypeName, int32 PermutationId);
 
-	inline void RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+	UE_DEPRECATED(5.9, "Please use RemoveShaderTypePermutation.")
+	inline TSet<FShaderHash> RemoveShaderTypePermutaion(const FHashedName& TypeName, int32 PermutationId)
 	{
-		RemoveShaderTypePermutaion(Type->GetHashedName(), PermutationId);
+		return RemoveShaderTypePermutation(TypeName, PermutationId);
+	}
+
+	inline TSet<FShaderHash> RemoveShaderTypePermutation(const FShaderType* Type, int32 PermutationId)
+	{
+		return RemoveShaderTypePermutation(Type->GetHashedName(), PermutationId);
+	}
+
+	UE_DEPRECATED(5.9, "Please use RemoveShaderTypePermutation.")
+	inline TSet<FShaderHash> RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+	{
+		return RemoveShaderTypePermutation(Type, PermutationId);
 	}
 
 	RENDERCORE_API void RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType);

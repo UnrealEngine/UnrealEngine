@@ -240,7 +240,14 @@ public:
 	RENDERCORE_API FShader* FindOrAddShader(const FShaderType* ShaderType, int32 PermutationId, FShader* Shader);
 	RENDERCORE_API FShaderPipeline* FindOrAddShaderPipeline(const FShaderPipelineType* ShaderPipelineType, FShaderPipeline* ShaderPipeline);
 
-	RENDERCORE_API void RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId);
+	RENDERCORE_API void RemoveShaderTypePermutation(const FShaderType* Type, int32 PermutationId);
+
+	UE_DEPRECATED(5.9, "Please use RemoveShaderTypePermutation.")
+	inline void RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+	{
+		RemoveShaderTypePermutation(Type, PermutationId);
+	}
+
 	RENDERCORE_API void RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType);
 
 	RENDERCORE_API void AddSection(FGlobalShaderMapSection* InSection);

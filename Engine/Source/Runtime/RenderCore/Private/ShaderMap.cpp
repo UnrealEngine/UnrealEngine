@@ -617,12 +617,10 @@ FShaderPipeline* FShaderMapContent::FindOrAddShaderPipeline(FShaderPipeline* Pip
 	return Pipeline;
 }
 
-/**
- * Removes the shader of the given type from the shader map
- * @param Type Shader type to remove the entry for
- */
-void FShaderMapContent::RemoveShaderTypePermutaion(const FHashedName& TypeName, int32 PermutationId)
+TSet<FShaderHash> FShaderMapContent::RemoveShaderTypePermutation(const FHashedName& TypeName, int32 PermutationId)
 {
+	TSet<FShaderHash> RemovedShaders;
+
 	const uint16 Hash = MakeShaderHash(TypeName, PermutationId);
 
 	for (uint32 Index = ShaderHash.First(Hash); ShaderHash.IsValid(Index); Index = ShaderHash.Next(Index))
@@ -630,6 +628,7 @@ void FShaderMapContent::RemoveShaderTypePermutaion(const FHashedName& TypeName, 
 		FShader* Shader = Shaders[Index].GetChecked();
 		if (ShaderTypes[Index] == TypeName && ShaderPermutations[Index] == PermutationId)
 		{
+			RemovedShaders.Add(Shader->GetOutputHash());
 			DeleteObjectFromLayout(Shader);
 
 			// Replace the shader we're removing with the last shader in the list
@@ -654,6 +653,8 @@ void FShaderMapContent::RemoveShaderTypePermutaion(const FHashedName& TypeName, 
 			break;
 		}
 	}
+
+	return RemovedShaders;
 }
 
 void FShaderMapContent::RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType)
