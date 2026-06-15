@@ -2707,14 +2707,6 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		ClassList.RemoveAllSwap( [](UClass* Class) { return Class->HasAnyClassFlags(CLASS_NewerVersionExists); } );
 	};
 
-	const auto HasChildren = [FilterOutOfDateClasses](UClass* InClass) -> bool
-	{
-		TArray<UClass*> ChildTypes;
-		GetDerivedClasses(InClass, ChildTypes, false);
-		FilterOutOfDateClasses(ChildTypes);
-		return ChildTypes.Num() > 0;
-	};
-
 	TSet<UClass*> ClassesToReparentSet;
 	TArray<UClass*> ClassesToReparent;
 	TSet<UClass*> ClassesToReinstance;
@@ -2732,11 +2724,6 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		UClass* NewClass = ReinstancingJob.OldToNew.Value;
 
 		InOutOldToNewClassMap.Add(OldClass, NewClass);
-
-		if(!HasChildren(OldClass))
-		{
-			continue;
-		}
 
 		bool bParentLayoutChanged = !FStructUtils::TheSameLayout(OldClass, NewClass);
 
@@ -2758,7 +2745,11 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			TArray<UClass*> ClassesToReinstanceList;
 			GetDerivedClasses(OldClass, ClassesToReinstanceList);
 			FilterOutOfDateClasses(ClassesToReinstanceList);
-			
+			if (ClassesToReinstanceList.IsEmpty())
+			{
+				continue;
+			}
+
 			for(UClass* ClassToReinstance : ClassesToReinstanceList)
 			{
 				if(IsValid(ClassToReinstance))
@@ -2785,7 +2776,11 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			TArray<UClass*> ClassesToReparentList;
 			GetDerivedClasses(OldClass, ClassesToReparentList, false);
 			FilterOutOfDateClasses(ClassesToReparentList);
-			
+			if (ClassesToReparentList.IsEmpty())
+			{
+				continue;
+			}
+
 			for(UClass* ClassToReparent : ClassesToReparentList)
 			{
 				if(IsValid(ClassToReparent))
@@ -3080,16 +3075,21 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 						// But in a Control Rig BP, multiple CDO can be in a package because custom UClasses are used to describe 
 						// the layout of RigVM Memory Storage. These UClasses and their CDO are serialzed with the package as well.
 						// Thus, we have to ensure that the export is not just a CDO, but also a CDO with the matching name
-						if ((ThisExport.ObjectFlags & RF_ClassDefaultObject) && (ThisExport.ObjectName == NewCDO->GetFName()))
+						if (OldCDOIndex == INDEX_NONE && (ThisExport.ObjectFlags & RF_ClassDefaultObject) && (ThisExport.ObjectName == NewCDO->GetFName()))
 						{
 							OldCDOIndex = i;
 						}
 						// Likewise we have to search by name for the class.
-						if (ThisExport.ObjectName == BPGClass->GetFName()
+						if (OldClassIndex == INDEX_NONE
+							&& ThisExport.ObjectName == BPGClass->GetFName()
 							&& ThisExport.OuterIndex.IsNull() /* The class has to be a direct subobject of the package */
 							)
 						{
 							OldClassIndex = i;
+						}
+						if (OldCDOIndex != INDEX_NONE && OldClassIndex != INDEX_NONE)
+						{
+							break;
 						}
 					}
 
@@ -3123,6 +3123,30 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	// Old archetype to re-instantiate and its old associated template
 	TArray<FArchetypeInfo> OldArchetypeObjects;
 	TSet<UObject*> OldArchetypeObjectsSet;
+
+	// Caches (direct and include nested objects)for GetObjectsWithOuter to avoid an archetype outer-chain walk per archetype per outer level. 
+	TMap<UObject*, TArray<UObject*>> OuterChildrenCacheNested;
+	TMap<UObject*, TArray<UObject*>> OuterChildrenCacheDirect;
+	auto GetCachedObjectsWithOuterNested = [&OuterChildrenCacheNested](UObject* Outer) -> const TArray<UObject*>&
+	{
+		if (TArray<UObject*>* Cached = OuterChildrenCacheNested.Find(Outer))
+		{
+			return *Cached;
+		}
+		TArray<UObject*>& Cache = OuterChildrenCacheNested.Add(Outer);
+		GetObjectsWithOuter(Outer, Cache); // EGetObjectsFlags::IncludeNestedObjects
+		return Cache;
+	};
+	auto GetCachedObjectsWithOuterDirect = [&OuterChildrenCacheDirect](UObject* Outer) -> const TArray<UObject*>&
+	{
+		if (TArray<UObject*>* Cached = OuterChildrenCacheDirect.Find(Outer))
+		{
+			return *Cached;
+		}
+		TArray<UObject*>& Cache = OuterChildrenCacheDirect.Add(Outer);
+		GetObjectsWithOuter(Outer, Cache, EGetObjectsFlags::None); // direct children only
+		return Cache;
+	};
 
 	for (FReinstancingJob* ReinstancingJobPtr : ReinstancersPtr)
 	{
@@ -3206,20 +3230,19 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 							}
 
 							// this handles nested subobjects:
+							const TArray<UObject*>& ContainedObjects = GetCachedObjectsWithOuterNested(Iter);
 							if (FOverridableManager::Get().IsEnabled(Archetype))
 							{
-								ForEachObjectWithOuter(Iter, [Archetype, &ArchetypeReferencers](UObject* SubObject)
+								for (UObject* SubObject : ContainedObjects)
 								{
 									if (SubObject != Archetype && !SubObject->IsIn(Archetype))
 									{
 										ArchetypeReferencers.Add(SubObject);
 									}
-								});
+								}
 							}
 							else
 							{
-								TArray<UObject*> ContainedObjects;
-								GetObjectsWithOuter(Iter, ContainedObjects);
 								ArchetypeReferencers.Append(ContainedObjects);
 							}
 						}
@@ -3233,7 +3256,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 
 	// Sort all archetype between themselves, as one might depends on an other
 	// This happens when the class containing the archetype has derived classes or embed subobject of other classes.
-	Algo::TopologicalSort(OldArchetypeObjects, [&OldArchetypeObjectsSet](const FArchetypeInfo& OldArchetypeInfo)
+	Algo::TopologicalSort(OldArchetypeObjects, [&OldArchetypeObjectsSet, &GetCachedObjectsWithOuterDirect](const FArchetypeInfo& OldArchetypeInfo)
 	{
 		TArray<UObject*> Dependencies;
 		if (OldArchetypeObjectsSet.Find(OldArchetypeInfo.ArchetypeTemplate))
@@ -3241,11 +3264,9 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			Dependencies.Add(OldArchetypeInfo.ArchetypeTemplate);
 		}
 
-		auto GetArchetypeSubObjestDependencies = [&OldArchetypeObjectsSet, &Dependencies](UObject* OldArchetype, auto& Recurse) -> void
+		auto GetArchetypeSubObjestDependencies = [&OldArchetypeObjectsSet, &Dependencies, &GetCachedObjectsWithOuterDirect](UObject* OldArchetype, auto& Recurse) -> void
 		{
-			TArray<UObject*> OldArchetypeContainedObjects;
-			GetObjectsWithOuter(OldArchetype, OldArchetypeContainedObjects, EGetObjectsFlags::None);
-			for (UObject* OldArchetypeSubObject : OldArchetypeContainedObjects)
+			for (UObject* OldArchetypeSubObject : GetCachedObjectsWithOuterDirect(OldArchetype))
 			{
 				if (OldArchetypeObjectsSet.Find(OldArchetypeSubObject))
 				{
@@ -3260,6 +3281,31 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	});
 
 	FEditorCacheArchetypeManager& CacheManager = FEditorCacheArchetypeManager::Get();
+
+	// Build archetype to instances map in one pass rather than N separate GetArchetypeInstances() calls.
+	TMap<UObject*, TArray<UObject*>> BatchedArchetypeInstances;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(BatchGetArchetypeInstances);
+		TMap<UClass*, TArray<UObject*>> ClassToArchetypesInSet;
+		for (UObject* Archetype : OldArchetypeObjectsSet)
+		{
+			ClassToArchetypesInSet.FindOrAdd(Archetype->GetClass()).Add(Archetype);
+		}
+		for (const TPair<UClass*, TArray<UObject*>>& Pair : ClassToArchetypesInSet)
+		{
+			ForEachObjectOfClass(Pair.Key, [&Pair, &BatchedArchetypeInstances, &OldArchetypeObjectsSet](UObject* Obj)
+			{
+				// Walk archetype chain. An object is an instance of every archetype it's based on
+				for (UObject* Template = Obj->GetArchetype(); Template; Template = Template->GetArchetype())
+				{
+					if (OldArchetypeObjectsSet.Contains(Template))
+					{
+						BatchedArchetypeInstances.FindOrAdd(Template).Add(Obj);
+					}
+				}
+			}, /*bIncludeNestedObjects=*/true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		}
+	}
 
 	// This loop finishes the reinstancing of archetypes after the entire Outer hierarchy has been updated with new instances:
 	{
@@ -3289,8 +3335,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 				// as it will not be possible to get them afterwards as it gets renamed
 				// These cached archetypes will not be updated if they were set earlier
 				// Note we might need these archetypes to reinstance non-archetypes later
-				TArray<UObject*> ArchetypeInstances;
-				OldInstance->GetArchetypeInstances(ArchetypeInstances);
+				TArray<UObject*> ArchetypeInstances = BatchedArchetypeInstances.FindRef(OldInstance);
 				FBlueprintCompileReinstancer::CacheArchetypes(
 					ArchetypeInstances,
 					CacheManager,
