@@ -40,4 +40,5 @@ protected:
 	TArray<TSharedRef<FOnlineBlockedPlayerGDK>> AvoidList;
 	FString OutError;
 	FGDKContextHandle GDKContext;
+	bool bBlockListChanged = false;
 };

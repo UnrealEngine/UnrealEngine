@@ -115,13 +115,9 @@ public:
 	virtual void DumpBlockedPlayers() const override;
 
 	// FOnlineFriendsGDK
-	explicit FOnlineFriendsGDK(class FOnlineSubsystemGDK* const InGDKSubsystem)
-		: GDKSubsystem(InGDKSubsystem)
-	{
-		check(GDKSubsystem);
-	}
+	explicit FOnlineFriendsGDK(class FOnlineSubsystemGDK* const InGDKSubsystem);
 
-	virtual ~FOnlineFriendsGDK() = default;
+	virtual ~FOnlineFriendsGDK();
 
 PACKAGE_SCOPE:
 	void OnUserPresenceUpdate(const FUniqueNetIdGDK& FriendId, const TSharedRef<FOnlineUserPresenceGDK>& UpdatedPresence);
@@ -129,7 +125,10 @@ PACKAGE_SCOPE:
 	void OnUsersSessionPresenceUpdate(TArray<FOnlineSession>& OnlineSessions);
 	bool ShowProfileUI(int32 LocalUserNum, const FUniqueNetId& FriendId, const FString& ListName, const FOnSendInviteComplete& Delegate = FOnSendInviteComplete());
 	void HandleShowProfileUIComplete(int32 LocalUserNum, FUniqueNetIdGDKRef FriendId, const FString ListName, const FOnSendInviteComplete Delegate);
+
 private:
+	void HandleApplicationHasReactivated();
+
 	/** Reference to the main GDK subsystem */
 	class FOnlineSubsystemGDK* const GDKSubsystem;
 
@@ -141,6 +140,11 @@ private:
 
 	/** Map of players who have friends-reads in progress */
 	TUniqueNetIdMap<TArray<FOnReadFriendsListComplete>> FriendsListInProgressDelegates;
+
+	/** Handle for the foreground/reactivation delegate that drives blocklist refresh. */
+	FDelegateHandle ApplicationHasReactivatedHandle;
+
+	double LastReactivationRefreshTime = 0.0;
 };
 
 typedef TSharedPtr<FOnlineFriendsGDK, ESPMode::ThreadSafe> FOnlineFriendsGDKPtr;

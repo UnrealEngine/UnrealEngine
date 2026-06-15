@@ -2,6 +2,8 @@
 
 #if WITH_GRDK
 #include "OnlineAsyncTaskGDKQueryAvoidList.h"
+#include "Algo/AnyOf.h"
+#include "OnlineIdentityInterfaceGDK.h"
 #include "OnlineSubsystemGDKPrivate.h"
 #include "OnlineSubsystemGDK.h"
 
@@ -77,7 +79,27 @@ void FOnlineAsyncTaskGDKQueryAvoidList::Finalize()
 {
 	if (bWasSuccessful)
 	{
-		Subsystem->GetFriendsGDK()->AvoidListMap.Emplace(UserIdGDK, MoveTemp(AvoidList));
+		TArray<TSharedRef<FOnlineBlockedPlayerGDK>>& CachedAvoidList = Subsystem->GetFriendsGDK()->AvoidListMap.FindOrAdd(UserIdGDK);
+		// Cache new avoid list and keep previously cached list
+		Swap(CachedAvoidList, AvoidList);
+		
+		if (CachedAvoidList.Num() != AvoidList.Num())
+		{
+			bBlockListChanged = true;
+		}
+		else if (!AvoidList.IsEmpty())
+		{
+			// Check whether the entries match
+			FUniqueNetIdSet PreviousUsersInAvoidList;
+			for (const TSharedRef<FOnlineBlockedPlayerGDK>& PreviouslyBlockedEntry : AvoidList)
+			{
+				PreviousUsersInAvoidList.Emplace(MoveTemp(PreviouslyBlockedEntry->UniqueNetIdGDK));
+			}
+			bBlockListChanged = Algo::AnyOf(CachedAvoidList, [&PreviousUsersInAvoidList](const TSharedRef<FOnlineBlockedPlayerGDK>& CurrentlyBlockedEntry)
+				{
+					return !PreviousUsersInAvoidList.Contains(CurrentlyBlockedEntry->UniqueNetIdGDK);
+				});
+		}
 	}
 }
 
@@ -85,6 +107,20 @@ void FOnlineAsyncTaskGDKQueryAvoidList::TriggerDelegates()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FOnlineAsyncTaskGDKQueryAvoidList_TriggerDelegates);
 	Subsystem->GetFriendsGDK()->TriggerOnQueryBlockedPlayersCompleteDelegates(*UserIdGDK, bWasSuccessful, OutError);
+	if (bBlockListChanged)
+	{
+		const FPlatformUserId PlatformUserId = Subsystem->GetIdentityGDK()->GetPlatformUserIdFromUniqueNetId(*UserIdGDK);
+		if (PlatformUserId == PLATFORMUSERID_NONE) 
+		{
+			return;
+		}
+		const int32 LocalUserNum = Subsystem->GetIdentityGDK()->GetLocalUserNumFromPlatformUserId(PlatformUserId);
+		if (LocalUserNum == INDEX_NONE)
+		{
+			return;
+		}
+		Subsystem->GetFriendsGDK()->TriggerOnBlockListChangeDelegates(LocalUserNum, TEXT(""));
+	}
 }
 
 #endif //WITH_GRDK

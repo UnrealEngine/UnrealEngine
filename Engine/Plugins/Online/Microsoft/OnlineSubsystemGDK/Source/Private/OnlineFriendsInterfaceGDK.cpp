@@ -2,6 +2,12 @@
 
 #if WITH_GRDK
 #include "OnlineFriendsInterfaceGDK.h"
+
+#include "AsyncTasks/OnlineAsyncTaskGDKMpaUpdateRecentPlayers.h"
+#include "AsyncTasks/OnlineAsyncTaskGDKQueryFriends.h"
+#include "AsyncTasks/OnlineAsyncTaskGDKQueryAvoidList.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
 #include "OnlineSubsystemGDKPrivate.h"
 #include "OnlineSubsystemGDK.h"
 #include "OnlineIdentityInterfaceGDK.h"
@@ -9,9 +15,17 @@
 #include "OnlineAsyncTaskManagerGDK.h"
 #include "OnlineSessionGDK.h"
 #include "Online/OnlineSessionNames.h"
-#include "AsyncTasks/OnlineAsyncTaskGDKMpaUpdateRecentPlayers.h"
-#include "AsyncTasks/OnlineAsyncTaskGDKQueryFriends.h"
-#include "AsyncTasks/OnlineAsyncTaskGDKQueryAvoidList.h"
+
+namespace OnlineFriendsGDKCVars
+{
+	/** Minimum seconds between avoid-list refreshes triggered by ApplicationHasReactivatedDelegate*/
+	static float AvoidListReactivationThrottleSeconds = 5.0f;
+	static FAutoConsoleVariableRef CVarAvoidListReactivationThrottleSeconds(
+		TEXT("OnlineFriendsGDK.AvoidListReactivationThrottleSeconds"),
+		AvoidListReactivationThrottleSeconds,
+		TEXT("Minimum seconds between avoid-list refreshes triggered by app reactivation."),
+		ECVF_Default);
+}
 
 FOnlineFriendGDK::FOnlineFriendGDK(const XblSocialRelationship& InSocialRelationship)
 	: SocialRelationship(InSocialRelationship)
@@ -88,6 +102,19 @@ bool FOnlineBlockedPlayerGDK::GetUserAttribute(const FString& AttrName, FString&
 {
 	OutAttrValue.Empty();
 	return false;
+}
+
+FOnlineFriendsGDK::FOnlineFriendsGDK(FOnlineSubsystemGDK* const InGDKSubsystem)
+	: GDKSubsystem(InGDKSubsystem)
+{
+	check(GDKSubsystem);
+
+	ApplicationHasReactivatedHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddRaw(this, &FOnlineFriendsGDK::HandleApplicationHasReactivated);
+}
+
+FOnlineFriendsGDK::~FOnlineFriendsGDK()
+{
+	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ApplicationHasReactivatedHandle);
 }
 
 bool FOnlineFriendsGDK::ReadFriendsList(int32 LocalUserNum, const FString& ListName, const FOnReadFriendsListComplete& Delegate /*= FOnReadFriendsListComplete()*/)
@@ -538,6 +565,43 @@ void FOnlineFriendsGDK::OnUsersSessionPresenceUpdate(const FOnlineGDKActivitiesR
 				FriendRef->Presence.bIsJoinable = FriendSessionIdPair.Value.IsValid();
 			}
 		}
+	}
+}
+
+void FOnlineFriendsGDK::HandleApplicationHasReactivated()
+{
+	const double Now = FPlatformTime::Seconds();
+	const double TimeSinceLastRefresh = Now - LastReactivationRefreshTime;
+	if (TimeSinceLastRefresh < OnlineFriendsGDKCVars::AvoidListReactivationThrottleSeconds)
+	{
+		UE_LOG_ONLINE_FRIEND(VeryVerbose, TEXT("FOnlineFriendsGDK::HandleApplicationHasReactivated: throttled, last refresh %.1fs ago"), TimeSinceLastRefresh);
+		return;
+	}
+	LastReactivationRefreshTime = Now;
+
+	FOnlineIdentityGDKPtr IdentityPtr = GDKSubsystem->GetIdentityGDK();
+	if (!IdentityPtr.IsValid())
+	{
+		return;
+	}
+
+	const TArray<TSharedPtr<FUserOnlineAccount>> UserAccounts = IdentityPtr->GetAllUserAccounts();
+	UE_LOG_ONLINE_FRIEND(Verbose, TEXT("FOnlineFriendsGDK::HandleApplicationHasReactivated: refreshing blocked players for %d signed-in user(s)"), UserAccounts.Num());
+
+	for (const TSharedPtr<FUserOnlineAccount>& UserAccount : UserAccounts)
+	{
+		if (!UserAccount.IsValid())
+		{
+			continue;
+		}
+
+		const FUniqueNetIdRef UserId = UserAccount->GetUserId();
+		if (IdentityPtr->GetLoginStatus(*UserId) != ELoginStatus::LoggedIn)
+		{
+			continue;
+		}
+
+		QueryBlockedPlayers(*UserId);
 	}
 }
 
