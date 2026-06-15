@@ -628,23 +628,22 @@ TSharedPtr<IAutomationReport> FAutomationReport::EnsureReportExists(FAutomationT
 
 	const auto CompareReports = [](const TSharedPtr<IAutomationReport>& ReportA, const TSharedPtr<IAutomationReport>& ReportB)
 	{
-		bool AIsLeafNode = !ReportA->IsParent();
-		bool BIsLeafNode = !ReportB->IsParent();
+		// Explicit priorities order siblings regardless of node kind, so a prioritized leaf can dispatch ahead of a sibling group node.
+		const int32 PriorityA = ReportA->GetSortPriority();
+		const int32 PriorityB = ReportB->GetSortPriority();
+		if (PriorityA != PriorityB)
+		{
+			return PriorityA < PriorityB;
+		}
 
-		if (AIsLeafNode == BIsLeafNode) // both leaves or both parents => normal comparison
+		const bool bAIsLeafNode = !ReportA->IsParent();
+		const bool bBIsLeafNode = !ReportB->IsParent();
+		if (bAIsLeafNode != bBIsLeafNode)
 		{
-			const int32 PriorityA = ReportA->GetSortPriority();
-			const int32 PriorityB = ReportB->GetSortPriority();
-			if (PriorityA != PriorityB)
-			{
-				return PriorityA < PriorityB;
-			}
-			return ReportA->GetDisplayName() < ReportB->GetDisplayName();
+			return bBIsLeafNode;
 		}
-		else // leaf and parent => A is less than B when B is the leaf
-		{
-			return BIsLeafNode;
-		}
+
+		return ReportA->GetDisplayName() < ReportB->GetDisplayName();
 	};
 
 	//if there isn't already a test like this
