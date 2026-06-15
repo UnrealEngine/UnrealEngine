@@ -713,6 +713,9 @@ private:
 	/** What mode compile for edit is currently in. */
 	bool bIsCompileForEdit;
 
+	/** Nesting depth of NotifyPreSave/NotifyPostSave; guards against re-entrant saves. */
+	int32 SaveReentryCount = 0;
+
 	/** The current editing mode for this view model. */
 	ENiagaraSystemViewModelEditMode EditMode;
 

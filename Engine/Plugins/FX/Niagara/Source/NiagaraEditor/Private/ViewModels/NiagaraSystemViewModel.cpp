@@ -1170,8 +1170,12 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 		System->WaitForCompilationComplete(true);
 	}
 
+	// Saving pumps the message loop, so a save can re-enter; only the outermost one toggles compile-for-edit.
+	const bool bIsOutermostSave = SaveReentryCount == 0;
+	++SaveReentryCount;
+
 	// we want to save without compile for edit turned on for best results, but make sure to turn in back on again after save is done
-	if (bSupportCompileForEdit && bIsCompileForEdit)
+	if (bIsOutermostSave && bSupportCompileForEdit && bIsCompileForEdit)
 	{
 		check(System->GetCompileForEdit());
 		System->SetCompileForEdit(false);
@@ -1184,8 +1188,14 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 
 void FNiagaraSystemViewModel::NotifyPostSave()
 {
+	if (ensure(SaveReentryCount > 0))
+	{
+		--SaveReentryCount;
+	}
+	const bool bIsOutermostSave = SaveReentryCount == 0;
+
 	// we compile for edit again after having it turned off for PreSave. This should fetch DDC data and must not update the ChangeID
-	if (bSupportCompileForEdit && bIsCompileForEdit)
+	if (bIsOutermostSave && bSupportCompileForEdit && bIsCompileForEdit)
 	{
 		check(!System->GetCompileForEdit());
 		System->SetCompileForEdit(true);
