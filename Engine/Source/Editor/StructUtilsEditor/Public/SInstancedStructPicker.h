@@ -78,6 +78,7 @@ private:
 	/** The array of disallowed structs (additionally to the meta-data) */
 	TArray<TSoftObjectPtr<const UScriptStruct>> DisallowedStructs;
 
+	UE_API bool IsPickerEnabled() const;
 	UE_API FText GetDisplayValueString() const;
 	UE_API FText GetTooltipText() const;
 	UE_API const FSlateBrush* GetDisplayValueIcon() const;

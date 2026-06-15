@@ -155,7 +155,9 @@ void SInstancedStructPicker::Construct(const FArguments& InArgs, TSharedPtr<IPro
 		SAssignNew(ComboButton, SComboButton)
 		.OnGetMenuContent(this, &SInstancedStructPicker::GenerateStructPicker)
 		.ContentPadding(0)
-		.IsEnabled(StructProperty->IsEditable() && bCanChangeStructType)
+		// Must be re-evaluated every frame: the picker can be constructed while an unmet edit condition disables the
+		// property, and a constant would keep it disabled after the edit condition is met again.
+		.IsEnabled(TAttribute<bool>::CreateSP(this, &SInstancedStructPicker::IsPickerEnabled))
 		.ButtonContent()
 		[
 			SNew(SHorizontalBox)
@@ -177,6 +179,11 @@ void SInstancedStructPicker::Construct(const FArguments& InArgs, TSharedPtr<IPro
 			]
 		]
 	];
+}
+
+bool SInstancedStructPicker::IsPickerEnabled() const
+{
+	return bCanChangeStructType && StructProperty.IsValid() && StructProperty->IsValidHandle() && StructProperty->IsEditable();
 }
 
 const UScriptStruct* SInstancedStructPicker::GetBaseScriptStruct() const

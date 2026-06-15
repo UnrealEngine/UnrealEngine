@@ -512,7 +512,13 @@ void FInstancedStructDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> 
 			[
 				SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
 			]
-			.IsEnabled(StructProperty->IsEditable());
+			// Must be re-evaluated every frame: the row can be rebuilt while an unmet edit condition disables the
+			// property, and a constant would keep it disabled after the edit condition is met again.
+			.IsEnabled(MakeAttributeLambda([WeakStructProperty = TWeakPtr<IPropertyHandle>(StructProperty)]()
+			{
+				const TSharedPtr<IPropertyHandle> PinnedStructProperty = WeakStructProperty.Pin();
+				return PinnedStructProperty.IsValid() && PinnedStructProperty->IsValidHandle() && PinnedStructProperty->IsEditable();
+			}));
 	}
 }
 
@@ -529,7 +535,7 @@ bool FInstancedStructDetails::CanPasteInstancedStruct() const
 	FString Value;
 	FPlatformApplicationMisc::ClipboardPaste(Value);
 
-	if (StructProperty && StructPicker && !Value.IsEmpty())
+	if (StructProperty && StructPicker && StructProperty->IsEditable() && !Value.IsEmpty())
 	{
 		bool bCanPasteValue = true;
 		FInstancedStruct TempInstancedStructValue;
