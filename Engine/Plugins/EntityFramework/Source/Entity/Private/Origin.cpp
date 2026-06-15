@@ -257,25 +257,41 @@ FString socket_origin::GetSocketNameNative() const
 
 void socket_origin::RegisterTransformChangedDelegate(const AActor* OriginActor) const
 {
-	if (OriginActor && TransformChangedConnector.IsConnected() && !TransformChangedDelegateHandle.IsValid())
+	// Bones are only updated on the client
+	if (OriginActor && !OriginActor->HasAuthority())
 	{
-		if (USkinnedMeshComponent* MeshComponent = OriginActor->FindComponentByClass<USkinnedMeshComponent>())
+		if (OriginActor && TransformChangedConnector.IsConnected() && !TransformChangedDelegateHandle.IsValid())
 		{
-			TransformChangedDelegateHandle = MeshComponent->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(const_cast<socket_origin*>(this), &socket_origin::OnTransformChanged));
+			if (USkinnedMeshComponent* MeshComponent = OriginActor->FindComponentByClass<USkinnedMeshComponent>())
+			{
+				TransformChangedDelegateHandle = MeshComponent->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(const_cast<socket_origin*>(this), &socket_origin::OnTransformChanged));
+			}
 		}
+	}
+	else
+	{
+		Super::RegisterTransformChangedDelegate(OriginActor);
 	}
 }
 
 void socket_origin::UnregisterTransformChangedDelegate(const AActor* OriginActor) const
 {
-	if (OriginActor && TransformChangedDelegateHandle.IsValid())
+	// Bones are only updated on the client
+	if (OriginActor && !OriginActor->HasAuthority())
 	{
-		if (USkinnedMeshComponent* MeshComponent = OriginActor->FindComponentByClass<USkinnedMeshComponent>())
+		if (OriginActor && TransformChangedDelegateHandle.IsValid())
 		{
-			MeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(TransformChangedDelegateHandle);
+			if (USkinnedMeshComponent* MeshComponent = OriginActor->FindComponentByClass<USkinnedMeshComponent>())
+			{
+				MeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(TransformChangedDelegateHandle);
+			}
 		}
+		TransformChangedDelegateHandle.Reset();
 	}
-	TransformChangedDelegateHandle.Reset();
+	else
+	{
+		Super::UnregisterTransformChangedDelegate(OriginActor);
+	}
 }
 
 } // verse
