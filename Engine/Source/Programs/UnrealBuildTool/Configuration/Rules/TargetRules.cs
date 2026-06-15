@@ -820,6 +820,11 @@ namespace UnrealBuildTool
 		public bool bUseStaticCRT { get; set; }
 
 		/// <summary>
+		/// Whether to depend on IntelTBB.
+		/// </summary>
+		public bool bUsesIntelTBB { get; set; } = true;
+
+		/// <summary>
 		/// Enables the debug C++ runtime (CRT) for debug builds. By default we always use the release runtime, since the debug
 		/// version isn't particularly useful when debugging Unreal Engine projects, and linking against the debug CRT libraries forces
 		/// our third party library dependencies to also be compiled using the debug CRT (and often perform more slowly). Often

@@ -70,19 +70,26 @@ public class Core : ModuleRules
 			PrivateDefinitions.Add("PLATFORM_BUILDS_LIBPAS=1");
 			PrivateDependencyModuleNames.Add("libpas");
 		}
-			
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || (Target.Platform == UnrealTargetPlatform.Mac))
+		{
+			if (Target.bUsesIntelTBB)
+			{
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "IntelTBB");
+			}
+			else
+			{
+				PublicDefinitions.Add("TBB_ALLOCATOR_ALLOWED=0");
+			}
+		}
+
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			AddEngineThirdPartyPrivateStaticDependencies(Target,
-				"IntelTBB",
-				"zlib"
-				);
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 
 			if (Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
 			{
-				AddEngineThirdPartyPrivateStaticDependencies(Target,
-					"IntelVTune"
-					);
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "IntelVTune");
 			}
 
 			// We do not want the static analyzer to run on thirdparty code
@@ -123,7 +130,6 @@ public class Core : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
-				"IntelTBB",
 				"zlib",
 				"PLCrashReporter"
 				);

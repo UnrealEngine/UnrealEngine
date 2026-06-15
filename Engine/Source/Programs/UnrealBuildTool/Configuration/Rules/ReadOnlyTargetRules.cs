@@ -88,6 +88,8 @@ namespace UnrealBuildTool
 
 		public bool bUseStaticCRT => Inner.bUseStaticCRT;
 
+		public bool bUsesIntelTBB => Inner.bUsesIntelTBB;
+
 		public bool bDebugBuildsActuallyUseDebugCRT => Inner.bDebugBuildsActuallyUseDebugCRT;
 
 		public bool bLegalToDistributeBinary => Inner.bLegalToDistributeBinary;

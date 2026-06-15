@@ -6,7 +6,7 @@ public class VerseCompilerCmdTarget : TargetRules
 {
 	public VerseCompilerCmdTarget(TargetInfo Target) : base(Target)
 	{
-		GlobalDefinitions.Add("TBB_ALLOCATOR_ALLOWED=0");
+		bUsesIntelTBB = false;
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
