@@ -221,8 +221,6 @@ public:
 	}
 	~FAssetTableRow() = default;
 
-	FName GetNodeName() const { return FName(Name, 0); }
-
 	const TCHAR* GetType() const { return Type; }
 	const TCHAR* GetName() const { return Name; }
 	const TCHAR* GetPath() const { return Path; }
@@ -309,13 +307,13 @@ public:
 	int32 GetIndexForPlugin(const TCHAR* StoredPluginName) const;
 	int32 GetNumPlugins() const { return Plugins.Num(); }
 
-	FName GetNameForPlugin(int32 InPluginIndex) const
+	const TCHAR* GetNameForPlugin(int32 InPluginIndex) const
 	{
 		if (IsValidPluginIndex(InPluginIndex))
 		{
-			return FName(Plugins[InPluginIndex].PluginName);
+			return Plugins[InPluginIndex].PluginName;
 		}
-		return FName("<InvalidPlugin>");
+		return TEXT("<InvalidPlugin>");
 	}
 
 	bool IsValidPluginIndex(int32 Index) const { return Index >= 0 && Index < Plugins.Num(); }

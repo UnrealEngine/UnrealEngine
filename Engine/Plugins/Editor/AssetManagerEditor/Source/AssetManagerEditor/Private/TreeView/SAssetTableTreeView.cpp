@@ -2318,8 +2318,7 @@ void SAssetTableTreeView::RebuildTree(bool bResync)
 		for (int32 AssetIndex = 0; AssetIndex < VisibleAssetCount; ++AssetIndex)
 		{
 			const FAssetTableRow* Asset = AssetTable->GetAsset(AssetIndex);
-
-			FName NodeName(Asset->GetName());
+			const FText NodeName = FText::FromString(Asset->GetName());
 			FAssetTreeNodePtr NodePtr = MakeShared<FAssetTreeNode>(NodeName, AssetTable, AssetIndex);
 			TableRowNodes.Add(NodePtr);
 		}

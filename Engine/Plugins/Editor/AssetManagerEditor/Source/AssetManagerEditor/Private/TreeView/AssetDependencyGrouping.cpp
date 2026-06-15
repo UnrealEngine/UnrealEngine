@@ -91,12 +91,13 @@ void FAssetDependencyGrouping::GroupNodes(const TArray<UE::Insights::FTableTreeN
 		if (Asset.GetNumDependencies() > 0)
 		{
 			// Create a group for the asset node (self) + dependencies.
-			FTableTreeNodePtr AssetGroupPtr = MakeShared<FAssetTreeNode>(Asset.GetNodeName(), AssetNode.GetAssetTableWeak(), AssetNode.GetRowIndex(), true);
+			const FText AssetGroupName = FText::FromString(Asset.GetName());
+			FTableTreeNodePtr AssetGroupPtr = MakeShared<FAssetTreeNode>(AssetGroupName, AssetNode.GetAssetTableWeak(), AssetNode.GetRowIndex(), true);
 			AssetGroupPtr->SetExpansion(false);
 			ParentGroup.AddChildAndSetParent(AssetGroupPtr);
 
 			// Add the asset node (self) under a "_self" group node.
-			static FName SelfGroupName(TEXT("_Self_")); // used _ prefix to sort before "Dependencies"
+			const FText SelfGroupName = LOCTEXT("GroupName_Self", "_Self_"); // used _ prefix to sort before "Dependencies"
 			FTableTreeNodePtr SelfGroupPtr = MakeShared<FAssetTreeNode>(SelfGroupName, AssetNode.GetAssetTableWeak(), AssetNode.GetRowIndex(), true);
 			SelfGroupPtr->SetExpansion(false);
 			SelfGroupPtr->AddChildAndSetParent(NodePtr);
@@ -104,7 +105,7 @@ void FAssetDependencyGrouping::GroupNodes(const TArray<UE::Insights::FTableTreeN
 
 			// Create a group node for all dependent assets of the current asset.
 			// The actual nodes for the dependent assets are lazy created by this group node.
-			static FName DependenciesGroupName(TEXT("Dependencies"));
+			const FText DependenciesGroupName = LOCTEXT("GroupName_Dependencies", "Dependencies");
 			TSharedPtr<FAssetDependenciesGroupTreeNode> DependenciesGroupPtr = MakeShared<FAssetDependenciesGroupTreeNode>(DependenciesGroupName, AssetTable, AssetNode.GetRowIndex());
 			DependenciesGroupPtr->SetExpansion(false);
 			AssetGroupPtr->AddChildAndSetParent(DependenciesGroupPtr);
@@ -149,12 +150,15 @@ void FPluginDependencyGrouping::GroupNodes(const TArray<UE::Insights::FTableTree
 
 	TMap<int32, FPluginSimpleGroupNode*> PluginIndexToGroupNodeMap;
 
-
 	// If we have any root plugins then we'll want to ensure we always show those and we divide root from non-root
 	// However, a typical UE project may not make use of this concept so if there are no designated root plugins
 	// according to the loaded ucookmeta then only show plugins that actually have assets according to the incoming node list
-	TSharedPtr<FAssetTreeNode> RootPlugins = MakeShared<FAssetTreeNode>(FName("Root Plugins"), AssetTable);
-	TSharedPtr<FAssetTreeNode> NonRootPlugins = MakeShared<FAssetTreeNode>(FName("Non-Root Plugins"), AssetTable);
+
+	const FText RootPluginsGroupName = LOCTEXT("GroupName_RootPlugins", "Root Plugins");
+	TSharedPtr<FAssetTreeNode> RootPlugins = MakeShared<FAssetTreeNode>(RootPluginsGroupName, AssetTable);
+
+	const FText NonRootPluginsGroupName = LOCTEXT("GroupName_NonRootPlugins", "Non-Root Plugins");
+	TSharedPtr<FAssetTreeNode> NonRootPlugins = MakeShared<FAssetTreeNode>(NonRootPluginsGroupName, AssetTable);
 
 	bool bFoundAnyRootPlugins = false;
 	for (int32 PluginIndex = 0; PluginIndex < AssetTable->GetNumPlugins(); PluginIndex++)
@@ -163,7 +167,7 @@ void FPluginDependencyGrouping::GroupNodes(const TArray<UE::Insights::FTableTree
 
 		if (PluginInfo.IsRootPlugin())
 		{
-			FName PluginAndDependenciesGroupName = AssetTable->GetNameForPlugin(PluginIndex);
+			const FText PluginAndDependenciesGroupName = FText::FromString(AssetTable->GetNameForPlugin(PluginIndex));
 			TSharedPtr<FPluginAndDependenciesGroupNode> PluginAndDependenciesGroup = MakeShared<FPluginAndDependenciesGroupNode>(PluginAndDependenciesGroupName, AssetTable, PluginIndex);
 			PluginAndDependenciesGroup->SetAuthorGrouping(this);
 			FPluginSimpleGroupNode* PluginGroup = PluginAndDependenciesGroup->CreateChildren().Get();
@@ -214,7 +218,7 @@ void FPluginDependencyGrouping::GroupNodes(const TArray<UE::Insights::FTableTree
 		{
 			// Create the Plugin group node (with "Assets" and "Dependencies" sub-groups)
 			// and add the current asset to the "Assets" sub-group.
-			FName PluginAndDependenciesGroupName = AssetTable->GetNameForPlugin(PluginIndex);
+			const FText PluginAndDependenciesGroupName = FText::FromString(AssetTable->GetNameForPlugin(PluginIndex));
 			TSharedPtr<FPluginAndDependenciesGroupNode> PluginAndDependenciesGroup = MakeShared<FPluginAndDependenciesGroupNode>(PluginAndDependenciesGroupName, AssetTable, PluginIndex);
 			PluginAndDependenciesGroup->SetAuthorGrouping(this);
 			PluginGroup = PluginAndDependenciesGroup->CreateChildren().Get();

@@ -168,7 +168,7 @@ bool FAssetDependenciesGroupTreeNode::OnLazyCreateChildren(TSharedPtr<UE::Insigh
 			continue;
 		}
 		const FAssetTableRow& DepAssetRow = AssetTable.GetAssetChecked(DepAssetIndex);
-		FName DepAssetNodeName(DepAssetRow.GetName());
+		const FText DepAssetNodeName = FText::FromString(DepAssetRow.GetName());
 		FAssetTreeNodePtr DepAssetNodePtr = MakeShared<FAssetTreeNode>(DepAssetNodeName, GetAssetTableWeak(), DepAssetIndex);
 		AddedNodes.Add(DepAssetNodePtr);
 	}
@@ -205,9 +205,10 @@ void FPluginSimpleGroupNode::AddAssetChildrenNodes()
 	if (AssetTable.IsValidPluginIndex(PluginIndex))
 	{
 		const FAssetTablePluginInfo& PluginInfo = AssetTable.GetPluginInfoByIndex(PluginIndex);
-		AssetTable.EnumerateAssetsForPlugin(PluginInfo, [this, AssetTablePtr = &AssetTable](int32 AssetIndex)
+		AssetTable.EnumerateAssetsForPlugin(PluginInfo,
+			[this, AssetTablePtr = &AssetTable](int32 AssetIndex)
 			{
-				FName AssetNodeName(AssetTablePtr->GetAssetChecked(AssetIndex).GetName());
+				const FText AssetNodeName = FText::FromString(AssetTablePtr->GetAssetChecked(AssetIndex).GetName());
 				FAssetTreeNodePtr AssetNode = MakeShared<FAssetTreeNode>(AssetNodeName, GetAssetTableWeak(), AssetIndex);
 				AddChildAndSetParent(AssetNode);
 			});
@@ -237,15 +238,15 @@ TSharedPtr<FPluginSimpleGroupNode> FPluginAndDependenciesGroupNode::CreateChildr
 	if (AssetTable.IsValidPluginIndex(PluginIndex))
 	{
 		// Create the Plugin Self group node (where asset nodes will be added).
-		//FName PluginGroupName = AssetTable.GetNameForPlugin(PluginIndex);
-		static FName PluginGroupName(TEXT("Assets"));
+		//const FText PluginGroupName = FText::FromString(AssetTable.GetNameForPlugin(PluginIndex));
+		const FText PluginGroupName = LOCTEXT("GroupName_Assets", "Assets");
 		TSharedPtr<FPluginSimpleGroupNode> PluginGroup = MakeShared<FPluginSimpleGroupNode>(PluginGroupName, GetAssetTableWeak(), PluginIndex);
 		PluginGroup->SetAuthorGrouping(GetAuthorGrouping());
 		AddChildAndSetParent(PluginGroup);
 
 		// Create the Plugin Dependencies group node.
 		// The children nodes (list of dependent plugins) will be lazy created.
-		static FName DependenciesGroupName(TEXT("Dependencies"));
+		const FText DependenciesGroupName = LOCTEXT("GroupName_Dependencies", "Dependencies");
 		TSharedPtr<FPluginDependenciesGroupNode> DependenciesGroup = MakeShared<FPluginDependenciesGroupNode>(DependenciesGroupName, GetAssetTableWeak(), PluginIndex);
 		DependenciesGroup->SetAuthorGrouping(GetAuthorGrouping());
 		AddChildAndSetParent(DependenciesGroup);
@@ -315,7 +316,7 @@ bool FPluginDependenciesGroupNode::OnLazyCreateChildren(TSharedPtr<class UE::Ins
 		{
 			if (AssetTable.IsValidPluginIndex(DependentPluginIndex))
 			{
-				FName PluginGroupName = AssetTable.GetNameForPlugin(DependentPluginIndex);
+				const FText PluginGroupName = FText::FromString(AssetTable.GetNameForPlugin(DependentPluginIndex));
 				const FAssetTablePluginInfo& DependentPluginInfo = AssetTable.GetPluginInfoByIndex(DependentPluginIndex);
 				TSharedPtr<FPluginAndDependenciesGroupNode> PluginGroup = MakeShared<FPluginAndDependenciesGroupNode>(PluginGroupName, GetAssetTableWeak(), DependentPluginIndex);
 				PluginGroup->SetAuthorGrouping(GetAuthorGrouping());

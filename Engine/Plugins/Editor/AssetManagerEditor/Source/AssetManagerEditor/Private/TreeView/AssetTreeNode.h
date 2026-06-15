@@ -17,32 +17,41 @@ class FAssetTreeNode : public UE::Insights::FTableTreeNode
 
 public:
 	/** Initialization constructor for the asset node. */
-	explicit FAssetTreeNode(const FName InName, TWeakPtr<FAssetTable> InParentTable, int32 InRowIndex)
-		: FTableTreeNode(InName, InParentTable, InRowIndex)
+	explicit FAssetTreeNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable, int32 InRowIndex)
+		: FTableTreeNode(InParentTable, InRowIndex)
+		, DisplayName(InDisplayName)
 		, AssetTablePtr(InParentTable.Pin().Get())
 	{
 	}
 
 	/** Initialization constructor for the group node. */
-	explicit FAssetTreeNode(const FName InGroupName, TWeakPtr<FAssetTable> InParentTable)
-		: FTableTreeNode(InGroupName, InParentTable)
+	explicit FAssetTreeNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable)
+		: FTableTreeNode(InParentTable)
+		, DisplayName(InDisplayName)
 		, AssetTablePtr(InParentTable.Pin().Get())
 	{
 	}
 
 	/** Initialization constructor for the asset and/or group node. */
-	explicit FAssetTreeNode(const FName InName, TWeakPtr<FAssetTable> InParentTable, int32 InRowIndex, bool bIsGroup)
-		: FTableTreeNode(InName, InParentTable, InRowIndex, bIsGroup)
+	explicit FAssetTreeNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable, int32 InRowIndex, bool bIsGroup)
+		: FTableTreeNode(InParentTable, InRowIndex, bIsGroup)
+		, DisplayName(InDisplayName)
 		, AssetTablePtr(InParentTable.Pin().Get())
 	{
 	}
 
 	virtual ~FAssetTreeNode() = default;
 
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
+	}
+
 	TWeakPtr<FAssetTable> GetAssetTableWeak() const { return StaticCastWeakPtr<FAssetTable>(GetParentTable()); }
 
 	bool IsValidAsset() const { return AssetTablePtr && AssetTablePtr->IsValidRowIndex(RowId.RowIndex); }
-	FAssetTable& GetAssetTableChecked() const { return *AssetTablePtr; }
+	FAssetTable& GetAssetTableChecked() const { check(AssetTablePtr); return *AssetTablePtr; }
+	FAssetTable& GetAssetTableUnchecked() const { return *AssetTablePtr; }
 	const FAssetTableRow& GetAssetChecked() const { return AssetTablePtr->GetAssetChecked(RowId.RowIndex); }
 
 	virtual const FSlateBrush* GetIcon() const final;
@@ -53,7 +62,6 @@ public:
 	bool IsAssetRelatedNode() const { return !IsPluginRelatedNode(); }
 
 protected:
-
 	// Set of UI style options for node types
 	enum class EStyle
 	{
@@ -70,6 +78,7 @@ protected:
 	FLinearColor GetColor(EStyle Style) const;
 
 private:
+	FText DisplayName;
 	FAssetTable* AssetTablePtr;
 };
 
@@ -93,8 +102,8 @@ class FAssetDependenciesGroupTreeNode : public FAssetTreeNode
 
 public:
 	/** Initialization constructor for the group node. */
-	explicit FAssetDependenciesGroupTreeNode(const FName InGroupName, TWeakPtr<FAssetTable> InParentTable, int32 InParentRowIndex)
-		: FAssetTreeNode(InGroupName, InParentTable, InParentRowIndex, true)
+	explicit FAssetDependenciesGroupTreeNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable, int32 InParentRowIndex)
+		: FAssetTreeNode(InDisplayName, InParentTable, InParentRowIndex, true)
 		, bAreChildrenCreated(false)
 		, AuthorGrouping(nullptr)
 	{
@@ -128,8 +137,8 @@ class FPluginSimpleGroupNode : public FAssetTreeNode
 
 public:
 	/** Initialization constructor. */
-	explicit FPluginSimpleGroupNode(const FName InGroupName, TWeakPtr<FAssetTable> InParentTable, int32 InPluginIndex)
-		: FAssetTreeNode(InGroupName, InParentTable)
+	explicit FPluginSimpleGroupNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable, int32 InPluginIndex)
+		: FAssetTreeNode(InDisplayName, InParentTable)
 		, PluginIndex(InPluginIndex)
 		, AuthorGrouping(nullptr)
 	{
@@ -159,8 +168,8 @@ class FPluginAndDependenciesGroupNode : public FPluginSimpleGroupNode
 
 public:
 	/** Initialization constructor. */
-	explicit FPluginAndDependenciesGroupNode(const FName InGroupName, TWeakPtr<FAssetTable> InParentTable, int32 InPluginIndex)
-		: FPluginSimpleGroupNode(InGroupName, InParentTable, InPluginIndex)
+	explicit FPluginAndDependenciesGroupNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable, int32 InPluginIndex)
+		: FPluginSimpleGroupNode(InDisplayName, InParentTable, InPluginIndex)
 	{
 	}
 
@@ -179,8 +188,8 @@ class FPluginDependenciesGroupNode : public FPluginSimpleGroupNode
 
 public:
 	/** Initialization constructor. */
-	explicit FPluginDependenciesGroupNode(const FName InGroupName, TWeakPtr<FAssetTable> InParentTable, int32 InPluginIndex)
-		: FPluginSimpleGroupNode(InGroupName, InParentTable, InPluginIndex)
+	explicit FPluginDependenciesGroupNode(const FText InDisplayName, TWeakPtr<FAssetTable> InParentTable, int32 InPluginIndex)
+		: FPluginSimpleGroupNode(InDisplayName, InParentTable, InPluginIndex)
 		, bAreChildrenCreated(false)
 	{
 	}
