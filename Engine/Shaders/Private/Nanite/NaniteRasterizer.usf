@@ -85,6 +85,8 @@ ALLOW_NO_PS_EXPORT
 	#define THREADGROUP_SIZE (NANITE_PLATFORM_RASTER_VOXEL_NUM_WAVES * 32)
 #elif NANITE_VERT_REUSE_BATCH
 	#define THREADGROUP_SIZE 32
+#elif NANITE_PIXEL_PROGRAMMABLE
+	#define THREADGROUP_SIZE 128
 #else
 	#define THREADGROUP_SIZE 64
 #endif
@@ -310,23 +312,23 @@ FRaster CreateRaster( FNaniteView NaniteView, FVisibleCluster VisibleCluster )
 	#define VERTEX_CACHE_SIZE 256
 #endif
 
+
+// Split float3 into float2+float as some compilers pad 3-component arrays to 4 components per element.
+#define DECLARE_GROUPSHARED_FLOAT3( Name ) \
+groupshared float2 Name##_XY[VERTEX_CACHE_SIZE]; \
+groupshared float Name##_Z[VERTEX_CACHE_SIZE]; \
+void Store##Name( uint Index, float3 Value ) \
+{ \
+	Name##_XY[Index] = Value.xy; \
+	Name##_Z[Index] = Value.z; \
+} \
+float3 Load##Name( uint Index ) \
+{ \
+	return float3( Name##_XY[Index], Name##_Z[Index] ); \
+}
+
 #if NANITE_TRIANGLES || PATCHES
-// Use SOA layout as some compilers will pad float3 array to 4 components per vertex.
-groupshared float GroupVertsX[VERTEX_CACHE_SIZE];
-groupshared float GroupVertsY[VERTEX_CACHE_SIZE];
-groupshared float GroupVertsZ[VERTEX_CACHE_SIZE];
-
-void SetGroupVert(uint Index, float3 Value)
-{
-	GroupVertsX[Index] = Value.x;
-	GroupVertsY[Index] = Value.y;
-	GroupVertsZ[Index] = Value.z;
-}
-
-float3 GetGroupVert(uint Index)
-{
-	return float3(GroupVertsX[Index], GroupVertsY[Index], GroupVertsZ[Index]);
-}
+DECLARE_GROUPSHARED_FLOAT3( GroupVerts )
 #endif
 
 #if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
@@ -346,88 +348,78 @@ struct FCachedVertex
 	float4 PointSubpixelClip;
 };
 
-// 64 rolling window vertex cache for pixel programmable shaders.
-// The expectation is that most materials will only require PointSubpixelClip and maybe 1/2 UV sets and the rest will be DCE'd
-groupshared float3 VertexCache_PointLocal[64];
-groupshared float3 VertexCache_PointPostDeform[64];
-groupshared float3 VertexCache_PrevPointPostDeform[64];
-groupshared float3 VertexCache_PointWorld[64];
-groupshared float3 VertexCache_PointWorld_NoOffset[64];
-groupshared float4 VertexCache_PointClip[64];
-groupshared half3  VertexCache_NormalPostDeform[64];
-groupshared float4 VertexCache_NormalClip[64];
-groupshared half4  VertexCache_TangentXAndSignPostDeform[64];
-groupshared float4 VertexCache_Color[64];
-groupshared float2 VertexCache_CustomizedUVs0[64];
-groupshared float2 VertexCache_CustomizedUVs1[64];
-groupshared float2 VertexCache_CustomizedUVs2[64];
-groupshared float2 VertexCache_CustomizedUVs3[64];
-groupshared float4 VertexCache_PointSubpixelClip[64];
+// The expectation is that most materials will only require a few of these attributes and the rest will be DCE'd.
+// If this is ever used for anything else than pixel programmable, reconsider which members to store and which members to recompute.
+// Note: Make sure the total size of the vertex cache fits in the D3D 32KB groupshared limit in the worst case.
+DECLARE_GROUPSHARED_FLOAT3( VertexCache_PointPostDeform )
+DECLARE_GROUPSHARED_FLOAT3( VertexCache_PrevPointPostDeform )
+DECLARE_GROUPSHARED_FLOAT3( VertexCache_PointWorld )
+DECLARE_GROUPSHARED_FLOAT3( VertexCache_PointWorld_NoOffset )
+groupshared uint2  VertexCache_NormalPostDeform[VERTEX_CACHE_SIZE];
+groupshared uint2  VertexCache_TangentXAndSignPostDeform[VERTEX_CACHE_SIZE];
+groupshared uint   VertexCache_Color[VERTEX_CACHE_SIZE];
+groupshared float2 VertexCache_CustomizedUVs0[VERTEX_CACHE_SIZE];
+groupshared float2 VertexCache_CustomizedUVs1[VERTEX_CACHE_SIZE];
+groupshared float2 VertexCache_CustomizedUVs2[VERTEX_CACHE_SIZE];
+groupshared float2 VertexCache_CustomizedUVs3[VERTEX_CACHE_SIZE];
+groupshared float4 VertexCache_PointSubpixelClip[VERTEX_CACHE_SIZE];
 
-HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 164 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update StoreVertexToLDS to reflect changes." );
+HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 152 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update StoreVertexToLDS to reflect changes." );
 void StoreVertexToLDS( uint VertexIndex, FCachedVertex Vertex )
 {
-	const uint CacheIndex = VertexIndex & 63u;
-
-	VertexCache_PointLocal[CacheIndex]					= Vertex.TransformedVert.PointLocal;
-	VertexCache_PointPostDeform[CacheIndex]				= Vertex.TransformedVert.PointPostDeform;
-	VertexCache_PrevPointPostDeform[CacheIndex]			= Vertex.TransformedVert.PrevPointPostDeform;
-	VertexCache_PointWorld[CacheIndex]					= Vertex.TransformedVert.PointWorld;
-	VertexCache_PointWorld_NoOffset[CacheIndex]			= Vertex.TransformedVert.PointWorld_NoOffset;
-	VertexCache_PointClip[CacheIndex]					= Vertex.TransformedVert.PointClip;
-	VertexCache_NormalClip[CacheIndex]					= Vertex.TransformedVert.NormalClip;
-	VertexCache_NormalPostDeform[CacheIndex]			= Vertex.TransformedVert.TangentBasis.TangentZ;
-	VertexCache_TangentXAndSignPostDeform[CacheIndex]	= Vertex.TransformedVert.TangentBasis.TangentXAndSign;
-	VertexCache_Color[CacheIndex]						= Vertex.TransformedVert.Color;
+	StoreVertexCache_PointPostDeform( VertexIndex, Vertex.TransformedVert.PointPostDeform );
+	StoreVertexCache_PrevPointPostDeform( VertexIndex, Vertex.TransformedVert.PrevPointPostDeform );
+	StoreVertexCache_PointWorld( VertexIndex, Vertex.TransformedVert.PointWorld );
+	StoreVertexCache_PointWorld_NoOffset( VertexIndex, Vertex.TransformedVert.PointWorld_NoOffset );
+	VertexCache_NormalPostDeform[VertexIndex]			= PackR16G16B16A16F( float4( Vertex.TransformedVert.TangentBasis.TangentZ, 0 ) );
+	VertexCache_TangentXAndSignPostDeform[VertexIndex]	= PackR16G16B16A16F( Vertex.TransformedVert.TangentBasis.TangentXAndSign );
+	VertexCache_Color[VertexIndex]						= PackRGBA8( Vertex.TransformedVert.Color );
 
 #if NUM_TEX_COORD_INTERPOLATORS > 0
-	VertexCache_CustomizedUVs0[CacheIndex]		= Vertex.TransformedVert.CustomizedUVs[0];
+	VertexCache_CustomizedUVs0[VertexIndex]		= Vertex.TransformedVert.CustomizedUVs[0];
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 1
-	VertexCache_CustomizedUVs1[CacheIndex]		= Vertex.TransformedVert.CustomizedUVs[1];
+	VertexCache_CustomizedUVs1[VertexIndex]		= Vertex.TransformedVert.CustomizedUVs[1];
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 2
-	VertexCache_CustomizedUVs2[CacheIndex]		= Vertex.TransformedVert.CustomizedUVs[2];
+	VertexCache_CustomizedUVs2[VertexIndex]		= Vertex.TransformedVert.CustomizedUVs[2];
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 3
-	VertexCache_CustomizedUVs3[CacheIndex]		= Vertex.TransformedVert.CustomizedUVs[3];
+	VertexCache_CustomizedUVs3[VertexIndex]		= Vertex.TransformedVert.CustomizedUVs[3];
 #endif
 
-	VertexCache_PointSubpixelClip[CacheIndex]	= Vertex.PointSubpixelClip;
+	VertexCache_PointSubpixelClip[VertexIndex]	= Vertex.PointSubpixelClip;
 }
 
-HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 164 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update LoadVertexFromLDS to reflect changes." );
-FCachedVertex LoadVertexFromLDS( uint VertexIndex )
-{	
-	const uint CacheIndex = VertexIndex & 63u;
-
+HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 152 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update LoadVertexFromLDS to reflect changes." );
+FCachedVertex LoadVertexFromLDS( uint VertexIndex, FNaniteVertTransforms Transforms )
+{
 	FCachedVertex Result;
 	Result.TransformedVert.VertIndex						= VertexIndex;
-	Result.TransformedVert.PointLocal						= VertexCache_PointLocal[CacheIndex];
-	Result.TransformedVert.PointPostDeform					= VertexCache_PointPostDeform[CacheIndex];
-	Result.TransformedVert.PrevPointPostDeform				= VertexCache_PrevPointPostDeform[CacheIndex];
-	Result.TransformedVert.PointWorld						= VertexCache_PointWorld[CacheIndex];
-	Result.TransformedVert.PointWorld_NoOffset				= VertexCache_PointWorld_NoOffset[CacheIndex];
-	Result.TransformedVert.PointClip						= VertexCache_PointClip[CacheIndex];
-	Result.TransformedVert.NormalClip						= VertexCache_NormalClip[CacheIndex];
-	Result.TransformedVert.TangentBasis.TangentZ			= VertexCache_NormalPostDeform[CacheIndex];
-	Result.TransformedVert.TangentBasis.TangentXAndSign		= VertexCache_TangentXAndSignPostDeform[CacheIndex];
-	Result.TransformedVert.Color							= VertexCache_Color[CacheIndex];
+	Result.TransformedVert.PointPostDeform					= LoadVertexCache_PointPostDeform( VertexIndex );
+	Result.TransformedVert.PrevPointPostDeform				= LoadVertexCache_PrevPointPostDeform( VertexIndex );
+	Result.TransformedVert.PointWorld						= LoadVertexCache_PointWorld( VertexIndex );
+	Result.TransformedVert.PointWorld_NoOffset				= LoadVertexCache_PointWorld_NoOffset( VertexIndex );
+	Result.TransformedVert.PointClip						= mul( float4( Result.TransformedVert.PointWorld, 1 ), Transforms.TranslatedWorldToClip ); // Should be rare. One dot product per used component.
+	Result.TransformedVert.NormalClip						= 0.0f;	// Unused. Only needed for tessellation
+	Result.TransformedVert.TangentBasis.TangentZ			= half3( UnpackR16G16B16A16F (VertexCache_NormalPostDeform[VertexIndex] ).xyz );
+	Result.TransformedVert.TangentBasis.TangentXAndSign		= half4 (UnpackR16G16B16A16F( VertexCache_TangentXAndSignPostDeform[VertexIndex] ) );
+	Result.TransformedVert.Color							= UnpackRGBA8(VertexCache_Color[VertexIndex]);
 
 #if NUM_TEX_COORD_INTERPOLATORS > 0
-	Result.TransformedVert.CustomizedUVs[0]					= VertexCache_CustomizedUVs0[CacheIndex];
+	Result.TransformedVert.CustomizedUVs[0]					= VertexCache_CustomizedUVs0[VertexIndex];
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 1
-	Result.TransformedVert.CustomizedUVs[1]					= VertexCache_CustomizedUVs1[CacheIndex];
+	Result.TransformedVert.CustomizedUVs[1]					= VertexCache_CustomizedUVs1[VertexIndex];
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 2
-	Result.TransformedVert.CustomizedUVs[2]					= VertexCache_CustomizedUVs2[CacheIndex];
+	Result.TransformedVert.CustomizedUVs[2]					= VertexCache_CustomizedUVs2[VertexIndex];
 #endif
 #if NUM_TEX_COORD_INTERPOLATORS > 3
-	Result.TransformedVert.CustomizedUVs[3]					= VertexCache_CustomizedUVs3[CacheIndex];
+	Result.TransformedVert.CustomizedUVs[3]					= VertexCache_CustomizedUVs3[VertexIndex];
 #endif
 
-	Result.PointSubpixelClip								= VertexCache_PointSubpixelClip[CacheIndex];
+	Result.PointSubpixelClip								= VertexCache_PointSubpixelClip[VertexIndex];
 
 	return Result;
 }
@@ -468,25 +460,32 @@ void TransformClusterVertsToGroupShared(uint GroupThreadIndex, inout FMaterialSh
 		if (VertIndex >= Cluster.NumVerts)
 			break;
 
-		// Transform vertex and store in group shared memory.
+	#if NANITE_PIXEL_PROGRAMMABLE
+		FCachedVertex Vert;
+		Vert.TransformedVert	= FetchTransformedNaniteVertex( PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), MaterialShader.VertTransforms, Cluster, VisibleCluster, VertIndex, bEvaluateWPO );
+		Vert.PointSubpixelClip	= CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, Vert.TransformedVert.PointClip );
+
+		StoreVertexToLDS( VertIndex, Vert );
+	#else
 		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
-	#if MATERIAL_SHADER_HAS_DISPLACEMENT
-		MaterialShader.ApplyFallbackDisplacement(InputVert);
-	#endif
+		#if MATERIAL_SHADER_HAS_DISPLACEMENT
+			MaterialShader.ApplyFallbackDisplacement(InputVert);
+		#endif
 
 		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), LOCAL_TO_TRANSLATED_WORLD ).xyz;
-	#if NANITE_VERTEX_PROGRAMMABLE
-		MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD_4X4);
-		if (bEvaluateWPO)
-		{
-			PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
-		}
-	#endif
+		#if NANITE_VERTEX_PROGRAMMABLE
+			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD_4X4);
+			if (bEvaluateWPO)
+			{
+				PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
+			}
+		#endif
 		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
 
 		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), TRANSLATED_WORLD_TO_CLIP );
 
-		SetGroupVert( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
+		StoreGroupVerts( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
+	#endif
 	}
 
 	#undef LOCAL_TO_TRANSLATED_WORLD
@@ -668,157 +667,6 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		}
 	}
 
-#elif NANITE_PIXEL_PROGRAMMABLE
-
-	// We can assume wave size >= 32 here as we force HW raster for hardware that can use smaller wave sizes
-
-	FCachedVertex TriangleVerts[3];
-	FNaniteTransformedVert CachedTransformedVerts[2];
-
-	// TODO: DXC doesn't manage to strip all the unused groupshared arrays, which is very bad for performance.
-	//       When manually stripped, the groupshared version is faster, so we should revisit once this has been fixed.
-	const bool bGroupsharedCache = !COMPILER_DXC;
-
-	uint NumCachedVerts = 0;
-	for( uint FirstTriIndex = 0; FirstTriIndex < TriRange.Num; FirstTriIndex += 32 )
-	{
-		const uint LocalTriIndex = FirstTriIndex + GroupThreadIndex;
-		const uint TriIndex = TriRange.Start + LocalTriIndex;
-		const bool bTriValid = LocalTriIndex < TriRange.Num;
-
-		uint3 VertIndexes = 0;
-		if( bTriValid )
-		{
-			VertIndexes = DecodeTriangleIndices(Cluster, TriIndex);
-			if( bReverseWindingOrder )
-				VertIndexes.yz = VertIndexes.zy;
-		}
-
-		UNROLL
-		for( uint k = 0; k < 3; k++ )
-		{
-			const uint Index = VertIndexes[k];
-
-			BRANCH
-			if( bGroupsharedCache )
-			{
-				TriangleVerts[k] = LoadVertexFromLDS( Index );
-			}
-			else
-			{
-				const FNaniteTransformedVert A = WaveReadLaneAt( CachedTransformedVerts[0], Index & 31 );
-				const FNaniteTransformedVert B = WaveReadLaneAt( CachedTransformedVerts[1], Index & 31 );
-				
-				FCachedVertex Vert;
-				if( (Index - NumCachedVerts ) & 32 )
-					Vert.TransformedVert = A;
-				else
-					Vert.TransformedVert = B;
-
-				Vert.PointSubpixelClip = VertexCache_PointSubpixelClip[Index & 63];
-
-				TriangleVerts[k] = Vert;
-			}
-		}
-
-		const uint MaxVertIndex = max( VertIndexes.y, VertIndexes.z );
-
-        while( WaveActiveAnyTrue( MaxVertIndex >= NumCachedVerts ) )
-		{
-			// Transform and store next batch of vertices
-			{
-				const uint LaneVertIndex = NumCachedVerts + GroupThreadIndex;
-
-				FCachedVertex Vert;
-				
-				BRANCH
-				if( LaneVertIndex < Cluster.NumVerts )		// Ideally, we would be testing against the number of verts for the range, not the whole cluster.
-				{
-					Vert.TransformedVert = FetchTransformedNaniteVertex( PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), MaterialShader.VertTransforms, Cluster, VisibleCluster, LaneVertIndex, bEvaluateWPO );
-					Vert.PointSubpixelClip = CalculateSubpixelCoordinates( Raster, Vert.TransformedVert.PointClip );
-				}
-
-				GroupMemoryBarrierWithGroupSync();
-
-				BRANCH
-				if( bGroupsharedCache )
-				{
-					StoreVertexToLDS( LaneVertIndex, Vert );
-				}
-				else
-				{
-					CachedTransformedVerts[1] = CachedTransformedVerts[0];
-					CachedTransformedVerts[0] = Vert.TransformedVert;
-
-					VertexCache_PointSubpixelClip[LaneVertIndex & 63] = Vert.PointSubpixelClip;
-				}
-				GroupMemoryBarrierWithGroupSync();
-			}
-            
-            UNROLL
-            for( uint k = 0; k < 3; k++ )
-            {
-				const uint Index = VertIndexes[k];
-
-				FCachedVertex Vert;
-				if( bGroupsharedCache )
-				{
-					Vert = LoadVertexFromLDS( Index );
-				}
-				else
-				{
-					Vert.TransformedVert = WaveReadLaneAt( CachedTransformedVerts[0], Index & 31 );	// After refill any new vertex will be in CachedVertex[0]
-					Vert.PointSubpixelClip = VertexCache_PointSubpixelClip[Index & 63];
-				}
-				
-				if( Index >= NumCachedVerts )
-					TriangleVerts[k] = Vert;
-            }
-
-			NumCachedVerts += 32;
-        }
-
-		float4 Verts[3];
-		UNROLL
-		for( uint k = 0; k < 3; k++ )
-		{
-			MaterialShader.Verts[k]	= TriangleVerts[k].TransformedVert;
-			Verts[k]				= TriangleVerts[k].PointSubpixelClip;
-		}
-
-		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( Raster.ScissorRect, Verts );
-
-		if( Tri.bIsValid && bTriValid )
-		{
-			const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, TriIndex);
-
-			uint2 VisualizeValues = GetVisualizeValues();
-
-		#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
-			if (!Raster.bSinglePage)
-			{
-				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader, FCachedPageTable > NaniteWritePixel;
-				NaniteWritePixel.Raster = Raster;
-				NaniteWritePixel.Shader = MaterialShader;
-				NaniteWritePixel.PixelValue = PixelValue;
-				NaniteWritePixel.VisualizeValues = VisualizeValues;
-				RasterizeTri_Adaptive( Tri, NaniteWritePixel );
-			}
-			else
-		#endif
-			{
-				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader > NaniteWritePixel;
-				NaniteWritePixel.Raster = Raster;
-				NaniteWritePixel.Shader = MaterialShader;
-				NaniteWritePixel.PixelValue = PixelValue;
-				NaniteWritePixel.VisualizeValues = VisualizeValues;
-				RasterizeTri_Adaptive( Tri, NaniteWritePixel );
-			}
-		}
-	}
-
 #else
 
 #if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
@@ -868,9 +716,19 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			VertIndexes.yz = VertIndexes.zy;
 
 		float4 Verts[3];
-		Verts[0] = float4( GetGroupVert( VertIndexes.x ), 1 );
-		Verts[1] = float4( GetGroupVert( VertIndexes.y ), 1 );
-		Verts[2] = float4( GetGroupVert( VertIndexes.z ), 1 );
+	#if NANITE_PIXEL_PROGRAMMABLE
+		UNROLL
+		for( uint k = 0; k < 3; k++ )
+		{
+			const FCachedVertex CachedVert = LoadVertexFromLDS( VertIndexes[k], MaterialShader.VertTransforms );
+			MaterialShader.Verts[k]	= CachedVert.TransformedVert;
+			Verts[k]				= CachedVert.PointSubpixelClip;
+		}
+	#else
+		Verts[0] = float4( LoadGroupVerts( VertIndexes.x ), 1 );
+		Verts[1] = float4( LoadGroupVerts( VertIndexes.y ), 1 );
+		Verts[2] = float4( LoadGroupVerts( VertIndexes.z ), 1 );
+	#endif
 
 		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( SCISSOR_RECT, Verts );
 		
@@ -1101,7 +959,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 	
 			Barycentrics = SplitPatch.TransformBarycentrics( Barycentrics );
 
-			SetGroupVert( VertIndex, CalculateSubpixelCoordinates( Raster, MaterialShader.EvaluateDomain( UVDensities, Barycentrics ) ).xyz );
+			StoreGroupVerts( VertIndex, CalculateSubpixelCoordinates( Raster, MaterialShader.EvaluateDomain( UVDensities, Barycentrics ) ).xyz );
 		}
 	
 		GroupMemoryBarrierWithGroupSync();
@@ -1114,9 +972,9 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 				VertIndexes.yz = VertIndexes.zy;
 
 			float4 Verts[3];
-			Verts[0] = float4( GetGroupVert( VertIndexes.x ), 1 );
-			Verts[1] = float4( GetGroupVert( VertIndexes.y ), 1 );
-			Verts[2] = float4( GetGroupVert( VertIndexes.z ), 1 );
+			Verts[0] = float4( LoadGroupVerts( VertIndexes.x ), 1 );
+			Verts[1] = float4( LoadGroupVerts( VertIndexes.y ), 1 );
+			Verts[2] = float4( LoadGroupVerts( VertIndexes.z ), 1 );
 	
 			FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( Raster.ScissorRect, Verts );
 
