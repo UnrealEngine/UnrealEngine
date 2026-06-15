@@ -40,6 +40,10 @@
 		{
 			"Name": "UAFAnimNode",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFMirroring",
+			"Enabled": true
 		}
 	],
 	"Modules" :
