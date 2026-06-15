@@ -132,6 +132,8 @@ namespace Metasound::Frontend
 		// being blocked by in-flight registration tasks.
 		void NotifyPluginUnmounted(IPlugin& Plugin);
 
+		void WaitForAsyncRegistrationTasks();
+
 		// Register a graph from an IMetaSoundDocumentInterface
 		FGraphRegistryKey RegisterGraph(const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface, TArrayView<const FGuid> InPageOrder);
 

@@ -41,7 +41,7 @@ namespace Metasound::Engine
 			virtual void RemoveObject(UObject* InObject) override
 			{
 				FScopeLock LockObjectArray(&ObjectArrayCriticalSection);
-				ObjectArray.Remove(InObject);
+				ObjectArray.RemoveSingleSwap(InObject);
 			}
 
 			virtual void AddReferencedObjects(FReferenceCollector& Collector) override

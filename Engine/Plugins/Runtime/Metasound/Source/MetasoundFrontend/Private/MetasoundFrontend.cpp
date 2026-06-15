@@ -31,12 +31,26 @@
 #include "StructSerializer.h"
 #include "Serialization/MemoryReader.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/UObjectGlobals.h"
 
 
 namespace Metasound
 {
 	namespace Frontend
 	{
+		namespace ConsoleVariables
+		{
+			static bool bWaitForAsyncRegistrationOnGC = true;
+			FAutoConsoleVariableRef CVarMetaSoundWaitForAsyncRegistrationOnGC(
+				TEXT("au.MetaSound.WaitForAsyncRegistrationOnGC"),
+				bWaitForAsyncRegistrationOnGC,
+				TEXT("Enable or disable draining in-flight async MetaSound graph registration before garbage collection.\n")
+				TEXT("The drain provides a failsafe to ensure no objects are held by the registration pipe that otherwise\n")
+				TEXT("should be GCed, but may introduce hitches under heavy registration load.\n")
+				TEXT("Default: true"),
+				ECVF_Default);
+		} // namespace ConsoleVariables
+
 		FMetasoundFrontendClass GenerateClass(const FNodeClassMetadata& InNodeMetadata, EMetasoundFrontendClassType ClassType)
 		{
 			FMetasoundFrontendClass ClassDescription;
@@ -211,6 +225,17 @@ class FMetasoundFrontendModule : public IModuleInterface
 			FNodeClassRegistry::Get().NotifyPluginUnmounted(Plugin);
 		});
 
+		OnPreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([]()
+		{
+			// Checked per-GC (not just at startup) so it can be toggled live to mitigate any
+			// theoretical frame spikes from waiting on in-flight registration ahead of garbage
+			// should the pipe be very busy with a high number of awaited tasks.
+			if (ConsoleVariables::bWaitForAsyncRegistrationOnGC)
+			{
+				FNodeClassRegistry::Get().WaitForAsyncRegistrationTasks();
+			}
+		});
+
 		// Only register/unregister CAT types if the experimental plugin is enabled. 
 		if (IsExperimentalPluginEnabled())
 		{
@@ -227,6 +252,7 @@ class FMetasoundFrontendModule : public IModuleInterface
 		using namespace Metasound::Frontend;
 
 		IPluginManager::Get().OnPluginUnmounted().Remove(OnPluginUnmountedHandle);
+		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(OnPreGarbageCollectHandle);
 
 #if WITH_EDITORONLY_DATA
 		FVersioningManager::Shutdown();
@@ -249,6 +275,7 @@ class FMetasoundFrontendModule : public IModuleInterface
 
 private:
 	FDelegateHandle OnPluginUnmountedHandle;
+	FDelegateHandle OnPreGarbageCollectHandle;
 };
 
 METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST

@@ -584,6 +584,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			int32 RegistrationTaskID = ++RegistrationTaskCntr;
 			TSharedRef<Tasks::FCancellationToken> CancellationToken = MakeShared<Tasks::FCancellationToken>();
 			TArray<FGuid> PageOrder(InPageOrder.GetData(), InPageOrder.Num());
+
+			// Gate the task body until the document GC reference and task tracking have been
+			// established. This ensures there is no race between objects being added/removed from
+			// GC protection via AddDocumentReference/RemoveDocumentReference
+			Tasks::FTaskEvent RegistrationReady { UE_SOURCE_LOCATION };
+
 			Tasks::FTask BuildAndRegisterTask = AsyncRegistrationPipe.Launch(
 				UE_SOURCE_LOCATION,
 				[RegistryKey, CancellationToken, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder), RegistrationTaskID]() mutable
@@ -596,9 +602,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey, PageOrder);
 					}
 
-					Registry.RemoveRegistrationTask(RegistryKey, RegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType::NodeRegistration);
+					// Release the GC reference before de-tracking the task so that
+					// the absence of a task can be a signal that the GC reference
+					// has already been released
 					Registry.RemoveDocumentReference(RegistryDocInterface);
-				}
+					Registry.RemoveRegistrationTask(RegistryKey, RegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType::NodeRegistration);
+				},
+				RegistrationReady
 			);
 
 			AddDocumentReference(RegistryDocInterface);
@@ -611,6 +621,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				RegistryDocInterface,
 				CancellationToken.ToSharedPtr()
 			});
+
+			// Trigger the registration task since the object is now GC protected and 
+			// the task is added.
+			RegistrationReady.Trigger();
 		}
 		else
 		{
@@ -1494,6 +1508,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		Algo::ForEach(TasksToWaitFor, [] (const FTask& Task) { Task.Wait(); });
+	}
+
+	void FNodeClassRegistry::WaitForAsyncRegistrationTasks()
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::WaitForAsyncRegistrationTasks);
+
+		// Never wait on the pipe from within a task running on it; that would deadlock.
+		if (!AsyncRegistrationPipe.IsInContext())
+		{
+			// Drain all in-flight async registration tasks. When called on the game thread
+			// no new tasks can be launched while we wait, so the pipe is guaranteed empty - and
+			// the IObjectReferencer fully drained of any UObjects held for async registration.
+			// WaitUntilEmpty returns immediately when the pipe is already idle, so this is cheap
+			// on most GCs where no registrations are in flight.
+			AsyncRegistrationPipe.WaitUntilEmpty();
+		}
 	}
 
 	void FNodeClassRegistry::WaitForAsyncGraphRegistration(const FGraphRegistryKey& InKey) const
