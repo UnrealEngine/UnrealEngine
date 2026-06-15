@@ -377,7 +377,6 @@ bool FCEFBrowserHandler::GetScreenInfo(CefRefPtr<CefBrowser> Browser, CefScreenI
 }
 
 
-#if !PLATFORM_LINUX
 void FCEFBrowserHandler::OnImeCompositionRangeChanged(CefRefPtr<CefBrowser> Browser, const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds)
 {
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
@@ -395,8 +394,6 @@ void FCEFBrowserHandler::OnTextSelectionChanged(CefRefPtr<CefBrowser> Browser, c
 		BrowserWindow->OnTextSelectionChanged(Browser, SelectedText, SelectionRange);
 	}
 }
-#endif
-
 
 CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback)
 {

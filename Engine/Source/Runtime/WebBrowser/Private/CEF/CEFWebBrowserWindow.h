@@ -819,7 +819,10 @@ private:
 	/** Handling of passing and marshalling messages for JS integration is delegated to a helper class*/
 	TSharedPtr<FCEFJSScripting> Scripting;
 
-#if !PLATFORM_LINUX
+#if PLATFORM_LINUX
+	/** Tracks the most recent text selection reported by OnTextSelectionChanged. */
+	FString LastTextSelection;
+#else
 	/** Handling of foreign language character input is delegated to a helper class */
 	TSharedPtr<FCEFImeHandler> Ime;
 #endif
