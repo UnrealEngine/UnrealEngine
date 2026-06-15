@@ -480,9 +480,20 @@ void ULevelInstanceSubsystem::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded
 			return true;
 		});
 
-		if (StreamingLevels.Num())
+		for (ULevelStreaming* LevelStreaming : StreamingLevels)
 		{
-			InWorld->RemoveStreamingLevels(StreamingLevels);
+			ULevel* LoadedLevel = LevelStreaming->GetLoadedLevel();
+			if (LoadedLevel)
+			{
+				FWorldDelegates::PreLevelRemovedFromWorld.Broadcast(LoadedLevel, InWorld);
+			}
+			
+			InWorld->RemoveStreamingLevel(LevelStreaming);
+
+			if (LoadedLevel)
+			{
+				FWorldDelegates::LevelRemovedFromWorld.Broadcast(LoadedLevel, InWorld);
+			}
 		}
 
 		if (LevelInstanceEdit.IsValid())
