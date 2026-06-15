@@ -2,9 +2,11 @@
 
 #include "IO/IoDispatcherPrioritizer.h"
 
+#include "IO/IoChunkLifecycleSink.h"      // generic ChunkCompleted hook
 #include "IO/IoChunkMetadataSink.h"
-#include "IO/IoDispatcher.h"            // for LogIoDispatcher
-#include "IO/IoStoreChunkMetadata.h"    // public free-function declarations
+#include "IO/IoDispatcher.h"              // for LogIoDispatcher
+#include "IO/IoStoreChunkLifecycle.h"     // public ChunkCompleted notify
+#include "IO/IoStoreChunkMetadata.h"      // public metadata free-function declarations
 #include "Logging/LogMacros.h"
 
 #include <atomic>
@@ -18,6 +20,13 @@ namespace UE::IoStore::Private
 	// (see FHttpIoDispatcher::SetPrioritizer / GetPrioritizer in
 	// OnDemandCore/Public/IO/HttpIoDispatcher.h).
 	static std::atomic<IIoChunkMetadataSink*> GMetadataSink{ nullptr };
+
+	// Lifecycle sink is the generic "chunk completed" subscription point.
+	// Backends call NotifyChunkCompleted without naming a particular subsystem;
+	// whichever sink is registered (today: the prioritization plugin) decides
+	// what to do with the signal. Keeps metadata-system specifics out of
+	// backend code.
+	static std::atomic<IIoChunkLifecycleSink*> GLifecycleSink{ nullptr };
 
 	// Set by RequestPriorityUpdate, consumed by whichever backend honors
 	// a prioritizer. Kept global because it's a signal, not an instance pointer
@@ -76,6 +85,10 @@ namespace UE::IoStore
 {
 	void AddChunkMetadata(const FIoChunkId& ChunkId, TConstArrayView<FChunkMetadataEntry> Metadata)
 	{
+		// Intentionally NOT LLM_SCOPE'd here: the registered sink pushes its
+		// own scope at the registry layer (IoStoreAssetMetadataRegistry) so
+		// allocations land under the right bucket. Pushing an outer scope here
+		// would just be paid-for-no-effect (inner wins) on a hot path.
 		if (IIoChunkMetadataSink* Sink = IIoChunkMetadataSink::Get())
 		{
 			Sink->AddChunkMetadata(ChunkId, Metadata);
@@ -97,5 +110,41 @@ namespace UE::IoStore
 			return Sink->GetChunkMetadata(ChunkId, OutValues);
 		}
 		return false;
+	}
+
+	void NotifyChunkCompleted(const FIoChunkId& ChunkId)
+	{
+		if (IIoChunkLifecycleSink* Sink = IIoChunkLifecycleSink::Get())
+		{
+			Sink->OnChunkCompleted(ChunkId);
+		}
+	}
+}
+
+//
+// IIoChunkLifecycleSink — registration shape mirrors IIoChunkMetadataSink above.
+//
+
+IIoChunkLifecycleSink* IIoChunkLifecycleSink::Get()
+{
+	return UE::IoStore::Private::GLifecycleSink.load(std::memory_order_acquire);
+}
+
+void IIoChunkLifecycleSink::Set(IIoChunkLifecycleSink* InSink)
+{
+	if (InSink != nullptr)
+	{
+		IIoChunkLifecycleSink* Expected = nullptr;
+		if (!UE::IoStore::Private::GLifecycleSink.compare_exchange_strong(
+			Expected, InSink,
+			std::memory_order_release, std::memory_order_acquire))
+		{
+			UE_LOG(LogIoDispatcher, Warning,
+				TEXT("IIoChunkLifecycleSink::Set() called but an instance is already registered. Keeping the existing instance."));
+		}
+	}
+	else
+	{
+		UE::IoStore::Private::GLifecycleSink.store(nullptr, std::memory_order_release);
 	}
 }

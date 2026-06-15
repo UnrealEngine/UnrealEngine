@@ -15,7 +15,8 @@
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoContainers.h"
 #include "IO/IoDispatcherPrioritizer.h"
-#include "IO/IoStoreChunkMetadata.h"
+#include "IO/IoStoreChunkLifecycle.h"     // backend-generic NotifyChunkCompleted
+#include "IO/IoStoreChunkMetadata.h"      // still needed for the !UE_BUILD_SHIPPING display path
 #include "IO/IoStoreOnDemand.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
@@ -2638,6 +2639,17 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 	}
 #endif // UE_ALLOW_CACHE_POISONING
 
+	// Capture the chunk identity BEFORE the loop. The loop's ToComplete->Release()
+	// can delete the request on the first iteration when it was the dispatcher's
+	// last strong ref — accessing &Request after the loop would be use-after-free.
+	// We snapshot both the ChunkHash (used to discriminate chunk vs generic HTTP
+	// requests — the existing convention everywhere else in this file, e.g.
+	// TraceRequestStarted, IssueRequest, FHttpQueue::Enqueue/Reprioritize/Cancel
+	// all gate on `ChunkHash.IsZero()`) and the ChunkId (the value the lifecycle
+	// hook needs).
+	const FIoHash	 BatchChunkHash = Request.ChunkHash;
+	const FIoChunkId BatchChunkId   = Request.Options.GetMetadata().GetChunkId();
+
 	FHttpRequest* NextRequest = &Request;
 
 	while (NextRequest != nullptr)
@@ -2686,6 +2698,19 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 		ToComplete->Flags.Add(EHttpRequestFlags::Completed);
 		ToComplete->CompletionStatus.store(CompletionStatus, std::memory_order_seq_cst);
 		ToComplete->Release();
+	}
+
+	// Notify any registered lifecycle subscriber that this chunk's I/O is done.
+	// The HTTP backend does not (and should not) know what subscribers do with
+	// the signal — today's only subscriber, the IoStorePrioritization plugin,
+	// uses it to drop the chunk's metadata from its registry; future subscribers
+	// (analytics, debug overlays) plug in the same way. We use the values
+	// captured before the loop because Request may have been deleted by the
+	// loop's Release() call. Skip generic HTTP requests (ChunkHash.IsZero) —
+	// there's no chunk to associate the completion with.
+	if (!BatchChunkHash.IsZero())
+	{
+		UE::IoStore::NotifyChunkCompleted(BatchChunkId);
 	}
 
 	ensure(InflightRequestCount.fetch_sub(1, std::memory_order_relaxed) > 0);

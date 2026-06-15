@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "IO/IoChunkLifecycleSink.h"
 #include "IO/IoChunkMetadataSink.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherPrioritizer.h"
@@ -95,6 +96,7 @@ class FIoStorePrioritizationSystem
 	: public FTSTickerObjectBase
 	, public IIoDispatcherPrioritizer
 	, public IIoChunkMetadataSink
+	, public IIoChunkLifecycleSink
 {
 public:
 	FIoStorePrioritizationSystem();
@@ -139,16 +141,30 @@ public:
 	virtual void RemoveChunkMetadata(const FIoChunkId& ChunkId) override;
 	virtual bool GetChunkMetadata(const FIoChunkId& ChunkId, TMap<FName, FChunkMetadataValue>& OutValues) const override;
 
+	// IIoChunkLifecycleSink — generic "chunk's I/O finished" hook. Today we
+	// just forward to RemoveChunkMetadata, but the entry point stays generic
+	// so backends never name "metadata".
+	virtual void OnChunkCompleted(const FIoChunkId& ChunkId) override;
+
 	/** FTSTickerObjectBase interface - automatically called by FTSTicker */
 	virtual bool Tick(float DeltaTime) override;
 
 	/** Get current statistics */
 	IOSTOREPRIORITIZATION_API FIoStorePriorityStats GetStats() const;
 
-	/** Enable/disable the system at runtime */
-	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
-
-	/** Check if system is enabled */
+	/**
+	 * Whether rule evaluation in GetPriority is active for this instance.
+	 *
+	 * This is decided at Initialize() time from FIoStorePrioritizationConfig::bEnabled
+	 * (default true) and is NOT mutated again over the lifetime of the system —
+	 * there is no public SetEnabled(). For the gross plugin-level on/off switch
+	 * (construct + register the system at all), use IoStore.PrioritizationEnabled
+	 * in platform/project config; that CVar is also live at runtime via the
+	 * FIoStorePrioritizationModule listener for lazy 0→1 activation (see
+	 * IoStorePrioritizationModule.cpp / OnEnabledCVarChanged). The two layers
+	 * are independent: the CVar decides whether the system exists at all, this
+	 * flag decides whether an existing system applies rules.
+	 */
 	bool IsEnabled() const { return bEnabled; }
 
 	/** Dump debug information to log */
@@ -195,8 +211,14 @@ private:
 	/**
 	 * Whether the system is enabled / initialized. Read from the HTTP
 	 * dispatcher thread (in GetPriority) and written from the game thread
-	 * (Initialize / Shutdown / SetEnabled / CVar callback). Atomic so the
-	 * read/write race is well-defined under the C++ memory model.
+	 * (Initialize / Shutdown). Atomic so the read/write race during the
+	 * Initialize handoff is well-defined under the C++ memory model.
+	 *
+	 * Post-Initialize these are effectively constant: nothing in the plugin
+	 * mutates them. The IoStore.PrioritizationEnabled CVar listener in
+	 * FIoStorePrioritizationModule operates one layer above this — it
+	 * constructs and registers (or refuses to tear down) the whole system
+	 * but does not touch bEnabled on a constructed instance.
 	 */
 	std::atomic<bool> bEnabled		{ true };
 	std::atomic<bool> bInitialized	{ false };

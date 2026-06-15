@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreAssetMetadataRegistry.h"
-#include "HAL/PlatformTime.h"
-#include "Logging/LogMacros.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "IoStorePrioritizationLLM.h"
+#include "Logging/LogMacros.h"
 #include "Misc/ScopeRWLock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStoreRegistry, Log, All);
@@ -55,6 +56,7 @@ namespace UE::IoStore
 
 void FIoStoreAssetMetadataRegistry::SetMetadata(const FIoChunkId& ChunkId, FName Key, double Value)
 {
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_METADATA();
 	FRWScopeLock WriteLock(RegistryLock, SLT_Write);
 	FChunkMetadata& Entry = ChunkMetadataMap.FindOrAdd(ChunkId);
 	Entry.Values.Add(Key, MakePriorityValueNumber(Value));
@@ -63,6 +65,7 @@ void FIoStoreAssetMetadataRegistry::SetMetadata(const FIoChunkId& ChunkId, FName
 
 void FIoStoreAssetMetadataRegistry::SetMetadata(const FIoChunkId& ChunkId, FName Key, FName Value)
 {
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_METADATA();
 	FRWScopeLock WriteLock(RegistryLock, SLT_Write);
 	FChunkMetadata& Entry = ChunkMetadataMap.FindOrAdd(ChunkId);
 	Entry.Values.Add(Key, MakePriorityValueFName(Value));
@@ -71,6 +74,7 @@ void FIoStoreAssetMetadataRegistry::SetMetadata(const FIoChunkId& ChunkId, FName
 
 void FIoStoreAssetMetadataRegistry::SetMetadataBatch(const FIoChunkId& ChunkId, TConstArrayView<TPair<FName, FIoStorePriorityValue>> Values)
 {
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_METADATA();
 	FRWScopeLock WriteLock(RegistryLock, SLT_Write);
 	FChunkMetadata& Entry = ChunkMetadataMap.FindOrAdd(ChunkId);
 	for (const TPair<FName, FIoStorePriorityValue>& KV : Values)
@@ -96,6 +100,10 @@ bool FIoStoreAssetMetadataRegistry::GetMetadata(const FIoChunkId& ChunkId, TMap<
 
 void FIoStoreAssetMetadataRegistry::RemoveChunk(const FIoChunkId& ChunkId)
 {
+	// TMap::Remove can shrink/rehash the bucket array; tag those allocations
+	// alongside the writes so the bucket's growth and recovery land in the
+	// same LLM line.
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_METADATA();
 	FRWScopeLock WriteLock(RegistryLock, SLT_Write);
 	ChunkMetadataMap.Remove(ChunkId);
 }

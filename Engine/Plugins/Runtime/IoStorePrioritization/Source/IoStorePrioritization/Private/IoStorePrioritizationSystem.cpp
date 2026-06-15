@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStorePrioritizationSystem.h"
+#include "HAL/PlatformTime.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoChunkMetadataSink.h"
 #include "IO/IoDispatcherPrioritizer.h"
-#include "HAL/PlatformTime.h"
+#include "IoStorePrioritizationLLM.h"
+#include "IoStorePrioritizationLog.h"
 #include "Misc/ScopeLock.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ConfigCacheIni.h"
@@ -18,18 +20,36 @@
 #include "Internationalization/Text.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogIoStorePrioritization, Log, All);
+DEFINE_LOG_CATEGORY(LogIoStorePrioritization);
 
-static int32 GIoStorePrioritizationEnabled = 1;
+static int32 GIoStorePrioritizationEnabled = 0;
 
-// Forward declare the callback so it can access the class after it's defined
-static void OnPrioritizationEnabledChanged(IConsoleVariable* Var);
-
+// CVar — controls whether the prioritization plugin is wired up to the I/O
+// pipeline. The startup-time gate decision is made by
+// FIoStorePrioritizationModule::StartupModule via direct GConfig lookup
+// (because LoadConsoleVariablesFromINI runs AFTER the PostConfigInit plugin
+// load that contains StartupModule, so the CVar's runtime value still
+// reflects its C++ default at that point — GConfig already has the platform
+// layer composed).
+//
+// The CVar is ALSO live at runtime as a one-way activation switch: the
+// module installs an OnChangedDelegate listener so a console-side
+// `IoStore.PrioritizationEnabled 1` can lazily Activate() the plugin from a
+// dormant state (useful for dev / regression-testing on platforms that
+// didn't opt in via config). Runtime 1→0 is logged and ignored — the safe
+// tear-down path requires changes to the sink lifetime model (a separate
+// follow-up); restart with platform config to disable.
+//
+// Default is OFF. Platforms that want the system on at startup opt in via
+// platform-specific config — see Config/Windows/WindowsEngine.ini in this
+// plugin for the Win64 opt-in.
 static FAutoConsoleVariableRef CVar_IoStorePrioritizationEnabled(
 	TEXT("IoStore.PrioritizationEnabled"),
 	GIoStorePrioritizationEnabled,
-	TEXT("Enable/disable the IoStore prioritization system (0=disabled, 1=enabled). Disable for regression testing."),
-	FConsoleVariableDelegate::CreateStatic(&OnPrioritizationEnabledChanged),
+	TEXT("Zero (default) leaves the IoStore prioritization plugin dormant. Non-zero registers the plugin. ")
+	TEXT("Set in platform-specific config to opt-in per platform (e.g. Config/Windows/WindowsEngine.ini ")
+	TEXT("enables it on Win64). Can also be set at runtime to lazily activate (0→1) — useful for dev ")
+	TEXT("testing. Runtime 1→0 disable is ignored; restart with config to dormant the plugin."),
 	ECVF_Default);
 
 #if !UE_BUILD_SHIPPING
@@ -81,9 +101,6 @@ void FIoStorePrioritizationSystem::Initialize(const TArray<FIoStorePriorityRule>
 	Config = InConfig;
 	bEnabled = InConfig.bEnabled;
 
-	// Sync with CVar
-	GIoStorePrioritizationEnabled = bEnabled ? 1 : 0;
-
 	LoadRules(RuleRows);
 
 	// Create composite metadata provider with default providers (Phase 1)
@@ -122,14 +139,16 @@ void FIoStorePrioritizationSystem::Initialize(const TArray<FIoStorePriorityRule>
 
 	if (!bEnabled)
 	{
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("Prioritization system is DISABLED - requests will use default priorities"));
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("To enable, use console command: IoStore.PrioritizationEnabled 1"));
+		UE_LOG(LogIoStorePrioritization, Warning,
+			TEXT("Prioritization system was constructed with FIoStorePrioritizationConfig::bEnabled=false — ")
+			TEXT("rule evaluation in GetPriority is short-circuited. Construct with bEnabled=true (the default) ")
+			TEXT("to evaluate rules."));
 	}
 }
 
 void FIoStorePrioritizationSystem::Initialize(const FIoStorePrioritizationConfig& InConfig)
 {
-	LLM_SCOPE_BYNAME(TEXT("PrioritizationSystem"));
+	LLM_SCOPE_IOSTORE_PRIORITIZATION();
 
 	// Load rules from default config section
 	TArray<FIoStorePriorityRule> LoadedRules = LoadPrioritizationRulesFromConfig(TEXT("DefaultPrioritizationRules"));
@@ -236,7 +255,7 @@ void FIoStorePrioritizationSystem::Shutdown()
 
 void FIoStorePrioritizationSystem::AddChunkMetadata(const FIoChunkId& ChunkId, TConstArrayView<FChunkMetadataEntry> Metadata)
 {
-	LLM_SCOPE_BYNAME(TEXT("PrioritizationSystem/Metadata"));
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_METADATA();
 
 	// Convert from the Core-level FChunkMetadataValue (TVariant<double, FName>) to the
 	// plugin's internal FIoStorePriorityValue (which has an FEmptyVariantState slot for
@@ -263,6 +282,15 @@ void FIoStorePrioritizationSystem::AddChunkMetadata(const FIoChunkId& ChunkId, T
 
 void FIoStorePrioritizationSystem::RemoveChunkMetadata(const FIoChunkId& ChunkId)
 {
+	FIoStoreAssetMetadataRegistry::Get().RemoveChunk(ChunkId);
+}
+
+void FIoStorePrioritizationSystem::OnChunkCompleted(const FIoChunkId& ChunkId)
+{
+	// The generic chunk-completion hook in Core fans out to any subscriber that
+	// wants to react. Our reaction: free the metadata we cached for this chunk,
+	// because nothing will ever re-prioritize it now and otherwise the registry
+	// grows unbounded for the lifetime of the session.
 	FIoStoreAssetMetadataRegistry::Get().RemoveChunk(ChunkId);
 }
 
@@ -320,7 +348,7 @@ void FIoStorePrioritizationSystem::SetMetadataProvider(TSharedPtr<IIoStoreMetada
 
 void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
 {
-	LLM_SCOPE_BYNAME(TEXT("PrioritizationSystem/Metadata"));
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_METADATA();
 
 	if (!Provider.IsValid())
 	{
@@ -707,6 +735,8 @@ TMap<FName, FIoStorePriorityValue> FIoStorePrioritizationSystem::GetChunkSynthet
 
 void FIoStorePrioritizationSystem::LoadRules(const TArray<FIoStorePriorityRule>& RuleRows)
 {
+	LLM_SCOPE_IOSTORE_PRIORITIZATION_RULES();
+
 	FScopeLock Lock(&RulesMutex);
 
 	Rules.Empty();
@@ -778,33 +808,18 @@ void FIoStorePrioritizationSystem::UpdateAnalytics()
 
 } // namespace UE::IoStore
 
-// CVar callback implementation (defined outside namespace to match forward declaration)
-static void OnPrioritizationEnabledChanged(IConsoleVariable* Var)
-{
-	using namespace UE::IoStore;
-
-	// The only implementer of IIoDispatcherPrioritizer in this process is
-	// FIoStorePrioritizationSystem from this plugin, so the cast is safe.
-	// SetEnabled isn't part of the Core interface because it's plugin-internal state.
-	// Read back through whichever backend currently owns it (today: HTTP).
-	if (TSharedPtr<IIoDispatcherPrioritizer> Interface = UE::FHttpIoDispatcher::GetPrioritizer())
-	{
-		FIoStorePrioritizationSystem* System = static_cast<FIoStorePrioritizationSystem*>(Interface.Get());
-		const bool bEnabled = Var->GetInt() != 0;
-		System->SetEnabled(bEnabled);
-		UE_LOG(LogIoStorePrioritization, Display, TEXT("IoStore prioritization system %s via CVar"),
-			bEnabled ? TEXT("ENABLED") : TEXT("DISABLED"));
-	}
-}
-
 #if !UE_BUILD_SHIPPING
 /**
  * Reload prioritization rules from a named config section at runtime.
  * Usage:
  *   IoStore.ReloadRules                       — reload from [DefaultPrioritizationRules]
  *   IoStore.ReloadRules <SectionName>         — reload from [<SectionName>]
- * Refuses to swap when the section yields zero rules; use IoStore.PrioritizationEnabled 0
- * if you want to disable rule application without changing the rule set.
+ * Refuses to swap when the section yields zero rules — that would silently drop
+ * the live rule set; restart with an empty section in config if you genuinely
+ * want zero rules. To dormant the entire plugin, restart with
+ * IoStore.PrioritizationEnabled=0 in platform config (runtime 1→0 disable is
+ * logged-and-ignored — the safe tear-down path is still TODO; see
+ * FIoStorePrioritizationModule::OnEnabledCVarChanged).
  */
 static FAutoConsoleCommand GIoStoreReloadRulesCmd(
 	TEXT("IoStore.ReloadRules"),
@@ -828,7 +843,8 @@ static FAutoConsoleCommand GIoStoreReloadRulesCmd(
 		{
 			UE_LOG(LogIoStorePrioritization, Warning,
 				TEXT("IoStore.ReloadRules: section [%s] yielded 0 rules — keeping existing rule set. ")
-				TEXT("Use IoStore.PrioritizationEnabled 0 if you want to disable rule application."),
+				TEXT("To run with no rules, restart with an empty section in config (runtime 1→0 disable ")
+				TEXT("of IoStore.PrioritizationEnabled is not supported)."),
 				*SectionName);
 			return;
 		}
