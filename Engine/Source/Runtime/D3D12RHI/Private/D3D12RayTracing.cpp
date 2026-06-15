@@ -26,6 +26,7 @@
 #include "RHIUniformBufferUtilities.h"
 #include "RHIResourceUtils.h"
 #include "D3D12TextureReference.h"
+#include "Misc/MemStackUtility.h"
 
 #include "NaniteRayTracingDefinitions.h"
 
@@ -5237,9 +5238,9 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 #if WITH_NVAPI
 			if (GeometryUsesLinearSweptSpheres(Geometry->GetInitializer()))
 			{
+				// We need to keep NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX that are used in NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX alive.
 				const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
-				NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX* LocalGeometryDescsMemoryEx = (NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX*)FMemStack::Get().Alloc(NumGeometryDescs * sizeof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX), alignof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX));
-				TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> LocalGeometryDescsEx = MakeArrayView(LocalGeometryDescsMemoryEx, NumGeometryDescs);
+				TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> LocalGeometryDescsEx = UE::MemStack::AllocateArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>(FMemStack::Get(), NumGeometryDescs);
 
 				NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& BuildDescEx = BuildDescsEx.AddZeroed_GetRef();
 				Geometry->CreateAccelerationStructureBuildDescEx(*this, P.BuildMode, ScratchBufferAddress, BuildDescEx, LocalGeometryDescsEx);
@@ -5249,8 +5250,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 			{
 				// We need to keep D3D12_RAYTRACING_GEOMETRY_DESCs that are used in D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC alive.
 				const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
-				D3D12_RAYTRACING_GEOMETRY_DESC* LocalGeometryDescsMemory = (D3D12_RAYTRACING_GEOMETRY_DESC*)FMemStack::Get().Alloc(NumGeometryDescs * sizeof(D3D12_RAYTRACING_GEOMETRY_DESC), alignof(D3D12_RAYTRACING_GEOMETRY_DESC));
-				TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> LocalGeometryDescs = MakeArrayView(LocalGeometryDescsMemory, NumGeometryDescs);
+				TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> LocalGeometryDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>(FMemStack::Get(), NumGeometryDescs);
 
 				D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddZeroed_GetRef();			
 				Geometry->CreateAccelerationStructureBuildDesc(*this, P.BuildMode, ScratchBufferAddress, BuildDesc, LocalGeometryDescs);
