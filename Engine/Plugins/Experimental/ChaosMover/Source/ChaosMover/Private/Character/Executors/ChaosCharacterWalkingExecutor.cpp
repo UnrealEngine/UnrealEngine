@@ -17,6 +17,7 @@
 #include "Math/UnitConversion.h"
 #include "MoverComponent.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/GroundMovementUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -61,8 +62,25 @@ void UChaosCharacterWalkingExecutor::OnModeRegistered(const FName ModeName)
 void UChaosCharacterWalkingExecutor::OnModeUnregistered()
 {
 	SharedSettingsWeakPtr.Reset();
-	MaxSpeedOverride.Reset();
-	AccelerationOverride.Reset();
+}
+
+void UChaosCharacterWalkingExecutor::SetTargetHeightOverride(float InTargetHeight)
+{
+	TargetHeightOverride = InTargetHeight;
+	TargetHeight = InTargetHeight;
+}
+
+void UChaosCharacterWalkingExecutor::ClearTargetHeightOverride()
+{
+	TargetHeightOverride.Reset();
+	if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
+	{
+		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
+	}
+	else
+	{
+		TargetHeight = GetDefault<UChaosCharacterWalkingExecutor>(GetClass())->TargetHeight;
+	}
 }
 
 void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
@@ -163,7 +181,7 @@ void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickPara
 			bIsLiftingOffSurface = true;
 		}
 
-		const float InitialHeightAboveFloor = FloorResult.FloorDist - GetTargetHeight();
+		const float InitialHeightAboveFloor = FloorResult.FloorDist - GetExpectedFloorDistance();
 		const float EndHeightAboveFloor = InitialHeightAboveFloor + ProjectedRelativeVerticalVelocity * DeltaSeconds;
 		const bool bIsSteppingDown = InitialHeightAboveFloor > UE_KINDA_SMALL_NUMBER;
 		const bool bIsWithinReach = EndHeightAboveFloor <= SharedSettings->MaxStepHeight;
@@ -208,7 +226,7 @@ void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickPara
 }
 
 // ---------------------------------------------------------------------------
-// IChaosCharacterMovementModeInterface
+// IChaosCharacterFloorInterface
 // ---------------------------------------------------------------------------
 
 float UChaosCharacterWalkingExecutor::GetMaxWalkSlopeCosine() const
@@ -221,116 +239,6 @@ float UChaosCharacterWalkingExecutor::GetMaxWalkSlopeCosine() const
 	return 0.707f;
 }
 
-float UChaosCharacterWalkingExecutor::GetMaxSpeed() const
-{
-	if (MaxSpeedOverride.IsSet())
-	{
-		return MaxSpeedOverride.GetValue();
-	}
-
-	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
-	{
-		return SharedSettingsStrongPtr->MaxSpeed;
-	}
-
-	UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Unable to read MaxSpeed from shared settings.", *GetName());
-	return 0.0f;
-}
-
-void UChaosCharacterWalkingExecutor::OverrideMaxSpeed(float Value)
-{
-	MaxSpeedOverride = Value;
-}
-
-void UChaosCharacterWalkingExecutor::ClearMaxSpeedOverride()
-{
-	MaxSpeedOverride.Reset();
-}
-
-float UChaosCharacterWalkingExecutor::GetAcceleration() const
-{
-	if (AccelerationOverride.IsSet())
-	{
-		return AccelerationOverride.GetValue();
-	}
-
-	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
-	{
-		return SharedSettingsStrongPtr->Acceleration;
-	}
-
-	UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Unable to read Acceleration from shared settings.", *GetName());
-	return 0.0f;
-}
-
-void UChaosCharacterWalkingExecutor::OverrideAcceleration(float Value)
-{
-	AccelerationOverride = Value;
-}
-
-void UChaosCharacterWalkingExecutor::ClearAccelerationOverride()
-{
-	AccelerationOverride.Reset();
-}
-
-void UChaosCharacterWalkingExecutor::UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const
-{
-	check(Simulation);
-
-	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	if (!SimBlackboard)
-	{
-		return;
-	}
-
-	bool bFloorCheckSucceeded = false;
-
-	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
-	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ReadInterface.GetRigidParticle(SimInputs->PhysicsObject))
-		{
-			FFloorCheckResult FloorResult;
-			FWaterCheckResult WaterResult;
-
-			const float DeltaSeconds = TimeStep.StepMs * 0.001f;
-			const FVector VelocityWithGravity = UpdatedParticle->GetV() + UMovementUtils::ComputeVelocityFromGravity(SimInputs->Gravity, DeltaSeconds);
-
-			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-				.ResponseParams = SimInputs->CollisionResponseParams,
-				.QueryParams = SimInputs->CollisionQueryParams,
-				.Location = UpdatedParticle->GetX(),
-				.DeltaPos = VelocityWithGravity * DeltaSeconds,
-				.UpDir = SimInputs->UpDir,
-				.World = SimInputs->World,
-				.QueryDistance = 1.5f * GetTargetHeight(),
-				.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(SimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-				.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-				.TargetHeight = GetTargetHeight(),
-				.CollisionChannel = SimInputs->CollisionChannel
-			};
-
-			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
-
-			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
-
-			bFloorCheckSucceeded = true;
-		}
-	}
-
-	if (!bFloorCheckSucceeded)
-	{
-		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
-		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
-	}
-}
-
-// ---------------------------------------------------------------------------
-// IChaosCharacterConstraintMovementModeInterface
-// ---------------------------------------------------------------------------
 
 void UChaosCharacterWalkingExecutor::UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const
 {
@@ -344,24 +252,3 @@ void UChaosCharacterWalkingExecutor::UpdateConstraintSettings(Chaos::FCharacterG
 	ConstraintSettings.RadialForceMotionTargetScaling = FractionalRadialForceLimitScaling;
 }
 
-// ---------------------------------------------------------------------------
-// IChaosPreSimulationTickInterface
-// ---------------------------------------------------------------------------
-
-void UChaosCharacterWalkingExecutor::PreSimulationTick_Async(FChaosMoverPreSimContext& Context)
-{
-	UE::ChaosMover::ProcessCharacterInputs(Context);
-	UE::ChaosMover::UpdateCurrentFloor(Context, *this);
-}
-
-// ---------------------------------------------------------------------------
-// IChaosPostSimulationTickInterface
-// ---------------------------------------------------------------------------
-
-void UChaosCharacterWalkingExecutor::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(ChaosCharacterWalkingExecutor_PostSimulationTick);
-	UE::ChaosMover::ReconcileParticleVelocity(Context, this);
-	UE::ChaosMover::ApplyGroundAndWaterResults(Context, this);
-	UE::ChaosMover::ConfigureCharacterGroundConstraint(Context, this, this);
-}

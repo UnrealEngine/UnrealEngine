@@ -4,8 +4,9 @@
 
 #include "Chaos/Declares.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
-#include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "ChaosMover/ChaosMoverStateMachine.h"
+#include "ChaosMover/ChaosMoverSimulationBehavior.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -195,20 +196,20 @@ public:
 
 	const FMoverSyncState& GetCurrentSyncState() const { return CurrentSyncState; }
 
-	// Physics state accessors -- callable from IChaosPostSimulationTickInterface implementations.
+	// Physics state accessors -- callable from IChaosMoverSimulationTickInterface implementations.
 	CHAOSMOVER_API Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
 	CHAOSMOVER_API Chaos::FCharacterGroundConstraintHandle* GetCharacterGroundConstraintHandle() const;
 	CHAOSMOVER_API Chaos::FPBDJointConstraintHandle* GetActuationConstraintHandle() const;
 	CHAOSMOVER_API bool IsNonResimSimProxy() const;
 
-	// Object state -- callable from IChaosPostSimulationTickInterface implementations
+	// Object state -- callable from IChaosMoverSimulationTickInterface implementations
 	// (e.g. executor classes that need to switch the particle between dynamic and kinematic).
 	CHAOSMOVER_API void SetControlledParticleDynamic();
 	CHAOSMOVER_API void SetControlledParticleKinematic();
 	CHAOSMOVER_API bool IsControlledParticleDynamic() const;
 	CHAOSMOVER_API bool IsControlledParticleKinematic() const;
 
-	// Constraint enable helpers -- called by IChaosPostSimulationTickInterface implementations
+	// Constraint enable helpers -- called by IChaosMoverSimulationTickInterface implementations
 	// to re-enable the constraint after the simulation disables it upfront each tick.
 	CHAOSMOVER_API void EnableCharacterGroundConstraint();
 	CHAOSMOVER_API void EnableActuationConstraint();
@@ -277,5 +278,10 @@ private:
 	int32 InternalServerFrame = 0;
 
 	bool bInitialized = false;
+
+	// Cached from UChaosMoverSubsystem during OnInit (GT). Read on the worker thread
+	// each frame. Safe because behaviors are fixed at startup and the subsystem
+	// outlives all simulations in the world. nullptr if no subsystem is available.
+	const TArray<FChaosMoverBehaviorEntry>* CachedBehaviors = nullptr;
 	ENetRole OwnerLocalRole = ENetRole::ROLE_None;
 };

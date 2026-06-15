@@ -56,8 +56,8 @@ public:
 	{
 	}
 
-	// Populate OutCache with simulation interface pointers (IChaosPreSimulationTickInterface,
-	// IChaosPostSimulationTickInterface) this mode can service. The base implementation
+	// Populate OutCache with simulation interface pointers (IChaosMoverSimulationTickInterface,
+	// IChaosMoverSimulationTickInterface) this mode can service. The base implementation
 	// casts 'this'; composite overrides also try the executor.
 	CHAOSMOVER_API virtual void CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache);
 

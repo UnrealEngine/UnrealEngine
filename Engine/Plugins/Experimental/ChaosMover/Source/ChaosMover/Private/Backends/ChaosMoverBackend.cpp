@@ -946,8 +946,8 @@ void UChaosMoverBackendComponent::QueueLayeredMoveInstance(TSharedPtr<FLayeredMo
 
 void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
 {
-	TArray<TSharedPtr<FLayeredMoveInstance>> RawInstances = Simulation->ConsumeQueuedLayeredMoveInstances();
-	if (RawInstances.IsEmpty())
+	TArray<TSharedPtr<FLayeredMoveInstance>> QueuedInstances = Simulation->ConsumeQueuedLayeredMoveInstances();
+	if (QueuedInstances.IsEmpty())
 	{
 		return;
 	}
@@ -957,8 +957,8 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMov
 	const FMoverTime IssuanceTime = FMoverTime(GetCurrentSimFrame(), /* TimeMs = */ 0.0);
 	const FMoverTime ExecutionTime = GetScheduledNetworkTime(IssuanceTime);
 	TArray<FChaosScheduledLayeredMoveInstance> ScheduledInstances;
-	ScheduledInstances.Reserve(RawInstances.Num());
-	for (const TSharedPtr<FLayeredMoveInstance>& MoveInstance : RawInstances)
+	ScheduledInstances.Reserve(QueuedInstances.Num());
+	for (const TSharedPtr<FLayeredMoveInstance>& MoveInstance : QueuedInstances)
 	{
 		FChaosScheduledLayeredMoveInstance& Scheduled = ScheduledInstances.AddDefaulted_GetRef();
 		Scheduled.bShouldRollBack = false;

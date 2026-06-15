@@ -42,6 +42,8 @@
 #include "Chaos/GeometryParticles.h"
 #include "MoverGameplayTagLog.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
+#include "Character/ChaosCharacterSimUtils.h"
+#include "Backends/ChaosMoverSubsystem.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -406,7 +408,13 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 
 void UChaosMoverSimulation::OnInit()
 {
-	
+	if (World)
+	{
+		if (const UChaosMoverSubsystem* BehaviorSys = World->GetSubsystem<UChaosMoverSubsystem>())
+		{
+			CachedBehaviors = &BehaviorSys->GetBehaviors();
+		}
+	}
 }
 
 void UChaosMoverSimulation::OnDeinit()
@@ -624,11 +632,24 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 		}
 
 		FChaosMoverPreSimContext Context{ TimeStep, InputData, this };
-		for (IChaosPreSimulationTickInterface* Interface : Cache.PreSimInterfaces)
+		for (IChaosMoverSimulationTickInterface* Interface : Cache.SimTickInterfaces)
 		{
 			if (Interface)
 			{
 				Interface->PreSimulationTick_Async(Context);
+			}
+		}
+
+		// Dispatch to registered simulation behaviors. Each behavior checks internally
+		// whether it should do work for the current mode.
+		if (CachedBehaviors)
+		{
+			if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
+			{
+				for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
+				{
+					Entry.Behavior->PreSimTick(Context, ChaosMode);
+				}
 			}
 		}
 	}
@@ -823,7 +844,7 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
 	{
-		// Collect IChaosPostSimulationTickInterface implementations from the current mode.
+		// Collect IChaosMoverSimulationTickInterface implementations from the current mode.
 		FChaosMoverSimulationInterfaceCache Cache;
 		if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
 		{
@@ -836,43 +857,44 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 		// Dispatch to all collected implementations.
 		FChaosMoverPostSimContext Context = BuildPostSimContext(TimeStep, OutputData);
-		bool bAnyDispatched = false;
-		for (IChaosPostSimulationTickInterface* Interface : Cache.PostSimInterfaces)
+		for (IChaosMoverSimulationTickInterface* Interface : Cache.SimTickInterfaces)
 		{
 			if (Interface)
 			{
 				Interface->PostSimulationTick_Async(Context);
-				bAnyDispatched = true;
 			}
 		}
 
-		// Fallback: if no implementation was dispatched (or one explicitly opted back in via
-		// bApplyFallbackVelocity), apply the sync state velocity directly to the particle so
-		// it does not drift under raw physics.
-		// Angular velocity is intentionally left to physics -- a generic mode that does
-		// not implement the interface should not have its rotation zeroed.
-		// Non-resim sim proxies are driven by replication, not simulation; skip the write so
-		// their replication-driven velocity is not overwritten by sync state (mirrors the
-		// non-resim-proxy branch in ChaosCharacterSimUtils::ReconcileParticleVelocity).
-		if (!bAnyDispatched || Context.bApplyFallbackVelocity)
+		// Dispatch to registered simulation behaviors. Each behavior checks internally
+		// whether it should do work for the current mode.
+		if (CachedBehaviors)
 		{
-			if (const FMoverDefaultSyncState* PostSimSyncState =
-					OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+			if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
 			{
-				if ((TimeStep.bIsResimulating || !IsNonResimSimProxy()))
+				for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
 				{
-					if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
-					{
-						ParticleHandle->SetV(PostSimSyncState->GetVelocity_WorldSpace());
-					}
+					Entry.Behavior->PostSimTick(Context, ChaosMode);
 				}
 			}
+		}
+
+		// Reconcile the physics particle with the sync state. For authority and autonomous proxy:
+		// drives the particle from sync state velocity. For non-resim sim proxies: reads the
+		// particle's velocity back to extrapolate position (replication drives those, not simulation).
+		// Runs unconditionally for all modes -- every Chaos Mover simulation that has a particle
+		// needs this reconciliation regardless of which executor or mode is active.
+		{
+			IChaosCharacterOrientationInterface* OrientationInterface = nullptr;
+			if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
+			{
+				OrientationInterface = UE::ChaosMover::GetModeInterface<IChaosCharacterOrientationInterface>(ChaosMode);
+			}
+			UE::ChaosMover::ReconcileParticleVelocity(Context, OrientationInterface);
 		}
 	}
 
 	// Collect simulation-authoritative montage state from all active layered moves that produce
-	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that modes that
-	// do not implement IChaosCharacterMovementModeInterface (e.g. UChaosCompositeMovementMode) still
+	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that all modes
 	// populate FMoverSimDrivenMontageData and trigger Montage_Stop on the game thread.
 	{
 		FMoverSimDrivenMontageData& MontageOutputData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FMoverSimDrivenMontageData>();
@@ -1067,12 +1089,11 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 
 	if (PreviousModePtr && NextModePtr)
 	{
-		if (IChaosCharacterConstraintMovementModeInterface* NextCharacterConstraintMode = Cast<IChaosCharacterConstraintMovementModeInterface>(NextModePtr.Get()))
+		if (IChaosCharacterFloorInterface* NextCharacterConstraintMode = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(NextModePtr.Get()))
 		{
 			if (CharacterGroundConstraintHandle)
 			{
-				// Character ground constraint modes currently assume moving a dynamic particle and using a character ground constraint
-				// Revise if we start supporting moving a character kinematically
+				// Character constraint modes require a dynamic particle.
 				if (!IsControlledParticleDynamic())
 				{
 					SetControlledParticleDynamic();
@@ -1080,7 +1101,7 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 			}
 		}
 
-		if (IChaosMovementActuationInterface* NextMovementActuationInterface = Cast<IChaosMovementActuationInterface>(NextModePtr.Get()))
+		if (IChaosMovementActuationInterface* NextMovementActuationInterface = UE::ChaosMover::GetModeInterface<IChaosMovementActuationInterface>(NextModePtr.Get()))
 		{
 			// Reset the pathed movement state
 			FChaosPathedMovementState* PresimPathedMovementState = CurrentSyncState.SyncStateCollection.FindMutableDataByType<FChaosPathedMovementState>();

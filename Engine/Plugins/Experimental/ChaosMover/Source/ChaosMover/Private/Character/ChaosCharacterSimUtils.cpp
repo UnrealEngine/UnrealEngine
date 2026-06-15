@@ -8,85 +8,100 @@
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "Components/PrimitiveComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverTypes.h"
 
 // ---------------------------------------------------------------------------
-// ProcessCharacterInputs
+// ---------------------------------------------------------------------------
+// UpdateCurrentFloor
 // ---------------------------------------------------------------------------
 
-void UE::ChaosMover::ProcessCharacterInputs(FChaosMoverPreSimContext& Context)
+void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterFloorInterface& FloorInterface)
 {
+	// bEnablePreSimGroundCheck OFF allows saving performance by reusing last frame's
+	// result, but the blackboard is invalidated on rollback so the first resim frame
+	// must always refresh.
+	if (!UE::ChaosMover::CVars::bEnablePreSimGroundCheck &&
+		!(Context.TimeStep.bIsResimulating && Context.TimeStep.bIsFirstResimFrame))
+	{
+		return;
+	}
+
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
 	if (!ChaosMoverSim)
 	{
 		return;
 	}
 
-	// Ensure character inputs exist and have a valid move type.
-	FCharacterDefaultInputs& CharacterDefaultInputs =
-		Context.InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
-	if (CharacterDefaultInputs.GetMoveInputType() == EMoveInputType::Invalid)
+	UMoverBlackboard* SimBlackboard = ChaosMoverSim->GetBlackboard_Mutable();
+	if (!SimBlackboard)
 	{
-		CharacterDefaultInputs.SetMoveInput(EMoveInputType::DirectionalIntent, FVector::ZeroVector);
+		return;
 	}
 
-	// Consume any requested mode transition from the input.
-	if (!CharacterDefaultInputs.SuggestedMovementMode.IsNone())
-	{
-		ChaosMoverSim->QueueNextMovementMode(CharacterDefaultInputs.SuggestedMovementMode);
-		CharacterDefaultInputs.SuggestedMovementMode = NAME_None;
-	}
+	bool bFloorCheckSucceeded = false;
 
-	// Apply per-mode speed/acceleration overrides from the input.
-	if (const FChaosMovementSettingsOverrides* MovementSettingsOverride =
-			Context.InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverrides>())
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs =
+			ChaosMoverSim->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 	{
-		TWeakObjectPtr<UBaseMovementMode> ModePtr = !MovementSettingsOverride->ModeName.IsNone()
-			? ChaosMoverSim->FindMovementModeByName_Mutable(MovementSettingsOverride->ModeName)
-			: ChaosMoverSim->GetCurrentMovementMode_Mutable();
-
-		if (IChaosCharacterMovementModeInterface* ModeInterface = Cast<IChaosCharacterMovementModeInterface>(ModePtr.Get()))
+		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ReadInterface.GetRigidParticle(SimInputs->PhysicsObject))
 		{
-			ModeInterface->OverrideMaxSpeed(MovementSettingsOverride->MaxSpeedOverride);
-			ModeInterface->OverrideAcceleration(MovementSettingsOverride->AccelerationOverride);
+			FFloorCheckResult FloorResult;
+			FWaterCheckResult WaterResult;
+
+			const float DeltaSeconds = Context.TimeStep.StepMs * 0.001f;
+			const FVector VelocityWithGravity = UpdatedParticle->GetV() +
+				UMovementUtils::ComputeVelocityFromGravity(SimInputs->Gravity, DeltaSeconds);
+
+			// Air executors set GetFloorQueryRadius() > 0 for their specific air detection radius.
+			// Walking executors leave it at 0, so we fall back to GetGroundQueryRadius() capped
+			// to stay inside the capsule's inner radius.
+			const float ExplicitFloorRadius = FloorInterface.GetFloorQueryRadius();
+			const float QueryRadius = ExplicitFloorRadius > 0.0f
+				? ExplicitFloorRadius
+				: FMath::Min(FloorInterface.GetGroundQueryRadius(),
+				             FMath::Max(SimInputs->PawnCollisionRadius - 5.0f, 0.0f));
+
+			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+				.ResponseParams     = SimInputs->CollisionResponseParams,
+				.QueryParams        = SimInputs->CollisionQueryParams,
+				.Location           = UpdatedParticle->GetX(),
+				.DeltaPos           = VelocityWithGravity * DeltaSeconds,
+				.UpDir              = SimInputs->UpDir,
+				.World              = SimInputs->World,
+				.QueryDistance      = 1.5f * FloorInterface.GetExpectedFloorDistance(),
+				.QueryRadius        = QueryRadius,
+				.MaxWalkSlopeCosine = FloorInterface.GetMaxWalkSlopeCosine(),
+				.TargetHeight       = FloorInterface.GetExpectedFloorDistance(),
+				.CollisionChannel   = SimInputs->CollisionChannel
+			};
+
+			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo,
+			                   UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+
+			bFloorCheckSucceeded = true;
 		}
 	}
 
-	if (const FChaosMovementSettingsOverridesRemover* Remover =
-			Context.InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverridesRemover>())
+	if (!bFloorCheckSucceeded)
 	{
-		TWeakObjectPtr<UBaseMovementMode> ModePtr = !Remover->ModeName.IsNone()
-			? ChaosMoverSim->FindMovementModeByName_Mutable(Remover->ModeName)
-			: ChaosMoverSim->GetCurrentMovementMode_Mutable();
-
-		if (IChaosCharacterMovementModeInterface* ModeInterface = Cast<IChaosCharacterMovementModeInterface>(ModePtr.Get()))
-		{
-			ModeInterface->ClearMaxSpeedOverride();
-			ModeInterface->ClearAccelerationOverride();
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// UpdateCurrentFloor
-// ---------------------------------------------------------------------------
-
-void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterMovementModeInterface& CharacterInterface)
-{
-	// bEnablePreSimGroundCheck OFF allows saving performance by reusing last frame's
-	// result, but the blackboard is invalidated on rollback so the first resim frame
-	// must always refresh.
-	if (UE::ChaosMover::CVars::bEnablePreSimGroundCheck ||
-		(Context.TimeStep.bIsResimulating && Context.TimeStep.bIsFirstResimFrame))
-	{
-		CharacterInterface.UpdateCurrentFloor(Context.TimeStep);
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
+		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
 	}
 }
 
@@ -94,7 +109,7 @@ void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChao
 // ReconcileParticleVelocity
 // ---------------------------------------------------------------------------
 
-void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterMovementModeInterface* CharacterInterface)
+void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterOrientationInterface* OrientationInterface)
 {
 	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
@@ -127,7 +142,7 @@ void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Contex
 	else
 	{
 		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
-		if (CharacterInterface && CharacterInterface->ShouldCharacterRemainUpright())
+		if (OrientationInterface && OrientationInterface->ShouldCharacterRemainUpright())
 		{
 			ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
 		}
@@ -147,9 +162,9 @@ void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Contex
 // ApplyGroundAndWaterResults
 // ---------------------------------------------------------------------------
 
-void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Context, IChaosCharacterMovementModeInterface* CharacterInterface)
+void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Context, IChaosCharacterFloorInterface* FloorInterface)
 {
-	if (!CharacterInterface)
+	if (!FloorInterface)
 	{
 		return;
 	}
@@ -203,10 +218,9 @@ void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Conte
 
 void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	FChaosMoverPostSimContext& Context,
-	IChaosCharacterMovementModeInterface* CharacterInterface,
-	IChaosCharacterConstraintMovementModeInterface* ConstraintInterface)
+	IChaosCharacterConstraintInterface* ConstraintInterface)
 {
-	if (!CharacterInterface || !ConstraintInterface)
+	if (!ConstraintInterface)
 	{
 		return;
 	}
@@ -237,7 +251,7 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	{
 		ConstraintInterface->UpdateConstraintSettings(Settings);
 		Settings.VerticalAxis = SimInputs->UpDir;
-		Settings.TargetHeight = CharacterInterface->GetTargetHeight();
+		Settings.TargetHeight = ConstraintInterface->GetTargetHeight();
 
 		if (ChaosMoverSim->IsNonResimSimProxy())
 		{

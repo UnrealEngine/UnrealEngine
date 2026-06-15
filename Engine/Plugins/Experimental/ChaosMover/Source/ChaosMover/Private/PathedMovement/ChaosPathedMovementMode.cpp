@@ -639,7 +639,7 @@ EDataValidationResult UChaosPathedMovementMode::IsDataValid(FDataValidationConte
 #endif
 
 // ---------------------------------------------------------------------------
-// IChaosPostSimulationTickInterface
+// IChaosMoverSimulationTickInterface
 // ---------------------------------------------------------------------------
 
 void UChaosPathedMovementMode::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)

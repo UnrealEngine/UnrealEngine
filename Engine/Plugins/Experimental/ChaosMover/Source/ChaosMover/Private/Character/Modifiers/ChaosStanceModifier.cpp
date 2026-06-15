@@ -4,6 +4,7 @@
 
 #include "Chaos/Capsule.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
@@ -79,8 +80,10 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	}
 
 	FName ModeName = CurrentModeName.IsNone() ? AsyncParams.SyncState->MovementMode : CurrentModeName;
-	IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(ModeName));
-	if (!CharacterMode)
+	const TWeakObjectPtr<UBaseMovementMode> ModePtr = Simulation->FindMovementModeByName_Mutable(ModeName);
+	IChaosMotionParametersInterface* MotionParameterInterface  = UE::ChaosMover::GetModeInterface<IChaosMotionParametersInterface>(ModePtr.Get());
+	IChaosCharacterFloorInterface* FloorInterface = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(ModePtr.Get());
+	if (!MotionParameterInterface || !FloorInterface)
 	{
 		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier only works with character modes");
 		return;
@@ -143,12 +146,12 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 
 		if (MaxSpeedOverride.IsSet())
 		{
-			CharacterMode->OverrideMaxSpeed(MaxSpeedOverride.GetValue());
+			MotionParameterInterface->OverrideMaxSpeed(MaxSpeedOverride.GetValue());
 		}
 
 		if (AccelerationOverride.IsSet())
 		{
-			CharacterMode->OverrideAcceleration(AccelerationOverride.GetValue());
+			MotionParameterInterface->OverrideAcceleration(AccelerationOverride.GetValue());
 		}
 	}
 	else
@@ -157,11 +160,11 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 		NewRadius = DefaultCapsuleRadius;
 		NewGroundClearance = DefaultCapsuleGroundClearance;
 
-		CharacterMode->ClearMaxSpeedOverride();
-		CharacterMode->ClearAccelerationOverride();
+		MotionParameterInterface->ClearMaxSpeedOverride();
+		MotionParameterInterface->ClearAccelerationOverride();
 	}
 	
-	UpdateCapsule(ParticleHandle, NewRadius, NewHalfHeight, NewGroundClearance, CharacterMode->GetTargetHeight());
+	UpdateCapsule(ParticleHandle, NewRadius, NewHalfHeight, NewGroundClearance, FloorInterface->GetExpectedFloorDistance());
 
 	EStanceMode OldStance = ActiveStance;
 	ActiveStance = NewStance;

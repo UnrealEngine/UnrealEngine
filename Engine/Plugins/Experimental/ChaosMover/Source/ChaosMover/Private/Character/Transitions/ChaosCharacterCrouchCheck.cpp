@@ -4,11 +4,11 @@
 
 #include "Chaos/Capsule.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
-#include "ChaosMover/Character/Modes/ChaosCharacterMovementMode.h"
 #include "ChaosMover/Character/Modifiers/ChaosStanceModifier.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "Components/CapsuleComponent.h"
@@ -73,9 +73,12 @@ void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 	UE_LOGF(LogChaosMover, Verbose, "Crouch Activated");
 
 	float OriginalCapsuleGroundClearance = 10.0f;
-	if (const IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->GetCurrentMovementMode()))
+	if (TStrongObjectPtr<const UBaseMovementMode> CurrentMode = Simulation->GetCurrentMovementMode().Pin())
 	{
-		OriginalCapsuleGroundClearance = CharacterMode->GetTargetHeight() - OriginalCapsuleHalfHeight;
+		if (const IChaosCharacterFloorInterface* CharacterMode = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(CurrentMode.Get()))
+		{
+			OriginalCapsuleGroundClearance = CharacterMode->GetExpectedFloorDistance() - OriginalCapsuleHalfHeight;
+		}
 	}
 
 	TSharedPtr<FChaosStanceModifier> StanceModifier = MakeShared<FChaosStanceModifier>();

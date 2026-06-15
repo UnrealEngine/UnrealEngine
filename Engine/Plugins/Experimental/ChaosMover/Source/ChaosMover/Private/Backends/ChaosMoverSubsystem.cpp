@@ -15,6 +15,55 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSubsystem)
 
+FChaosMoverOnPopulateBehaviors UChaosMoverSubsystem::OnPopulateBehaviors;
+
+void UChaosMoverSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	OnPopulateBehaviors.Broadcast(*this);
+}
+
+void UChaosMoverSubsystem::RegisterBehavior(FName Name, TSharedRef<IChaosMoverSimulationBehavior> Behavior)
+{
+	const bool bAlreadyExists = Behaviors.ContainsByPredicate(
+		[&Name](const FChaosMoverBehaviorEntry& Entry) { return Entry.Name == Name; });
+
+	if (ensureMsgf(!bAlreadyExists,
+		TEXT("UChaosMoverSubsystem: behavior '%s' is already registered. Use ReplaceBehavior to intentionally override it."),
+		*Name.ToString()))
+	{
+		Behaviors.Add({ Name, MoveTemp(Behavior) });
+	}
+}
+
+void UChaosMoverSubsystem::ReplaceBehavior(FName Name, TSharedRef<IChaosMoverSimulationBehavior> Replacement)
+{
+	for (FChaosMoverBehaviorEntry& Entry : Behaviors)
+	{
+		if (Entry.Name == Name)
+		{
+			Entry.Behavior = MoveTemp(Replacement);
+			return;
+		}
+	}
+
+	ensureMsgf(false,
+		TEXT("UChaosMoverSubsystem: no behavior named '%s' found to replace. Inserting at end."),
+		*Name.ToString());
+
+	Behaviors.Add({ Name, MoveTemp(Replacement) });
+}
+
+void UChaosMoverSubsystem::UnregisterBehavior(FName Name)
+{
+	const int32 RemovedCount = Behaviors.RemoveAll(
+		[&Name](const FChaosMoverBehaviorEntry& Entry) { return Entry.Name == Name; });
+
+	ensureMsgf(RemovedCount > 0,
+		TEXT("UChaosMoverSubsystem: no behavior named '%s' found to unregister."),
+		*Name.ToString());
+}
+
 bool UChaosMoverSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;

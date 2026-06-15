@@ -35,13 +35,9 @@ void UChaosMovementMode::SetSimulation(UChaosMoverSimulation* InSimulation)
 
 void UChaosMovementMode::CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache)
 {
-	if (IChaosPreSimulationTickInterface* PreSim = Cast<IChaosPreSimulationTickInterface>(this))
+	if (IChaosMoverSimulationTickInterface* SimTick = Cast<IChaosMoverSimulationTickInterface>(this))
 	{
-		OutCache.PreSimInterfaces.AddUnique(PreSim);
-	}
-	if (IChaosPostSimulationTickInterface* PostSim = Cast<IChaosPostSimulationTickInterface>(this))
-	{
-		OutCache.PostSimInterfaces.AddUnique(PostSim);
+		OutCache.SimTickInterfaces.AddUnique(SimTick);
 	}
 }
 
