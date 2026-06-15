@@ -35,7 +35,7 @@ public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
 	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
 	
-	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
+	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 
 	void SetOwningLayer(UUAFLayer* InOwningLayer);
 	void SetLayerAsset(UObject* InNewAsset);

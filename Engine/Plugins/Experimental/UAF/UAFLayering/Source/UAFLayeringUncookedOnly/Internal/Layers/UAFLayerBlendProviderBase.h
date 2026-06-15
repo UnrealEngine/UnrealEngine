@@ -15,8 +15,8 @@ namespace UE::UAF::Layering
 	struct FUAFDefaultLayerNodeDesc;
 }
 
+class IPropertyRowGenerator;
 class URigVMPin;
-class UUAFLayer;
 class SWidget;
 
 USTRUCT(meta=(Hidden))
@@ -35,8 +35,8 @@ public:
 	// Creates the anim node data needed to represent the blend behavior for this layer 
 	virtual bool CreateLayerBlendAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData) { return false; }
 	
-	// Creates the widget to represent this blend in the layer stack editor 
-	virtual TSharedRef<SWidget> CreateLayerBlendWidget(UUAFLayer* OuterLayer) { return SNullWidget::NullWidget;} ;
+	// Creates the widget to represent this blend in the layer stack editor
+	virtual TSharedRef<SWidget> CreateLayerBlendWidget(const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) { return SNullWidget::NullWidget;} ;
 	
 	// Optional override of the containing layers background brush 
 	virtual const FSlateBrush* GetOverrideLayerBackground() const { return nullptr; };

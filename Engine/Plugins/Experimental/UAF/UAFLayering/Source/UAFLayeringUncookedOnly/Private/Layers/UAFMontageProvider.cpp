@@ -56,7 +56,7 @@ bool FUAFMontageProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering
 	return false;
 }
 
-TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
+TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

@@ -18,7 +18,7 @@ struct FUAFMontageProvider : public FUAFLayerContentProviderBase
 public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
 	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
-	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
+	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 
 private:
 	// The name of this slot 

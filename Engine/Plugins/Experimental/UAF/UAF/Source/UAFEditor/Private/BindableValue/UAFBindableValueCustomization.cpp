@@ -5,6 +5,7 @@
 #include "DetailWidgetRow.h"
 #include "HAL/IConsoleManager.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Styling/AppStyle.h"
@@ -536,6 +537,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	// fails silently for property handles backed by FStructOnScope (e.g. trait properties).
 	auto ClearBindingDirect = [](TSharedPtr<IPropertyHandle> Handle)
 	{
+		const FScopedTransaction Transaction(LOCTEXT("ClearBindingTransaction", "Clear Binding"));
 		Handle->NotifyPreChange();
 		Handle->EnumerateRawData(
 			[](void* RawData, const int32, const int32) -> bool
@@ -560,7 +562,18 @@ void FBindableValueCustomization::CustomizeHeader(
 		{
 			Objects = PropertyUtilities->GetSelectedObjects();
 		}
-		
+
+		// When the host supplies no property utilities, resolve the owning asset from the handle's outer objects instead.
+		if (Objects.IsEmpty() && PropertyHandle.IsValid())
+		{
+			TArray<UObject*> OuterObjects;
+			PropertyHandle->GetOuterObjects(OuterObjects);
+			for (UObject* OuterObject : OuterObjects)
+			{
+				Objects.Add(OuterObject);
+			}
+		}
+
 		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
 		{
 			UObject* Object = WeakObject.Get();
@@ -635,6 +648,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	// full struct value (including binding via custom ExportTextItem) to the RigVM pin.
 	auto SetBindingDirect = [](TSharedPtr<IPropertyHandle> Handle, const FUAFPropertyBinding& InBinding)
 	{
+		const FScopedTransaction Transaction(LOCTEXT("SetBindingTransaction", "Set Binding"));
 		Handle->NotifyPreChange();
 		Handle->EnumerateRawData(
 			[&InBinding](void* RawData, const int32, const int32) -> bool
@@ -894,9 +908,11 @@ void FBindableValueCustomization::CustomizeHeader(
 				ObjClass = const_cast<UClass*>(TagObjectClass);
 			}
 
+			const bool bShowThumbnail = !PropertyHandle->HasMetaData(TEXT("DisplayThumbnail")) || PropertyHandle->GetBoolMetaData(TEXT("DisplayThumbnail"));
 			ConstantWidget = SNew(SObjectPropertyEntryBox)
 				.PropertyHandle(ConstantValueHandle)
-				.AllowedClass(ObjClass ? ObjClass : UObject::StaticClass());
+				.AllowedClass(ObjClass ? ObjClass : UObject::StaticClass())
+				.DisplayThumbnail(bShowThumbnail);
 		}
 		else if (BindableStruct == FBindableTransform::StaticStruct())
 		{

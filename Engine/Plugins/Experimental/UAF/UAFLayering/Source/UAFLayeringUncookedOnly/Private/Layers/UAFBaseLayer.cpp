@@ -3,10 +3,10 @@
 
 #include "Layers/UAFBaseLayer.h"
 
-#include "ISinglePropertyView.h"
 #include "UAFLayeringStyle.h"
 #include "Components/HorizontalBox.h"
 #include "Layers/UAFLayerAssetProvider.h"
+#include "Widgets/SLayerMemberView.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -23,14 +23,9 @@ UUAFBaseLayer::UUAFBaseLayer()
 
 TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Layering::SLayerStack> WeakLayerStackWidget)
 {
-	FSinglePropertyParams DefaultPropertyArgs;
-	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;
-	DefaultPropertyArgs.bHideResetToDefault = true;
-	DefaultPropertyArgs.bHideAssetThumbnail = true;
-	
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	const TSharedPtr<ISinglePropertyView> LayerCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(this, GET_MEMBER_NAME_CHECKED(UUAFBaseLayer, LayerCachedPoseName), DefaultPropertyArgs);
-	
+	// One object-rooted row generator for this layer, shared by the content widget and the cached-pose row below.
+	const TSharedRef<IPropertyRowGenerator> LayerRowGenerator = UE::UAF::Layering::MakeLayerRowGenerator(this);
+
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
@@ -59,7 +54,7 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Lay
 								.AutoHeight()
 								.Padding(10.0f, 5.0f)
 								[
-									LayerContentProvider.IsValid() ? LayerContentProvider.GetMutable().CreateLayerContentWidget(this) : SNullWidget::NullWidget
+									LayerContentProvider.IsValid() ? LayerContentProvider.GetMutable().CreateLayerContentWidget(this, LayerRowGenerator) : SNullWidget::NullWidget
 								]
 						]
 					+ SHorizontalBox::Slot()
@@ -90,7 +85,9 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Lay
 									+SHorizontalBox::Slot()
 									.Padding(5.0f, 0.0f)
 									[
-										LayerCachedPoseNamePropertyView ? LayerCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
+										SNew(UE::UAF::Layering::SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFBaseLayer, LayerCachedPoseName))
 									]
 								]
 						]

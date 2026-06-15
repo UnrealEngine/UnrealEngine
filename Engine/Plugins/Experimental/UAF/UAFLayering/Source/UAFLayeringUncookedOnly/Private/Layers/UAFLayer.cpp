@@ -16,6 +16,9 @@
 
 UUAFLayer::UUAFLayer()
 {
+	// Editor representation; must be transactional so property edits in the layer stack editor are undoable.
+	SetFlags(RF_Transactional);
+
 	SetLayerContentProvider(TInstancedStruct<FUAFLayerAssetProvider>::Make());
 	SetLayerBlendProvider(TInstancedStruct<FUAFDefaultBlendProvider>::Make());
 }

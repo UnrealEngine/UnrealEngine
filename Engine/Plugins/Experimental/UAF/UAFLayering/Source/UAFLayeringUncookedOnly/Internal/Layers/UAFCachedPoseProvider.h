@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IStructureDataProvider.h"
 #include "UAFLayerContentProviderBase.h"
 #include "BindableValue/UAFBindableTypes.h"
 
@@ -20,7 +19,7 @@ struct FUAFCachedPoseProvider : public FUAFLayerContentProviderBase
 public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
 	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
-	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
+	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 
 private:
 	// The name of the cached pose to use 
@@ -32,22 +31,3 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Data", meta = (ExcludeBaseStruct))
 	TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> ModifierNodes;
 };
-
-namespace UE::UAF::Layering
-{
-	// IStructureDataProvider impl that exposes the inner FUAFCachedPoseProvider's struct to widgets e.g. to create single property view widgets
-	class FCachedPoseLayerStructureDataProvider : public IStructureDataProvider
-	{
-	public:
-		FCachedPoseLayerStructureDataProvider(TInstancedStruct<FUAFLayerContentProviderBase>* InBlendProvider)
-			: LayerProvider(InBlendProvider)
-		{}
-
-		virtual bool IsValid() const override;
-		virtual const UStruct* GetBaseStructure() const override;
-		virtual void GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const override;
-
-	protected:
-		TInstancedStruct<FUAFLayerContentProviderBase>* LayerProvider = nullptr;
-	};
-}

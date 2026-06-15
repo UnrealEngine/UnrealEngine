@@ -5,7 +5,6 @@
 
 #include "CoreMinimal.h"
 #include "UAFLayerBlendProviderBase.h"
-#include "IStructureDataProvider.h"
 #include "UAFLayeringCommonTypes.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
@@ -19,7 +18,6 @@ class UAnimNextController;
 class URigVMPin;
 class UUAFBlendMask;
 class UUAFBlendProfile;
-class UUAFLayer;
 
 
 USTRUCT(DisplayName="Default Blend")
@@ -32,7 +30,7 @@ public:
 	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
 	virtual bool CreateLayerBlendAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData) override;
 	
-	virtual TSharedRef<SWidget> CreateLayerBlendWidget(UUAFLayer* InLayer) override;
+	virtual TSharedRef<SWidget> CreateLayerBlendWidget(const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 
 	// TODO: We can abstract this out to some layer override struct or to delegates we can pass into the widget
 	virtual const FSlateBrush* GetOverrideLayerBackground() const override;
@@ -71,36 +69,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(Delta=0.1))
 	FBindableFloat LayerBlendOutTime = 0.5f;
 	
-	// An optional blend mask to apply when blending this layers pose result with the previous layer result 
-	UPROPERTY(EditAnywhere, Category = "Layer")
+	// An optional blend mask to apply when blending this layers pose result with the previous layer result
+	UPROPERTY(EditAnywhere, Category = "Layer", meta=(DisplayThumbnail="false"))
 	FBindableObject BlendMask = FBindableObject(UUAFSkeletonBlendMask::StaticClass());
-	
-	// The custom blend curve to use when blending this layer in or out 
-	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
+
+	// The custom blend curve to use when blending this layer in or out
+	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(DisplayThumbnail="false"))
 	FBindableObject BlendCurve = FBindableObject(UCurveFloat::StaticClass());
-	
-	// The blend profile to use to add more fine grain control over how certain bones should blend in or out 
-	// This can be used additionally to the blend mask that is used to apply this layer 
-	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
+
+	// The blend profile to use to add more fine grain control over how certain bones should blend in or out
+	// This can be used additionally to the blend mask that is used to apply this layer
+	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(DisplayThumbnail="false"))
 	FBindableObject BlendProfile = FBindableObject(UUAFBlendProfile::StaticClass());
 };
 
-namespace UE::UAF::Layering
-{
-class FDefaultLayerBlendStructureDataProvider : public IStructureDataProvider
-{
-public:
-	FDefaultLayerBlendStructureDataProvider(TInstancedStruct<FUAFLayerBlendProviderBase>* InBlendProvider)
-		: BlendProvider(InBlendProvider)
-	{}
-
-	virtual bool IsValid() const override;
-	virtual const UStruct* GetBaseStructure() const override;
-	virtual void GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const override;
-
-protected:
-	TInstancedStruct<FUAFLayerBlendProviderBase>* BlendProvider = nullptr;
-};
-}
 
 
