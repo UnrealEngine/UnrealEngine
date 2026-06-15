@@ -3,7 +3,6 @@
 #include "HarmonixMetasound/MusicSource/MusicSourceSettings.h"
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMetasound/MusicSource/RuntimeMusicSource.h"
-#include "HarmonixMetasound/MusicSource/OffsetMusicSource.h"
 #include "HarmonixMetasound/MusicClock/WorldTimeSourceController.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "Components/AudioComponent.h"
@@ -50,20 +49,6 @@ TScriptInterface<IMusicSource> FManualMusicSourceSettings::CreateSource(UObject*
 	Source->Initialize(TimeSource, nullptr);
 	Source->SetTempo(Tempo);
 	Source->SetTimeSignature(TimeSigNumerator, TimeSigDenominator);
-	UMidiClockUpdateSubsystem::TrackMusicSource(Source);
-	return TScriptInterface<IMusicSource>(Source);
-}
-
-TScriptInterface<IMusicSource> FOffsetMusicSourceSettings::CreateSource(UObject* Outer) const
-{
-	if (!ParentSource)
-	{
-		return {};
-	}
-
-	UOffsetMusicSource* Source = NewObject<UOffsetMusicSource>(Outer);
-	Source->SetParentSource(ParentSource);
-	Source->SetOffsetMs(OffsetMs);
 	UMidiClockUpdateSubsystem::TrackMusicSource(Source);
 	return TScriptInterface<IMusicSource>(Source);
 }

@@ -33,8 +33,6 @@ namespace Metasound
  * it into a game-thread-rate position suitable for gameplay.
  *
  * Produces a single time stream: the smoothed audio render position.
- * Calibration offsets (experienced time, video render time) should be
- * applied externally via UOffsetMusicSource.
  *
  * State is derived from the Metasound's actual transport state, not from
  * explicit Start/Stop calls. If the AudioComponent starts playing externally,

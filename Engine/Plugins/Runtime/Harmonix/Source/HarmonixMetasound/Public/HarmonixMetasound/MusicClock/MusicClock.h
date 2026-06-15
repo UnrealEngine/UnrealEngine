@@ -25,9 +25,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockPlayStateEvent, EMusicClo
  *   - Beat/bar/section event broadcasting
  *   - Song map delegation for time conversions
  *
- * A single UMusicClock represents a single time stream with no
- * ECalibratedMusicTimebase parameter. For calibrated offsets (experienced,
- * video render, etc.) use UOffsetMusicSource feeding into a separate UMusicClock.
+ * A single UMusicClock represents a single time stream. Calibrated streams
+ * (experienced, video render) are separate clocks on the same source, each
+ * with its own offset.
  */
 UCLASS(MinimalAPI, BlueprintType)
 class UMusicClock : public UObject
@@ -45,6 +45,15 @@ public:
 	/** Get the source this clock is bound to. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API TScriptInterface<IMusicSource> GetSource() const;
+
+	// ---- Calibration Offset ----
+
+	/** Set a constant millisecond offset applied to the source's time. Positive = ahead, negative = behind. */
+	UFUNCTION(BlueprintCallable, Category = "MusicClock")
+	UE_API void SetOffsetMs(float InOffsetMs);
+
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	UE_API float GetOffsetMs() const;
 
 	/**
 	 * Update the clock for the current game frame.
@@ -272,6 +281,23 @@ protected:
 
 	bool bLoopedThisFrame = false;
 	bool bSeekedThisFrame = false;
+
+	// ---- Calibration Offset ----
+
+	float OffsetMs = 0.f;
+
+	/**
+	 * Whether the source has looped at least once since binding (reset on seek).
+	 * Gates negative-offset loop wrapping: on the first pass a negative offset
+	 * stays before the song start instead of wrapping to the loop end.
+	 */
+	bool bSourceHasLooped = false;
+
+	/**
+	 * Apply OffsetMs (with loop wrapping) to the source's current position.
+	 * Sets bOutLooped if the offset position crossed a loop boundary this frame.
+	 */
+	UE_API FMidiSongPos ComputeOffsetSongPos(const IMusicSource* Source, bool& bOutLooped) const;
 
 	/** Update cached tempo, time signature, and derived rates when the song position changes. */
 	UE_API void UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate);

@@ -91,24 +91,4 @@ struct FManualMusicSourceSettings : public FMusicSourceSettings
 	UE_API virtual TScriptInterface<IMusicSource> CreateSource(UObject* Outer) const override;
 };
 
-/**
- * Creates a UOffsetMusicSource that applies a millisecond offset to a parent source.
- * Used for calibrated time streams (e.g., video render, experienced time).
- */
-USTRUCT(BlueprintType, DisplayName = "Offset Music Source Settings")
-struct FOffsetMusicSourceSettings : public FMusicSourceSettings
-{
-	GENERATED_BODY()
-
-	/** The parent music source to offset from. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicSource")
-	TScriptInterface<IMusicSource> ParentSource;
-
-	/** Offset in milliseconds. Positive = ahead, negative = behind. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicSource")
-	float OffsetMs = 0.f;
-
-	UE_API virtual TScriptInterface<IMusicSource> CreateSource(UObject* Outer) const override;
-};
-
 #undef UE_API

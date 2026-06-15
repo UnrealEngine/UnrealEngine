@@ -25,9 +25,7 @@ class UMusicSource : public UInterface
  *   - Song map access for time<->beat conversions
  *   - Discontinuity detection (loop/seek)
  *
- * A single IMusicSource produces a single time stream. Calibrated time
- * offsets (experienced, video render, etc.) are handled externally by
- * UOffsetMusicSource feeding into a UMusicClock.
+ * A single IMusicSource produces one uncalibrated time stream.
  */
 class IMusicSource
 {

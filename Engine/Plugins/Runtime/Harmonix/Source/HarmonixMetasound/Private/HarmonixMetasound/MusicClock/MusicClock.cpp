@@ -31,6 +31,7 @@ void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource)
 	LastBroadcastSection = FSongSection();
 	bLoopedThisFrame = false;
 	bSeekedThisFrame = false;
+	bSourceHasLooped = false;
 }
 
 TScriptInterface<IMusicSource> UMusicClock::GetSource() const
@@ -45,6 +46,16 @@ TScriptInterface<IMusicSource> UMusicClock::GetSource() const
 IMusicSource* UMusicClock::GetValidSource() const
 {
 	return SourceObject.IsValid() ? SourceInterfaceCache : nullptr;
+}
+
+void UMusicClock::SetOffsetMs(float InOffsetMs)
+{
+	OffsetMs = InOffsetMs;
+}
+
+float UMusicClock::GetOffsetMs() const
+{
+	return OffsetMs;
 }
 
 void UMusicClock::UpdateForGameFrame()
@@ -80,6 +91,7 @@ void UMusicClock::UpdateForGameFrame()
 			ClockAdvanceRate = 1.f;
 			bLoopedThisFrame = false;
 			bSeekedThisFrame = false;
+			bSourceHasLooped = false;
 			PlayStateEvent.Broadcast(EMusicClockState::Stopped);
 		}
 		LastUpdateFrame = GFrameCounter;
@@ -104,13 +116,33 @@ void UMusicClock::UpdateForGameFrame()
 	if (SourceState == Harmonix::ESourceState::Running)
 	{
 		PrevPos = CurrentPos;
-		CurrentPos = SourcePtr->GetCurrentSongPos();
+
+		bSeekedThisFrame = SourcePtr->SeekedThisFrame();
+		if (SourcePtr->IsLooping())
+		{
+			if (bSeekedThisFrame)
+			{
+				// A seek re-enters the first-pass rule.
+				bSourceHasLooped = false;
+			}
+			else if (SourcePtr->LoopedThisFrame())
+			{
+				bSourceHasLooped = true;
+			}
+		}
+
+		if (OffsetMs == 0.f)
+		{
+			CurrentPos = SourcePtr->GetCurrentSongPos();
+			bLoopedThisFrame = SourcePtr->LoopedThisFrame();
+		}
+		else
+		{
+			CurrentPos = ComputeOffsetSongPos(SourcePtr, bLoopedThisFrame);
+		}
 
 		DeltaBarF = CurrentPos.BarsIncludingCountIn - PrevPos.BarsIncludingCountIn;
 		DeltaBeatF = CurrentPos.BeatsIncludingCountIn - PrevPos.BeatsIncludingCountIn;
-
-		bLoopedThisFrame = SourcePtr->LoopedThisFrame();
-		bSeekedThisFrame = SourcePtr->SeekedThisFrame();
 
 		UpdatePlaybackRate(CurrentPos, SourcePtr->GetCurrentClockAdvanceRate());
 		BroadcastSongPosChanges();
@@ -131,6 +163,7 @@ void UMusicClock::UpdateForGameFrame()
 		}
 		bLoopedThisFrame = false;
 		bSeekedThisFrame = false;
+		bSourceHasLooped = false; // a stop→restart re-enters the loop first-pass rule
 	}
 	else if (SourceState == Harmonix::ESourceState::Preparing)
 	{
@@ -145,6 +178,7 @@ void UMusicClock::UpdateForGameFrame()
 		}
 		bLoopedThisFrame = false;
 		bSeekedThisFrame = false;
+		bSourceHasLooped = false;
 	}
 	else // Paused
 	{
@@ -392,6 +426,49 @@ FString UMusicClock::GetDisplayName() const
 	return TEXT("UMusicClock (no source)");
 }
 #endif
+
+FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, bool& bOutLooped) const
+{
+	bOutLooped = false;
+
+	const ISongMapEvaluator* Maps = Source->GetCurrentSongMapEvaluator();
+	if (!Maps)
+	{
+		// No maps to evaluate against — keep the last known position.
+		return CurrentPos;
+	}
+
+	const float ParentMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
+	float OffsetTimeMs = ParentMs + OffsetMs;
+
+	if (Source->IsLooping())
+	{
+		const float LoopStart = Source->GetLoopStartMs();
+		const float LoopLength = Source->GetLoopLengthMs();
+
+		if (LoopLength > 0.f)
+		{
+			// A negative (sub-loop-start) offset only wraps once the source has looped.
+			if (bSourceHasLooped || OffsetTimeMs >= LoopStart)
+			{
+				const float RelativeMs = FMath::Fmod((OffsetTimeMs - LoopStart) + LoopLength, LoopLength);
+				OffsetTimeMs = LoopStart + RelativeMs;
+			}
+
+			// Detect a loop crossing as a jump back in time — but only once we have a
+			// previous position to compare against, and not as the result of a seek.
+			if (PrevPos.IsValid() && !Source->SeekedThisFrame())
+			{
+				const float PrevMs = PrevPos.SecondsIncludingCountIn * 1000.f;
+				bOutLooped = PrevMs > OffsetTimeMs;
+			}
+		}
+	}
+
+	FMidiSongPos Result;
+	Result.SetByTime(OffsetTimeMs, *Maps);
+	return Result;
+}
 
 void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate)
 {

@@ -10,7 +10,6 @@
 #include "HarmonixMetasound/MusicClock/TimeSource.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMetasound/MusicSource/RuntimeMusicSource.h"
-#include "HarmonixMetasound/MusicSource/OffsetMusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMidi/MidiFile.h"
@@ -360,31 +359,28 @@ namespace HarmonixMetasound::MusicClock::Tests
 	}
 
 	// =========================================================================
-	// Test 6: OffsetMusicSource.PositiveOffset
+	// Test 6: UMusicClock.PositiveOffset
+	// A second clock bound to the same source, with a +500ms offset, reads ahead.
 	// =========================================================================
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FOffsetClockPositiveTest,
-		"Harmonix.Metasound.MusicClock.OffsetMusicSource.PositiveOffset",
+		FMusicClockPositiveOffsetTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.PositiveOffset",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FOffsetClockPositiveTest::RunTest(const FString&)
+	bool FMusicClockPositiveOffsetTest::RunTest(const FString&)
 	{
 		FTestClockSetup Setup;
 		Setup.Create(GetTransientPackage());
 
-		// Offset source reads directly from the source, not from a clock
-		UOffsetMusicSource* OffsetSource = NewObject<UOffsetMusicSource>(GetTransientPackage());
-		OffsetSource->SetParentSource(TScriptInterface<IMusicSource>(Setup.Source));
-		OffsetSource->SetOffsetMs(500.f);
+		// A second clock on the same source, calibrated +500ms ahead.
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(OffsetSource));
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
+		OffsetClock->SetOffsetMs(500.f);
 
 		Setup.Start();
 
 		for (int32 i = 0; i < 10; ++i)
 		{
 			Setup.Tick(0.2);
-			OffsetSource->Update();
-			++GFrameCounter;
 			OffsetClock->UpdateForGameFrame();
 		}
 
@@ -399,30 +395,27 @@ namespace HarmonixMetasound::MusicClock::Tests
 	}
 
 	// =========================================================================
-	// Test 7: OffsetMusicSource.NegativeOffset
+	// Test 7: UMusicClock.NegativeOffset
+	// A clock with a -200ms offset reads behind the source.
 	// =========================================================================
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FOffsetClockNegativeTest,
-		"Harmonix.Metasound.MusicClock.OffsetMusicSource.NegativeOffset",
+		FMusicClockNegativeOffsetTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.NegativeOffset",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FOffsetClockNegativeTest::RunTest(const FString&)
+	bool FMusicClockNegativeOffsetTest::RunTest(const FString&)
 	{
 		FTestClockSetup Setup;
 		Setup.Create(GetTransientPackage());
 
-		UOffsetMusicSource* OffsetSource = NewObject<UOffsetMusicSource>(GetTransientPackage());
-		OffsetSource->SetParentSource(TScriptInterface<IMusicSource>(Setup.Source));
-		OffsetSource->SetOffsetMs(-200.f);
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(OffsetSource));
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
+		OffsetClock->SetOffsetMs(-200.f);
 
 		Setup.Start();
 
 		for (int32 i = 0; i < 10; ++i)
 		{
 			Setup.Tick(0.2);
-			OffsetSource->Update();
-			++GFrameCounter;
 			OffsetClock->UpdateForGameFrame();
 		}
 
@@ -437,67 +430,64 @@ namespace HarmonixMetasound::MusicClock::Tests
 	}
 
 	// =========================================================================
-	// Test 8: OffsetMusicSource.Chain
-	// Offsets chain directly: Source -> OffsetA (+100ms) -> OffsetB (+50ms)
-	// No intermediate clocks needed in the chain — offset sources read from
-	// IMusicSource, and each offset source is itself an IMusicSource.
+	// Test 8: UMusicClock.OffsetFanOut
+	// One source feeding several clocks with independent offsets — each reads its
+	// own calibrated time.
 	// =========================================================================
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FOffsetClockChainTest,
-		"Harmonix.Metasound.MusicClock.OffsetMusicSource.Chain",
+		FMusicClockOffsetFanOutTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.OffsetFanOut",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FOffsetClockChainTest::RunTest(const FString&)
+	bool FMusicClockOffsetFanOutTest::RunTest(const FString&)
 	{
 		FTestClockSetup Setup;
 		Setup.Create(GetTransientPackage());
 
-		// Chain: Source -> OffsetA (+100ms) -> OffsetB (+50ms) -> ClockB
-		UOffsetMusicSource* OffsetA = NewObject<UOffsetMusicSource>(GetTransientPackage());
-		OffsetA->SetParentSource(TScriptInterface<IMusicSource>(Setup.Source));
-		OffsetA->SetOffsetMs(100.f);
+		// Two calibrated clocks on the same source: +100ms and -50ms.
+		UMusicClock* ClockAhead = NewObject<UMusicClock>(GetTransientPackage());
+		ClockAhead->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
+		ClockAhead->SetOffsetMs(100.f);
 
-		UOffsetMusicSource* OffsetB = NewObject<UOffsetMusicSource>(GetTransientPackage());
-		OffsetB->SetParentSource(TScriptInterface<IMusicSource>(OffsetA));
-		OffsetB->SetOffsetMs(50.f);
-
-		UMusicClock* ChainClock = NewObject<UMusicClock>(GetTransientPackage());
-		ChainClock->SetSource(TScriptInterface<IMusicSource>(OffsetB));
+		UMusicClock* ClockBehind = NewObject<UMusicClock>(GetTransientPackage());
+		ClockBehind->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
+		ClockBehind->SetOffsetMs(-50.f);
 
 		Setup.Start();
 
 		for (int32 i = 0; i < 10; ++i)
 		{
 			Setup.Tick(0.2);
-			OffsetA->Update();
-			OffsetB->Update();
-			++GFrameCounter;
-			ChainClock->UpdateForGameFrame();
+			ClockAhead->UpdateForGameFrame();
+			ClockBehind->UpdateForGameFrame();
 		}
 
 		float BaseSeconds = Setup.Clock->GetSecondsIncludingCountIn();
-		float ChainSeconds = ChainClock->GetSecondsIncludingCountIn();
+		float AheadSeconds = ClockAhead->GetSecondsIncludingCountIn();
+		float BehindSeconds = ClockBehind->GetSecondsIncludingCountIn();
 
-		float TotalDiffMs = (ChainSeconds - BaseSeconds) * 1000.f;
-		UTEST_NEARLY_EQUAL("Chained offset is approximately 150ms", TotalDiffMs, 150.f, 30.f);
+		UTEST_NEARLY_EQUAL("Ahead clock is ~100ms ahead of base", (AheadSeconds - BaseSeconds) * 1000.f, 100.f, 30.f);
+		UTEST_NEARLY_EQUAL("Behind clock is ~50ms behind base", (BaseSeconds - BehindSeconds) * 1000.f, 50.f, 30.f);
+		// The two clocks are independent: their separation is the sum of the offsets.
+		UTEST_NEARLY_EQUAL("Clocks are ~150ms apart", (AheadSeconds - BehindSeconds) * 1000.f, 150.f, 30.f);
 
 		return true;
 	}
 
 	// =========================================================================
-	// Test 9: OffsetMusicSource.LoopBoundaryWrap
-	// Validates that a negative offset does NOT wrap on the first pass through
-	// a loop, but DOES wrap correctly after the parent source loops.
+	// Test 9: UMusicClock.OffsetLoopBoundaryWrap
+	// Validates that a clock's negative offset does NOT wrap on the first pass
+	// through a loop, but DOES wrap correctly after the source loops.
 	//
 	// Setup: 2-bar loop at 120bpm 4/4 = 4000ms (0 to 4000ms), offset -100ms
-	//   First pass, parent at 50ms  -> Offset = -50ms  -> stays negative (no wrap)
-	//   First pass, parent at 200ms -> Offset = 100ms  -> normal (in bounds)
-	//   After loop, parent at 50ms  -> Offset = -50ms  -> wraps to 3950ms
+	//   First pass, source at 50ms  -> Offset = -50ms  -> stays negative (no wrap)
+	//   First pass, source at 200ms -> Offset = 100ms  -> normal (in bounds)
+	//   After loop, source at 50ms  -> Offset = -50ms  -> wraps to 3950ms
 	// =========================================================================
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FOffsetClockLoopBoundaryTest,
-		"Harmonix.Metasound.MusicClock.OffsetMusicSource.LoopBoundaryWrap",
+		FMusicClockOffsetLoopBoundaryTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.OffsetLoopBoundaryWrap",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FOffsetClockLoopBoundaryTest::RunTest(const FString&)
+	bool FMusicClockOffsetLoopBoundaryTest::RunTest(const FString&)
 	{
 		// At 120bpm 4/4: 1 bar = 2 seconds. 2 bars = 4 seconds = 4000ms.
 		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
@@ -509,16 +499,14 @@ namespace HarmonixMetasound::MusicClock::Tests
 		float LoopLenMs = Source->GetLoopLengthMs();
 		UTEST_NEARLY_EQUAL("Loop length is ~4000ms", LoopLenMs, 4000.f, 100.f);
 
-		// Base clock for reading the source's position in assertions
+		// Base clock for reading the source's position in assertions.
 		UMusicClock* BaseClock = NewObject<UMusicClock>(GetTransientPackage());
 		BaseClock->SetSource(TScriptInterface<IMusicSource>(Source));
 
-		// Offset source reads directly from the source
-		UOffsetMusicSource* OffsetSource = NewObject<UOffsetMusicSource>(GetTransientPackage());
-		OffsetSource->SetParentSource(TScriptInterface<IMusicSource>(Source));
-		OffsetSource->SetOffsetMs(-100.f); // 100ms behind
+		// Calibrated clock on the same source, 100ms behind.
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(OffsetSource));
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source));
+		OffsetClock->SetOffsetMs(-100.f); // 100ms behind
 
 		TFunction<void(double)> TickAll = [&](double DeltaSec)
 		{
@@ -526,8 +514,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 			Source->Update();
 			++GFrameCounter;
 			BaseClock->UpdateForGameFrame();
-			OffsetSource->Update();
-			++GFrameCounter;
 			OffsetClock->UpdateForGameFrame();
 		};
 
@@ -535,10 +521,15 @@ namespace HarmonixMetasound::MusicClock::Tests
 		TimeSource->Start();
 		TickAll(0.0); // Process start
 
+		// The first running frame has no previous position to compare against, so a
+		// negative offset (time before the song start) must NOT register as a loop.
+		UTEST_EQUAL("First frame does not report a spurious loop", OffsetClock->LoopedThisFrame(), false);
+
 		// --- First pass: parent at ~50ms, offset = -50ms. Should NOT wrap. ---
 		TickAll(0.05);
 		float OffsetMs1 = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
 		UTEST_LESS("First pass: negative offset stays before loop start", OffsetMs1, 100.f);
+		UTEST_EQUAL("First pass does not report a loop", OffsetClock->LoopedThisFrame(), false);
 
 		// --- Advance past the offset threshold so offset time goes positive ---
 		TickAll(0.15); // Parent at ~200ms, offset at ~100ms
