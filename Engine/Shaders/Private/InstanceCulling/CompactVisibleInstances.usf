@@ -1,6 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#undef ENABLE_PER_INSTANCE_CUSTOM_DATA
+#define ENABLE_PER_INSTANCE_CUSTOM_DATA 1
+
+#ifndef VF_SUPPORTS_PRIMITIVE_SCENE_DATA
+	// Enable access to SceneData functionality for these compute shaders
+	#define VF_SUPPORTS_PRIMITIVE_SCENE_DATA 1u
+#endif
+
 #include "../Common.ush"
+
+#if COMPACT_VISIBLE_INSTANCES
+	#include "../SceneData.ush"
+	#if PLATFORM_USES_PRIMITIVE_UBO
+		#include "../LightmapData.ush"
+		#include "../SceneDataMobileWriter.ush"
+	#endif
+#endif
+
 #include "../ComputeShaderUtils.ush"
 #include "../ThreadGroupPrefixSum.ush"
 #include "InstanceCompactionCommon.ush"
@@ -73,10 +90,27 @@ void CalculateCompactBlockInstanceOffsetsCS(uint3 GroupId : SV_GroupID, uint Gro
 		CurDrawCommandBlockIndex += NUM_THREADS_PER_GROUP;
 	}
 
+	// Set the final indirect arg instance count
 	if (GroupThreadIndex == 0)
 	{
-		// Set the final indirect arg instance count
+#if PLATFORM_USES_PRIMITIVE_UBO
+		if (DrawCommandData.NumInstances > 0)
+		{
+			// Mobile UBO path: instance capacity of one draw batch
+			// A draw command has one indirect arg per draw batch, allocated consecutively
+			const uint MaxInstancesPerBatch = (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE);
+			const uint NumInstanceBatches = ((DrawCommandData.NumInstances - 1U) / MaxInstancesPerBatch) + 1U;
+			uint RemainingInstances = CurInstanceOffset;
+			for (uint BatchIndex = 0; BatchIndex < NumInstanceBatches; ++BatchIndex)
+			{
+				const uint BatchInstanceCount = min(RemainingInstances, MAX_INSTANCES_PER_BATCH);
+				DrawIndirectArgsBufferOut[(DrawCommandData.IndirectArgIndex + BatchIndex) * INDIRECT_ARGS_NUM_WORDS + 1] = BatchInstanceCount;
+				RemainingInstances -= BatchInstanceCount;
+			}
+		}
+#else
 		DrawIndirectArgsBufferOut[DrawCommandData.IndirectArgIndex * INDIRECT_ARGS_NUM_WORDS + 1] = CurInstanceOffset;
+#endif
 	}
 }
 
@@ -101,8 +135,8 @@ StructuredBuffer<uint> BlockDestInstanceOffsets;
 
 /** The compacted output buffer of InstanceIds (non-mobile) */
 RWStructuredBuffer<uint> InstanceIdsBufferOut;
-/** The compacted output buffer of instance data consumed by vertex shaders on mobile */
-RWByteAddressBuffer BatchedInstanceDataOut;
+/** The compacted output buffer of instance data consumed by vertex shaders on mobile UBO platforms */
+RWStructuredBuffer<float4> BatchedInstanceDataOut;
 
 /** Entry point */
 [numthreads(NUM_THREADS_PER_GROUP, 1, 1)]
@@ -114,7 +148,9 @@ void CompactVisibleInstances(uint3 GroupId : SV_GroupID, uint GroupThreadIndex :
 	const uint MaxInstancesPerBlock = NUM_THREADS_PER_GROUP * DrawCommandData.NumViews;
 	const uint BlockSrcInstanceCount = min(DrawCommandData.NumInstances * DrawCommandData.NumViews - DrawCommandBlockIndex * MaxInstancesPerBlock, MaxInstancesPerBlock);
 	const uint BlockSrcInstanceOffset = DrawCommandData.SrcInstanceIdOffset + DrawCommandBlockIndex * MaxInstancesPerBlock;
-	const uint BlockDestInstanceOffset = DrawCommandData.DestInstanceIdOffset + BlockDestInstanceOffsets[GlobalBlockIndex];
+	// Compacted output offset of this block relative to the draw command (in instance slots)
+	const uint BlockDestSlotOffset = BlockDestInstanceOffsets[GlobalBlockIndex];
+	const uint BlockDestInstanceOffset = DrawCommandData.DestInstanceIdOffset + BlockDestSlotOffset;
 
 	// These are the relative offsets for the whole group from the start of the source and destination offsets for the block, respectively
 	uint CurGroupSrcOffset = 0;
@@ -147,10 +183,25 @@ void CompactVisibleInstances(uint3 GroupId : SV_GroupID, uint GroupThreadIndex :
 		if (bIsValidInstance)
 		{
 			const uint BlockDestInstanceIndex = CurGroupDestOffset + PrefixSum;
-			const uint GlobalDestInstanceIndex = BlockDestInstanceOffset + BlockDestInstanceIndex;
 
-			// TODO: This currently doesn't support mobile, which outputs transform data into a vertex buffer
+#if PLATFORM_USES_PRIMITIVE_UBO
+			uint UnpackedInstanceId = 0;
+			uint ViewIdIndex = 0;
+			uint CullingFlags = 0;
+			UnpackInstanceCullingOutput(InstanceId, UnpackedInstanceId, ViewIdIndex, CullingFlags);
+
+			FInstanceSceneData InstanceData = GetInstanceSceneData(UnpackedInstanceId);
+			const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+			// UBO order-preserving draws are never auto-instanced with identical draws (enforced in SetupDrawCommands), so the draw-relative primitive slot is always 0.
+			InstanceData.BatchedPrimitiveSlotIndex = 0;
+			InstanceData.PrimitiveFlags = PrimitiveData.Flags;
+
+			const uint DestElementOffset = DrawCommandData.DestInstanceIdOffset + (BlockDestSlotOffset + BlockDestInstanceIndex) * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4;
+			WriteInstanceDataUBO(BatchedInstanceDataOut, DestElementOffset, UnpackedInstanceId, InstanceData);
+#else
+			const uint GlobalDestInstanceIndex = BlockDestInstanceOffset + BlockDestInstanceIndex;
 			InstanceIdsBufferOut[GlobalDestInstanceIndex] = InstanceId;
+#endif
 		}
 
 		CurGroupSrcOffset += NUM_THREADS_PER_GROUP;

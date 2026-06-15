@@ -184,17 +184,13 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 			{
 				Flags |= EFVisibleMeshDrawCommandFlags::ForceInstanceCulling;
 			}
-			if (BatchElement.bPreserveInstanceOrder)
-			{
-				// TODO: add support for bPreserveInstanceOrder on mobile
-				if (ensureMsgf(FeatureLevel > ERHIFeatureLevel::ES3_1, TEXT("FMeshBatchElement::bPreserveInstanceOrder is currently only supported on non-mobile platforms.")))
-				{					
-					Flags |= EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder;
-				}
-			}
 			if (BatchElement.bFetchInstanceCountFromScene)
 			{
 				Flags |= EFVisibleMeshDrawCommandFlags::FetchInstanceCountFromScene;
+			}
+			if (BatchElement.bPreserveInstanceOrder)
+			{
+				Flags |= EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder;
 			}
 
 			DataOffset = 0;

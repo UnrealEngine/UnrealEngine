@@ -1341,13 +1341,8 @@ void FInstancedStaticMeshSceneProxy::SetupInstancedMeshBatch(int32 LODIndex, int
 		// If the material on the mesh batch is translucent, then preserve the instance draw order to prevent flickering
 		// TODO: This should use depth sorting of instances instead, once that is implemented for GPU Scene instances
 		const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-		
-		// NOTE: For now, this feature is not supported for mobile platforms
-		if (FeatureLevel > ERHIFeatureLevel::ES3_1)
-		{
-			const FMaterial& Material = OutMeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-			BatchElement0.bPreserveInstanceOrder = IsTranslucentBlendMode(Material);
-		}
+		const FMaterial& Material = OutMeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+		BatchElement0.bPreserveInstanceOrder = IsTranslucentBlendMode(Material);
 	}
 	BatchElement0.bFetchInstanceCountFromScene = CVarISMFetchInstanceCountFromScene.GetValueOnRenderThread() != 0;
 	BatchElement0.NumInstances = GetInstanceDataHeader().NumInstances;
@@ -1373,13 +1368,8 @@ void FInstancedStaticMeshSceneProxy::SetupRayTracingInstancedMeshBatch(int32 LOD
 		// If the material on the mesh batch is translucent, then preserve the instance draw order to prevent flickering
 		// TODO: This should use depth sorting of instances instead, once that is implemented for GPU Scene instances
 		const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-
-		// NOTE: For now, this feature is not supported for mobile platforms
-		if (FeatureLevel > ERHIFeatureLevel::ES3_1)
-		{
-			const FMaterial& Material = OutMeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-			BatchElement0.bPreserveInstanceOrder = IsTranslucentBlendMode(Material);
-		}
+		const FMaterial& Material = OutMeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+		BatchElement0.bPreserveInstanceOrder = IsTranslucentBlendMode(Material);
 	}
 	BatchElement0.bFetchInstanceCountFromScene = CVarISMFetchInstanceCountFromScene.GetValueOnRenderThread() != 0;
 	BatchElement0.NumInstances = GetInstanceDataHeader().NumInstances;
