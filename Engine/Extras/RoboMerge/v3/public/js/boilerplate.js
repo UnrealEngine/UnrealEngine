@@ -1486,7 +1486,11 @@ function renderStatusCell_Common(statusCell, data) {
 		else {
 			let blockedSince = new Date(data.blockage.startedAt)
 			let [blockedDurationStr, blockedDurationColor] = printDurationInfo("Blocked", Date.now() - blockedSince.getTime())
-			const pauseCulprit = data.blockage.owner || data.blockage.author || "unknown culprit";
+			let pauseCulprit = data.blockage.owner || data.blockage.author || "unknown culprit";
+			const subteamMatch = pauseCulprit.match(/<!subteam\^\w+\|([^>]+)>/)
+			if (subteamMatch) {
+				pauseCulprit = '@' + subteamMatch[1]
+			}
 
 			const blockageDetailsDiv = $('<div class="blockage-details">').insertAfter(blockageinfoDiv)
 
