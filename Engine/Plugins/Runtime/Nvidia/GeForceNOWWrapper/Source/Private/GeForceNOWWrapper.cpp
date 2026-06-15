@@ -231,32 +231,32 @@ GfnRuntimeError GeForceNOWWrapper::RegisterStreamStatusCallback(StreamStatusCall
 
 GfnRuntimeError GeForceNOWWrapper::RegisterExitCallback(ExitCallbackSig ExitCallback, void* Context) const
 {
-	UE_CLANG_SUPPRESS return GfnRegisterExitCallback(ExitCallback, Context);
+	return GfnRegisterExitCallback(ExitCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::RegisterPauseCallback(PauseCallbackSig PauseCallback, void* Context) const
 {
-	UE_CLANG_SUPPRESS return GfnRegisterPauseCallback(PauseCallback, Context);
+	return GfnRegisterPauseCallback(PauseCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::RegisterInstallCallback(InstallCallbackSig InstallCallback, void* Context) const
 {
-	UE_CLANG_SUPPRESS return GfnRegisterInstallCallback(InstallCallback, Context);
+	return GfnRegisterInstallCallback(InstallCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::RegisterSaveCallback(SaveCallbackSig SaveCallback, void* Context) const
 {
-	UE_CLANG_SUPPRESS return GfnRegisterSaveCallback(SaveCallback, Context);
+	return GfnRegisterSaveCallback(SaveCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::RegisterSessionInitCallback(SessionInitCallbackSig SessionInitCallback, void* Context) const
 {
-	UE_CLANG_SUPPRESS return GfnRegisterSessionInitCallback(SessionInitCallback, Context);
+	return GfnRegisterSessionInitCallback(SessionInitCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::RegisterClientInfoCallback(ClientInfoCallbackSig ClientInfoCallback, void* Context) const
 {
-	UE_CLANG_SUPPRESS return GfnRegisterClientInfoCallback(ClientInfoCallback, Context);
+	return GfnRegisterClientInfoCallback(ClientInfoCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::GetClientIpV4(FString& OutIpv4) const
