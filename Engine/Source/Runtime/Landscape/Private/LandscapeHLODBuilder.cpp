@@ -20,6 +20,7 @@
 
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialUtilities.h"
+#include "LandscapeMaterialExporter.h"
 
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -249,7 +250,7 @@ static UMaterialInterface* BakeLandscapeMaterial(const FHLODBuildContext& InHLOD
 	LandscapeFlattenMaterial.SetPropertySize(EFlattenMaterialProperties::Metallic, InTextureSize);
 	LandscapeFlattenMaterial.SetPropertySize(EFlattenMaterialProperties::Roughness, InTextureSize);
 	LandscapeFlattenMaterial.SetPropertySize(EFlattenMaterialProperties::Specular, InTextureSize);
-	FMaterialUtilities::ExportLandscapeMaterial(InLandscapeProxy, LandscapeFlattenMaterial);
+	FLandscapeMaterialExporter::ExportLandscapeMaterial(InLandscapeProxy, LandscapeFlattenMaterial);
 
 	// Optimize flattened material
 	FMaterialUtilities::OptimizeFlattenMaterial(LandscapeFlattenMaterial);

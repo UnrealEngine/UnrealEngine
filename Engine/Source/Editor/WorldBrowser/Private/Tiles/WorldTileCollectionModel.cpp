@@ -29,6 +29,7 @@
 #include "StaticMeshAttributes.h"
 #include "Materials/Material.h"
 #include "MaterialUtilities.h"
+#include "LandscapeMaterialExporter.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeEditorUtils.h"
 
@@ -2133,7 +2134,7 @@ bool FWorldTileCollectionModel::GenerateLODLevels(FLevelModelList InLevelList, i
 			LandscapeFlattenMaterial.SetPropertySize(EFlattenMaterialProperties::Roughness, SimplificationDetails.LandscapeMaterialSettings.bRoughnessMap ? SimplificationDetails.LandscapeMaterialSettings.TextureSize : FIntPoint::ZeroValue);  
 			LandscapeFlattenMaterial.SetPropertySize(EFlattenMaterialProperties::Specular, SimplificationDetails.LandscapeMaterialSettings.bSpecularMap ? SimplificationDetails.LandscapeMaterialSettings.TextureSize : FIntPoint::ZeroValue);
 			
-			FMaterialUtilities::ExportLandscapeMaterial(Landscape, PrimitivesToHide, LandscapeFlattenMaterial);
+			FLandscapeMaterialExporter::ExportLandscapeMaterial(Landscape, PrimitivesToHide, LandscapeFlattenMaterial);
 					
 			if (SimplificationDetails.bBakeGrassToLandscape)
 			{

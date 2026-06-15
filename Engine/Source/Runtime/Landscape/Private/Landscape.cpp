@@ -116,7 +116,6 @@ Landscape.cpp: Terrain rendering
 #include "Editor/UnrealEdEngine.h"
 #include "LandscapeEdit.h"
 #include "LandscapeEditTypes.h"
-#include "MaterialUtilities.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Selection.h"

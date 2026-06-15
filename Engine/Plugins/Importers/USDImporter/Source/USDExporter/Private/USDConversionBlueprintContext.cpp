@@ -19,6 +19,7 @@
 
 #include "InstancedFoliageActor.h"
 #include "LandscapeProxy.h"
+#include "LandscapeMaterialExporter.h"
 #include "MaterialOptions.h"
 #include "MaterialUtilities.h"
 #include "MeshDescription.h"
@@ -483,7 +484,7 @@ bool UUsdConversionBlueprintContext::ConvertLandscapeProxyActorMaterial(
 			PrimitivesToHide.Add(PrimitiveComp->SceneProxy->GetPrimitiveComponentId());
 		}
 	}
-	FMaterialUtilities::ExportLandscapeMaterial(Actor, PrimitivesToHide, LandscapeFlattenMaterial);
+	FLandscapeMaterialExporter::ExportLandscapeMaterial(Actor, PrimitivesToHide, LandscapeFlattenMaterial);
 
 	// If we asked to bake a texture with some size and it's just a constant value, FMaterialUtilities::ExportLandscapeMaterial will
 	// emit the full texture anyway, so we need to collapse it back into being just one pixel

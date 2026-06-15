@@ -73,7 +73,6 @@ public class Landscape : ModuleRules
 			CircularlyReferencedDependentModules.AddRange(
 				new string[] {
 					"UnrealEd",
-					"MaterialUtilities",
 					"MeshUtilities",
 				}
 			);

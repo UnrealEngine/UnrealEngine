@@ -19,9 +19,7 @@
 
 #define UE_API MATERIALUTILITIES_API
 
-class ALandscapeProxy;
 class Error;
-class ULandscapeComponent;
 class UMaterial;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
@@ -276,8 +274,6 @@ class UMaterial;
 class UTexture2D;
 class UTextureRenderTarget2D;
 class UWorld;
-class ALandscapeProxy;
-class ULandscapeComponent;
 class FPrimitiveComponentId;
 class UMaterialInstanceConstant;
 struct FMaterialMergeData;
@@ -311,25 +307,6 @@ public:
 	 */
 	static UE_API bool SupportsExport(bool bIsOpaque, EMaterialProperty InMaterialProperty);
 
-	/**
-	 * Flattens specified landscape material
-	 *
-	 * @param InLandscape			Target landscape
-	 * @param OutFlattenMaterial	Output flattened material
-	 * @return						Whether operation was successful
-	 */
-	static UE_API bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, FFlattenMaterial& OutFlattenMaterial);
-
-	/**
-	 * Flattens specified landscape material
-	 *
-	 * @param InLandscape			Target landscape
-	 * @param HiddenPrimitives		Primitives to hide while rendering scene to texture
-	 * @param OutFlattenMaterial	Output flattened material
-	 * @return						Whether operation was successful
-	 */
-	static UE_API bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, const TSet<FPrimitiveComponentId>& HiddenPrimitives, FFlattenMaterial& OutFlattenMaterial);
-	
 	/**
  	 * Generates a texture from an array of samples 
 	 *
@@ -379,14 +356,6 @@ public:
 	*/
 
 	static UE_API UMaterialInstanceConstant* CreateInstancedMaterial(UMaterialInterface* BaseMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags);
-
-	/**
-	* Creates bakes textures for a ULandscapeComponent
-	*
-	* @param LandscapeComponent		The component to bake textures for
-	* @return						Whether operation was successful
-	*/
-	static UE_API bool ExportBaseColor(ULandscapeComponent* LandscapeComponent, int32 TextureSize, TArray<FColor>& OutSamples);
 
 	/**
 	* Creates a FFlattenMaterial instance with the given MaterialProxySettings data

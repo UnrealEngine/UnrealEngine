@@ -16,7 +16,6 @@ public class MaterialUtilities : ModuleRules
 				"RenderCore",
                 "Renderer",
                 "RHI",
-                "Landscape",
                 "UnrealEd",
                 "MaterialBaking",
             }
@@ -39,12 +38,6 @@ public class MaterialUtilities : ModuleRules
         PrivateIncludePathModuleNames.AddRange(
             new string[] {
                 "MeshMergeUtilities",
-            }
-        );
-
-        CircularlyReferencedDependentModules.AddRange(
-            new string[] {
-                "Landscape"
             }
         );
 	}
