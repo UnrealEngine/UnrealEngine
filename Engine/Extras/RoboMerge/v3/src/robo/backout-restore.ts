@@ -13,7 +13,7 @@
 // present with the same digest -- one rule for every p4 action.
 
 import { PerforceContext, IntegratedRecord } from '../common/perforce'
-import { ContextualLogger } from '../common/logger'
+import { ContextualLogger, sanitizeError } from '../common/logger'
 import { PendingChange, Failure } from './branch-interfaces'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
 
@@ -634,7 +634,7 @@ export async function findBrandNewAddsInBackoutCl(
 		opened = await p4Target.opened(workspace, pendingCl) as any[]
 	}
 	catch (err) {
-		logger.warn(`findBrandNewAddsInBackoutCl: p4 opened failed on CL ${pendingCl}: ${err}`)
+		logger.warn(sanitizeError(`findBrandNewAddsInBackoutCl: p4 opened failed on CL ${pendingCl}: ${err}`))
 		return []
 	}
 
@@ -660,8 +660,8 @@ export async function findBrandNewAddsInBackoutCl(
 		}
 		catch (err) {
 			hasHistory = false
-			logger.info(`findBrandNewAddsInBackoutCl: no submitted history for ${depotFile} ` +
-				`(${String(err).split('\n')[0]}); treating as brand-new`)
+			logger.info(sanitizeError(`findBrandNewAddsInBackoutCl: no submitted history for ${depotFile} ` +
+				`(${String(err).split('\n')[0]}); treating as brand-new`))
 		}
 
 		if (!hasHistory) {
@@ -1156,7 +1156,7 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 			}
 		}
 		catch (descErr) {
-			logger.printException(descErr, `Backout restore: failed to stamp #ROBOMERGE-CONFLICT stomp-restore on CL ${pending.newCl} (continuing)`)
+			logger.warn(sanitizeError(`Backout restore: failed to stamp #ROBOMERGE-CONFLICT stomp-restore on CL ${pending.newCl} (continuing): ${descErr}`))
 		}
 
 		// Mark the CL rewritten so a submit-retry (concurrent change) does not
