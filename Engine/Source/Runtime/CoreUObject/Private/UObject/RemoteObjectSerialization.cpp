@@ -1026,8 +1026,11 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	{
 		if (FRemoteObjectId(Object) != SerializedObjectId)
 		{
+			UE_CLOGF(bAlreadyConstructed, LogRemoteSerialization, Warning, "Found an existing object %ls with mismatched remote id (expected: %ls, got: %ls)",
+				*GetPathNameSafe(Object), *SerializedObjectId.ToString(ERemoteIdToStringVerbosity::Id), *FRemoteObjectId(Object).ToString(ERemoteIdToStringVerbosity::Id));
 			Name = FName();
 			Object = nullptr;
+			bAlreadyConstructed = false;
 		}
 	}
 	else
@@ -1452,6 +1455,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			{
 				UObject* SerializedObject = OutObjects[It.GetIndex()];
 				UClass* HeaderClass = It.GetClass();
+				checkf(SerializedObject, TEXT("Failed to deserialize migrated object[%d] %s %s"), It.GetIndex(), *GetNameSafe(HeaderClass), *It.GetName().ToString());
 				checkf(SerializedObject->GetClass() == HeaderClass, TEXT("Constructed object's [%d] (%s) class does not match the serialized object header class (%s)"), It.GetIndex(), *SerializedObject->GetFullName(), *HeaderClass->GetPathName());
 			}
 #endif
