@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.IoStore;
 using EpicGames.Serialization;
 using System;
 using System.Collections.Generic;
@@ -15,7 +16,7 @@ namespace AutomationScripts.Oplog
 	/// Carried per file so the chunk-assignment output can describe bulk slicing without
 	/// re-reading the oplog at consume time.
 	/// </summary>
-	public record BulkDataMapEntry(Int64 Offset, Int64 DuplicateOffset, Int64 Size, UInt32 Flags, byte CookedIndex);
+	public record BulkDataMapEntry(Int64 Offset, Int64 DuplicateOffset, Int64 Size, BulkDataFlags Flags, byte CookedIndex);
 
 	/// <summary>
 	/// One inline bulk-data segment (a sub-range inside another IO Store chunk).
@@ -130,7 +131,7 @@ namespace AutomationScripts.Oplog
 							Offset: (long)e["offset"].AsInt64(),
 							DuplicateOffset: (long)e["duplicate_offset"].AsInt64(),
 							Size: (long)e["size"].AsInt64(),
-							Flags: (uint)e["flags"].AsUInt64(),
+							Flags: (BulkDataFlags)e["flags"].AsUInt32(),
 							CookedIndex: (byte)e["cooked_index"].AsUInt64()
 						));
 					}
@@ -249,7 +250,7 @@ namespace AutomationScripts.Oplog
 					w.WriteInteger("offset", e.Offset);
 					w.WriteInteger("duplicate_offset", e.DuplicateOffset);
 					w.WriteInteger("size", e.Size);
-					w.WriteInteger("flags", e.Flags);
+					w.WriteInteger("flags", (uint)e.Flags);
 					w.WriteInteger("cooked_index", e.CookedIndex);
 					w.EndObject();
 				}
