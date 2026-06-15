@@ -2626,8 +2626,10 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 	{
 		ensure(OldToNew.Value->HasAnyClassFlags(CLASS_TokenStreamAssembled));
 
+		// OldClassToNewClassDerivedTypes contains all derived classes as separate keys, so we pass bIncludeDerivedClasses=false 
+		// to avoid visiting the same derived-class instances once per ancestor.
 		TArray< UObject* > OldObjectsOfType;
-		GetObjectsOfClass(OldToNew.Key, OldObjectsOfType);
+		GetObjectsOfClass(OldToNew.Key, OldObjectsOfType, /*bIncludeDerivedClasses=*/false);
 
 		for (UObject* Obj : OldObjectsOfType)
 		{
