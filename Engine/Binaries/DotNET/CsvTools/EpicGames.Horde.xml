@@ -10624,6 +10624,12 @@
             The filter query.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterAddRequest.Personal">
+            <summary>
+            Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+            Defaults to false to preserve the historical shared-only behavior.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.BuildHealth.BuildHealthFilterAddRequest.IsValidFilterName">
             <summary>
             Returns whether the filter name request is valid or not.
@@ -10727,6 +10733,11 @@
             The filter query.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterResponse.Personal">
+            <summary>
+            Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterResponse.UpdateTimeUtc">
             <summary>
             The last updated time of the filter.
@@ -10781,6 +10792,13 @@
             The project the filter belongs to.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.BuildHealth.IBuildHealthFilter.IsPersonalFilter">
+            <summary>
+            Whether this filter is personal (visible to, and editable by, only its owner).
+            When false, the filter is shared/global and visible to anyone who can view the project.
+            Filters created before this property existed are treated as shared (false).
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.BuildHealth.IBuildHealthFilter.UpdateTimeUtc">
             <summary>
             The last time this filter was updated (UTC).
@@ -10800,16 +10818,17 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The new filter, if applicable.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.UpdateBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},EpicGames.Horde.BuildHealth.BuildHealthFilterUpdateRequest,System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.UpdateBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},System.Boolean,EpicGames.Horde.BuildHealth.BuildHealthFilterUpdateRequest,System.Threading.CancellationToken)">
             <summary>
             Updates the build health filter with the provided updates.
             </summary>
             <param name="filterId">The id of the filter to update.</param>
-            <param name="owner">The owner of the filter.</param>
+            <param name="owner">The user making the request.</param>
+            <param name="isAdmin">Whether the requesting user is an admin. Admins may update shared (non-personal) filters they do not own; personal filters remain owner-only regardless.</param>
             <param name="filterRequest">The update request.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
-            <returns>The updated filter, if applicable, null if no updates were enacted.</returns>
-            <remarks>The provided owner must be making the request.</remarks>
+            <returns>The updated filter, if applicable, null if no updates were enacted or the requesting user is not permitted to update it.</returns>
+            <remarks>Only the owner of an owned filter (or any user for an unowned/legacy filter) may update it; admins may additionally update shared filters they do not own.</remarks>
         </member>
         <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Threading.CancellationToken)">
             <summary>
@@ -10819,11 +10838,12 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The filter, if found.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFiltersAsync(EpicGames.Horde.Projects.ProjectId,System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFiltersAsync(EpicGames.Horde.Projects.ProjectId,System.Nullable{EpicGames.Horde.Users.UserId},System.Threading.CancellationToken)">
             <summary>
-            Gets filters for a given project.
+            Gets filters for a given project, visible to the requesting user.
             </summary>
             <param name="projectId">The project id to search for filters.</param>
+            <param name="requestingUser">The user the filters are being retrieved for. Shared filters are always returned; personal filters are only returned when owned by this user.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>A list of filters, if applicable.</returns>
         </member>
