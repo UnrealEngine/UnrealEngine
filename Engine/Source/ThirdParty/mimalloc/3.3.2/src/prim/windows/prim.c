@@ -62,6 +62,41 @@ typedef LONG  (__stdcall *PNtAllocateVirtualMemoryEx)(HANDLE, PVOID*, SIZE_T*, U
 static PVirtualAlloc2 pVirtualAlloc2 = NULL;
 static PNtAllocateVirtualMemoryEx pNtAllocateVirtualMemoryEx = NULL;
 
+// BEGIN EPIC MOD - OsAllocatorHooks
+typedef LPVOID (__stdcall *PVirtualAlloc)(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect);
+typedef BOOL   (__stdcall *PVirtualFree)(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType);
+static PVirtualAlloc pVirtualAlloc = NULL;
+static PVirtualFree  pVirtualFree  = NULL;
+
+#if MI_USE_EXTERNAL_ALLOCATORS
+void mi_ext_set_win32_allocators(const mi_ext_win32_allocators_t* allocators) {
+  pVirtualAlloc = (PVirtualAlloc)allocators->VirtualAlloc;
+  pVirtualFree  = (PVirtualFree)allocators->VirtualFree;
+  // Optional: leave the system-resolved pointers in place if the caller passes NULL.
+  if (allocators->VirtualAlloc2)
+    pVirtualAlloc2 = (PVirtualAlloc2)allocators->VirtualAlloc2;
+  if (allocators->NtAllocateVirtualMemoryEx)
+    pNtAllocateVirtualMemoryEx = (PNtAllocateVirtualMemoryEx)allocators->NtAllocateVirtualMemoryEx;
+}
+#endif
+
+static LPVOID _mi_win_call_virtual_alloc(LPVOID addr, SIZE_T size, DWORD flags, DWORD prot) {
+#if MI_USE_EXTERNAL_ALLOCATORS
+  return (*pVirtualAlloc)(addr, size, flags, prot);
+#else
+  return VirtualAlloc(addr, size, flags, prot);
+#endif
+}
+
+static BOOL _mi_win_call_virtual_free(LPVOID addr, SIZE_T size, DWORD flags) {
+#if MI_USE_EXTERNAL_ALLOCATORS
+  return (*pVirtualFree)(addr, size, flags);
+#else
+  return VirtualFree(addr, size, flags);
+#endif
+}
+// END EPIC MOD
+
 // Similarly, GetNumaProcessorNodeEx is only supported since Windows 7  (and GetNumaNodeProcessorMask is not supported on xbox)
 typedef struct MI_PROCESSOR_NUMBER_S { WORD Group; BYTE Number; BYTE Reserved; } MI_PROCESSOR_NUMBER;
 
@@ -161,18 +196,47 @@ void _mi_prim_mem_init( mi_os_mem_config_t* config )
     config->virtual_address_bits = vbits;
   }
 
+  // BEGIN EPIC MOD - OsAllocatorHooks - initialize the win32 allocator pointers
+  // If mi_ext_set_win32_allocators was called before _mi_prim_mem_init, keep those pointers.
+#if MI_USE_EXTERNAL_ALLOCATORS
+  if (!pVirtualAlloc || !pVirtualFree) {
+    pVirtualAlloc = VirtualAlloc;
+    pVirtualFree  = VirtualFree;
+  }
+#else
+  pVirtualAlloc = VirtualAlloc;
+  pVirtualFree  = VirtualFree;
+#endif
+  // END EPIC MOD
+
   // get the VirtualAlloc2 function
   HINSTANCE hDll = LoadLibrary(TEXT("kernelbase.dll"));
   if (hDll != NULL) {
     // use VirtualAlloc2FromApp if possible as it is available to Windows store apps
+    // BEGIN EPIC MOD - OsAllocatorHooks - skip if already set by mi_ext_set_win32_allocators
+#if MI_USE_EXTERNAL_ALLOCATORS
+    if (pVirtualAlloc2 == NULL) {
+#endif
     pVirtualAlloc2 = (PVirtualAlloc2)(void (*)(void))GetProcAddress(hDll, "VirtualAlloc2FromApp");
     if (pVirtualAlloc2==NULL) pVirtualAlloc2 = (PVirtualAlloc2)(void (*)(void))GetProcAddress(hDll, "VirtualAlloc2");
+#if MI_USE_EXTERNAL_ALLOCATORS
+    }
+#endif
+    // END EPIC MOD
     FreeLibrary(hDll);
   }
   // NtAllocateVirtualMemoryEx is used for huge page allocation
   hDll = LoadLibrary(TEXT("ntdll.dll"));
   if (hDll != NULL) {
+    // BEGIN EPIC MOD - OsAllocatorHooks - skip if already set by mi_ext_set_win32_allocators
+#if MI_USE_EXTERNAL_ALLOCATORS
+    if (pNtAllocateVirtualMemoryEx == NULL) {
+#endif
     pNtAllocateVirtualMemoryEx = (PNtAllocateVirtualMemoryEx)(void (*)(void))GetProcAddress(hDll, "NtAllocateVirtualMemoryEx");
+#if MI_USE_EXTERNAL_ALLOCATORS
+    }
+#endif
+    // END EPIC MOD
     FreeLibrary(hDll);
   }
   // Try to use Win7+ numa API
@@ -221,7 +285,9 @@ void _mi_prim_mem_init( mi_os_mem_config_t* config )
 int _mi_prim_free(void* addr, size_t size ) {
   MI_UNUSED(size);
   DWORD errcode = 0;
-  bool err = (VirtualFree(addr, 0, MEM_RELEASE) == 0);
+  // BEGIN EPIC MOD - OsAllocatorHooks
+  bool err = (_mi_win_call_virtual_free(addr, 0, MEM_RELEASE) == 0);
+  // END EPIC MOD
   if (err) { errcode = GetLastError(); }
   if (errcode == ERROR_INVALID_ADDRESS) {
     // In mi_os_mem_alloc_aligned the fallback path may have returned a pointer inside
@@ -231,7 +297,9 @@ int _mi_prim_free(void* addr, size_t size ) {
     VirtualQuery(addr, &info, sizeof(info));
     if (info.AllocationBase < addr && ((uint8_t*)addr - (uint8_t*)info.AllocationBase) < (ptrdiff_t)(4*MI_MiB)) {
       errcode = 0;
-      err = (VirtualFree(info.AllocationBase, 0, MEM_RELEASE) == 0);
+      // BEGIN EPIC MOD - OsAllocatorHooks
+      err = (_mi_win_call_virtual_free(info.AllocationBase, 0, MEM_RELEASE) == 0);
+      // END EPIC MOD
       if (err) { errcode = GetLastError(); }
     }
   }
@@ -249,7 +317,9 @@ static void* win_virtual_alloc_prim_once(void* addr, size_t size, size_t try_ali
   if (addr == NULL) {
     void* hint = _mi_os_get_aligned_hint(try_alignment,size);
     if (hint != NULL) {
-      void* p = VirtualAlloc(hint, size, flags, PAGE_READWRITE);
+      // BEGIN EPIC MOD - OsAllocatorHooks
+      void* p = _mi_win_call_virtual_alloc(hint, size, flags, PAGE_READWRITE);
+      // END EPIC MOD
       if (p != NULL) return p;
       _mi_verbose_message("warning: unable to allocate hinted aligned OS memory (%zu bytes, error code: 0x%x, address: %p, alignment: %zu, flags: 0x%x)\n", size, GetLastError(), hint, try_alignment, flags);
       // fall through on error
@@ -269,7 +339,9 @@ static void* win_virtual_alloc_prim_once(void* addr, size_t size, size_t try_ali
     // fall through on error
   }
   // last resort
-  return VirtualAlloc(addr, size, flags, PAGE_READWRITE);
+  // BEGIN EPIC MOD - OsAllocatorHooks
+  return _mi_win_call_virtual_alloc(addr, size, flags, PAGE_READWRITE);
+  // END EPIC MOD
 }
 
 static bool win_is_out_of_memory_error(DWORD err) {
@@ -377,19 +449,25 @@ int _mi_prim_commit(void* addr, size_t size, bool* is_zero) {
   }
   */
   // commit
-  void* p = VirtualAlloc(addr, size, MEM_COMMIT, PAGE_READWRITE);
+  // BEGIN EPIC MOD - OsAllocatorHooks
+  void* p = _mi_win_call_virtual_alloc(addr, size, MEM_COMMIT, PAGE_READWRITE);
+  // END EPIC MOD
   if (p == NULL) return (int)GetLastError();
   return 0;
 }
 
 int _mi_prim_decommit(void* addr, size_t size, bool* needs_recommit) {
-  BOOL ok = VirtualFree(addr, size, MEM_DECOMMIT);
+  // BEGIN EPIC MOD - OsAllocatorHooks
+  BOOL ok = _mi_win_call_virtual_free(addr, size, MEM_DECOMMIT);
+  // END EPIC MOD
   *needs_recommit = true;  // for safety, assume always decommitted even in the case of an error.
   return (ok ? 0 : (int)GetLastError());
 }
 
 int _mi_prim_reset(void* addr, size_t size) {
-  void* p = VirtualAlloc(addr, size, MEM_RESET, PAGE_READWRITE);
+  // BEGIN EPIC MOD - OsAllocatorHooks
+  void* p = _mi_win_call_virtual_alloc(addr, size, MEM_RESET, PAGE_READWRITE);
+  // END EPIC MOD
   mi_assert_internal(p == addr);
   #if 0
   if (p != NULL) {
@@ -453,7 +531,9 @@ static void* _mi_prim_alloc_huge_os_pagesx(void* hint_addr, size_t size, int num
   }
 
   // otherwise use regular virtual alloc on older windows
-  return VirtualAlloc(hint_addr, size, flags, PAGE_READWRITE);
+  // BEGIN EPIC MOD - OsAllocatorHooks
+  return _mi_win_call_virtual_alloc(hint_addr, size, flags, PAGE_READWRITE);
+  // END EPIC MOD
 }
 
 int _mi_prim_alloc_huge_os_pages(void* hint_addr, size_t size, int numa_node, bool* is_zero, void** addr) {

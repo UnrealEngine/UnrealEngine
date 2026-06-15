@@ -554,6 +554,28 @@ mi_decl_nodiscard mi_decl_export void* mi_new_reallocn(void* p, size_t newcount,
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_alloc_new(mi_heap_t* heap, size_t size)                 mi_attr_malloc mi_attr_alloc_size(2);
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void* mi_heap_alloc_new_n(mi_heap_t* heap, size_t count, size_t size) mi_attr_malloc mi_attr_alloc_size2(2, 3);
 
+// BEGIN EPIC MOD - OsAllocatorHooks
+// Allow callers to substitute their own VirtualAlloc/VirtualFree/VirtualAlloc2/NtAllocateVirtualMemoryEx
+// implementations. Using these overrides has a small cost, so they are only active when
+// MI_USE_EXTERNAL_ALLOCATORS is defined to 1 at compile time.
+#if !defined(MI_USE_EXTERNAL_ALLOCATORS)
+#define MI_USE_EXTERNAL_ALLOCATORS 0
+#endif
+
+#if defined(_WIN32)
+typedef struct mi_ext_win32_allocators_s {
+  void* VirtualAlloc;               // LPVOID(__stdcall*)(LPVOID, SIZE_T, DWORD, DWORD)
+  void* VirtualFree;                // BOOL(__stdcall*)(LPVOID, SIZE_T, DWORD)
+  void* VirtualAlloc2;
+  void* NtAllocateVirtualMemoryEx;
+} mi_ext_win32_allocators_t;
+
+#if MI_USE_EXTERNAL_ALLOCATORS
+mi_decl_export void mi_ext_set_win32_allocators(const mi_ext_win32_allocators_t* allocators);
+#endif
+#endif // _WIN32
+// END EPIC MOD
+
 #ifdef __cplusplus
 }
 #endif
