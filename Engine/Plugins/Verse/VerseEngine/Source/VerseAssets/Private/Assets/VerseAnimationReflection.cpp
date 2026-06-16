@@ -109,6 +109,8 @@ bool FAnimationReflection::GetVersePropertiesFromObjectProperties(const FPropert
 	const uLang::CUTF8String AvailableAttribute = uLang::CUTF8String("%s@available{MinUploadedAtFNVersion := 4100}", *Input.Indent);
 	Output.PreFixes.Add(AvailableAttribute);
 
+	Output.bRequiresAvailableAttributeDependencies = true;
+
 	// We always want to create the skeletal_animation even if parameters are named badly/inaccessible so return true
 	return true;
 }

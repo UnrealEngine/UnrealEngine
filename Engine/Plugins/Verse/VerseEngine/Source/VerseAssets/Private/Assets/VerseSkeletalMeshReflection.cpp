@@ -278,6 +278,8 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 	const uLang::CUTF8String AvailableAttribute = uLang::CUTF8String("%s@available{MinUploadedAtFNVersion := 4100}", *Input.Indent);
 	Output.PreFixes.Add(AvailableAttribute);
 
+	Output.bRequiresAvailableAttributeDependencies = true;
+
 	if (!Output.ParametersUsingPaths.Contains("/Verse.org/Verse"))
 	{
 		Output.ParametersUsingPaths.Add("/Verse.org/Verse");
