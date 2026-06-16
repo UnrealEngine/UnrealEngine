@@ -151,6 +151,7 @@ namespace Nanite
 		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder);
+		void ProcessReadbackResults();
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);

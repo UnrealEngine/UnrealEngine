@@ -2855,6 +2855,8 @@ namespace Nanite
 		{
 			FCLASReadbackData& CLASReadbackData = CLASReadbackDatas[CLASReadbackBuffersWriteIndex];
 
+			check(!CLASReadbackData.ReadbackBuffer->IsReady());
+
 			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), CLASAllocatorBufferRDG,
 				[ReadbackBuffer = CLASReadbackData.ReadbackBuffer, CLASAllocatorBufferRDG](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
@@ -2871,19 +2873,8 @@ namespace Nanite
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, CLASBuffer->GetSize());
 	}
 
-	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
+	void FRayTracingManager::ProcessReadbackResults()
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
-
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
-
-		ProcessPendingUninstalledPages(GraphBuilder);
-
-		ProcessPendingInstalledPages(GraphBuilder);
-
-		ProcessPendingCLASBuildPages(GraphBuilder);
-
 		while (CLASReadbackBuffersNumPending > 0)
 		{
 			uint32 Index = (CLASReadbackBuffersWriteIndex + MaxReadbackBuffers - CLASReadbackBuffersNumPending) % MaxReadbackBuffers;
@@ -2900,12 +2891,30 @@ namespace Nanite
 				bCLASBufferFull = (NumFreeAllocations == 0);
 
 				CLASReadbackData.ReadbackBuffer->Unlock();
+
+				CLASReadbackData.ReadbackBuffer->ResetReady();
 			}
 			else
 			{
 				break;
 			}
 		}
+	}
+
+	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
+	{
+		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
+
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+
+		ProcessPendingUninstalledPages(GraphBuilder);
+
+		ProcessPendingInstalledPages(GraphBuilder);
+
+		ProcessReadbackResults();
+
+		ProcessPendingCLASBuildPages(GraphBuilder);
 
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, CLASBufferAllocatedSize);
 	}
