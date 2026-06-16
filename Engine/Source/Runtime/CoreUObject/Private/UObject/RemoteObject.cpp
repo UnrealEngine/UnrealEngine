@@ -181,7 +181,7 @@ public:
 		Stub->bWasGarbage = !IsValid(Object);
 		if (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
 		{
-			Stub->OuterId = FObjectHandleUtils::GetRemoteId(Outer);
+			Stub->OuterId = Outer->GetRemoteId();
 		}
 		// The class of an object never changes so we only need to set it once
 		if (!Stub->Class.IsValid())
@@ -579,12 +579,12 @@ FRemoteObjectStub::FRemoteObjectStub(UObject* Object)
 
 	if (Object)
 	{
-		Id = FObjectHandleUtils::GetRemoteId(Object);
+		Id = Object->GetRemoteId();
 		Class = FRemoteObjectClass(Object->GetClass());
 		bWasGarbage = !IsValid(Object);
 		if (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
 		{
-			OuterId = FObjectHandleUtils::GetRemoteId(Outer);
+			OuterId = Outer->GetRemoteId();
 		}
 	}
 }
@@ -685,8 +685,7 @@ bool IsRemote(const UObject* Object)
 
 bool IsOwned(const UObject* Object)
 {
-	using namespace UE::CoreUObject::Private;
-	return IsOwned(FObjectHandleUtils::GetRemoteId(Object));
+	return IsOwned(Object ? Object->GetRemoteId() : FRemoteObjectId());
 }
 
 bool IsOwned(FRemoteObjectId ObjectId)
@@ -777,7 +776,8 @@ void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId
 	using namespace UE::RemoteObject::Private;
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	checkf(Object, TEXT("ChangeOwnerServerId: object must not be null"));
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(Object->GetRemoteId());
 
 	// The remote stub is always expected to be found for this object.
 	if (ensureMsgf(RemoteStub, TEXT("Missing stub for %s (%s / 0x%016llx)"), *GetPathNameSafe(Object), *FRemoteObjectId(Object).ToString(), (int64)(PTRINT)Object))
@@ -881,7 +881,8 @@ UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemote
 	// we can just return it and let the owner finish its cleanup.
 	if (IsSafeToMigrateObjects()) // Note: this is not a thread-safe check
 	{
-		FRemoteObjectStub* Stub = ObjectMaps->FindStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
+		checkf(Object, TEXT("ResolveObject: Object must not be null"));
+		FRemoteObjectStub* Stub = ObjectMaps->FindStub(Object->GetRemoteId());
 		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
 		return ResolveObject(Stub, RefType);
 	}
@@ -1018,7 +1019,8 @@ namespace UE::CoreUObject::Private
 		using namespace UE::RemoteObject::Handle;
 		using namespace UE::RemoteObject::Private;		
 
-		FRemoteObjectStub* Stub = ObjectMaps->FindStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
+		checkf(Object, TEXT("ConvertToRemoteHandle: Object must not be null"));
+		FRemoteObjectStub* Stub = ObjectMaps->FindStub(Object->GetRemoteId());
 		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
 
 		FRemoteObjectHandlePrivate Handle;
@@ -1080,7 +1082,7 @@ namespace UE::CoreUObject::Private
 	{
 		if (RemoteObject::IsPointerOnRemoteHeap(this))
 		{
-			Payload = ((uint8)ERemoteObjectHandleType::RemoteId & HandleTypeMask) | (BitCast<UPTRINT>(FObjectHandleUtils::GetRemoteId(Value)) & PayloadMask);
+			Payload = ((uint8)ERemoteObjectHandleType::RemoteId & HandleTypeMask) | (BitCast<UPTRINT>(Value->GetRemoteId()) & PayloadMask);
 		}
 		else
 		{
@@ -1416,7 +1418,7 @@ FRemoteObjectId FRemoteObjectId::FromString(const FStringView& InText)
 }
 
 FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)
-	: FRemoteObjectId(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object))
+	: FRemoteObjectId(Object ? Object->GetRemoteId() : FRemoteObjectId())
 {
 }
 

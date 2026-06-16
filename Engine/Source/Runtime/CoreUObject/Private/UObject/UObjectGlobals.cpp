@@ -3723,7 +3723,7 @@ UObject* StaticAllocateObject
 		else
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (RemoteId.IsValid() && RemoteId != UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Obj))
+			if (RemoteId.IsValid() && RemoteId != Obj->GetRemoteId())
 			{
 				UE::CoreUObject::Private::FObjectHandleUtils::ChangeRemoteId(Obj, RemoteId);
 			}

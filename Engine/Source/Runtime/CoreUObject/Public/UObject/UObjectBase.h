@@ -215,19 +215,23 @@ public:
 		return (uint32)InternalIndex;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	/** Returns the globally unique remote id of this object */
+	/** Returns the globally unique remote id of this object, or an invalid id when remote object handles are disabled */
 	UE_REWRITE FRemoteObjectId GetRemoteId() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		return RemoteIdPrivate;
+#else
+		return FRemoteObjectId();
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 
-	/** Sets the globally unique remote id of this object (stored in localized form) */
+	/** Sets the globally unique remote id of this object. No-op when remote object handles are disabled. */
 	UE_REWRITE void SetRemoteId(FRemoteObjectId Id)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		RemoteIdPrivate = Id.GetLocalized();
-	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
+	}
 
 	/** Returns the UClass that defines the fields of this object */
 	FORCEINLINE UClass* GetClass() const

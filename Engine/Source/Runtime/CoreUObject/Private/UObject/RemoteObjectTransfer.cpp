@@ -222,7 +222,8 @@ public:
 				// server, so the root is always one this server can hold; the requested object's Outer chain
 				// travels with it (garbage links included) and any cross-server Outer is written id-only.
 				UObject* const RootObject = FindMigrationRootForSerialization(Object);
-				MigrationRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
+				checkf(RootObject, TEXT("FindMigrationRootForSerialization(%s) returned null"), *GetPathNameSafe(Object));
+				MigrationRootObjectId = RootObject->GetRemoteId();
 				OwnerServerId = GetOwnerServerId(RootObject);
 			}
 			else if (FRemoteObjectStub* Stub = FindRemoteObjectStub(MigrationRequests.ObjectId))
@@ -545,7 +546,8 @@ public:
 				if (UObject* Object = StaticFindObjectFastInternal(RequiredObjectId))
 				{
 					UObject* const RootObject = FindMigrationRootForSerialization(Object);
-					const FRemoteObjectId CanonicalRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
+					checkf(RootObject, TEXT("FindMigrationRootForSerialization(%s) returned null"), *GetPathNameSafe(Object));
+					const FRemoteObjectId CanonicalRootObjectId = RootObject->GetRemoteId();
 					ActiveRequest->RequiredObjectsCanonicalRootByObjectID.Add(RequiredObjectId, CanonicalRootObjectId);
 					ActiveRequest->RequiredObjectsCanonicalRoots.Add(CanonicalRootObjectId);
 				}
@@ -702,7 +704,8 @@ public:
 
 		for (UObject* Object : MultiServerCommitObjectsToReturn)
 		{
-			FRemoteObjectId ObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
+			checkf(Object, TEXT("One of the objects in the MultiServerCommitObjectsToReturn list is null"));
+			FRemoteObjectId ObjectId = Object->GetRemoteId();
 			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(Object);
 
 			UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: ExecuteMultiServerCommit sending root object %ls back to %ls", *ObjectId.ToString(), *OwnerServerId.ToString());
@@ -730,7 +733,8 @@ public:
 
 				for (UObject* SO : SentObjects)
 				{
-					FRemoteObjectId SOId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
+					checkf(SO, TEXT("One of the obejects sent in multiserver commit was null"));
+					FRemoteObjectId SOId = SO->GetRemoteId();
 					UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: ExecuteMultiServerCommit sent object %ls (subobject %ls %ls)", *ObjectId.ToString(), *SOId.ToString(), *SO->GetName());
 				}
 
@@ -760,7 +764,8 @@ public:
 
 		for (UObject* ReferencedObject : MultiServerCommitReferencedObjects)
 		{
-			FRemoteObjectId ReferencedObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReferencedObject);
+			checkf(ReferencedObject, TEXT("One of the objects in the MultiServerCommitReferencedObjects list is null"));
+			FRemoteObjectId ReferencedObjectId = ReferencedObject->GetRemoteId();
 			UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: CommitMultiServerCommit setting RemoteReference %ls", *ReferencedObjectId.ToString());
 
 			MarkAsRemoteReference(ReferencedObject);
@@ -774,11 +779,13 @@ public:
 		FUnsafeToMigrateScope UnsafeToMigrateScope;
 		for (UObject* SentObject : MultiServerCommitSentObjects)
 		{
+			checkf(SentObject, TEXT("One of the objects in MultiServerCommitSentObjects is null"));
+
 			// OwnerServerId is the bundle destination (canonical root's owner), not the per-object current owner.
 			// Borrow-mutated (newly created) subobjects would be locally owned, but we are reassigning them now.
 			UObject* CanonicalRoot = FindMigrationRootForSerialization(SentObject);
-			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(CanonicalRoot);
-			FRemoteObjectId SentObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SentObject);
+			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(CanonicalRoot);			
+			FRemoteObjectId SentObjectId = SentObject->GetRemoteId();
 
 			FUObjectMigrationContext MigrationContext {
 				.ObjectId = SentObjectId,
@@ -1168,7 +1175,9 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 			UE_LOGF(LogRemoteObject, VeryVerbose, "PeerId:%ls deserialized object data (%d bytes)", *FRemoteServerId::GetLocalServerId().ToString(), ObjectData.GetNumBytes());
 			for (int32 SubObjectIndex = 0; SubObjectIndex < ReceivedObjects.Num(); SubObjectIndex++)
 			{
-				FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[SubObjectIndex]);
+				UObject* const SubObject = ReceivedObjects[SubObjectIndex];
+				checkf(SubObject, TEXT("ReceivedObject[%d] is null"), SubObjectIndex);
+				FRemoteObjectId SubObjectId = SubObject->GetRemoteId();
 				check(ReceivedObjectRemoteIds[SubObjectIndex] == SubObjectId);
 
 				UE_LOGF(LogRemoteObject, VeryVerbose, "         subobject[%2d] : %ls %ls",
@@ -1301,7 +1310,8 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 
 	// do any existing requests require any of the objects in this hierarchy?
 	// if so, we can now update the canonical root id
-	FRemoteObjectId RootObjectRemoteId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[0]);
+	checkf(ReceivedObjects[0], TEXT("Root object is null"));
+	FRemoteObjectId RootObjectRemoteId = ReceivedObjects[0]->GetRemoteId();
 
 	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
 	for (int32 RequestIndex = 0; RequestIndex < TransferQueue->GetRequestCount(); RequestIndex++)
@@ -1321,11 +1331,12 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} num objects: {2}"), { *ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), ReceivedObjects.Num(),}));
 
 	UObject* Result = ReceivedObjects[InOutMigratedData.RequestedObjectIndex];
+	checkf(Result, TEXT("Requested object (%d) is null"), InOutMigratedData.RequestedObjectIndex);
 
 	InOutMigratedData.State = EMigratedDataState::PostMigrated;
 
 	checkf(ReceivedObjectRemoteIds.Contains(MigrationContext.ObjectId), TEXT("PeerId:%s requested object %s migration from PeerId:%s but received %s"),
-		*FRemoteServerId::GetLocalServerId().ToString(), *MigrationContext.ObjectId.ToString(), *MigrationContext.RemoteServerId.ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result).ToString());
+		*FRemoteServerId::GetLocalServerId().ToString(), *MigrationContext.ObjectId.ToString(), *MigrationContext.RemoteServerId.ToString(), *Result->GetRemoteId().ToString());
 	checkf(MigrationContext.GetReconciledOwner(FRemoteObjectId(Result)) == Handle::GetOwnerServerId(Result), TEXT("Expected owner id %s doesn't match post-deserialize owner: %s"), *MigrationContext.GetReconciledOwner(FRemoteObjectId(Result)).ToString(), *Handle::GetOwnerServerId(Result).ToString());
 
 	return Result;
@@ -1565,11 +1576,13 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 
 	check(!AutoRTFM::IsClosed());
 
-	FRemoteObjectId ObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
+	checkf(Object, TEXT("TransferObjectOwnershipToRemoteServer: Object must not be null"));
+	FRemoteObjectId ObjectId = Object->GetRemoteId();
 
 	// find the canonical root object id to use for arbitration
 	UObject* const RootObject = FindMigrationRootForSerialization(Object);
-	const FRemoteObjectId CanonicalRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
+	checkf(RootObject, TEXT("FindMigrationRootForSerialization(%s) returned null"), *GetPathNameSafe(Object));
+	const FRemoteObjectId CanonicalRootObjectId = RootObject->GetRemoteId();
 
 	// Figure out the ownership semantics
 	FUObjectMigrationContext MigrationContext {
@@ -1604,7 +1617,8 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 
 	for (UObject* SO : SentObjects)
 	{
-		FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
+		checkf(SO, TEXT("One of the SentObjects was null"));
+		FRemoteObjectId SubObjectId = SO->GetRemoteId();
 		UE_LOGF(LogRemoteObject, VeryVerbose, "TransferObjectOwnershipToRemoteServer %ls sent subobject : %ls (%ls)",
 			*ObjectId.ToString(),
 			*SubObjectId.ToString(),
@@ -1614,7 +1628,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData };
 	FRemoteObjectTransferQueue::Instance->SendRemoteObject(SendRemoteObjectParams);
 
-	checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *FRemoteServerId::GetLocalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());
+	checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *FRemoteServerId::GetLocalServerId().ToString(), *Object->GetRemoteId().ToString(), *DestinationServerId.ToString());
 
 	{
 		// PostMigrate callbacks may be manipulating migrated objects and may try to migrate them back so prevent that from happening since
