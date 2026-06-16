@@ -112,7 +112,7 @@ bool FDisplayClusterViewport_OpenColorIO::AddPass_RenderThread(
 			FOpenColorIORendering::AddPass_RenderThread(
 				GraphBuilder,
 				FScreenPassViewInfo(),
-				GMaxRHIFeatureLevel,
+				GMaxRHIShaderPlatform,
 						Input.ToScreenPassTexture(),
 						FScreenPassRenderTarget(Output.ToScreenPassTexture(), ERenderTargetLoadAction::EClear),
 				CachedResourcesRenderThread,

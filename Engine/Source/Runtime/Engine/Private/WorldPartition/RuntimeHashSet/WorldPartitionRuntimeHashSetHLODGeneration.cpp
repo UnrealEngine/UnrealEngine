@@ -344,7 +344,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				IVS.CreatePhysicsScene(true);
 				IVS.CreateWorldPartition(true);
 
-				StandaloneHLODWorld = UWorld::CreateWorld(EWorldType::Editor, false, FPackageName::GetShortFName(LODPackage->GetFName()), LODPackage, false, /*InFeatureLevel=*/ERHIFeatureLevel::Num, &IVS, /*bInSkipInitWorld=*/ true);
+				StandaloneHLODWorld = UWorld::CreateWorld(EWorldType::Editor, false, FPackageName::GetShortFName(LODPackage->GetFName()), LODPackage, false, /*InShaderPlatform=*/SP_NumPlatforms, &IVS, /*bInSkipInitWorld=*/ true);
 				StandaloneHLODWorld->SetFlags(RF_Public | RF_Standalone);
 
 				UWorldPartition* StandaloneHLODWorldPartition = StandaloneHLODWorld->GetWorldPartition();

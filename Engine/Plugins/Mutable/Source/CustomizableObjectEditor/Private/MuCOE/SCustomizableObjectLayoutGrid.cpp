@@ -1377,7 +1377,7 @@ void FUVCanvasDrawer::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDrawPa
 
 	RenderTarget->SetRenderTargetTexture(Inputs.OutputTexture);
 
-	FCanvas& Canvas = *GraphBuilder.AllocObject<FCanvas>(RenderTarget, nullptr, FGameTime(), GMaxRHIFeatureLevel);
+	FCanvas& Canvas = *GraphBuilder.AllocObject<FCanvas>(RenderTarget, nullptr, FGameTime(), GMaxRHIShaderPlatform);
 
 	Canvas.SetRenderTargetRect(RenderTarget->GetViewRect());
 	Canvas.SetRenderTargetScissorRect(RenderTarget->GetClippingRect());

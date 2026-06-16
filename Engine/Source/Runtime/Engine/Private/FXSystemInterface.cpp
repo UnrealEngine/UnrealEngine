@@ -44,7 +44,7 @@ TSharedRef<FFXSystemInterface> FFXSystemInterface::Create(ERHIFeatureLevel::Type
 	// The FGPUSortManager is currently only being used by FFXSystemInterface implementations.
 	// Because of this, the lifetime management of the GPUSortManager only consists of a ref counter incremented initially
 	// in the gamethread (in this function) and decremented on the renderthread (when the system interfaces are deleted).
-	TRefCountPtr<FGPUSortManager> GPUSortManager = new FGPUSortManager(InFeatureLevel);
+	TRefCountPtr<FGPUSortManager> GPUSortManager = new FGPUSortManager(InShaderPlatform);
 
 	TSharedRef<FFXSystemSet> Set = MakeShareable(new FFXSystemSet(GPUSortManager), FFXInterfaceDeletor());
 	Scene->SetFXSystem(&Set.Get());

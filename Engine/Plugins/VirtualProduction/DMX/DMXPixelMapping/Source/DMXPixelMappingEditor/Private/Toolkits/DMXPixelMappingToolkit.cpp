@@ -534,7 +534,7 @@ void FDMXPixelMappingToolkit::SaveThumbnailImage()
 	RenderTarget->InitAutoFormat(ThumbnailSize, ThumbnailSize);
 
 	constexpr FHitProxyConsumer* HitProxyConsumer = nullptr;
-	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), HitProxyConsumer, FGameTime(), GMaxRHIFeatureLevel);
+	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), HitProxyConsumer, FGameTime(), GMaxRHIShaderPlatform);
 	Canvas.Clear(FColor::Black);
 
 	if (!InputTexture || !InputTexture->GetResource())

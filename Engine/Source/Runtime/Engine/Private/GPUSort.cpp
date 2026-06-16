@@ -635,6 +635,11 @@ int32 GetGPUSortPassCount(uint32 KeyMask)
  */
 int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, int32 Count, ERHIFeatureLevel::Type FeatureLevel)
 {
+	return SortGPUBuffers(RHICmdList, SortBuffers, BufferIndex, KeyMask, Count, GetFeatureLevelShaderPlatform(FeatureLevel));
+}
+
+int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, int32 Count, EShaderPlatform ShaderPlatform)
+{
 	FRadixSortParameters SortParameters;
 	FRadixSortUniformBufferRef SortUniformBufferRef;
 	const bool bDebugOffsets = GbSortDebugOffsets;
@@ -677,8 +682,7 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 	SortParameters.GroupCount = GroupCount;
 
 	// Grab shaders.
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	TShaderMapRef<FRadixSortClearOffsetsCS> ClearOffsetsCS(ShaderMap);
 	TShaderMapRef<FRadixSortSpineCS> SpineCS(ShaderMap);
 
@@ -882,6 +886,11 @@ IMPLEMENT_SHADER_TYPE(, FRadixSortIndirectArgsCS, TEXT("/Engine/Private/RadixSor
  */
 int32 SortGPUBuffersIndirect(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, FRHIShaderResourceView* CountSRV, ERHIFeatureLevel::Type FeatureLevel)
 {
+	return SortGPUBuffersIndirect(RHICmdList, SortBuffers, BufferIndex, KeyMask, CountSRV, GetFeatureLevelShaderPlatform(FeatureLevel));
+}
+
+int32 SortGPUBuffersIndirect(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, FRHIShaderResourceView* CountSRV, EShaderPlatform ShaderPlatform)
+{
 	check(CountSRV);
 	const bool bDebugOffsets = GbSortDebugOffsets;
 	const bool bDebugSort = GbSortDebug;
@@ -893,8 +902,7 @@ int32 SortGPUBuffersIndirect(FRHICommandList& RHICmdList, FGPUSortBuffers SortBu
 	const int32 PassCount = BitCount / RADIX_BITS;
 
 	// Grab shaders.
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	TShaderMapRef<FRadixSortIndirectArgsCS> SetupCS(ShaderMap);
 	TShaderMapRef<FRadixSortClearOffsetsCS> ClearOffsetsCS(ShaderMap);
 	TShaderMapRef<FRadixSortSpineCS> SpineCS(ShaderMap);
@@ -1198,11 +1206,11 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_R32_UINT));
 
-		ResultBufferIndex = SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, CountBufferSRV, FeatureLevel);
+		ResultBufferIndex = SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, CountBufferSRV, GetFeatureLevelShaderPlatform(FeatureLevel));
 	}
 	else
 	{
-		ResultBufferIndex = SortGPUBuffers(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, TestSize, FeatureLevel);
+		ResultBufferIndex = SortGPUBuffers(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, TestSize, GetFeatureLevelShaderPlatform(FeatureLevel));
 	}
 
 	// Download results from the GPU.

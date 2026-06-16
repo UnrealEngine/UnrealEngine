@@ -20264,6 +20264,11 @@ ERHIFeatureLevel::Type UEngine::GetDefaultWorldFeatureLevel() const
 	return GMaxRHIFeatureLevel;
 }
 
+EShaderPlatform UEngine::GetDefaultWorldShaderPlatform() const
+{
+	return GMaxRHIShaderPlatform;
+}
+
 #if WITH_EDITOR
 void UEngine::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {

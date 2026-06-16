@@ -539,7 +539,7 @@ void AddDownsampleDepthPass(
 FCanvas& CreateCanvasForRenderTarget(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& RenderTarget)
 {
 	const FSceneViewFamily& ViewFamily = *View.Family;
-	FCanvas& Canvas = *FCanvas::Create(GraphBuilder, RenderTarget.Texture, nullptr, ViewFamily.Time, View.GetFeatureLevel(), ViewFamily.DebugDPIScale);
+	FCanvas& Canvas = *FCanvas::Create(GraphBuilder, RenderTarget.Texture, nullptr, ViewFamily.Time, View.GetShaderPlatform(), ViewFamily.DebugDPIScale);
 	Canvas.SetRenderTargetRect(RenderTarget.ViewRect);
 	return Canvas;
 }

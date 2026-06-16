@@ -614,6 +614,7 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	bAllowMultiplePIEWorlds = true;
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
+	DefaultWorldShaderPlatform = GMaxRHIShaderPlatform;
 	if (FApp::CanEverRender())
 	{
 		PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
@@ -7021,6 +7022,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		}
 
 		DefaultWorldFeatureLevel = EffectiveFeatureLevel;
+		DefaultWorldShaderPlatform = GShaderPlatformForFeatureLevel[EffectiveFeatureLevel];
 		PreviewShaderPlatformChanged.Broadcast(GShaderPlatformForFeatureLevel[EffectiveFeatureLevel]);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		PreviewFeatureLevelChanged.Broadcast(EffectiveFeatureLevel);

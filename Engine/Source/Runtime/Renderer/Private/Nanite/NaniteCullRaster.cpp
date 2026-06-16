@@ -6573,8 +6573,8 @@ void AddClearVisBufferPass(
 		if (RasterContext.RasterMode != EOutputBufferMode::DepthOnly && RasterContext.VisualizeActive)
 		{
 			const uint32 ClearValue[4] = { 0, 0, 0, 0 };
-			AddClearUAVPass(GraphBuilder, SharedContext.FeatureLevel, RasterContext.Parameters.OutDbgBuffer64, ClearValue, RectMinMaxBufferSRV, NumRects);
-			AddClearUAVPass(GraphBuilder, SharedContext.FeatureLevel, RasterContext.Parameters.OutDbgBuffer32, ClearValue, RectMinMaxBufferSRV, NumRects);
+			AddClearUAVPass(GraphBuilder, SharedContext.ShaderPlatform, RasterContext.Parameters.OutDbgBuffer64, ClearValue, RectMinMaxBufferSRV, NumRects);
+			AddClearUAVPass(GraphBuilder, SharedContext.ShaderPlatform, RasterContext.Parameters.OutDbgBuffer32, ClearValue, RectMinMaxBufferSRV, NumRects);
 		}
 	}
 	else if (bUseFastClear)
@@ -6627,7 +6627,7 @@ void AddClearVisBufferPass(
 
 		for (FRDGTextureUAVRef UAVRef : BufferClearList)
 		{
-			AddClearUAVPass(GraphBuilder, SharedContext.FeatureLevel, UAVRef, ClearValue, RectMinMaxBufferSRV, NumRects);
+			AddClearUAVPass(GraphBuilder, SharedContext.ShaderPlatform, UAVRef, ClearValue, RectMinMaxBufferSRV, NumRects);
 		}
 	}
 }

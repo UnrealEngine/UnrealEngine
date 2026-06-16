@@ -1239,7 +1239,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 						uint32 NumMips = FMath::Log2(float(FMath::Min(FMath::Min(LightingCacheResolution.X, LightingCacheResolution.Y), LightingCacheResolution.Z))) + 1;
 						FRDGTextureDesc LightingCacheDesc = FRDGTextureDesc::Create3D(
 							LightingCacheResolution,
-							!IsMetalPlatform(GShaderPlatformForFeatureLevel[View.FeatureLevel]) ? PF_FloatR11G11B10 : PF_FloatRGBA,
+							!IsMetalPlatform(View.GetShaderPlatform()) ? PF_FloatR11G11B10 : PF_FloatRGBA,
 							FClearValueBinding::Black,
 							TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling,
 							NumMips

@@ -777,7 +777,7 @@ void RasterizeHardware(
 			RDG_EVENT_NAME("GaussianSplat.SortGPU%s", SplatCountBuffer ? TEXT(".Indirect") : TEXT("")),
 			PassParameters,
 			ERDGPassFlags::Compute,
-			[PassParameters, bGpuDrivenPipeline, SortElementCount, KeyMask, SortedBufferIndex, FeatureLevel = View.FeatureLevel]
+			[PassParameters, bGpuDrivenPipeline, SortElementCount, KeyMask, SortedBufferIndex, ShaderPlatform = View.GetShaderPlatform()]
 			(FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGPUSortBuffers SortBuffers;
@@ -791,8 +791,8 @@ void RasterizeHardware(
 				SortBuffers.RemoteValueUAVs[1] = PassParameters->RemoteValueUAVs1->GetRHI();
 
 				const int32 ResultIndex = bGpuDrivenPipeline
-					? SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, KeyMask, PassParameters->SplatCountSRV->GetRHI(), FeatureLevel)
-					: SortGPUBuffers(RHICmdList, SortBuffers, 0, KeyMask, SortElementCount, FeatureLevel);
+					? SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, KeyMask, PassParameters->SplatCountSRV->GetRHI(), ShaderPlatform)
+					: SortGPUBuffers(RHICmdList, SortBuffers, 0, KeyMask, SortElementCount, ShaderPlatform);
 				check(ResultIndex == SortedBufferIndex);
 			});
 	}
@@ -1127,7 +1127,7 @@ void RasterizeTiledCompute(
 			RDG_EVENT_NAME("GaussianSplat.SortGPU"),
 			PassParameters,
 			ERDGPassFlags::Compute,
-			[PassParameters, SortElementCount, KeyMask, SortedBufferIndex, FeatureLevel = View.FeatureLevel](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[PassParameters, SortElementCount, KeyMask, SortedBufferIndex, ShaderPlatform = View.GetShaderPlatform()](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGPUSortBuffers SortBuffers;
 				SortBuffers.RemoteKeySRVs[0] = PassParameters->RemoteKeySRVs0->GetRHI();
@@ -1139,7 +1139,7 @@ void RasterizeTiledCompute(
 				SortBuffers.RemoteValueUAVs[0] = PassParameters->RemoteValueUAVs0->GetRHI();
 				SortBuffers.RemoteValueUAVs[1] = PassParameters->RemoteValueUAVs1->GetRHI();
 
-				int RetVal = SortGPUBuffers(RHICmdList, SortBuffers, 0, KeyMask, SortElementCount, FeatureLevel);
+				int RetVal = SortGPUBuffers(RHICmdList, SortBuffers, 0, KeyMask, SortElementCount, ShaderPlatform);
 				check(RetVal == SortedBufferIndex);
 			}
 		);

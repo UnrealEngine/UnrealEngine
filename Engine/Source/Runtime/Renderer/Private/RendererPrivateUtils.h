@@ -519,24 +519,24 @@ using TAsyncByteAddressBufferScatterUploader = UE::RendererPrivateUtils::Impleme
  * Can clear one or more args (NumIndirectArgs). 
  * IndirectArgStride gives the size (in uints) of each argument, this may be larger than the required size. E.g., to make space for an atomic counter.
  */
-void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGBufferRef IndirectArgsRDG, const FIntVector3 &DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride);
+void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGBufferRef IndirectArgsRDG, const FIntVector3 &DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride);
 
 /**
  * Clear indirect for 1D kernel launch, sets YZ grid dimensions to 1.
  */
-inline void AddClearIndirectDispatchArgs1DPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGBufferRef IndirectArgsRDG, uint32 NumIndirectArgs, uint32 IndirectArgStride)
+inline void AddClearIndirectDispatchArgs1DPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGBufferRef IndirectArgsRDG, uint32 NumIndirectArgs, uint32 IndirectArgStride)
 {
-	AddClearIndirectDispatchArgsPass(GraphBuilder, FeatureLevel, IndirectArgsRDG, FIntVector3(0,1,1), NumIndirectArgs, IndirectArgStride);
+	AddClearIndirectDispatchArgsPass(GraphBuilder, ShaderPlatform, IndirectArgsRDG, FIntVector3(0,1,1), NumIndirectArgs, IndirectArgStride);
 }
 /**
  * Create an indirect args buffer and clear it using AddClearIndirectDispatchArgsPass.
  */
-RENDERER_API FRDGBufferRef CreateAndClearIndirectDispatchArgs(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, const TCHAR* Name, const FIntVector3 &DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride);
+RENDERER_API FRDGBufferRef CreateAndClearIndirectDispatchArgs(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const TCHAR* Name, const FIntVector3 &DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride);
 
 /**
  * Create and initialize a singular indirect args buffer with size derived from FRHIDispatchIndirectParameters.
  */
-inline FRDGBufferRef CreateAndClearIndirectDispatchArgs1D(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, const TCHAR* Name)
+inline FRDGBufferRef CreateAndClearIndirectDispatchArgs1D(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const TCHAR* Name)
 {
-	return CreateAndClearIndirectDispatchArgs(GraphBuilder, FeatureLevel, Name, FIntVector3(0,1,1), 1u, sizeof(FRHIDispatchIndirectParameters) / 4u);
+	return CreateAndClearIndirectDispatchArgs(GraphBuilder, ShaderPlatform, Name, FIntVector3(0,1,1), 1u, sizeof(FRHIDispatchIndirectParameters) / 4u);
 }

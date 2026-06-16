@@ -2210,7 +2210,7 @@ UWorld* UEditorEngine::NewMap(bool bIsPartitionedWorld)
 	Factory->WorldType = EWorldType::Editor;
 	Factory->bCreateWorldPartition = bIsPartitionedWorld;
 	Factory->bInformEngineOfWorld = true;
-	Factory->FeatureLevel = DefaultWorldFeatureLevel;
+	Factory->ShaderPlatform = DefaultWorldShaderPlatform;
 	UPackage* Pkg = CreatePackage(nullptr);
 	Pkg->SetPackageFlags(PKG_NewlyCreated);
 	EObjectFlags Flags = RF_Public | RF_Standalone;
@@ -2675,11 +2675,12 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					// We do not handle reinitializing. If the World was initialized during Load, we require that it is still fully initialized
 					// This should have been guaranteed by UWorld::KeepInitializedDuringLoadTag
 					check(World->IsInitialized());
-					World->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[FeatureLevel]);
+					World->ShaderPlatformChanged(GetFeatureLevelShaderPlatform(FeatureLevel));
 				}
 				else
 				{
-					World->SetFeatureLevel(FeatureLevel);
+					const EShaderPlatform NewShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+					World->SetShaderPlatform(NewShaderPlatform != SP_NumPlatforms ? NewShaderPlatform : GMaxRHIShaderPlatform);
 					World->InitWorld(GetEditorWorldInitializationValues());
 				}
 

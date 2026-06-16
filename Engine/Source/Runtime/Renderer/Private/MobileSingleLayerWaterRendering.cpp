@@ -79,7 +79,6 @@ FMobileSingleLayerWaterPassMeshProcessor::FMobileSingleLayerWaterPassMeshProcess
 void FMobileSingleLayerWaterPassMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
 	// This MeshProcessor is only used on the mobile SM5 path, otherwise all SLW is handled by the translucent path.
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	if (IsUsingSingleLayerWaterFallback(ShaderPlatform))
 	{
 		return;
@@ -224,7 +223,6 @@ void FMobileSingleLayerWaterPassMeshProcessor::CollectPSOInitializersForLMPolicy
 void FMobileSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	// Fallback SLW rendering is handled by the translucent path.
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	if (IsUsingSingleLayerWaterFallback(ShaderPlatform))
 	{
 		return;

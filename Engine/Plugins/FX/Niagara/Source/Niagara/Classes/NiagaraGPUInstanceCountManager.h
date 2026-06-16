@@ -55,7 +55,7 @@ public:
 		inline bool IsValid() const { return Offset != INDEX_NONE; }
 	};
 
-	FNiagaraGPUInstanceCountManager(ERHIFeatureLevel::Type FeatureLevel);
+	FNiagaraGPUInstanceCountManager(EShaderPlatform ShaderPlatform);
 	~FNiagaraGPUInstanceCountManager();
 
 	// Init resource for the first time.
@@ -134,7 +134,7 @@ protected:
 
 	UE::FMutex AddDrawIndirectGuard;
 
-	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 
 	/** The current used instance counts allocated from FNiagaraDataBuffer::AllocateGPU() */
 	int32 UsedInstanceCounts = 0;

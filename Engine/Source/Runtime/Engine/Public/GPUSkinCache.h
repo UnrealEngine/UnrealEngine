@@ -134,10 +134,15 @@ public:
 
 	UE_DEPRECATED(5.7, "SkinCache no longer requires a memory limit")
 	FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequiresMemoryLimit, UWorld* InWorld)
-		: FGPUSkinCache(InFeatureLevel, InWorld)
+		: FGPUSkinCache(GetFeatureLevelShaderPlatform(InFeatureLevel), InWorld)
 	{}
 
-	ENGINE_API FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWorld);
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload - construction sites should source the platform from Scene/View/etc.")
+	FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWorld)
+		: FGPUSkinCache(GetFeatureLevelShaderPlatform(InFeatureLevel), InWorld)
+	{}
+
+	ENGINE_API FGPUSkinCache(EShaderPlatform InShaderPlatform, UWorld* InWorld);
 	ENGINE_API ~FGPUSkinCache();
 
 	static void UpdateSkinWeightBuffer(FGPUSkinCacheEntry* Entry);
@@ -199,6 +204,11 @@ public:
 	inline ERHIFeatureLevel::Type GetFeatureLevel() const
 	{
 		return FeatureLevel;
+	}
+
+	inline EShaderPlatform GetShaderPlatform() const
+	{
+		return ShaderPlatform;
 	}
 
 	inline bool HasWork() const
@@ -302,6 +312,7 @@ private:
 	int32 CurrentStagingBufferIndex = 0;
 
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 	UWorld* World;
 
 	uint32 GetNextTransitionFence() { return ++TransitionFence; }

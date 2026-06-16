@@ -916,7 +916,6 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 		PSOInitializers);
 
 	// Also cache with project shadow depth stencil state (see FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling)
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(SceneTexturesConfig.FeatureLevel);
 	bool bUseVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel);
 	if (UPSOPrecacheSettingsManager::GetSettings().bDepthProjectedShadowsState && !bUseVirtualShadowMaps)
 	{
@@ -1069,7 +1068,6 @@ void FDepthPassMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 		// This logic needs to match the logic in FOpaqueVelocityMeshProcessor::AddMeshBatch()
 		// todo: Move that logic to a single place.
 
-		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 		if (FOpaqueVelocityMeshProcessor::PrimitiveCanHaveVelocity(ShaderPlatform, PrimitiveSceneProxy))
 		{
 			if (ViewIfDynamicMeshCommand)

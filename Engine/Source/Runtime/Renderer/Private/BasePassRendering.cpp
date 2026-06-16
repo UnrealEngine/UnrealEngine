@@ -1684,7 +1684,6 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 		FSeparateTranslucencyDimensions SeparateTranslucencyDimensions;
 		SeparateTranslucencyDimensions.NumSamples = RenderTargetsInfo.NumSamples;
 
-		EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 		const float DownsampleScale = 1.0;
 		const bool bIsModulate = TranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
 		const bool bDepthTest = TranslucencyPassType != ETranslucencyPass::TPT_TranslucencyAfterMotionBlur;

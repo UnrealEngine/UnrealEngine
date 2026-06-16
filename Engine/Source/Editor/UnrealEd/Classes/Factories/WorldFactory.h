@@ -12,7 +12,7 @@
 #include "Factories/Factory.h"
 #include "WorldFactory.generated.h"
 
-namespace ERHIFeatureLevel { enum Type : int; }
+enum EShaderPlatform : uint16;
 
 UCLASS(MinimalAPI)
 class UWorldFactory : public UFactory
@@ -23,7 +23,7 @@ class UWorldFactory : public UFactory
 	bool bInformEngineOfWorld;
 	bool bCreateWorldPartition;
 	bool bEnableWorldPartitionStreaming;
-	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 
 	//~ Begin UFactory Interface
 	virtual bool ConfigureProperties() override;

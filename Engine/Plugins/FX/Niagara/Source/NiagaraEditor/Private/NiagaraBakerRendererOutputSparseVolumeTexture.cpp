@@ -127,7 +127,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::RenderGenerated(UNiagaraBak
 	}
 
 	const float WorldTime = BakerRenderer.GetWorldTime();
-	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), BakerRenderer.GetFeatureLevel());
+	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), BakerRenderer.GetShaderPlatform());
 
 	const FNiagaraBakerOutputFrameIndices FrameIndices = BakerSettings->GetOutputFrameIndices(BakerOutput, WorldTime);
 

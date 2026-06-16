@@ -147,7 +147,7 @@ bool FGLTFTextureUtilities::DrawTexture(UTextureRenderTarget2D* OutTarget, const
 		BatchedElementParameters = new FGLTFSimpleTexture2DPreview();
 	}
 
-	FCanvas Canvas(RenderTarget, nullptr, FGameTime::CreateDilated(0.0f, 0.0f, 0.0f, 0.0f), GMaxRHIFeatureLevel);
+	FCanvas Canvas(RenderTarget, nullptr, FGameTime::CreateDilated(0.0f, 0.0f, 0.0f, 0.0f), GMaxRHIShaderPlatform);
 	FCanvasTileItem TileItem(FVector2D::ZeroVector, InSource->GetResource(), FLinearColor::White);
 
 	TileItem.BatchedElementParameters = BatchedElementParameters;

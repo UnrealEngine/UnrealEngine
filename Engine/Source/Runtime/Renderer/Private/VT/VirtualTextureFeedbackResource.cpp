@@ -41,7 +41,7 @@ class FVirtualTextureFeedbackBufferResource : public FRenderResource
 {
 public:
 	/** Allocates and prepares a new feedback buffer for write access. */
-	void Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, uint32 InExtendedDebugBufferSize, ERHIFeatureLevel::Type InFeatureLevel);
+	void Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, uint32 InExtendedDebugBufferSize, EShaderPlatform InShaderPlatform);
 	/** Compacts the feedback buffer on the GPU and copies the compacted buffer for readback. */
 	void End(FRDGBuilder& GraphBuilder);
 
@@ -63,7 +63,7 @@ private:
 	int32 BeginEndScopeCount = 0;
 	uint32 FeedbackBufferSize = 0;
 	uint32 ExtendedDebugBufferSize = 0;
-	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
+	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 	FRHIUnorderedAccessView* UAV = nullptr;
 };
@@ -73,7 +73,7 @@ static TGlobalResource<FVirtualTextureFeedbackBufferResource> GVirtualTextureFee
 
 static uint32 GetVirtualTextureCompactedFeedbackBufferSize(uint32 InSourceBufferSize);
 
-void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, uint32 InExtendedDebugBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
+void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, uint32 InExtendedDebugBufferSize, EShaderPlatform InShaderPlatform)
 {
 	// NOTE: Transitions and allocations are handled manually right now, because the VT feedback UAV is used by
 	// the view uniform buffer, which is not an RDG uniform buffer. If it can be factored out into its own RDG
@@ -89,7 +89,7 @@ void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uin
 
 	FeedbackBufferSize = InFeedbackBufferSize;
 	ExtendedDebugBufferSize = InExtendedDebugBufferSize;
-	FeatureLevel = InFeatureLevel;
+	ShaderPlatform = InShaderPlatform;
 
 	FRDGBufferDesc BufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FeedbackBufferSize + InExtendedDebugBufferSize));
 	BufferDesc.Usage |= BUF_SourceCopy;
@@ -165,8 +165,7 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 
 	FRDGBufferRef BuildHashTableIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("VirtualTexture.BuildHashTableIndirectArgs"));
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	// Set indirect dispatch arguments for hash table building.
 	{
@@ -398,21 +397,21 @@ void UpdateViewUniformShaderParameters(FFeedbackShaderParams const& InParams, FV
 	ViewUniformShaderParameters.VirtualTextureExtendedDebugBufferSize = InParams.ExtendedDebugBufferSize;
 }
 
-void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
+void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize, EShaderPlatform InShaderPlatform)
 {
 	const uint32 BufferSize = InBufferSize > 0 ? InBufferSize : GVirtualTextureFeedbackDefaultBufferSize;
-	const ERHIFeatureLevel::Type FeatureLevel = InFeatureLevel < ERHIFeatureLevel::Num ? InFeatureLevel : GMaxRHIFeatureLevel;
-	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, 0, FeatureLevel);
+	const EShaderPlatform ShaderPlatform = InShaderPlatform < SP_NumPlatforms ? InShaderPlatform : GMaxRHIShaderPlatform;
+	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, 0, ShaderPlatform);
 }
 
-void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, bool bInExtendFeedbackForDebug, ERHIFeatureLevel::Type InFeatureLevel)
+void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, bool bInExtendFeedbackForDebug, EShaderPlatform InShaderPlatform)
 {
 	const FIntPoint ViewportSize = FIntPoint(FMath::Max(InViewportSize.X, 1), FMath::Max(InViewportSize.Y, 1));
 	const uint32 TileSize = InVirtualTextureFeedbackTileSize > 0 ? InVirtualTextureFeedbackTileSize : VirtualTextureScalability::GetVirtualTextureFeedbackFactor();
 	const uint32 AlignedTileSize = AlignVirtualTextureFeedbackTileSize(TileSize);
 	const uint32 BufferSize = GetVirtualTextureFeedbackBufferSize(ViewportSize, AlignedTileSize);
 	const uint32 ExtendedDebugBufferSize = bInExtendFeedbackForDebug ? ViewportSize.X * ViewportSize.Y : 0;
-	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, ExtendedDebugBufferSize, InFeatureLevel);
+	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, ExtendedDebugBufferSize, InShaderPlatform);
 }
 
 void EndFeedback(FRDGBuilder& GraphBuilder)

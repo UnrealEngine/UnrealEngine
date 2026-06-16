@@ -905,7 +905,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	}
 
 	check(GEditor && GEditor->GetEditorWorldContext().World());
-	const auto FeatureLevel = GEditor->GetEditorWorldContext().World()->GetFeatureLevel();
+	const EShaderPlatform ShaderPlatform = GEditor->GetEditorWorldContext().World()->GetShaderPlatform();
 
 	FPaintTexture2DData* TextureData = GetPaintTargetData(PaintingTexture2D);
 	check(TextureData != nullptr && TextureData->PaintRenderTargetTexture != nullptr);
@@ -913,7 +913,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	// Copy the current image to the brush rendertarget texture.
 	{
 		check(TextureData->BrushRenderTargetTexture != nullptr);
-		UTexturePaintToolset::CopyTextureToRenderTargetTexture(TextureData->PaintRenderTargetTexture, TextureData->BrushRenderTargetTexture, FeatureLevel);
+		UTexturePaintToolset::CopyTextureToRenderTargetTexture(TextureData->PaintRenderTargetTexture, TextureData->BrushRenderTargetTexture, ShaderPlatform);
 	}
 
 	const bool bEnableSeamPainting = TextureProperties->bEnableSeamPainting;
@@ -926,7 +926,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	check(BrushRenderTargetResource != nullptr);
 
 	// Create a canvas for the brush render target.
-	FCanvas BrushPaintCanvas(BrushRenderTargetResource, nullptr, FGameTime(), FeatureLevel);
+	FCanvas BrushPaintCanvas(BrushRenderTargetResource, nullptr, FGameTime(), ShaderPlatform);
 
 	// Parameters for brush paint
 	TRefCountPtr< FMeshPaintBatchedElementParameters > MeshPaintBatchedElementParameters(new FMeshPaintBatchedElementParameters());
@@ -977,7 +977,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 		check(BrushMaskRenderTargetResource != nullptr);
 
 		// Create a canvas for the brush mask rendertarget and clear it to black.
-		BrushMaskCanvas = TSharedPtr<FCanvas>(new FCanvas(BrushMaskRenderTargetResource, nullptr, FGameTime(), FeatureLevel));
+		BrushMaskCanvas = TSharedPtr<FCanvas>(new FCanvas(BrushMaskRenderTargetResource, nullptr, FGameTime(), ShaderPlatform));
 		BrushMaskCanvas->Clear(FLinearColor::Black);
 
 		// Parameters for the mask
@@ -1144,7 +1144,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	if (!bEnableSeamPainting)
 	{
 		// Seam painting is not enabled so we just copy our delta paint info to the paint target.
-		UTexturePaintToolset::CopyTextureToRenderTargetTexture(TextureData->BrushRenderTargetTexture, TextureData->PaintRenderTargetTexture, FeatureLevel);
+		UTexturePaintToolset::CopyTextureToRenderTargetTexture(TextureData->BrushRenderTargetTexture, TextureData->PaintRenderTargetTexture, ShaderPlatform);
 	}
 	else
 	{
@@ -1172,7 +1172,7 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 		// Dilate the paint stroke into the texture seams.
 		{
 			// Create a canvas for the render target.
-			FCanvas Canvas3(RenderTargetResource, nullptr, FGameTime(), FeatureLevel);
+			FCanvas Canvas3(RenderTargetResource, nullptr, FGameTime(), ShaderPlatform);
 
 			TRefCountPtr< FMeshPaintDilateBatchedElementParameters > MeshPaintDilateBatchedElementParameters(new FMeshPaintDilateBatchedElementParameters());
 			{

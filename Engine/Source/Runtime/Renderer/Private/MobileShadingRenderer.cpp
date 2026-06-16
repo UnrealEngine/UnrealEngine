@@ -1309,7 +1309,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 		if (bDeferredShading)
 		{
-			RectLightAtlas::UpdateAtlasTexture(GraphBuilder, FeatureLevel);
+			RectLightAtlas::UpdateAtlasTexture(GraphBuilder, ShaderPlatform);
 		}
 		IESAtlas::UpdateAtlasTexture(GraphBuilder, ShaderPlatform);
 

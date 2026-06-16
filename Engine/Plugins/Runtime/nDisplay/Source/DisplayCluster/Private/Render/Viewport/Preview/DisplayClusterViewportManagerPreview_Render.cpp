@@ -252,8 +252,8 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 				}
 				else
 				{
-					const ERHIFeatureLevel::Type FeatureLevel = PreviewWorld ? PreviewWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
-					FCanvas Canvas((FRenderTarget*)ViewFamily.RenderTarget, nullptr, PreviewWorld, FeatureLevel, FCanvas::CDM_DeferDrawing /*FCanvas::CDM_ImmediateDrawing*/, 1.0f);
+					const EShaderPlatform ShaderPlatform = PreviewWorld ? PreviewWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
+					FCanvas Canvas((FRenderTarget*)ViewFamily.RenderTarget, nullptr, PreviewWorld, ShaderPlatform, FCanvas::CDM_DeferDrawing /*FCanvas::CDM_ImmediateDrawing*/, 1.0f);
 					Canvas.Clear(FLinearColor::Black);
 
 					GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);

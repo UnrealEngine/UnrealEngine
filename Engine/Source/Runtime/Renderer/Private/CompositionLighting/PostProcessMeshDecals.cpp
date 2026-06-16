@@ -257,7 +257,6 @@ bool FMeshDecalMeshProcessor::TryAddMeshBatch(
 		// We have no special engine material for decals since we don't want to eat the compilation & memory cost, so just skip if it failed to compile
 		if (Material.GetRenderingThreadShaderMap())
 		{
-			const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 			const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, Material);
 
 			const bool bShouldRender =
@@ -379,7 +378,6 @@ void FMeshDecalMeshProcessor::CollectDeferredDecalMeshPSOInitializers(
 	EDecalRenderStage DecalRenderStage,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	EDecalRenderTargetMode LocalRenderTargetMode = DecalRendering::GetRenderTargetMode(ShaderPlatform, DecalBlendDesc, DecalRenderStage);
 	PassDrawRenderState.SetBlendState(DecalRendering::GetDecalBlendState(DecalBlendDesc, DecalRenderStage, LocalRenderTargetMode));
 	PassDrawRenderState.SetDepthStencilState(GetMeshDecalDepthStencilState(LocalRenderTargetMode));
@@ -457,7 +455,6 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 		return;
 	}
 
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, Material);
 	const bool bPlatformUsesDBuffers = IsUsingDBuffers(ShaderPlatform);
 

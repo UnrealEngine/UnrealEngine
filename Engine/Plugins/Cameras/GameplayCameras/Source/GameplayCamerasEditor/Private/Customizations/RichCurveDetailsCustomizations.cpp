@@ -352,7 +352,7 @@ void SRichCurveViewport::DrawCurves()
 		MaxValue = FMath::Max(MaxValue, CurMaxValue);
 	}
 
-	FCanvas Canvas(ViewportInterface->GetRenderTarget(), NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIFeatureLevel);
+	FCanvas Canvas(ViewportInterface->GetRenderTarget(), NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform);
 	Canvas.Clear(FLinearColor::Black);
 
 	for (const FCurveInfo& CurveInfo : Curves)

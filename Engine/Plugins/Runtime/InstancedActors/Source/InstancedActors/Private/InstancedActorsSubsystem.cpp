@@ -694,7 +694,7 @@ TSharedRef<UE::InstancedActors::FExemplarActorData> UInstancedActorsSubsystem::G
 			/*WorldName*/TEXT("InstancedActorsSubsystem_ExemplarActorWorld"),
 			/*Package*/nullptr,
 			/*bAddToRoot*/false,
-			World.GetFeatureLevel(),
+			World.GetShaderPlatform(),
 			&IVS);
 	}
 

@@ -659,6 +659,9 @@ public:
 	/** The feature level we should use when loading or creating a new world */
 	ERHIFeatureLevel::Type DefaultWorldFeatureLevel;
 
+	/** The shader platform we should use when loading or creating a new world; tracks the active preview platform. */
+	EShaderPlatform DefaultWorldShaderPlatform;
+
 	/** The feature level and platform we should use when loading or creating a new world */
 	FPreviewPlatformInfo PreviewPlatform;
 
@@ -922,6 +925,7 @@ public:
 	virtual void SetMapBuildCancelled(bool InCancelled) override { /* Intentionally empty. */ }
 	UNREALED_API virtual void HandleNetworkFailure(UWorld *World, UNetDriver *NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString) override;
 	virtual ERHIFeatureLevel::Type GetDefaultWorldFeatureLevel() const override { return DefaultWorldFeatureLevel; }
+	virtual EShaderPlatform GetDefaultWorldShaderPlatform() const override { return DefaultWorldShaderPlatform; }
 	UNREALED_API virtual bool GetPreviewPlatformName(FName& PlatformName) const override;
 
 protected:

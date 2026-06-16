@@ -2243,6 +2243,9 @@ public:
 	/** The feature used to create new worlds, by default. Overridden for feature level preview in the editor */
 	ENGINE_API virtual ERHIFeatureLevel::Type GetDefaultWorldFeatureLevel() const;
 
+	/** The shader platform used to create new worlds, by default. Overridden for preview platforms in the editor. */
+	ENGINE_API virtual EShaderPlatform GetDefaultWorldShaderPlatform() const;
+
 #if WITH_EDITOR
 	/** Return the ini platform name the current preview platform, or false if there is no preview platform. */
 	ENGINE_API virtual bool GetPreviewPlatformName(FName& PlatformName) const;

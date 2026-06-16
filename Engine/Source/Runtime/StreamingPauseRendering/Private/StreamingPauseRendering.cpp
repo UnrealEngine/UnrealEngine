@@ -135,7 +135,7 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 
 			SceneViewport->EnqueueBeginRenderFrame(false);
 
-			FCanvas Canvas(SceneViewport.Get(), nullptr, ViewportClient->GetWorld(), ViewportClient->GetWorld()->GetFeatureLevel());
+			FCanvas Canvas(SceneViewport.Get(), nullptr, ViewportClient->GetWorld(), ViewportClient->GetWorld()->GetShaderPlatform());
 			{
 				ViewportClient->Draw(SceneViewport.Get(), &Canvas);
 			}

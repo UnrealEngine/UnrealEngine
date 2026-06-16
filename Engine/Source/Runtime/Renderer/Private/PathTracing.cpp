@@ -3186,7 +3186,7 @@ bool FRayTracingMeshProcessor::ProcessPathTracing(
 
 RENDERER_API void PrepareSkyTexture_Internal(
 	FRDGBuilder& GraphBuilder,
-	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	FReflectionUniformParameters& Parameters,
 	uint32 Size,
 	FLinearColor SkyColor,
@@ -3221,8 +3221,7 @@ RENDERER_API void PrepareSkyTexture_Internal(
 
 	// run a simple compute shader to sample the cubemap and prep the top level of the mipmap hierarchy
 	{
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		TShaderMapRef<FPathTracingSkylightPrepareCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		TShaderMapRef<FPathTracingSkylightPrepareCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
 		FPathTracingSkylightPrepareCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingSkylightPrepareCS::FParameters>();
 		PassParameters->SkyColor = FVector3f(SkyColor.R, SkyColor.G, SkyColor.B);
 		PassParameters->SkyLightCubemap0 = Parameters.SkyLightCubemap;
@@ -3240,12 +3239,12 @@ RENDERER_API void PrepareSkyTexture_Internal(
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(FIntPoint(Size, Size), FComputeShaderUtils::kGolden2DGroupSize));
 	}
-	FGenerateMips::ExecuteCompute(GraphBuilder, FeatureLevel, SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+
+	FGenerateMips::ExecuteCompute(GraphBuilder, FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform), SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 
 	if (UseMISCompensation)
 	{
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		TShaderMapRef<FPathTracingSkylightMISCompensationCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		TShaderMapRef<FPathTracingSkylightMISCompensationCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
 		FPathTracingSkylightMISCompensationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingSkylightMISCompensationCS::FParameters>();
 		PassParameters->SkylightTexturePdfAverage = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SkylightPdf, SkylightMipCount - 1));
 		PassParameters->SkylightTextureOutput = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SkylightTexture, 0));
@@ -3256,7 +3255,8 @@ RENDERER_API void PrepareSkyTexture_Internal(
 			ComputeShader,
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(FIntPoint(Size, Size), FComputeShaderUtils::kGolden2DGroupSize));
-		FGenerateMips::ExecuteCompute(GraphBuilder, FeatureLevel, SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+
+		FGenerateMips::ExecuteCompute(GraphBuilder, FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform), SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 	}
 }
 
@@ -3320,7 +3320,7 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 
 	PrepareSkyTexture_Internal(
 		GraphBuilder,
-		View.FeatureLevel,
+		View.GetShaderPlatform(),
 		Parameters,
 		Size,
 		SkyColor,
@@ -3345,7 +3345,7 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 	return true;
 }
 
-RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FPathTracingLightGrid* LightGridParameters, const FPathTracingLight* Lights, uint32 NumLights, uint32 NumInfiniteLights, FRDGBufferSRV* LightsSRV)
+RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FPathTracingLightGrid* LightGridParameters, const FPathTracingLight* Lights, uint32 NumLights, uint32 NumInfiniteLights, FRDGBufferSRV* LightsSRV)
 {
 	const float Inf = std::numeric_limits<float>::infinity();
 	LightGridParameters->SceneInfiniteLightCount = NumInfiniteLights;
@@ -3444,8 +3444,7 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 		LightGridPassParameters->SceneLights = LightsSRV;
 		LightGridPassParameters->SceneLightCount = NumLights;
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		TShaderMapRef<FPathTracingBuildLightGridCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		TShaderMapRef<FPathTracingBuildLightGridCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Light Grid Create (%u lights)", NumFiniteLights),
@@ -3744,7 +3743,7 @@ void SetLightParameters(
 		*SceneVisibleLightCount = *SceneLightCount;
 	}
 
-	PrepareLightGrid(GraphBuilder, View.FeatureLevel, LightGridParameters, Lights, NumLights, NumInfiniteLights, *SceneLights);
+	PrepareLightGrid(GraphBuilder, View.GetShaderPlatform(), LightGridParameters, Lights, NumLights, NumInfiniteLights, *SceneLights);
 }
 
 class FPathTracingCompositorPS : public FGlobalShader

@@ -249,10 +249,14 @@ void FCopyUIntBufferCS::End(FRHICommandList& RHICmdList)
 
 void CopyUIntBufferToTargets(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel,  FRHIShaderResourceView* SourceSRV, FRHIUnorderedAccessView*const* TargetUAVs, int32* TargetSizes, int32 StartingOffset, int32 NumTargets)
 {
+	CopyUIntBufferToTargets(RHICmdList, GetFeatureLevelShaderPlatform(FeatureLevel), SourceSRV, TargetUAVs, TargetSizes, StartingOffset, NumTargets);
+}
+
+void CopyUIntBufferToTargets(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FRHIShaderResourceView* SourceSRV, FRHIUnorderedAccessView*const* TargetUAVs, int32* TargetSizes, int32 StartingOffset, int32 NumTargets)
+{
 	// No that resource transition must be made outside this call as we don't know how the content of those have been generated, and will be used.
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FCopyUIntBufferCS> CopyBufferCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+	TShaderMapRef<FCopyUIntBufferCS> CopyBufferCS(GetGlobalShaderMap(ShaderPlatform));
 	SetComputePipelineState(RHICmdList, CopyBufferCS.GetComputeShader());
 	
 	CopyBufferCS->Begin(RHICmdList);
@@ -529,7 +533,7 @@ void FGPUSortManager::FSortBatch::GenerateKeys(FRHICommandListImmediate& RHICmdL
 	RHICmdList.Transition(MakeArrayView(KeyValueUAVTransitions, UE_ARRAY_COUNT(KeyValueUAVTransitions)));
 }
 
-void FGPUSortManager::FSortBatch::SortAndResolve(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type InFeatureLevel)
+void FGPUSortManager::FSortBatch::SortAndResolve(FRHICommandListImmediate& RHICmdList, EShaderPlatform InShaderPlatform)
 {
 	check(SortBuffers && DynamicValueBuffer);
 	const FValueBufferArray& ValueBuffers = DynamicValueBuffer->ValueBuffers;
@@ -553,11 +557,11 @@ void FGPUSortManager::FSortBatch::SortAndResolve(FRHICommandListImmediate& RHICm
 		int32 ResultIndex;
 		if (Algorithm == EGPUSortAlgorithm::Bitonic)
 		{
-			ResultIndex = BitonicSortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, SortCount, InFeatureLevel);
+			ResultIndex = BitonicSortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, SortCount, InShaderPlatform);
 		}
 		else
 		{
-			ResultIndex = SortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, KeyMask, SortCount, InFeatureLevel);
+			ResultIndex = SortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, KeyMask, SortCount, InShaderPlatform);
 		}
 
 		if (ValueBuffers.Num() > 1)
@@ -585,7 +589,7 @@ void FGPUSortManager::FSortBatch::SortAndResolve(FRHICommandListImmediate& RHICm
 			RHICmdList.Transition(FRHITransitionInfo(SortBuffer.FinalValuesUAV, ERHIAccess::Unknown, ERHIAccess::SRVCompute));
 			RHICmdList.Transition(MakeArrayView(UAVTransitions.GetData(), UAVTransitions.Num()));
 
-			CopyUIntBufferToTargets(RHICmdList, InFeatureLevel, SortBuffer.FirstValuesSRV, TargetUAVs.GetData(), TargetSizes.GetData(), 0, TargetUAVs.Num());
+			CopyUIntBufferToTargets(RHICmdList, InShaderPlatform, SortBuffer.FirstValuesSRV, TargetUAVs.GetData(), TargetSizes.GetData(), 0, TargetUAVs.Num());
 
 			// TR-SortedValues : The other (smaller) buffers containing sorted values have been updated by the FCopyUIntBufferCS dispatch, and can now be red by the Gfx pipeline.
 			RHICmdList.Transition(MakeArrayView(SRVTransitions.GetData(), SRVTransitions.Num()));
@@ -636,8 +640,13 @@ auto FGPUSortManager::GetPrecisionString(EGPUSortFlags BatchFlags) -> TCHAR cons
 	return RHI_BREADCRUMB_FORCE_STRING_LITERAL(EnumHasAnyFlags(BatchFlags, EGPUSortFlags::LowPrecisionKeys) ? TEXT("LowPrecision") : TEXT("HighPrecision"));
 }
 
-FGPUSortManager::FGPUSortManager(ERHIFeatureLevel::Type InFeatureLevel) 
-	: FeatureLevel(InFeatureLevel) 
+FGPUSortManager::FGPUSortManager(ERHIFeatureLevel::Type InFeatureLevel)
+	: FGPUSortManager(GetFeatureLevelShaderPlatform(InFeatureLevel))
+{
+}
+
+FGPUSortManager::FGPUSortManager(EShaderPlatform InShaderPlatform)
+	: ShaderPlatform(InShaderPlatform)
 {
 	if (GGPUSortBufferSlack > 1.f)
 	{
@@ -855,7 +864,7 @@ void FGPUSortManager::OnPreRender(FRDGBuilder& GraphBuilder)
 					SCOPED_DRAW_EVENTF(RHICmdList, GPUSortBatch, TEXT("GPUSort_Batch%d(%s)"), SortBatch.Id, GetPrecisionString(SortBatch.Flags));
 
 					SortBatch.GenerateKeys(RHICmdList, Callbacks, EGPUSortFlags::KeyGenAfterPreRender);
-					SortBatch.SortAndResolve(RHICmdList, FeatureLevel);
+					SortBatch.SortAndResolve(RHICmdList, ShaderPlatform);
 
 					// Release the sort batch.
 					checkSlow(SortBatch.DynamicValueBuffer && SortBatch.DynamicValueBuffer->CurrentSortBatchId == SortBatch.Id);
@@ -912,7 +921,7 @@ void FGPUSortManager::OnPostRenderOpaque(FRDGBuilder& GraphBuilder)
 					}
 
 					SortBatch.GenerateKeys(RHICmdList, Callbacks, EGPUSortFlags::KeyGenAfterPostRenderOpaque);
-					SortBatch.SortAndResolve(RHICmdList, FeatureLevel);
+					SortBatch.SortAndResolve(RHICmdList, ShaderPlatform);
 
 					// Release the sort batch.
 					checkSlow(SortBatch.DynamicValueBuffer && SortBatch.DynamicValueBuffer->CurrentSortBatchId == SortBatch.Id);

@@ -254,7 +254,7 @@ void FDisplayClusterMediaInputBase::ImportMediaDataOCIO_RenderThread(FRHICommand
 		FOpenColorIORendering::AddPass_RenderThread(
 			GraphBuilder,
 			FScreenPassViewInfo(),
-			GEngine->GetDefaultWorldFeatureLevel(),
+			GEngine->GetDefaultWorldShaderPlatform(),
 			FScreenPassTexture(InputTexture, InSrcRect),
 			FScreenPassRenderTarget(DstTexture, InDstRect, ERenderTargetLoadAction::EClear),
 			OCIOResources,

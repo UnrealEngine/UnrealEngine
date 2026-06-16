@@ -181,7 +181,7 @@ namespace UE::Interchange::Private::InterchangeLevelFactory
 			.CreateWorldPartition(bCreateWorldPartition)
 			.EnableWorldPartitionStreaming(bEnableWorldPartitionStreaming);
 
-		UWorld* NewWorld = UWorld::CreateWorld(EWorldType::Inactive, bInformEngineOfWorld, *Arguments.AssetName, ParentPackage, bAddToRoot, ERHIFeatureLevel::Num, &InitValues);
+		UWorld* NewWorld = UWorld::CreateWorld(EWorldType::Inactive, bInformEngineOfWorld, *Arguments.AssetName, ParentPackage, bAddToRoot, SP_NumPlatforms, &InitValues);
 		if (ensure(NewWorld))
 		{
 			NewWorld->SetFlags(RF_Public | RF_Standalone);

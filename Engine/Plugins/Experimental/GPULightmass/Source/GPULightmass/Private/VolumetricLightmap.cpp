@@ -133,7 +133,7 @@ END_SHADER_PARAMETER_STRUCT()
 	
 void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmdList)
 {
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->ShaderPlatform);
 
 	for (int32 MipLevel = 0; MipLevel < VoxelizationVolumeMips.Num(); MipLevel++)
 	{
@@ -550,7 +550,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmd
 					SortBuffers.RemoteValueUAVs[0] = PassParameters->BrickRequestSortedIndicesUAV->GetRHI();
 					SortBuffers.RemoteValueUAVs[1] = PassParameters->BrickRequestSortedIndicesUAV2->GetRHI();
 
-					int32 ResultBufferIndex = SortGPUBuffers(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, NumTotalBricks, GMaxRHIFeatureLevel);
+					int32 ResultBufferIndex = SortGPUBuffers(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, NumTotalBricks, GMaxRHIShaderPlatform);
 					check(ResultBufferIndex == 0);
 				}
 			);
@@ -747,10 +747,10 @@ void FVolumetricLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICm
 	OutputBrickDataRDG.CreateFromBrickData(GraphBuilder, VolumetricLightmapData.BrickData, VolumetricLightmapData.BrickDataDimensions);	
 	OutputBrickDataRDG.DebugSetupInvariants();
 	
-	RectLightAtlas::UpdateAtlasTexture(GraphBuilder, Scene->FeatureLevel);
-	IESAtlas::UpdateAtlasTexture(GraphBuilder, GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
+	RectLightAtlas::UpdateAtlasTexture(GraphBuilder, Scene->GetShaderPlatform());
+	IESAtlas::UpdateAtlasTexture(GraphBuilder, Scene->GetShaderPlatform());
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->ShaderPlatform);
 
 	const bool bIsViewportNonRealtime = !FGPULightmassModule::IsRealtimeOn();
 	const int32 NumSamplesPerFrame = bIsViewportNonRealtime ? Scene->Settings->TilePassesInFullSpeedMode : Scene->Settings->TilePassesInSlowMode;

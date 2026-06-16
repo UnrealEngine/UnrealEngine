@@ -276,7 +276,7 @@ void UDisplayClusterStageGeometryComponent::GenerateGeometryMap(bool bIsNorthMap
 		FTextureRenderTarget2DResource* TexResource = GeometryMap.RenderTarget ? (FTextureRenderTarget2DResource*)GeometryMap.RenderTarget->GetResource() : nullptr;
 		if (TexResource)
 		{
-			FCanvas Canvas(TexResource, nullptr, World, World->Scene->GetFeatureLevel());
+			FCanvas Canvas(TexResource, nullptr, World, World->Scene->GetShaderPlatform());
 			Canvas.Clear(FLinearColor::Black);
 
 			Renderer->Render(&Canvas, World->Scene, RenderSettings);

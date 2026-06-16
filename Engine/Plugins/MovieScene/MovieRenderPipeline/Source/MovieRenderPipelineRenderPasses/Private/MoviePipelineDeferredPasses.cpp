@@ -671,9 +671,9 @@ void UMoviePipelineDeferredPassBase::RenderSample_GameThreadImpl(const FMoviePip
 				FRenderTarget* RenderTarget = ViewRenderTarget->GameThread_GetRenderTargetResource();
 				check(RenderTarget);
 
-				FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), View->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
+				FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), View->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 				GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.Get());
-			
+
 				ENQUEUE_RENDER_COMMAND(TransitionTextureSRVState)(
 				[RenderTarget](FRHICommandListImmediate& RHICmdList) mutable
 				{
@@ -818,7 +818,7 @@ void UMoviePipelineDeferredPassBase::RenderSample_GameThreadImpl(const FMoviePip
 						FRenderTarget* RenderTarget = ViewRenderTarget->GameThread_GetRenderTargetResource();
 						check(RenderTarget);
 
-						FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), View->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
+						FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), View->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 						GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.Get());
 						
 						ENQUEUE_RENDER_COMMAND(TransitionTextureSRVState)(

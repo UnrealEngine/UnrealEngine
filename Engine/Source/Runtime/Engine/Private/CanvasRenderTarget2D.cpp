@@ -125,12 +125,12 @@ void UCanvasRenderTarget2D::RepaintCanvas()
 
 	// Create the FCanvas which does the actual rendering.
 	const UWorld* WorldPtr = World.Get();
-	const ERHIFeatureLevel::Type FeatureLevel = WorldPtr != nullptr ? World->GetFeatureLevel() : GMaxRHIFeatureLevel;
+	const EShaderPlatform ShaderPlatform = WorldPtr != nullptr ? World->GetShaderPlatform() : GMaxRHIShaderPlatform;
 
 	// NOTE: This texture may be null when this is invoked through blueprint from a cmdlet or server.
 	FTextureRenderTarget2DResource* TextureRenderTarget = (FTextureRenderTarget2DResource*) GameThread_GetRenderTargetResource();
 
-	FCanvas RenderCanvas(TextureRenderTarget, nullptr, FGameTime::GetTimeSinceAppStart(), FeatureLevel);
+	FCanvas RenderCanvas(TextureRenderTarget, nullptr, FGameTime::GetTimeSinceAppStart(), ShaderPlatform);
 	Canvas->Init(GetSurfaceWidth(), GetSurfaceHeight(), nullptr, &RenderCanvas);
 
 	if (TextureRenderTarget)

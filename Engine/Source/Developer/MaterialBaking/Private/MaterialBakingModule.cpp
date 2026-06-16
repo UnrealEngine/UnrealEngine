@@ -736,7 +736,7 @@ private:
 				RenderItem->ViewFamily = &ViewFamily;
 
 				FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GetRenderTargetResource();
-				FCanvas Canvas(RenderTargetResource, nullptr, FGameTime::GetTimeSinceAppStart(), GMaxRHIFeatureLevel);
+				FCanvas Canvas(RenderTargetResource, nullptr, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform);
 				Canvas.SetAllowedModes(FCanvas::Allow_Flush);
 				Canvas.SetRenderTargetRect(FIntRect(0, 0, RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));
 				Canvas.SetBaseTransform(Canvas.CalcBaseTransform2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceHeight()));

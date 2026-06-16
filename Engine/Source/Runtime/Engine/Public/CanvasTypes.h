@@ -238,16 +238,25 @@ public:
 		CDM_ImmediateDrawing
 	};
 
+	ENGINE_API static FCanvas* Create(FRDGBuilder& GraphBuilder, FRDGTextureRef InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, EShaderPlatform InShaderPlatform, float InDPIScale = 1.0f);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 	ENGINE_API static FCanvas* Create(FRDGBuilder& GraphBuilder, FRDGTextureRef InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale = 1.0f);
 
 	/**
 	* Constructor.
 	*/
+	ENGINE_API FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, UWorld* InWorld, EShaderPlatform InShaderPlatform, ECanvasDrawMode DrawMode = CDM_DeferDrawing, float InDPIScale = 1.0f);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 	ENGINE_API FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, UWorld* InWorld, ERHIFeatureLevel::Type InFeatureLevel, ECanvasDrawMode DrawMode = CDM_DeferDrawing, float InDPIScale = 1.0f);
 
 	/**
 	* Constructor. For situations where a world is not available, but time information is
 	*/
+	ENGINE_API FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, EShaderPlatform InShaderPlatform, float InDPIScale = 1.0f);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 	ENGINE_API FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale = 1.0f);
 	
 	/**
@@ -641,10 +650,10 @@ private:
 	FGameTime Time;
 	/** true, if Canvas should be scaled to whole render target */
 	bool bScaledToRenderTarget;
-	/** Feature level that we are currently rendering with */
+	/** Feature level derived at construction from ShaderPlatform. */
 	ERHIFeatureLevel::Type FeatureLevel;
 
-	/** Shader platform cached at construction from GShaderPlatformForFeatureLevel[FeatureLevel].*/
+	/** Shader platform the canvas renders with, set at construction. */
 	EShaderPlatform ShaderPlatform;
 
 	/** true, if Canvas should be rendered in stereo */

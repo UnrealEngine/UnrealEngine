@@ -165,7 +165,7 @@ bool UApertureSamplingRenderer::RenderSample(
 	CaptureExtension->SetupView(*ViewFamily, *View);
 
 	// Create canvas and submit render
-	FCanvas Canvas(RenderTargetResource, nullptr, World.Get(), World->GetFeatureLevel(),
+	FCanvas Canvas(RenderTargetResource, nullptr, World.Get(), World->GetShaderPlatform(),
 		FCanvas::CDM_DeferDrawing, 1.0f);
 
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.ToSharedPtr().Get());
@@ -357,7 +357,7 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 	}
 
 	// Create canvas and submit render
-	FCanvas Canvas(OutputRTResource, nullptr, World.Get(), World->GetFeatureLevel(),
+	FCanvas Canvas(OutputRTResource, nullptr, World.Get(), World->GetShaderPlatform(),
 		FCanvas::CDM_DeferDrawing, 1.0f);
 
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.ToSharedPtr().Get());

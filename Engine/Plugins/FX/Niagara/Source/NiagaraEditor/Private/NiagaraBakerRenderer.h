@@ -23,6 +23,7 @@ class UAnimatedSparseVolumeTexture;
 class UHeterogeneousVolumeComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+enum EShaderPlatform : uint16;
 
 struct FNiagaraBakerFeedbackContext
 {
@@ -119,6 +120,7 @@ public:
 	UWorld* GetWorld() const;
 	float GetWorldTime() const;
 	ERHIFeatureLevel::Type GetFeatureLevel() const;
+	EShaderPlatform GetShaderPlatform() const;
 	UNiagaraComponent* GetPreviewComponent() const;
 	UNiagaraSystem* GetNiagaraSystem() const;
 	UNiagaraBakerSettings* GetBakerSettings() const { return NiagaraSystem->GetBakerSettings(); }

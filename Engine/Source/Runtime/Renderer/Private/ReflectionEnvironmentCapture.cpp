@@ -858,7 +858,7 @@ static void CopyCubemapToScratchCubemapInner(
 
 void CopyCubemapToScratchCubemap(
 	FRHICommandListImmediate& RHICmdList,
-	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	UTextureCube* SourceCubemap,
 	const FReflectionCubemapTexture& ReflectionCubemapTexture,
 	int32 CubemapSize,
@@ -880,8 +880,7 @@ void CopyCubemapToScratchCubemap(
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	FRDGTextureRef OutputTexture = ReflectionCubemapTexture.GetRDG(GraphBuilder);
 	const bool bClampToFP16 = true; // Rendering into an FP16 texture.
 	CopyCubemapToScratchCubemapInner(
@@ -2601,9 +2600,9 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 				UTextureCube* SourceCubemap = CaptureComponent->Cubemap;
 				float SourceCubemapRotation = CaptureComponent->SourceCubemapAngle * (PI / 180.f);
 				ENQUEUE_RENDER_COMMAND(CopyCubemapCommand)(
-					[FeatureLevel = FeatureLevel, SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), ReflectionCaptureSize, SourceCubemapRotation](FRHICommandListImmediate& RHICmdList)
+					[ShaderPlatform = GetShaderPlatform(), SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), ReflectionCaptureSize, SourceCubemapRotation](FRHICommandListImmediate& RHICmdList)
 				{
-					CopyCubemapToScratchCubemap(RHICmdList, FeatureLevel, SourceCubemap, *ReflectionCubemapTexture, ReflectionCaptureSize, false, false, SourceCubemapRotation, FLinearColor(), FLinearColor::White);
+					CopyCubemapToScratchCubemap(RHICmdList, ShaderPlatform, SourceCubemap, *ReflectionCubemapTexture, ReflectionCaptureSize, false, false, SourceCubemapRotation, FLinearColor(), FLinearColor::White);
 				});
 			}
 			else
@@ -2863,7 +2862,7 @@ void FScene::UpdateSkyCaptureContents(
 		{
 			const float SourceCubemapRotation = CaptureComponent->SourceCubemapAngle * (PI / 180.f);
 			ENQUEUE_RENDER_COMMAND(CopyCubemapCommand)(
-				[FeatureLevel = FeatureLevel, SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), CubemapResolution, bLowerHemisphereIsBlack, 
+				[ShaderPlatform = GetShaderPlatform(), SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), CubemapResolution, bLowerHemisphereIsBlack,
 				SourceCubemapRotation, LowerHemisphereColor, bSkySpecifiedCubemapUses32bitFloat, SpecifiedCubemapColorScale](FRHICommandListImmediate& RHICmdList)
 			{
 				float MaxFloatLuminance = 1.0f;
@@ -2872,8 +2871,7 @@ void FScene::UpdateSkyCaptureContents(
 					FRDGBuilder GraphBuilder(RHICmdList);
 
 					FRDGTexture* SceneCubemapTexture = ReflectionCubemapTexture->GetRDG(GraphBuilder);
-					//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-					auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]); 
+					auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 					ComputeSpecifiedCubemapColorScale(GraphBuilder, ShaderMap, SourceCubemap, CubemapResolution, true, bLowerHemisphereIsBlack, SourceCubemapRotation, LowerHemisphereColor, MaxFloatLuminance);
 
 					GraphBuilder.Execute(); // Execute the graph to actually fetch MaxFloatLuminance from the GPU processed texture.
@@ -2888,7 +2886,7 @@ void FScene::UpdateSkyCaptureContents(
 					CubeLuminanceScale = FLinearColor(LuminanceScale, LuminanceScale, LuminanceScale, 1.0f);
 				}
 
-				CopyCubemapToScratchCubemap(RHICmdList, FeatureLevel, SourceCubemap, *ReflectionCubemapTexture, CubemapResolution, true, bLowerHemisphereIsBlack, SourceCubemapRotation, LowerHemisphereColor, CubeLuminanceScale);
+				CopyCubemapToScratchCubemap(RHICmdList, ShaderPlatform, SourceCubemap, *ReflectionCubemapTexture, CubemapResolution, true, bLowerHemisphereIsBlack, SourceCubemapRotation, LowerHemisphereColor, CubeLuminanceScale);
 
 				// Now update SpecifiedCubemapColorScale so that it can expand a rescaled FP16 texture into its original FP32 range.
 				if (bSkySpecifiedCubemapUses32bitFloat && MaxFloatLuminance > FFloat16::MaxF16Float)

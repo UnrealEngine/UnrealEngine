@@ -31,7 +31,20 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	const FScreenPassTexture& Input,
 	const FScreenPassRenderTarget& Output,
 	const FOpenColorIORenderPassResources& InPassResource,
-	float InGamma, 
+	float InGamma,
+	EOpenColorIOTransformAlpha TransformAlpha)
+{
+	AddPass_RenderThread(GraphBuilder, ViewInfo, GetFeatureLevelShaderPlatform(FeatureLevel), Input, Output, InPassResource, InGamma, TransformAlpha);
+}
+
+void FOpenColorIORendering::AddPass_RenderThread(
+	FRDGBuilder& GraphBuilder,
+	const FScreenPassViewInfo ViewInfo,
+	EShaderPlatform ShaderPlatform,
+	const FScreenPassTexture& Input,
+	const FScreenPassRenderTarget& Output,
+	const FOpenColorIORenderPassResources& InPassResource,
+	float InGamma,
 	EOpenColorIOTransformAlpha TransformAlpha)
 {
 	check(IsInRenderingThread());
@@ -39,8 +52,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
 
 	TArray<FTextureResource*> TextureResources;
@@ -168,7 +180,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	FOpenColorIORendering::AddPass_RenderThread(
 		GraphBuilder,
 		View,
-		View.GetFeatureLevel(),
+		View.GetShaderPlatform(),
 		Input,
 		Output,
 		InPassInfo,
@@ -245,6 +257,7 @@ bool FOpenColorIORendering::ApplyColorTransform(UWorld* InWorld, const FOpenColo
 	}
 
 	const ERHIFeatureLevel::Type FeatureLevel = InWorld->Scene->GetFeatureLevel();
+	const EShaderPlatform ShaderPlatform = InWorld->Scene->GetShaderPlatform();
 	FOpenColorIOTransformResource* ShaderResource = nullptr;
 	TArray<TWeakObjectPtr<UTexture>> TransformTextures;
 
@@ -266,7 +279,7 @@ bool FOpenColorIORendering::ApplyColorTransform(UWorld* InWorld, const FOpenColo
 	}
 	
 	ENQUEUE_RENDER_COMMAND(ProcessColorSpaceTransform)(
-		[FeatureLevel, InputResource, OutputResource, ShaderResource, Textures = MoveTemp(TransformTextures), TransformName = InSettings.ToString()](FRHICommandListImmediate& RHICmdList)
+		[ShaderPlatform, InputResource, OutputResource, ShaderResource, Textures = MoveTemp(TransformTextures), TransformName = InSettings.ToString()](FRHICommandListImmediate& RHICmdList)
 		{
 			FRDGBuilder GraphBuilder(RHICmdList);
 
@@ -278,7 +291,7 @@ bool FOpenColorIORendering::ApplyColorTransform(UWorld* InWorld, const FOpenColo
 			AddPass_RenderThread(
 				GraphBuilder,
 				FScreenPassViewInfo(),
-				FeatureLevel,
+				ShaderPlatform,
 				FScreenPassTexture(InputTexture),
 				Output,
 				FOpenColorIORenderPassResources{ShaderResource, Textures, TransformName},

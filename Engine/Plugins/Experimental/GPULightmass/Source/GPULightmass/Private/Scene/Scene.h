@@ -136,6 +136,12 @@ public:
 	TArray<FBox> ImportanceVolumes;
 	
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
+
+	inline EShaderPlatform GetShaderPlatform() const
+	{
+		return ShaderPlatform;
+	}
 
 	int32 GetPrimitiveIdForGPUScene(const FGeometryInstanceRenderStateRef& GeometryInstanceRef) const;
 

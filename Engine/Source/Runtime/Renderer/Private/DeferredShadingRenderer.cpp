@@ -2088,7 +2088,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		ToonProfile::UpdateToonProfileTextureAtlas(GraphBuilder, ShaderPlatform);
 
 		// Force the rect light texture & IES texture to be updated.
-		RectLightAtlas::UpdateAtlasTexture(GraphBuilder, FeatureLevel);
+		RectLightAtlas::UpdateAtlasTexture(GraphBuilder, ShaderPlatform);
 		IESAtlas::UpdateAtlasTexture(GraphBuilder, ShaderPlatform);
 	}
 

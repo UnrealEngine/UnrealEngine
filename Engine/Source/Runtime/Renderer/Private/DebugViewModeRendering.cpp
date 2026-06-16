@@ -736,8 +736,6 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 
 	if (Scene)
 	{
-		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InBatchMaterial->GetFeatureLevel());
-		
 		if (Scene->GetShadingPath() == EShadingPath::Deferred)
 		{
 			FMaterialShaderTypes ShaderTypes;

@@ -1696,6 +1696,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::FSkeletalMeshObjectLOD(
 	: SkelMeshRenderData(InSkelMeshRenderData)
 	, LODIndex(InLOD)
 	, FeatureLevel(InFeatureLevel)
+	, ShaderPlatform(GetFeatureLevelShaderPlatform(InFeatureLevel))
 	, GPUSkinTechnique(InSkinTechnique)
 {
 	if (InRecreateBufferPool)
@@ -1756,8 +1757,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 			//the first pass scatters all morph targets into the vertexbuffer using atomics
 			//multiple morph targets can be batched by a single shader where the shader will rely on
 			//binary search to find the correct target weight within the batch.
-			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			TShaderMapRef<FGPUMorphUpdateCS> GPUMorphUpdateCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+			TShaderMapRef<FGPUMorphUpdateCS> GPUMorphUpdateCS(GetGlobalShaderMap(ShaderPlatform));
 
 			uint32 InputMorphStartIndex = 0;
 			while (InputMorphStartIndex < MorphTargetVertexInfoBuffers.GetNumMorphs())
@@ -1821,8 +1821,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 			//Every vertex is touched only by a single permutation. 
 			//multiple permutations can be batched by a single shader where the shader will rely on
 			//binary search to find the correct target weight within the batch.
-			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			TShaderMapRef<FGPUMorphNormalizeCS> GPUMorphNormalizeCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+			TShaderMapRef<FGPUMorphNormalizeCS> GPUMorphNormalizeCS(GetGlobalShaderMap(ShaderPlatform));
 
 			SetComputePipelineState(RHICmdList, GPUMorphNormalizeCS.GetComputeShader());
 			SetShaderParametersLegacyCS(RHICmdList, GPUMorphNormalizeCS, InvMorphScale, MorphTargetVertexInfoBuffers, InMorphVertexBuffer, InMorphVertexBuffer.GetNumVerticies());

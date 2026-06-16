@@ -1535,7 +1535,6 @@ namespace RuntimeVirtualTexture
 			const FPSOPrecacheParams& PreCacheParams, 
 			TArray<FPSOPrecacheData>& PSOInitializers) override final
 		{
-			EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 			if (!UseVirtualTexturing(ShaderPlatform))
 			{
 				return;
@@ -1877,15 +1876,14 @@ namespace RuntimeVirtualTexture
 
 	/** Add the BC compression pass to the graph. */
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
-	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount, bool bDirectAliasing)
+	void AddCompressPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount, bool bDirectAliasing)
 	{
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 		FShader_VirtualTextureCompress::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FShader_VirtualTextureCompress::FUseSrcTextureArray>(GroupCount.Z > 1);
 		PermutationVector.Set<FShader_VirtualTextureCompress::FUseDstTextureArray>(GroupCount.Z > 1 && !bDirectAliasing);
-		PermutationVector.Set<FShader_VirtualTextureCompress::FAstcHighProfile>(UseAstcHighProfile(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		PermutationVector.Set<FShader_VirtualTextureCompress::FAstcHighProfile>(UseAstcHighProfile(ShaderPlatform));
 		TShaderMapRef< FShader_VirtualTextureCompress_CS< MaterialType > > ComputeShader(GlobalShaderMap, PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -1896,12 +1894,12 @@ namespace RuntimeVirtualTexture
 
 	/** Set up the BC compression pass for the given MaterialType. */
 	void AddCompressPass(
-		FRDGBuilder& GraphBuilder, 
-		ERHIFeatureLevel::Type FeatureLevel, 
-		FShader_VirtualTextureCompress::FParameters* Parameters, 
-		FIntPoint TextureSize, 
-		int32 NumSlices, 
-		ERuntimeVirtualTextureMaterialType MaterialType, 
+		FRDGBuilder& GraphBuilder,
+		EShaderPlatform ShaderPlatform,
+		FShader_VirtualTextureCompress::FParameters* Parameters,
+		FIntPoint TextureSize,
+		int32 NumSlices,
+		ERuntimeVirtualTextureMaterialType MaterialType,
 		bool bDirectAliasing)
 	{
 		const FIntVector GroupCount(((TextureSize.X / 4) + 7) / 8, ((TextureSize.Y / 4) + 7) / 8, NumSlices);
@@ -1910,25 +1908,25 @@ namespace RuntimeVirtualTexture
 		switch (MaterialType)
 		{
 		case ERuntimeVirtualTextureMaterialType::BaseColor:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::Mask4:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::Displacement:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::Displacement>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::Displacement>(GraphBuilder, ShaderPlatform, Parameters, GroupCount, bDirectAliasing);
 			break;
 		}
 	}
@@ -2006,10 +2004,9 @@ namespace RuntimeVirtualTexture
 
 	/** Add the copy pass to the graph. */
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
-	void AddCopyPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize)
+	void AddCopyPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize)
 	{
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 		TShaderMapRef< FShader_VirtualTextureCopy_VS > VertexShader(GlobalShaderMap);
 		TShaderMapRef< FShader_VirtualTextureCopy_PS< MaterialType > > PixelShader(GlobalShaderMap);
 
@@ -2039,27 +2036,27 @@ namespace RuntimeVirtualTexture
 	}
 
 	/** Set up the copy pass for the given MaterialType. */
-	void AddCopyPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize, ERuntimeVirtualTextureMaterialType MaterialType)
+	void AddCopyPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize, ERuntimeVirtualTextureMaterialType MaterialType)
 	{
 		switch (MaterialType)
 		{
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		case ERuntimeVirtualTextureMaterialType::Mask4:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		}
 	}
 
 	/** Set up the copy pass for the given MaterialType. */
-	void AddCopyThumbnailPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize, ERuntimeVirtualTextureMaterialType MaterialType)
+	void AddCopyThumbnailPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize, ERuntimeVirtualTextureMaterialType MaterialType)
 	{
 		switch (MaterialType)
 		{
@@ -2068,14 +2065,14 @@ namespace RuntimeVirtualTexture
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::BaseColor>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		case ERuntimeVirtualTextureMaterialType::Mask4:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		case ERuntimeVirtualTextureMaterialType::WorldHeight:
 		case ERuntimeVirtualTextureMaterialType::Displacement:
-			AddCopyPass<ERuntimeVirtualTextureMaterialType::WorldHeight>(GraphBuilder, FeatureLevel, Parameters, TextureSize);
+			AddCopyPass<ERuntimeVirtualTextureMaterialType::WorldHeight>(GraphBuilder, ShaderPlatform, Parameters, TextureSize);
 			break;
 		}
 	}
@@ -2285,11 +2282,11 @@ namespace RuntimeVirtualTexture
 
 		if (GraphSetup.bCopyPass)
 		{
-			AddCopyPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, BatchDesc.MaterialType);
+			AddCopyPass(GraphBuilder, Scene->GetShaderPlatform(), PassParameters, TextureSize, BatchDesc.MaterialType);
 		}
 		else
 		{
-			AddCopyThumbnailPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, BatchDesc.MaterialType);
+			AddCopyThumbnailPass(GraphBuilder, Scene->GetShaderPlatform(), PassParameters, TextureSize, BatchDesc.MaterialType);
 		}
 	}
 
@@ -2335,7 +2332,7 @@ namespace RuntimeVirtualTexture
 			}
 		}
 
-		AddCompressPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, BatchDesc.NumPageDescs, BatchDesc.MaterialType, GraphSetup.bDirectAliasing);
+		AddCompressPass(GraphBuilder, Scene->GetShaderPlatform(), PassParameters, TextureSize, BatchDesc.NumPageDescs, BatchDesc.MaterialType, GraphSetup.bDirectAliasing);
 	}
 	
 	/** Copy all pages in a batch to the final output textures. */

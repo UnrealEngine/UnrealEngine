@@ -22,7 +22,7 @@ UWorldFactory::UWorldFactory(const FObjectInitializer& ObjectInitializer)
 	bInformEngineOfWorld = false;
 	bCreateWorldPartition = UWorldPartitionSettings::Get()->GetNewMapsEnableWorldPartition();
 	bEnableWorldPartitionStreaming = UWorldPartitionSettings::Get()->GetNewMapsEnableWorldPartitionStreaming();
-	FeatureLevel = ERHIFeatureLevel::Num;
+	ShaderPlatform = SP_NumPlatforms;
 }
 
 bool UWorldFactory::ConfigureProperties()
@@ -44,7 +44,7 @@ UObject* UWorldFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName
 		.CreateWorldPartition(bCreateWorldPartition)
 		.EnableWorldPartitionStreaming(bEnableWorldPartitionStreaming);
 
-	UWorld* NewWorld = UWorld::CreateWorld(WorldType, bInformEngineOfWorld, Name, Cast<UPackage>(InParent), bAddToRoot, FeatureLevel, &InitValues);
+	UWorld* NewWorld = UWorld::CreateWorld(WorldType, bInformEngineOfWorld, Name, Cast<UPackage>(InParent), bAddToRoot, ShaderPlatform, &InitValues);
 	GEditor->InitBuilderBrush(NewWorld);
 	NewWorld->SetFlags(Flags);
 	NewWorld->ThumbnailInfo = NewObject<UWorldThumbnailInfo>(NewWorld, NAME_None, RF_Transactional);

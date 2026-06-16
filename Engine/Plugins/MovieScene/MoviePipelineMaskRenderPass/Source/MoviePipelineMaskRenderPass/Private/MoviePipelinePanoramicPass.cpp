@@ -525,7 +525,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 		FRenderTarget* RenderTarget = ViewRenderTarget->GameThread_GetRenderTargetResource();
 		check(RenderTarget);
 
-		FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), ViewFamily->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
+		FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), ViewFamily->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 		GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.Get());
 	}
 
@@ -611,7 +611,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 				FRenderTarget* RenderTarget = ViewRenderTarget->GameThread_GetRenderTargetResource();
 				check(RenderTarget);
 
-				FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), ViewFamily->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
+				FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), ViewFamily->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 				GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.Get());
 				
 				ENQUEUE_RENDER_COMMAND(TransitionTextureSRVState)(

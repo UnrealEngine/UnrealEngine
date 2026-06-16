@@ -348,7 +348,7 @@ void FPreviewElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDrawPa
 		double CurrentTime = bIsRealtime ? (FApp::GetCurrentTime() - GStartTime) : 0.0;
 		float DeltaTime = bIsRealtime ? static_cast<float>(FApp::GetDeltaTime()) : 0.0f;
 
-		FCanvas* Canvas = GraphBuilder.AllocObject<FCanvas>(RenderTarget.Get(), nullptr, FGameTime::CreateUndilated(CurrentTime, DeltaTime), GMaxRHIFeatureLevel);
+		FCanvas* Canvas = GraphBuilder.AllocObject<FCanvas>(RenderTarget.Get(), nullptr, FGameTime::CreateUndilated(CurrentTime, DeltaTime), GMaxRHIShaderPlatform);
 		{
 			Canvas->SetAllowedModes(0);
 			Canvas->SetRenderTargetRect(RenderTarget->GetViewRect());
@@ -405,7 +405,7 @@ void FPreviewElement::Readback_RenderThread(FRDGBuilder& GraphBuilder)
 		const double CurrentTime = bIsRealtime ? (FApp::GetCurrentTime() - GStartTime) : 0.0;
 		const float  DeltaTime = bIsRealtime ? static_cast<float>(FApp::GetDeltaTime()) : 0.0f;
 
-		FCanvas* ReadbackCanvas = GraphBuilder.AllocObject<FCanvas>(ReadbackRenderTarget.Get(), nullptr, FGameTime::CreateUndilated(CurrentTime, DeltaTime), GMaxRHIFeatureLevel);
+		FCanvas* ReadbackCanvas = GraphBuilder.AllocObject<FCanvas>(ReadbackRenderTarget.Get(), nullptr, FGameTime::CreateUndilated(CurrentTime, DeltaTime), GMaxRHIShaderPlatform);
 		ReadbackCanvas->SetAllowedModes(0);
 		ReadbackCanvas->SetRenderTargetRect(ReadbackRenderTarget->GetViewRect());
 		ReadbackCanvas->SetRenderTargetScissorRect(ReadbackRenderTarget->GetClippingRect());

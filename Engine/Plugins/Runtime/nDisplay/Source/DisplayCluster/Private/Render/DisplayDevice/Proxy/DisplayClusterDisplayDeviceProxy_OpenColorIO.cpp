@@ -45,7 +45,7 @@ bool FDisplayClusterDisplayDeviceProxy_OpenColorIO::AddFinalPass_RenderThread(
 			FOpenColorIORendering::AddPass_RenderThread(
 				GraphBuilder,
 				FScreenPassViewInfo(),
-				GMaxRHIFeatureLevel,
+				GMaxRHIShaderPlatform,
 				Input.ToScreenPassTexture(),
 				FScreenPassRenderTarget(Output.ToScreenPassTexture(), ERenderTargetLoadAction::EClear),
 				OCIOPassResources,

@@ -8216,7 +8216,7 @@ bool ALandscapeProxy::LandscapeExportHeightmapToRenderTarget(UTextureRenderTarge
 	FTextureRenderTargetResource* RenderTargetResource = InRenderTarget->GameThread_GetRenderTargetResource();
 
 	// Create a canvas for the render target and clear it to black
-	FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), World->GetFeatureLevel());
+	FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), World->GetShaderPlatform());
 	Canvas.Clear(FLinearColor::Black);
 
 	// Find exported component's base offset

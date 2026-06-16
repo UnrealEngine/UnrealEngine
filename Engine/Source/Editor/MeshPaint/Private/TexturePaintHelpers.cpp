@@ -22,6 +22,11 @@
 
 void TexturePaintHelpers::CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel)
 {
+	CopyTextureToRenderTargetTexture(SourceTexture, RenderTargetTexture, GetFeatureLevelShaderPlatform(FeatureLevel));
+}
+
+void TexturePaintHelpers::CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, EShaderPlatform ShaderPlatform)
+{
 	check(SourceTexture != nullptr);
 	check(RenderTargetTexture != nullptr);
 
@@ -30,9 +35,9 @@ void TexturePaintHelpers::CopyTextureToRenderTargetTexture(UTexture* SourceTextu
 	// thread.  The only thing we're allowed to do is check to see if it's nullptr or not.
 	FTextureRenderTargetResource* RenderTargetResource = RenderTargetTexture->GameThread_GetRenderTargetResource();
 	check(RenderTargetResource != nullptr);
-	
+
 	// Create a canvas for the render target and clear it to black
-	FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), FeatureLevel);
+	FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), ShaderPlatform);
 
 	const uint32 Width = RenderTargetTexture->GetSurfaceWidth();
 	const uint32 Height = RenderTargetTexture->GetSurfaceHeight();
@@ -204,7 +209,7 @@ bool TexturePaintHelpers::GenerateSeamMask(UMeshComponent* MeshComponent, int32 
 
 	{
 		// Create a canvas for the render target and clear it to white
-		FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
+		FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), GEditor->GetEditorWorldContext().World()->GetShaderPlatform());
 		Canvas.Clear(FLinearColor::White);
 
 		TArray<FCanvasUVTri> TriList;
@@ -388,7 +393,7 @@ void TexturePaintHelpers::SetupInitialRenderTargetData(UTexture2D* InTextureSour
 			check(TempSourceArtTexture != nullptr);
 
 			// Copy the texture to the render target using the GPU
-			CopyTextureToRenderTargetTexture(TempSourceArtTexture, InRenderTarget, GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
+			CopyTextureToRenderTargetTexture(TempSourceArtTexture, InRenderTarget, GEditor->GetEditorWorldContext().World()->GetShaderPlatform());
 
 			// NOTE: TempSourceArtTexture is no longer needed (will be GC'd)
 		}
@@ -398,7 +403,7 @@ void TexturePaintHelpers::SetupInitialRenderTargetData(UTexture2D* InTextureSour
 		// Just copy (render) the texture in GPU memory to our render target.  Hopefully it's not
 		// compressed already!
 		check(InTextureSource->IsFullyStreamedIn());
-		CopyTextureToRenderTargetTexture(InTextureSource, InRenderTarget, GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
+		CopyTextureToRenderTargetTexture(InTextureSource, InRenderTarget, GEditor->GetEditorWorldContext().World()->GetShaderPlatform());
 	}
 }
 

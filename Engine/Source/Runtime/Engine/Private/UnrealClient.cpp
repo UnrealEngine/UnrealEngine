@@ -1699,7 +1699,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			GIsHighResScreenshot = true;
 		}
 		UWorld* const World = ViewportClientPtr->GetWorld();
-		FCanvas Canvas(DummyViewport.Get(), nullptr, World, World->GetFeatureLevel());
+		FCanvas Canvas(DummyViewport.Get(), nullptr, World, World->GetShaderPlatform());
 		{
 			ViewportClientPtr->Draw(DummyViewport.Get(), &Canvas);
 		}
@@ -1860,7 +1860,7 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 				}
 			}
 
-			FCanvas Canvas(this, nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClientRef.ShouldDPIScaleSceneCanvas() ? ViewportClientRef.GetDPIScale() : 1.0f);
+			FCanvas Canvas(this, nullptr, World, World ? World->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing, ViewportClientRef.ShouldDPIScaleSceneCanvas() ? ViewportClientRef.GetDPIScale() : 1.0f);
 			Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
 			{
 				ViewportClientRef.Draw(this, &Canvas);
@@ -1961,7 +1961,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			});
 
 		// Let the viewport client draw its hit proxies.
-		FCanvas Canvas(&HitProxyMap, &HitProxyMap, ViewportClientPtr->GetWorld(), GetFeatureLevel(), FCanvas::CDM_DeferDrawing,
+		UWorld* const HitProxyWorld = ViewportClientPtr->GetWorld();
+		FCanvas Canvas(&HitProxyMap, &HitProxyMap, HitProxyWorld, HitProxyWorld ? HitProxyWorld->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing,
 			ViewportClientPtr->ShouldDPIScaleSceneCanvas() ? ViewportClientPtr->GetDPIScale() : 1.0f);
 		{
 			ViewportClientPtr->Draw(this, &Canvas);
@@ -2616,7 +2617,7 @@ TUniquePtr<FDummyViewport> FDummyViewport::Create(FViewportClient* InClient)
 	TUniquePtr<FDummyViewport> Self(new FDummyViewport());
 
 	UWorld* World = InClient ? InClient->GetWorld() : nullptr;
-	Self->DebugCanvas = new FCanvas(Self.Get(), nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
+	Self->DebugCanvas = new FCanvas(Self.Get(), nullptr, World, World ? World->GetShaderPlatform() : GMaxRHIShaderPlatform);
 	Self->DebugCanvas->SetAllowedModes(0);
 
 	// Skip invocation of Add/Remove Association for screenshots

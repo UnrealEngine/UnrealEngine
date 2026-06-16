@@ -1220,9 +1220,9 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 		SetFXSystem(NULL);
 	}
 
-	if (IsGPUSkinCacheAvailable(GetFeatureLevelShaderPlatform(InFeatureLevel)))
+	if (IsGPUSkinCacheAvailable(GetShaderPlatform()))
 	{
-		GPUSkinCache = new FGPUSkinCache(InFeatureLevel, World);
+		GPUSkinCache = new FGPUSkinCache(GetShaderPlatform(), World);
 	}
 
 	SkeletalMeshUpdater = new FSkeletalMeshUpdater(this, GPUSkinCache);

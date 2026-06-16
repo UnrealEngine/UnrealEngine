@@ -15,6 +15,7 @@
 ////////////////////////////////////////////////////////////////////////// RenderMaterial_Thumbnail //////////////////////////////////////////////////////////////////////////
 
 RenderMaterial_Thumbnail::RenderMaterial_Thumbnail(FString InName, UMaterialInterface* InMaterial) : RenderMaterial_BP(InName, InMaterial, 0)
+	, ShaderPlatform(GMaxRHIShaderPlatform)
 {
 }
 
@@ -31,6 +32,7 @@ bool IsPixelFormatResizeable(EPixelFormat pixelFormat)
 AsyncPrepareResult RenderMaterial_Thumbnail::PrepareResources(const TransformArgs& Args)
 {
 	FeatureLevel = GWorld->Scene->GetFeatureLevel();
+	ShaderPlatform = GWorld->GetShaderPlatform();
 	return RenderMaterial::PrepareResources(Args);
 }
 
@@ -42,6 +44,7 @@ std::shared_ptr<BlobTransform> RenderMaterial_Thumbnail::DuplicateInstance(FStri
 	std::shared_ptr<RenderMaterial_Thumbnail> MaterialThm = std::make_shared<RenderMaterial_Thumbnail>(InName, Instance()); //We would want a new instance every time
 
 	MaterialThm->FeatureLevel = FeatureLevel;
+	MaterialThm->ShaderPlatform = ShaderPlatform;
 	MaterialThm->MaterialInstanceValidated = MaterialInstanceValidated;
 	std::shared_ptr<BlobTransform> Result = std::static_pointer_cast<RenderMaterial>(MaterialThm);
 
@@ -60,7 +63,7 @@ void RenderMaterial_Thumbnail::BlitTo(FRHICommandListImmediate& RHI, UTextureRen
 
 	check(RTRes);
 
-	TSharedPtr<FCanvas> RenderCanvas = MakeShared<FCanvas>(RTRes, nullptr, FGameTime::GetTimeSinceAppStart(), FeatureLevel);
+	TSharedPtr<FCanvas> RenderCanvas = MakeShared<FCanvas>(RTRes, nullptr, FGameTime::GetTimeSinceAppStart(), ShaderPlatform);
 
 	Canvas->Init(TargetWidth, TargetHeight, nullptr, RenderCanvas.Get());
 

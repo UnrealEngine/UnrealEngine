@@ -330,7 +330,7 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 			RenderTarget->GameThread_GetRenderTargetResource(),
 			nullptr,
 			InLevel->OwningWorld,
-			InLevel->OwningWorld->GetFeatureLevel(),
+			InLevel->OwningWorld->GetShaderPlatform(),
 			// Draw immediately so that interleaved SetVectorParameter (etc) function calls work as expected
 			FCanvas::CDM_ImmediateDrawing);
 	}

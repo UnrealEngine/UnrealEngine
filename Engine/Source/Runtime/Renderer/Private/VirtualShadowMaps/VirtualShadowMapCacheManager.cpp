@@ -2282,7 +2282,7 @@ public:
 		}
 
 		FSceneRendererBase& SceneRenderer = GetSceneRenderer();
-		ERHIFeatureLevel::Type FeatureLevel = SceneRenderer.Scene->GetFeatureLevel();
+		const EShaderPlatform ShaderPlatform = SceneRenderer.Scene->GetShaderPlatform();
 
 		FVSMUpdateViewInstanceStateCS::FParameters SharedParameters;
 		SharedParameters.Scene = SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -2290,7 +2290,7 @@ public:
 		const int32 NumInstances = CacheManager.Scene.GPUScene.GetNumInstances();
 		const int32 NumViews = SceneRenderer.Views.Num();
 		const int32 InvalidationQueueMax = NumInstances * NumViews;
-		GPUInvalidateInstancesArgsRDG = CreateAndClearIndirectDispatchArgs(GraphBuilder, FeatureLevel, TEXT("Shadow.Virtual.GPUInvalidateInstancesArgs"), FIntVector3(0,1,1), 1u, 4u);
+		GPUInvalidateInstancesArgsRDG = CreateAndClearIndirectDispatchArgs(GraphBuilder, ShaderPlatform, TEXT("Shadow.Virtual.GPUInvalidateInstancesArgs"), FIntVector3(0,1,1), 1u, 4u);
 	
 		// Worst-case allocation of NumInstances X NumView slots, though it's a transient buffer so probably ok
 		GPUInvalidationQueueRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), InvalidationQueueMax), TEXT("Shadow.Virtual.GPUInvalidationQueue"));

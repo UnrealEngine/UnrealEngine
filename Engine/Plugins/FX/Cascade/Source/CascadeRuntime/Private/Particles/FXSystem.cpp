@@ -126,6 +126,7 @@ namespace FXConsoleVariables
 FFXSystem::FFXSystem(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InShaderPlatform, FGPUSortManager* InGPUSortManager)
 	: ParticleSimulationResources(NULL)
 	, FeatureLevel(InFeatureLevel)
+	, ShaderPlatform(InShaderPlatform)
 	, GPUSortManager(nullptr)
 #if WITH_EDITOR
 	, bSuspended(false)

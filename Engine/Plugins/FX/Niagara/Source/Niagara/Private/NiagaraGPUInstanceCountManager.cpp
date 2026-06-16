@@ -104,8 +104,8 @@ DECLARE_CYCLE_STAT(TEXT("GPU Readback Lock"), STAT_NiagaraGPUReadbackLock, STATG
 const ERHIAccess FNiagaraGPUInstanceCountManager::kCountBufferDefaultState = ERHIAccess::SRVMask | ERHIAccess::CopySrc;
 const ERHIAccess FNiagaraGPUInstanceCountManager::kIndirectArgsDefaultState = ERHIAccess::IndirectArgs | ERHIAccess::SRVMask;
 
-FNiagaraGPUInstanceCountManager::FNiagaraGPUInstanceCountManager(ERHIFeatureLevel::Type InFeatureLevel)
-	: FeatureLevel(InFeatureLevel)
+FNiagaraGPUInstanceCountManager::FNiagaraGPUInstanceCountManager(EShaderPlatform InShaderPlatform)
+	: ShaderPlatform(InShaderPlatform)
 {
 }
 
@@ -292,7 +292,7 @@ void FNiagaraGPUInstanceCountManager::ResizeBuffers(FRHICommandListImmediate& RH
 			// the simulation, and the new buffer is created in the UAVCompute state.
 			FRHIUnorderedAccessView* UAVs[] = { NextCountBuffer.UAV };
 			int32 UsedIndexCounts[] = { AllocatedInstanceCounts };
-			CopyUIntBufferToTargets(RHICmdList, FeatureLevel, CountBuffer.SRV, UAVs, UsedIndexCounts, 0, UE_ARRAY_COUNT(UAVs));
+			CopyUIntBufferToTargets(RHICmdList, ShaderPlatform, CountBuffer.SRV, UAVs, UsedIndexCounts, 0, UE_ARRAY_COUNT(UAVs));
 
 			// FNiagaraGpuComputeDispatch expects the count buffer to be readable and copyable before running the sim.
 			RHICmdList.Transition(FRHITransitionInfo(NextCountBuffer.UAV, ERHIAccess::UAVCompute, kCountBufferDefaultState));
@@ -684,7 +684,7 @@ void FNiagaraGPUInstanceCountManager::CopyToMultiViewCountBuffer(FRHICommandList
 
 		FRHIUnorderedAccessView* UAVs[] = { MultiViewCountBuffer.UAV };
 		int32 UsedIndexCounts[] = { MultiViewAllocatedInstanceCounts };
-		CopyUIntBufferToTargets(RHICmdList, FeatureLevel, CountBuffer.SRV, UAVs, UsedIndexCounts, 0, UE_ARRAY_COUNT(UAVs));
+		CopyUIntBufferToTargets(RHICmdList, ShaderPlatform, CountBuffer.SRV, UAVs, UsedIndexCounts, 0, UE_ARRAY_COUNT(UAVs));
 
 		RHICmdList.Transition(FRHITransitionInfo(MultiViewCountBuffer.UAV, ERHIAccess::UAVCompute, kCountBufferDefaultState));
 	}

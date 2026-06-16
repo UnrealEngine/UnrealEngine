@@ -77,7 +77,7 @@ protected:
 extern void ResolveFilterWide(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	const ERHIFeatureLevel::Type CurrentFeatureLevel,
+	const EShaderPlatform CurrentShaderPlatform,
 	const FTextureRHIRef& SrcTexture,
 	FRHIShaderResourceView* FmaskSRV,
 	const FIntPoint& SrcOrigin,

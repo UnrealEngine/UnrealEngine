@@ -2227,6 +2227,7 @@ public:
 	EMeshPass::Type MeshPassType;
 	const FScene* RESTRICT Scene;
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 	const FSceneView* ViewIfDynamicMeshCommand;
 	FMeshPassDrawListContext* DrawListContext;
 		
@@ -2238,6 +2239,11 @@ public:
 	RENDERER_API FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 
 	virtual ~FMeshPassProcessor() = default;
+
+	inline EShaderPlatform GetShaderPlatform() const
+	{
+		return ShaderPlatform;
+	}
 
 	void SetDrawListContext(FMeshPassDrawListContext* InDrawListContext)
 	{

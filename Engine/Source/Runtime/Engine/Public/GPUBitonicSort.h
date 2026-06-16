@@ -17,9 +17,17 @@ struct FGPUSortBuffers;
  * @param RHICmdList    The command list used to issue dispatches.
  * @param SortBuffers   The buffer to sort including required views and a ping-pong location of appropriate size.
  * @param Count         How many items in the buffer need to be sorted.
- * @param FeatureLevel  The current feature level.
+ * @param ShaderPlatform  The shader platform used to access the global shader map.
  * @returns The index of the buffer containing sorted results.
  */
+ENGINE_API int32 BitonicSortGPUBuffers(
+	FRHICommandList& RHICmdList,
+	FGPUSortBuffers SortBuffers,
+	int32 BufferIndex,
+	int32 Count,
+	EShaderPlatform ShaderPlatform);
+
+UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 ENGINE_API int32 BitonicSortGPUBuffers(
 	FRHICommandList& RHICmdList,
 	FGPUSortBuffers SortBuffers,

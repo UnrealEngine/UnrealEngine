@@ -36,7 +36,7 @@ void FDMMaterialShapshotLibrary::RenderMaterialToRenderTarget(UMaterialInterface
 		RenderTargetResource,
 		nullptr,
 		FGameTime::CreateUndilated(0, 0),
-		GEngine->GetDefaultWorldFeatureLevel()
+		GEngine->GetDefaultWorldShaderPlatform()
 	);
 
 	Canvas->Init(InRenderTarget->SizeX, InRenderTarget->SizeY, nullptr, &RenderCanvas);

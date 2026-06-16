@@ -1307,11 +1307,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 			}
 			PSOInitializer.SetRayGenShaderTable(RayGenShaderTable);
 
-			EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
-
 			auto DefaultClosestHitShader = GetGPULightmassDefaultOpaqueHitShader(GlobalShaderMap);
 			TArray<FRHIRayTracingShader*> RayTracingHitGroupLibrary;
-			FShaderMapResource::GetRayTracingHitGroupLibrary(ShaderPlatform, RayTracingHitGroupLibrary, DefaultClosestHitShader);
+			FShaderMapResource::GetRayTracingHitGroupLibrary(View.GetShaderPlatform(), RayTracingHitGroupLibrary, DefaultClosestHitShader);
 
 			FRHIRayTracingShader* HiddenMaterialShader = GetGPULightmassDefaultHiddenHitShader(View.ShaderMap);
 			RayTracingHitGroupLibrary.Add(HiddenMaterialShader);
@@ -1663,7 +1661,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 		return *GraphBuilder.AllocObject<FShaderResourceViewRHIRef>(View);
 	};
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->ShaderPlatform);
 
 	// Upload & copy converged tiles directly
 	{
@@ -2118,8 +2116,8 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 		MostCommonLODIndex = NonZeroLODIndices[FrameNumber % NonZeroLODIndices.Num()];
 	}
 
-	RectLightAtlas::UpdateAtlasTexture(GraphBuilder, Scene->FeatureLevel);
-	IESAtlas::UpdateAtlasTexture(GraphBuilder, GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
+	RectLightAtlas::UpdateAtlasTexture(GraphBuilder, Scene->GetShaderPlatform());
+	IESAtlas::UpdateAtlasTexture(GraphBuilder, Scene->GetShaderPlatform());
 
 	FSceneUniformBuffer SceneUniforms{};
 	if (!Scene->SetupRayTracingScene(GraphBuilder, SceneUniforms, MostCommonLODIndex))

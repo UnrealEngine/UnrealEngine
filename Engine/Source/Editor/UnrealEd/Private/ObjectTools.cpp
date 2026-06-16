@@ -5733,7 +5733,7 @@ namespace ThumbnailTools
 		check( RenderTargetResource != NULL );
 
 		// Create a canvas for the render target and clear it to black
-		FCanvas Canvas( RenderTargetResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIFeatureLevel );
+		FCanvas Canvas( RenderTargetResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform );
 		Canvas.Clear( FLinearColor::Black );
 
 		// Get the rendering info for this object

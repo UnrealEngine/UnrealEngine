@@ -36,7 +36,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 	FGameTime GameTime;
 
-	FCanvas Canvas(&RenderTarget, &HitProxyConsumer, GameTime, ERHIFeatureLevel::SM5);
+	FCanvas Canvas(&RenderTarget, &HitProxyConsumer, GameTime, GMaxRHIShaderPlatform);
 	UCanvas* const CanvasObject = NewObject<UCanvas>();
 	CanvasObject->Canvas = &Canvas;
 

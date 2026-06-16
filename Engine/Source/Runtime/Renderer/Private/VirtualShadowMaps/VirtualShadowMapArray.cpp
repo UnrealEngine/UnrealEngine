@@ -1985,7 +1985,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 
 		// 1. Initialize the indirect args buffer for both (potential) post passes
 		// Note: we use stride 4 for the args because we use the 4th element to count allocated filterable pages.
-		FRDGBufferRef PostProcessPagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.PostProcessPagesIndirectArgs"), FIntVector3(0,1,1), 4u, 4u);
+		FRDGBufferRef PostProcessPagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs(GraphBuilder, Scene.GetShaderPlatform(), TEXT("Shadow.Virtual.PostProcessPagesIndirectArgs"), FIntVector3(0,1,1), 4u, 4u);
 
 		// 2. Select the pages for different processing steps
 		{
@@ -3440,7 +3440,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	}
 
 	// Initialize the physical page pool
-	FRDGBufferRef InitializePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.InitializePagesIndirectArgs"));
+	FRDGBufferRef InitializePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetShaderPlatform(), TEXT("Shadow.Virtual.InitializePagesIndirectArgs"));
 
 	check(PhysicalPagePoolRDG != nullptr);
 	{
@@ -4076,7 +4076,7 @@ static FCullingResult AddCullingPasses(FRDGBuilder& GraphBuilder,
 	const FCullPerPageDrawCommandsCs::FHZBShaderParameters &HZBShaderParameters,
 	FVirtualShadowMapArray &VirtualShadowMapArray,
 	FSceneUniformBuffer& SceneUniformBuffer,
-	ERHIFeatureLevel::Type FeatureLevel)
+	EShaderPlatform ShaderPlatform)
 {
 	const bool bUseBatchMode = !BatchInds.IsEmpty();
 
@@ -4107,8 +4107,7 @@ static FCullingResult AddCullingPasses(FRDGBuilder& GraphBuilder,
 	CullingResult.DrawIndirectArgsRDG = GraphBuilder.CreateBuffer(IndirectArgsDesc, TEXT("Shadow.Virtual.DrawIndirectArgsBuffer"));
 	GraphBuilder.QueueBufferUpload(CullingResult.DrawIndirectArgsRDG, IndirectArgs.GetData(), IndirectArgs.GetTypeSize() * IndirectArgs.Num());
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	// Note: we redundantly clear the instance counts here as there is some issue with replays on certain consoles.
 	FInstanceCullingContext::AddClearIndirectArgInstanceCountPass(GraphBuilder, ShaderMap, CullingResult.DrawIndirectArgsRDG);
@@ -4215,7 +4214,7 @@ static FCullingResult AddCullingPasses(FRDGBuilder& GraphBuilder,
 	CullingResult.InstanceIdsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CullingResult.MaxNumInstancesPerPass), TEXT("Shadow.Virtual.InstanceIdsBuffer"));
 	CullingResult.PageInfoBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CullingResult.MaxNumInstancesPerPass), TEXT("Shadow.Virtual.PageInfoBuffer"));
 
-	FRDGBufferRef OutputPassIndirectArgs = FComputeShaderUtils::AddIndirectArgsSetupCsPass1D(GraphBuilder, FeatureLevel, VisibleInstanceWriteOffsetRDG, TEXT("Shadow.Virtual.IndirectArgs"), FOutputCommandInstanceListsCs::NumThreadsPerGroup);
+	FRDGBufferRef OutputPassIndirectArgs = FComputeShaderUtils::AddIndirectArgsSetupCsPass1D(GraphBuilder, ShaderPlatform, VisibleInstanceWriteOffsetRDG, TEXT("Shadow.Virtual.IndirectArgs"), FOutputCommandInstanceListsCs::NumThreadsPerGroup);
 	{
 
 		FOutputCommandInstanceListsCs::FParameters* PassParameters = GraphBuilder.AllocParameters<FOutputCommandInstanceListsCs::FParameters>();
@@ -4706,7 +4705,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			    HZBShaderParameters,
 			    *this,
 			    SceneUniformBuffer,
-				FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(GPUScene.GetShaderPlatform())
+				GPUScene.GetShaderPlatform()
 		    );
 		}
 
@@ -4843,7 +4842,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 				HZBShaderParameters,
 				*this,
 				SceneUniformBuffer,
-				FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(GPUScene.GetShaderPlatform())
+				GPUScene.GetShaderPlatform()
 			);
 
 			TRDGUniformBufferRef<FShadowDepthPassUniformParameters> ShadowDepthPassUniformBuffer = CreateShadowDepthPassUniformBuffer(ProjectedShadowInfo->ShouldClampToNearPlane());
@@ -4968,7 +4967,7 @@ void FVirtualShadowMapArray::UpdateHZB(FRDGBuilder& GraphBuilder)
 	FRDGBufferRef PhysicalPagesForHZBRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), GetTotalAllocatedPhysicalPages() + 1), TEXT("Shadow.Virtual.PhysicalPagesForHZB"));
 
 	// 1. Clear the indirect args buffer (note 2x args)
-	AddClearIndirectDispatchArgs1DPass(GraphBuilder, Scene.GetFeatureLevel(), PagesForHZBIndirectArgsRDG, 2u, 4u);
+	AddClearIndirectDispatchArgs1DPass(GraphBuilder, Scene.GetShaderPlatform(), PagesForHZBIndirectArgsRDG, 2u, 4u);
 
 	// 2. Filter the relevant physical pages and set up the indirect args
 	{

@@ -804,7 +804,6 @@ bool FMobileBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT Me
 			ShadingModels.AddShadingModel(EMaterialShadingModel::MSM_Strata); // This model is not only a DefaultLit model and will be schedule in the "all shading model" lighting pass.
 		}
 
-		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 #if WITH_EDITOR
 		// Non-Editor builds filter out shading models on a material load
 		UMaterialInterface::FilterOutPlatformShadingModels(ShaderPlatform, ShadingModels);
@@ -1071,7 +1070,6 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 	}
 
 	// Determine the mesh's material and blend mode.
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(PreCacheParams);
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);

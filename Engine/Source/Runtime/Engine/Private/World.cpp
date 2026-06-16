@@ -835,7 +835,7 @@ uint32 UWorld::CleanupWorldGlobalTag = 0;
 UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 : UObject(ObjectInitializer)
 , bAllowDeferredPhysicsStateCreation(false)
-, FeatureLevel(GMaxRHIFeatureLevel)
+, ShaderPlatform(GMaxRHIShaderPlatform)
 , bIsBuilt(false)
 , bIsWorldInitialized(false)
 #if WITH_EDITOR
@@ -2814,11 +2814,16 @@ void UWorld::MarkObjectsPendingKill()
 
 UWorld* UWorld::CreateWorld(const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName, UPackage* InWorldPackage, bool bAddToRoot, ERHIFeatureLevel::Type InFeatureLevel, const InitializationValues* InIVS, bool bInSkipInitWorld)
 {
+	return CreateWorld(InWorldType, bInformEngineOfWorld, WorldName, InWorldPackage, bAddToRoot, InFeatureLevel < ERHIFeatureLevel::Num ? GetFeatureLevelShaderPlatform(InFeatureLevel) : GMaxRHIShaderPlatform, InIVS, bInSkipInitWorld);
+}
+
+UWorld* UWorld::CreateWorld(const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName, UPackage* InWorldPackage, bool bAddToRoot, EShaderPlatform InShaderPlatform, const InitializationValues* InIVS, bool bInSkipInitWorld)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorld::CreateWorld);
 
-	if (InFeatureLevel >= ERHIFeatureLevel::Num)
+	if (InShaderPlatform == SP_NumPlatforms)
 	{
-		InFeatureLevel = GMaxRHIFeatureLevel;
+		InShaderPlatform = GMaxRHIShaderPlatform;
 	}
 
 	UPackage* WorldPackage = InWorldPackage;
@@ -2844,7 +2849,7 @@ UWorld* UWorld::CreateWorld(const EWorldType::Type InWorldType, bool bInformEngi
 	UWorld* NewWorld = NewObject<UWorld>(WorldPackage, *WorldNameString);
 	NewWorld->SetFlags(RF_Transactional);
 	NewWorld->WorldType = InWorldType;
-	NewWorld->SetFeatureLevel(InFeatureLevel);
+	NewWorld->SetShaderPlatform(InShaderPlatform);
 	NewWorld->InitializeNewWorld(InIVS ? *InIVS : UWorld::InitializationValues().CreatePhysicsScene(InWorldType != EWorldType::Inactive).ShouldSimulatePhysics(false).EnableTraceCollision(true).CreateNavigation(InWorldType == EWorldType::Editor).CreateAISystem(InWorldType == EWorldType::Editor), bInSkipInitWorld);
 
 	// Clear the dirty flags set during SpawnActor and UpdateLevelComponents
@@ -4577,8 +4582,8 @@ UWorld* UWorld::DuplicateWorldForPIE(const FString& PackageName, UWorld* OwningW
 	}
 
 
-	// Ensure the feature level matches the editor's, this is required as FeatureLevel is not a UPROPERTY and is not duplicated from EditorLevelWorld.
-	PIELevelWorld->SetFeatureLevel(EditorLevelWorld->GetFeatureLevel());
+	// Ensure the shader platform matches the editor's, this is required as it is not a UPROPERTY and is not duplicated from EditorLevelWorld.
+	PIELevelWorld->SetShaderPlatform(EditorLevelWorld->GetShaderPlatform());
 
 	// Clean up the world type list and owning world list now that PostLoad has occurred
 	UWorld::WorldTypePreLoadMap.Remove(PrefixedLevelFName);
@@ -9297,8 +9302,8 @@ bool UWorld::IsPlayInMobilePreview() const
 		return true;
 	}
 
-	const FStaticShaderPlatform ShaderPlatform = Scene ? Scene->GetShaderPlatform(): GMaxRHIShaderPlatform;
-	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform) && IsMobilePlatform(ShaderPlatform))
+	const FStaticShaderPlatform CurrentShaderPlatform = Scene ? Scene->GetShaderPlatform(): GMaxRHIShaderPlatform;
+	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(CurrentShaderPlatform) && IsMobilePlatform(CurrentShaderPlatform))
 	{
 		return true;
 	}
@@ -9983,7 +9988,7 @@ static ULevel* DuplicateLevelWithPrefix(ULevel* InLevel, int32 InstanceID )
 	UWorld* NewWorld = NewObject<UWorld>(NewPackage, OriginalOwningWorld->GetFName());
 	NewWorld->SetFlags(RF_Transactional);
 	NewWorld->WorldType = EWorldType::Game;
-	NewWorld->SetFeatureLevel(ERHIFeatureLevel::Num);
+	NewWorld->SetShaderPlatform(SP_NumPlatforms);
 
 	ULevel::StreamedLevelsOwningWorld.Add(NewPackage->GetFName(), OriginalOwningWorld);
 
@@ -10070,6 +10075,21 @@ void UWorld::DuplicateRequestedLevels(const FName MapName)
 	}
 }
 
+ERHIFeatureLevel::Type UWorld::GetFeatureLevel() const
+{
+	return ShaderPlatform == SP_NumPlatforms ? ERHIFeatureLevel::Num : (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(ShaderPlatform);
+}
+
+void UWorld::SetFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel)
+{
+	SetShaderPlatform(GetFeatureLevelShaderPlatform(InFeatureLevel));
+}
+
+void UWorld::SetShaderPlatform(EShaderPlatform InShaderPlatform)
+{
+	ShaderPlatform = InShaderPlatform;
+}
+
 #if WITH_EDITOR
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog, bool /*bForceUpdate*/)
@@ -10112,7 +10132,7 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 			GetRendererModule().PerFrameCleanupIfSkipRenderer();
 			FlushRenderingCommands();
 
-			SetFeatureLevel(InFeatureLevel);
+			SetShaderPlatform(InShaderPlatform);
 
 			SlowTask.EnterProgressFrame(10.0f);
 			RecreateScene(InFeatureLevel);

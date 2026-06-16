@@ -305,7 +305,7 @@ static TSharedPtr<FRHIGPUTextureReadback> RenderSceneToTexture(FSceneInterface* 
 	NewView->CurrentBufferVisualizationMode = CaptureConfig.VisualizationMode;
 	ViewFamily.Views.Add(NewView);
 
-	FCanvas Canvas(RenderTargetResource, NULL, CaptureTime, InScene->GetFeatureLevel());
+	FCanvas Canvas(RenderTargetResource, NULL, CaptureTime, InScene->GetShaderPlatform());
 
 	if (bInPerformWarmup)
 	{

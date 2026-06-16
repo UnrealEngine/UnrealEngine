@@ -54,6 +54,7 @@ FScene::FScene(FGPULightmass* InGPULightmass)
 
 	RenderState.Settings = Settings;
 	RenderState.FeatureLevel = FeatureLevel;
+	RenderState.ShaderPlatform = GPULightmass->World->GetShaderPlatform();
 
 	ENQUEUE_RENDER_COMMAND(RenderThreadInit)(
 		[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
@@ -626,7 +627,7 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 	NewSkyLightRenderState.IrradianceEnvironmentMap = SkyLight->GetIrradianceEnvironmentMap();
 
 	ENQUEUE_RENDER_COMMAND(AddLightRenderState)(
-		[&RenderState = RenderState, NewSkyLightRenderState = MoveTemp(NewSkyLightRenderState), ProcessedSkyTexture = SkyLight->GetProcessedSkyTexture(), FeatureLevel = FeatureLevel](FRHICommandListImmediate& RHICmdList) mutable
+		[&RenderState = RenderState, NewSkyLightRenderState = MoveTemp(NewSkyLightRenderState), ProcessedSkyTexture = SkyLight->GetProcessedSkyTexture(), ShaderPlatform = RenderState.ShaderPlatform](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		// Dereferencing ProcessedSkyTexture must be deferred onto render thread
 		NewSkyLightRenderState.ProcessedTexture = ProcessedSkyTexture->TextureRHI;
@@ -634,7 +635,7 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 
 		NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Initialize(RHICmdList, TEXT("SkyIrradianceEnvironmentMap"), sizeof(FVector4f), 7);
 
-		NewSkyLightRenderState.PrepareSkyTexture(RHICmdList, FeatureLevel);
+		NewSkyLightRenderState.PrepareSkyTexture(RHICmdList, ShaderPlatform);
 
 		// Set the captured environment map data
 		void* DataPtr = RHICmdList.LockBuffer(NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Buffer, 0, NewSkyLightRenderState.SkyIrradianceEnvironmentMap.NumBytes, RLM_WriteOnly);

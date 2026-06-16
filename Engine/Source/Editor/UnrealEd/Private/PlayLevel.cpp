@@ -2394,7 +2394,7 @@ UWorld* UEditorEngine::CreatePIEWorldByDuplication(FWorldContext &WorldContext, 
 	UWorld::WorldTypePreLoadMap.Remove(PlayWorldMapFName);
 
 	check( NewPIEWorld );
-	NewPIEWorld->SetFeatureLevel(InWorld->GetFeatureLevel());
+	NewPIEWorld->SetShaderPlatform(InWorld->GetShaderPlatform());
 	NewPIEWorld->WorldType = EWorldType::PIE;
 	
 	UE_LOGF(LogPlayLevel, Log, "PIE: Created PIE world by copying editor world from %ls to %ls (%fs)", *InWorld->GetPathName(), *NewPIEWorld->GetPathName(), float(FPlatformTime::Seconds() - StartTime));
@@ -2434,7 +2434,7 @@ UWorld* UEditorEngine::CreatePIEWorldFromEntry(FWorldContext &WorldContext, UWor
 	double StartTime = FPlatformTime::Seconds();
 
 	// Create the world but do not initialize yet
-	UWorld* LoadedWorld = UWorld::CreateWorld(EWorldType::PIE, false, NAME_None, nullptr, false, ERHIFeatureLevel::Num, nullptr, true);
+	UWorld* LoadedWorld = UWorld::CreateWorld(EWorldType::PIE, false, NAME_None, nullptr, false, SP_NumPlatforms, nullptr, true);
 	check(LoadedWorld);
 	if (LoadedWorld->GetOutermost() != GetTransientPackage())
 	{

@@ -1823,9 +1823,10 @@ FMeshPassProcessor::FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FSc
 	, MeshPassType(InMeshPassType)
 	, Scene(ResolveSceneFromViewIfNull(InScene, InViewIfDynamicMeshCommand))
 	, FeatureLevel(InFeatureLevel)
+	, ShaderPlatform(Scene ? Scene->GetShaderPlatform() : GetFeatureLevelShaderPlatform(InFeatureLevel))
 	, ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand)
 	, DrawListContext(InDrawListContext)
-{	
+{
 }
 
 FMeshPassProcessor::FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
@@ -1833,6 +1834,7 @@ FMeshPassProcessor::FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene
 	, MeshPassType(EMeshPass::Num)
 	, Scene(ResolveSceneFromViewIfNull(InScene, InViewIfDynamicMeshCommand))
 	, FeatureLevel(InFeatureLevel)
+	, ShaderPlatform(Scene ? Scene->GetShaderPlatform() : GetFeatureLevelShaderPlatform(InFeatureLevel))
 	, ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand)
 	, DrawListContext(InDrawListContext)
 {

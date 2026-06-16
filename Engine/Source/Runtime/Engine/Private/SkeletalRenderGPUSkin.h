@@ -638,6 +638,7 @@ private:
 		int32 LODIndex;
 
 		ERHIFeatureLevel::Type FeatureLevel;
+		EShaderPlatform ShaderPlatform = SP_NumPlatforms;
 
 		/** Unified bone buffer across the entire LOD when the mesh supports it. */
 		TUniquePtr<FUnifiedBoneBuffer> UnifiedBoneBuffer;

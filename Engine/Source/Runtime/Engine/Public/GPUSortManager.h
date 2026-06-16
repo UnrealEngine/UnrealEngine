@@ -23,13 +23,16 @@
  * Note that required calls to RHICmdList.Transition need to be handled before and after this function.
  *
  * @param RHICmdList - The command list used to issue the dispatch.
- * @param FeatureLevel - The current feature level, used to access the global shadermap.
+ * @param ShaderPlatform - The shader platform, used to access the global shader map.
  * @param SourceSRV - The source uint buffer to be copied into the others.
  * @param TargetUAVs - The destination overlapping uint buffers.
  * @param TargetSizes - The copy size of each of the buffers. Once a buffer size is reached, the copy targets the next buffer.
  * @param StartingOffset - The starting position at which the copy starts. Applies for both the source and targets.
  * @param NumTargets - The number of elements in TargetUAVs and TargetSizes.
  */
+ENGINE_API void CopyUIntBufferToTargets(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FRHIShaderResourceView* SourceSRV, FRHIUnorderedAccessView*const* TargetUAVs, int32* TargetSizes, int32 StartingOffset, int32 NumTargets);
+
+UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 ENGINE_API void CopyUIntBufferToTargets(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIShaderResourceView* SourceSRV, FRHIUnorderedAccessView*const* TargetUAVs, int32* TargetSizes, int32 StartingOffset, int32 NumTargets);
 
 struct FGPUSortBuffers;
@@ -381,9 +384,9 @@ private:
 		 * Perform the GPU sort and resolve to all buffers referenced in FGPUSortManager::AddTask(), if the buffer grew in size.
 		 *
 		 * @param RHICmdList - The command list used to perform the dispatches.
-		 * @param InFeatureLevel - The current feature level, used to access the global shadermap.
+		 * @param InShaderPlatform - The shader platform, used to access the global shader map.
 		 */
-		void SortAndResolve(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type InFeatureLevel);
+		void SortAndResolve(FRHICommandListImmediate& RHICmdList, EShaderPlatform InShaderPlatform);
 
 		/** Get batch currently used size for this frame. */
 		inline int32 GetUsedValueCount() const { return DynamicValueBuffer ? DynamicValueBuffer->GetUsedCount() : 0; }
@@ -397,6 +400,9 @@ private:
 public:
 
 	/** Creates the sort manager, this is when the settings are configured. */
+	ENGINE_API FGPUSortManager(EShaderPlatform InShaderPlatform);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform constructor instead.")
 	ENGINE_API FGPUSortManager(ERHIFeatureLevel::Type InFeatureLevel);
 
 	ENGINE_API ~FGPUSortManager();
@@ -518,6 +524,6 @@ private:
 	/** The client system callbacks, see Register(). */
 	FCallbackArray Callbacks;
 
-	/** The current feature level, needed to access the global shader map. */
-	ERHIFeatureLevel::Type FeatureLevel;
+	/** The current shader platform, used to access the global shader map. */
+	EShaderPlatform ShaderPlatform;
 };

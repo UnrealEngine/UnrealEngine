@@ -309,7 +309,7 @@ void UMassTraitRepository::InitRepository()
 		, /*WorldName=*/TEXT("MassTraitRepository_InvestigationWorld")
 		, /*Package=*/nullptr
 		, /*bAddToRoot=*/false
-		, /*InFeatureLevel=*/ERHIFeatureLevel::Num
+		, /*InShaderPlatform=*/SP_NumPlatforms
 		, &IVS
 		, /*bInSkipInitWorld=*/true);
 	GlobalInvestigationWorld = InvestigationWorld;

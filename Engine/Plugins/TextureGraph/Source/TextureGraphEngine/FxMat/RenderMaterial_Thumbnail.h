@@ -17,6 +17,7 @@ public:
 
 private:
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 
 public:
 	UE_API RenderMaterial_Thumbnail(FString InName, UMaterialInterface* InMaterial);

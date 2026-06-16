@@ -308,14 +308,19 @@ int32 FCanvasWordWrapper::FindEndOfLastWholeGraphemeCluster(const int32 InStartI
 	return BreakIndex;
 }
 
-FCanvas* FCanvas::Create(FRDGBuilder& GraphBuilder, FRDGTextureRef InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale)
+FCanvas* FCanvas::Create(FRDGBuilder& GraphBuilder, FRDGTextureRef InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, EShaderPlatform InShaderPlatform, float InDPIScale)
 {
 	return GraphBuilder.AllocObject<FCanvas>(
 		GraphBuilder.AllocObject<FRDGCanvasRenderTarget>(InRenderTarget),
-		InHitProxyConsumer, Time, InFeatureLevel, InDPIScale);
+		InHitProxyConsumer, Time, InShaderPlatform, InDPIScale);
 }
 
-FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, UWorld* InWorld, ERHIFeatureLevel::Type InFeatureLevel, ECanvasDrawMode InDrawMode, float InDPIScale)
+FCanvas* FCanvas::Create(FRDGBuilder& GraphBuilder, FRDGTextureRef InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& Time, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale)
+{
+	return Create(GraphBuilder, InRenderTarget, InHitProxyConsumer, Time, GetFeatureLevelShaderPlatform(InFeatureLevel), InDPIScale);
+}
+
+FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, UWorld* InWorld, EShaderPlatform InShaderPlatform, ECanvasDrawMode InDrawMode, float InDPIScale)
 :	ViewRect(0,0,0,0)
 ,	ScissorRect(0,0,0,0)
 ,	RenderTarget(InRenderTarget)
@@ -323,8 +328,8 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyCon
 ,	Scene(InWorld ? InWorld->Scene : NULL)
 ,	AllowedModes(0xFFFFFFFF)
 ,	bRenderTargetDirty(false)
-,	FeatureLevel(InFeatureLevel)
-,	ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
+,	FeatureLevel(InShaderPlatform == SP_NumPlatforms ? GMaxRHIFeatureLevel : (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(InShaderPlatform))
+,	ShaderPlatform(InShaderPlatform == SP_NumPlatforms ? GMaxRHIShaderPlatform : InShaderPlatform)
 ,	bUseInternalTexture(false)
 ,	bWriteDestinationAlpha(false)
 ,	DrawMode(InDrawMode)
@@ -338,7 +343,12 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyCon
 	}
 }
 
-FCanvas::FCanvas(FRenderTarget* InRenderTarget,FHitProxyConsumer* InHitProxyConsumer, const FGameTime& InTime, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale)
+FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, UWorld* InWorld, ERHIFeatureLevel::Type InFeatureLevel, ECanvasDrawMode InDrawMode, float InDPIScale)
+:	FCanvas(InRenderTarget, InHitProxyConsumer, InWorld, GetFeatureLevelShaderPlatform(InFeatureLevel), InDrawMode, InDPIScale)
+{
+}
+
+FCanvas::FCanvas(FRenderTarget* InRenderTarget,FHitProxyConsumer* InHitProxyConsumer, const FGameTime& InTime, EShaderPlatform InShaderPlatform, float InDPIScale)
 :	ViewRect(0,0,0,0)
 ,	ScissorRect(0,0,0,0)
 ,	RenderTarget(InRenderTarget)
@@ -347,14 +357,19 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget,FHitProxyConsumer* InHitProxyCons
 ,	AllowedModes(0xFFFFFFFF)
 ,	bRenderTargetDirty(false)
 ,	Time(InTime)
-,	FeatureLevel(InFeatureLevel)
-,	ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
+,	FeatureLevel(InShaderPlatform == SP_NumPlatforms ? GMaxRHIFeatureLevel : (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(InShaderPlatform))
+,	ShaderPlatform(InShaderPlatform == SP_NumPlatforms ? GMaxRHIShaderPlatform : InShaderPlatform)
 ,	bUseInternalTexture(false)
 ,	bWriteDestinationAlpha(false)
 ,	DrawMode(CDM_DeferDrawing)
 ,	DPIScale(InDPIScale)
 {
 	Construct();
+}
+
+FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyConsumer, const FGameTime& InTime, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale)
+:	FCanvas(InRenderTarget, InHitProxyConsumer, InTime, GetFeatureLevelShaderPlatform(InFeatureLevel), InDPIScale)
+{
 }
 
 void FCanvas::Construct()

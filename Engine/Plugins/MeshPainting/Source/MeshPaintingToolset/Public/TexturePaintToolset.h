@@ -70,6 +70,9 @@ class UTexturePaintToolset : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 public:
 	/** Static: Copies a texture to a render target texture */
+	static UE_API void CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, EShaderPlatform ShaderPlatform);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 	static UE_API void CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel);
 
 	/** Will generate a mask texture, used for texture dilation, and store it in the passed in render target */

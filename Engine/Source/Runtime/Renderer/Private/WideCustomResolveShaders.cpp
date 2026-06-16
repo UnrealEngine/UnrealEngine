@@ -44,14 +44,13 @@ template <unsigned Width, unsigned MSAA, bool UseFMask>
 static void ResolveColorWideInternal2(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	const ERHIFeatureLevel::Type CurrentFeatureLevel,
+	const EShaderPlatform CurrentShaderPlatform,
 	const FTextureRHIRef& SrcTexture,
 	FRHIShaderResourceView* FmaskSRV,
 	const FIntPoint& SrcOrigin,
 	FRHIBuffer* DummyVB)
 {
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[CurrentFeatureLevel]);
+	auto ShaderMap = GetGlobalShaderMap(CurrentShaderPlatform);
 
 	TShaderMapRef<FWideCustomResolveVS> VertexShader(ShaderMap);
 	TShaderMapRef<FWideCustomResolvePS<MSAA, Width, UseFMask>> PixelShader(ShaderMap);
@@ -73,7 +72,7 @@ template <unsigned MSAA, bool UseFMask>
 static void ResolveColorWideInternal(
 	FRHICommandList& RHICmdList, 
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	const ERHIFeatureLevel::Type CurrentFeatureLevel,
+	const EShaderPlatform CurrentShaderPlatform,
 	const FTextureRHIRef& SrcTexture,
 	FRHIShaderResourceView* FmaskSRV,
 	const FIntPoint& SrcOrigin, 
@@ -82,17 +81,17 @@ static void ResolveColorWideInternal(
 {
 	switch (WideFilterWidth)
 	{
-	case 0: ResolveColorWideInternal2<0, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
-	case 1: ResolveColorWideInternal2<1, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
-	case 2: ResolveColorWideInternal2<2, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
-	case 3: ResolveColorWideInternal2<3, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
+	case 0: ResolveColorWideInternal2<0, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
+	case 1: ResolveColorWideInternal2<1, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
+	case 2: ResolveColorWideInternal2<2, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
+	case 3: ResolveColorWideInternal2<3, MSAA, UseFMask>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, DummyVB); break;
 	}
 }
 
 void ResolveFilterWide(
 	FRHICommandList& RHICmdList, 
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	const ERHIFeatureLevel::Type CurrentFeatureLevel,
+	const EShaderPlatform CurrentShaderPlatform,
 	const FTextureRHIRef& SrcTexture,
 	FRHIShaderResourceView* FmaskSRV,
 	const FIntPoint& SrcOrigin, 
@@ -104,19 +103,19 @@ void ResolveFilterWide(
 	{
 		if (NumSamples <= 1)
 		{
-			ResolveColorWideInternal2<1, 0, true>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, DummyVB);
+			ResolveColorWideInternal2<1, 0, true>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, DummyVB);
 		}
 		else if (NumSamples == 2)
 		{
-			ResolveColorWideInternal<2, true>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
+			ResolveColorWideInternal<2, true>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
 		}
 		else if (NumSamples == 4)
 		{
-			ResolveColorWideInternal<4, true>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
+			ResolveColorWideInternal<4, true>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
 		}
 		else if (NumSamples == 8)
 		{
-			ResolveColorWideInternal<8, true>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
+			ResolveColorWideInternal<8, true>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
 		}
 		else
 		{
@@ -128,19 +127,19 @@ void ResolveFilterWide(
 	{
 		if (NumSamples <= 1)
 		{
-			ResolveColorWideInternal2<1, 0, false>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, DummyVB);
+			ResolveColorWideInternal2<1, 0, false>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, DummyVB);
 		}
 		else if (NumSamples == 2)
 		{
-			ResolveColorWideInternal<2, false>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
+			ResolveColorWideInternal<2, false>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
 		}
 		else if (NumSamples == 4)
 		{
-			ResolveColorWideInternal<4, false>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
+			ResolveColorWideInternal<4, false>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
 		}
 		else if (NumSamples == 8)
 		{
-			ResolveColorWideInternal<8, false>(RHICmdList, GraphicsPSOInit, CurrentFeatureLevel, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
+			ResolveColorWideInternal<8, false>(RHICmdList, GraphicsPSOInit, CurrentShaderPlatform, SrcTexture, FmaskSRV, SrcOrigin, WideFilterWidth, DummyVB);
 		}
 		else
 		{

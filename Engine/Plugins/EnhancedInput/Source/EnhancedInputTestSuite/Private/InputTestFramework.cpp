@@ -75,7 +75,7 @@ UWorld* AnEmptyWorld()
 		.ShouldSimulatePhysics(false)
 		.CreateFXSystem(false)
 		.SetTransactional(false);
-	return UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld*/ false, WorldName, GetTransientPackage(), /*bAddToRoot*/ true, ERHIFeatureLevel::Num, &IVS, /*bInSkipInitWorld*/ true);
+	return UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld*/ false, WorldName, GetTransientPackage(), /*bAddToRoot*/ true, SP_NumPlatforms, &IVS, /*bInSkipInitWorld*/ true);
 #else
 	return nullptr;
 #endif

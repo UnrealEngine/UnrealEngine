@@ -1912,8 +1912,8 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	int32 NumAllocatedChunks = InstanceHierarchyParameters.NumAllocatedChunks;
 	// Create a buffer with enough space for all chunks
 	FRDGBufferRef InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumAllocatedChunks), TEXT("Skinning.UpdateViewData.WorkGroups"));
-	ERHIFeatureLevel::Type FeatureLevel = SceneData->Scene.GetFeatureLevel();
-	FRDGBufferRef InstanceWorkArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, FeatureLevel, TEXT("Skinning.UpdateViewData.IndirectArgs"));
+	const EShaderPlatform ShaderPlatform = SceneData->Scene.GetShaderPlatform();
+	FRDGBufferRef InstanceWorkArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, ShaderPlatform, TEXT("Skinning.UpdateViewData.IndirectArgs"));
 	{
 		FNaniteSkinningUpdateChunkCullCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FNaniteSkinningUpdateChunkCullCS::FParameters >();
 		PassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;

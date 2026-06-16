@@ -549,7 +549,7 @@ FSeparateWorldBuilder::FBuilderWorldScope::FBuilderWorldScope(FSeparateWorldBuil
 		.EnableTraceCollision(false)
 		.CreateFXSystem(false);
 	
-	Owner.BuilderWorld = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld*/false, *InWorldPackageName, Owner.BuilderPackage, /*bAddToRoot*/false, EditorWorld->GetFeatureLevel(), &IVS, /*bInSkipInitWorld*/false);
+	Owner.BuilderWorld = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld*/false, *InWorldPackageName, Owner.BuilderPackage, /*bAddToRoot*/false, EditorWorld->GetShaderPlatform(), &IVS, /*bInSkipInitWorld*/false);
 	
 	check(Owner.BuilderWorld);
 	Owner.BuilderWorld->SetFlags(RF_Public | RF_Transient);

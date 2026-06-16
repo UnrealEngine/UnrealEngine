@@ -1736,9 +1736,9 @@ static FRDGTextureRef CreateRectLightAtlasTexture(FRDGBuilder& GraphBuilder, con
 		ERDGTextureFlags::MultiFrame);
 }
 
-void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const ERHIFeatureLevel::Type FeatureLevel)
+void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderPlatform)
 {
-	if (GRectLightTextureManager.bLock || !PlatformSupportsRectLightAtlas(GetFeatureLevelShaderPlatform(FeatureLevel)))
+	if (GRectLightTextureManager.bLock || !PlatformSupportsRectLightAtlas(ShaderPlatform))
 	{
 		return;
 	}
@@ -1810,8 +1810,7 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const ERHIFeatureLevel::Type 
 	// Process new atlas entries
 	if (GRectLightTextureManager.bHasPendingAdds)
 	{
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 		// 1. Compute new layout
 		TArray<FAtlasSlot> NewSlots;
@@ -1921,8 +1920,7 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const ERHIFeatureLevel::Type 
 			}
 		}
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 		FRDGTextureRef AtlasTexture = GraphBuilder.RegisterExternalTexture(GRectLightTextureManager.AtlasTexture);
 		AddSlotsPass(GraphBuilder, ShaderMap, GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias, RefreshSlots, AtlasTexture);
 		FilterSlotsPass(GraphBuilder, ShaderMap, RefreshSlots, AtlasTexture);

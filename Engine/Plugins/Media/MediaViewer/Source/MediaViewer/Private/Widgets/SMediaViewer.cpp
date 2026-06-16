@@ -1285,7 +1285,7 @@ void SMediaViewer::TakeSnapshot()
 		RenderTargetResource,
 		nullptr,
 		FGameTime::CreateUndilated(0, 0),
-		GEngine->GetDefaultWorldFeatureLevel()
+		GEngine->GetDefaultWorldShaderPlatform()
 	);
 
 	Canvas->Init(RenderTarget->SizeX, RenderTarget->SizeY, nullptr, &RenderCanvas);

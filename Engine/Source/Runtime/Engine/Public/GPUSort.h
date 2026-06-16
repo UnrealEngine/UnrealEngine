@@ -49,6 +49,9 @@ ENGINE_API int32 GetGPUSortPassCount(uint32 KeyMask);
  * @param Count - How many items in the buffer need to be sorted.
  * @returns The index of the buffer containing sorted results.
  */
+ENGINE_API int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, int32 Count, EShaderPlatform ShaderPlatform);
+
+UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 ENGINE_API int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, int32 Count, ERHIFeatureLevel::Type FeatureLevel);
 
 /**
@@ -61,6 +64,15 @@ ENGINE_API int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers Sor
  * @param CountSRV - Buffer<uint> representing How many items in the buffer need to be sorted.
  * @returns The index of the buffer containing sorted results.
  */
+ENGINE_API int32 SortGPUBuffersIndirect(
+	FRHICommandList& RHICmdList,
+	FGPUSortBuffers SortBuffers,
+	int32 BufferIndex,
+	uint32 KeyMask,
+	FRHIShaderResourceView* CountSRV,
+	EShaderPlatform ShaderPlatform);
+
+UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
 ENGINE_API int32 SortGPUBuffersIndirect(
 	FRHICommandList& RHICmdList,
 	FGPUSortBuffers SortBuffers,

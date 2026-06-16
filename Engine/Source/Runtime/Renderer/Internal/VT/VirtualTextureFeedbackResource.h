@@ -28,15 +28,15 @@ namespace VirtualTexture
 	 * The feedback buffer size will be InBufferSize. If InBufferSize is 0 a default size is used.
 	 * Note that there is only one global feedback buffer alive at any time and its buffer size is later used internally by GetFeedbackShaderParams().
 	 */
-	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize = 0, ERHIFeatureLevel::Type InFeatureLevel = GMaxRHIFeatureLevel);
+	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize = 0, EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
 
-	/** 
-	 * Begin a virtual texture feedback scope. 
-	 * InViewportSize and InVirtualTextureFeedbackTileSize are used to calculate the feedback buffer size. 
+	/**
+	 * Begin a virtual texture feedback scope.
+	 * InViewportSize and InVirtualTextureFeedbackTileSize are used to calculate the feedback buffer size.
 	 * If bInExtendFeedbackForDebug is true we will allocate room at the end of the feedback buffer to capture extra debug info.
 	 * Note that there is only one global feedback buffer alive at any time and its buffer size is later used internally by GetFeedbackShaderParams().
 	 */
-	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, bool bInExtendFeedbackForDebug, ERHIFeatureLevel::Type InFeatureLevel);
+	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, bool bInExtendFeedbackForDebug, EShaderPlatform InShaderPlatform);
 
 	/** End a virtual texture feedback scope. */
 	RENDERER_API void EndFeedback(FRDGBuilder& GraphBuilder);

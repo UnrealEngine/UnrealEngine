@@ -51,7 +51,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 			RenderTargetResource,
 			nullptr,
 			GEngine->GetWorld(),
-			GMaxRHIFeatureLevel);
+			GMaxRHIShaderPlatform);
 
 		Canvas->Init(TextureRenderTarget->SizeX, TextureRenderTarget->SizeY, nullptr, &RenderCanvas);
 		{

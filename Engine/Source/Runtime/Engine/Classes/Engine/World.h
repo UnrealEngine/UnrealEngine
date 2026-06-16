@@ -1219,11 +1219,17 @@ private:
 	bool bAllowDeferredPhysicsStateCreation;
 
 public:
+	/** The feature level this world renders with. */
+	UE_API ERHIFeatureLevel::Type GetFeatureLevel() const;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	inline ERHIFeatureLevel::Type GetFeatureLevel() const{ return FeatureLevel; }
-	inline void SetFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel) { FeatureLevel = InFeatureLevel; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.9, "Use SetShaderPlatform instead.")
+	UE_API void SetFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel);
+
+	/** The shader platform this world renders with. */
+	inline EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
+
+	/** Sets the shader platform this world renders with. */
+	UE_API void SetShaderPlatform(EShaderPlatform InShaderPlatform);
 
 	/** View locations rendered in the previous frame, if any. */
 	TArray<FVector>								ViewLocationsRenderedLastFrame;
@@ -1233,9 +1239,11 @@ public:
 	/** WorldTimeSeconds when this world was last rendered. */
 	double										LastRenderTime = 0.0;
 
-	/** The current renderer feature level of this world */
-	UE_DEPRECATED(5.3, "FeatureLevel will be removed in the future from UWorld. Please use GetFeatureLevel or SetFeatureLevel instead")
-	TEnumAsByte<ERHIFeatureLevel::Type> FeatureLevel;
+private:
+	/** The shader platform this world renders with; source of truth for GetFeatureLevel(). SP_NumPlatforms when unset. */
+	EShaderPlatform ShaderPlatform;
+
+public:
 
 	/** The current ticking group																								*/
 	TEnumAsByte<ETickingGroup> TickGroup;
@@ -3367,7 +3375,10 @@ public:
 	/**
 	 * Static function that creates a new UWorld and returns a pointer to it
 	 */
-	static UE_API UWorld* CreateWorld( const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName = NAME_None, UPackage* InWorldPackage = NULL, bool bAddToRoot = true, ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, const InitializationValues* InIVS = nullptr, bool bInSkipInitWorld = false);
+	static UE_API UWorld* CreateWorld( const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName = NAME_None, UPackage* InWorldPackage = NULL, bool bAddToRoot = true, EShaderPlatform InShaderPlatform = SP_NumPlatforms, const InitializationValues* InIVS = nullptr, bool bInSkipInitWorld = false);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload of CreateWorld instead.")
+	static UE_API UWorld* CreateWorld( const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName, UPackage* InWorldPackage, bool bAddToRoot, ERHIFeatureLevel::Type InFeatureLevel, const InitializationValues* InIVS = nullptr, bool bInSkipInitWorld = false);
 
 	/** 
 	 * Destroy this World instance. If destroying the world to load a different world, supply it here to prevent GC of the new world or it's sublevels.

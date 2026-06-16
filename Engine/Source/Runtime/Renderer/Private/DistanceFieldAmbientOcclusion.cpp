@@ -939,7 +939,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 
 		const FIntPoint TileListGroupSize = GetTileListGroupSizeForView(View);
 		const int32 MaxSceneObjects = FMath::DivideAndRoundUp(Scene->DistanceFieldSceneData.NumObjectsInBuffer, 256) * 256;
-		const bool bAllow16BitIndices = !IsMetalPlatform(GShaderPlatformForFeatureLevel[View.FeatureLevel]);
+		const bool bAllow16BitIndices = !IsMetalPlatform(View.GetShaderPlatform());
 
 		FRDGBufferRef ObjectTilesIndirectArguments = nullptr;
 		FTileIntersectionParameters TileIntersectionParameters;

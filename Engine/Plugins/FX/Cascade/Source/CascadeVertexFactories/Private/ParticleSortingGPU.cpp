@@ -129,6 +129,7 @@ int32 GenerateParticleSortKeys(
 	FRHITexture* PositionTextureRHI,
 	const TArray<FParticleSimulationSortInfo>& SimulationsToSort,
 	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	int32 BatchId
 	)
 {
@@ -139,8 +140,7 @@ int32 GenerateParticleSortKeys(
 	int32 TotalParticleCount = 0;
 
 	// Grab the shader, set output.
-	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FParticleSortKeyGenCS> KeyGenCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+	TShaderMapRef<FParticleSortKeyGenCS> KeyGenCS(GetGlobalShaderMap(ShaderPlatform));
 	SetComputePipelineState(RHICmdList, KeyGenCS.GetComputeShader());
 
 
@@ -176,4 +176,17 @@ int32 GenerateParticleSortKeys(
 	RHICmdList.EndUAVOverlap({ KeyBufferUAV, SortedVertexBufferUAV });
 
 	return TotalParticleCount;
+}
+
+int32 GenerateParticleSortKeys(
+	FRHICommandListImmediate& RHICmdList,
+	FRHIUnorderedAccessView* KeyBufferUAV,
+	FRHIUnorderedAccessView* SortedVertexBufferUAV,
+	FRHITexture* PositionTextureRHI,
+	const TArray<FParticleSimulationSortInfo>& SimulationsToSort,
+	ERHIFeatureLevel::Type FeatureLevel,
+	int32 BatchId
+	)
+{
+	return GenerateParticleSortKeys(RHICmdList, KeyBufferUAV, SortedVertexBufferUAV, PositionTextureRHI, SimulationsToSort, FeatureLevel, GetFeatureLevelShaderPlatform(FeatureLevel), BatchId);
 }

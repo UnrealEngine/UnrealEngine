@@ -233,7 +233,7 @@ namespace UE::MediaCapture
 		FOpenColorIORendering::AddPass_RenderThread(
 			Args.GraphBuilder,
 			FScreenPassViewInfo(),
-			GMaxRHIFeatureLevel,
+			GMaxRHIShaderPlatform,
 			FScreenPassTexture(ConversionPassArgs.SourceRGBTexture),
 			FScreenPassRenderTarget((FRDGTextureRef)OutputResource, ERenderTargetLoadAction::EClear),
 			ConversionPassArgs.OCIOResources,

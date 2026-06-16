@@ -42,5 +42,16 @@ CASCADEVERTEXFACTORIES_API int32 GenerateParticleSortKeys(
 	FRHITexture* PositionTextureRHI,
 	const TArray<FParticleSimulationSortInfo>& SimulationsToSort,
 	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
+	int32 BatchId = INDEX_NONE);
+
+UE_DEPRECATED(5.9, "Use the overload that takes an EShaderPlatform instead.")
+CASCADEVERTEXFACTORIES_API int32 GenerateParticleSortKeys(
+	FRHICommandListImmediate& RHICmdList,
+	FRHIUnorderedAccessView* KeyBufferUAV,
+	FRHIUnorderedAccessView* SortedVertexBufferUAV,
+	FRHITexture* PositionTextureRHI,
+	const TArray<FParticleSimulationSortInfo>& SimulationsToSort,
+	ERHIFeatureLevel::Type FeatureLevel,
 	int32 BatchId = INDEX_NONE);
 

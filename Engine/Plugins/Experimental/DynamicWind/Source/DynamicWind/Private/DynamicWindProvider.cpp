@@ -2051,7 +2051,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			// Initialize (0,1,1) so the indirect dispatch runs N groups when ChunkCull writes
 			// N to [0]. A plain clear would leave Y/Z=0 and dispatch nothing.
 			ChunkIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(
-				GraphBuilder, Scene.GetFeatureLevel(), TEXT("DynamicWind.ChunkIndirectArgs"));
+				GraphBuilder, Scene.GetShaderPlatform(), TEXT("DynamicWind.ChunkIndirectArgs"));
 
 			if (NumAllocatedChunks > 0)
 			{

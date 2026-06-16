@@ -302,7 +302,7 @@ bool FMediaIOCoreTextureSampleBase::ApplyColorConversion(FRHICommandListImmediat
 		
 			FOpenColorIORendering::AddPass_RenderThread(GraphBuilder,
 				FScreenPassViewInfo(),
-				GMaxRHIFeatureLevel,
+				GMaxRHIShaderPlatform,
 				FScreenPassTexture(ColorConversionInput),
 				FScreenPassRenderTarget(ColorConversionOutput, ERenderTargetLoadAction::EClear),
 				*CachedOCIOResources,

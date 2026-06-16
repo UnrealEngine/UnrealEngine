@@ -108,7 +108,7 @@ public:
 
 	bool HasVirtualTextureFeedback(FMaterial const& RenderMaterial, EShaderPlatform ShaderPlatform) const;
 	int32 GetDefaultVirtualTextureWarmupFrames() const;
-	void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, ERHIFeatureLevel::Type FeatureLevel) const;
+	void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, EShaderPlatform ShaderPlatform) const;
 	void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder) const;
 	void VirtualTextureFeedbackSync(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) const;
 	void EndFrame(FRHICommandListImmediate& RHICmdList);
@@ -205,11 +205,12 @@ public:
 
 		const FMaterial& RenderMaterial = MaterialProxy->GetMaterialWithFallback(FeatureLevel, MaterialProxy);
 		const FMaterialShaderMap* const MaterialShaderMap = RenderMaterial.GetRenderingThreadShaderMap();
+		const EShaderPlatform ShaderPlatform = RenderMaterial.GetShaderPlatform();
 
 		TShaderRef<VSH_Type> VertexShader = MaterialShaderMap->GetShader<VSH_Type>();
 		TShaderRef<FSH_Type> PixelShader = MaterialShaderMap->GetShader<FSH_Type>();
 
-		const bool bUseVirtualTexturing = HasVirtualTextureFeedback(RenderMaterial, GMaxRHIShaderPlatform);
+		const bool bUseVirtualTexturing = HasVirtualTextureFeedback(RenderMaterial, ShaderPlatform);
 		const int32 RenderCount = bUseVirtualTexturing ? GetVirtualTextureWarmupFrames() : 1;
 
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ShaderPlugin_PixelShader); // Used to gather CPU profiling data for the session frontend
@@ -223,7 +224,7 @@ public:
 			// Call VirtualTextureFeedbackBegin() before CreateSceneView() so that we have feedback buffer ready for creation of scene uniform buffer.
 			if (bUseVirtualTexturing)
 			{
-				VirtualTextureFeedbackBegin(GraphBuilder, Target->GetSizeXY(), FeatureLevel);
+				VirtualTextureFeedbackBegin(GraphBuilder, Target->GetSizeXY(), ShaderPlatform);
 			}
 
 			FSceneViewFamilyContext SceneViewFamilyContext(

@@ -87,6 +87,17 @@ public:
 	static UE_API void AddPass_RenderThread(
 		FRDGBuilder& GraphBuilder,
 		FScreenPassViewInfo ViewInfo,
+		EShaderPlatform ShaderPlatform,
+		const FScreenPassTexture& Input,
+		const FScreenPassRenderTarget& Output,
+		const FOpenColorIORenderPassResources& InPassInfo,
+		float InGamma,
+		EOpenColorIOTransformAlpha TransformAlpha = EOpenColorIOTransformAlpha::None);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
+	static UE_API void AddPass_RenderThread(
+		FRDGBuilder& GraphBuilder,
+		FScreenPassViewInfo ViewInfo,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FScreenPassTexture& Input,
 		const FScreenPassRenderTarget& Output,

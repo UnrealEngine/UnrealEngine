@@ -367,6 +367,16 @@ int32 BitonicSortGPUBuffers(
 	int32 Count,
 	ERHIFeatureLevel::Type FeatureLevel)
 {
+	return BitonicSortGPUBuffers(RHICmdList, SortBuffers, BufferIndex, Count, GetFeatureLevelShaderPlatform(FeatureLevel));
+}
+
+int32 BitonicSortGPUBuffers(
+	FRHICommandList& RHICmdList,
+	FGPUSortBuffers SortBuffers,
+	int32 BufferIndex,
+	int32 Count,
+	EShaderPlatform ShaderPlatform)
+{
 	if (Count <= 1)
 	{
 		return BufferIndex;
@@ -382,8 +392,7 @@ int32 BitonicSortGPUBuffers(
 	const uint32 Log2Block = FMath::FloorLog2(BlockSize);
 	const uint32 Log2Padded = FMath::FloorLog2(PaddedCount);
 
-	auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
-	const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+	auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	const bool bUseWaveOps = UseWaveOps(ShaderPlatform);
 
 	FBitonicSortLocalSortCS::FPermutationDomain LocalSortPermutation;
@@ -467,7 +476,7 @@ int32 BitonicSortGPUBuffers(
 
 			FRHIUnorderedAccessView* TargetUAV = SortBuffers.FinalValuesUAV;
 			int32 TargetSize = Count;
-			CopyUIntBufferToTargets(RHICmdList, FeatureLevel, SortBuffers.RemoteValueSRVs[DstBuf], &TargetUAV, &TargetSize, 0, 1);
+			CopyUIntBufferToTargets(RHICmdList, ShaderPlatform, SortBuffers.RemoteValueSRVs[DstBuf], &TargetUAV, &TargetSize, 0, 1);
 		}
 	}
 

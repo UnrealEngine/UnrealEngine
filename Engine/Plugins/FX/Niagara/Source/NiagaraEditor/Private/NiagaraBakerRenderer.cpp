@@ -403,7 +403,7 @@ void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTar
 	const float WorldTime = GetWorldTime();
 	UWorld* World = BakedDataComponent->GetWorld();
 
-	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetFeatureLevel());
+	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetShaderPlatform());
 	Canvas.Clear(FLinearColor::Black);
 
 	// Lazy create the component to avoid it always being present in every Niagara editor
@@ -489,7 +489,7 @@ void FNiagaraBakerRenderer::RenderBufferVisualization(UTextureRenderTarget2D* Re
 	const float WorldTime = GetWorldTime();
 	UWorld* World = GetWorld();
 
-	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetFeatureLevel());
+	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetShaderPlatform());
 	Canvas.Clear(FLinearColor::Black);
 
 	// Create View Family
@@ -539,7 +539,7 @@ void FNiagaraBakerRenderer::RenderBufferVisualization(UTextureRenderTarget2D* Re
 void FNiagaraBakerRenderer::RenderDataInterface(UTextureRenderTarget2D* RenderTarget, FName BindingName) const
 {
 	const float WorldTime = GetWorldTime();
-	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetFeatureLevel());
+	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetShaderPlatform());
 	Canvas.Clear(FLinearColor::Black);
 
 	ON_SCOPE_EXIT{ Canvas.Flush_GameThread(); };
@@ -593,7 +593,7 @@ void FNiagaraBakerRenderer::RenderDataInterface(UTextureRenderTarget2D* RenderTa
 void FNiagaraBakerRenderer::RenderParticleAttribute(UTextureRenderTarget2D* RenderTarget, FName BindingName) const
 {
 	const float WorldTime = GetWorldTime();
-	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetFeatureLevel());
+	FCanvas Canvas(RenderTarget->GameThread_GetRenderTargetResource(), nullptr, FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()), GetShaderPlatform());
 	Canvas.Clear(FLinearColor::Black);
 
 	ON_SCOPE_EXIT { Canvas.Flush_GameThread(); };
@@ -822,6 +822,11 @@ float FNiagaraBakerRenderer::GetWorldTime() const
 ERHIFeatureLevel::Type FNiagaraBakerRenderer::GetFeatureLevel() const
 {
 	return GetPreviewComponent()->GetWorld()->Scene->GetFeatureLevel();
+}
+
+EShaderPlatform FNiagaraBakerRenderer::GetShaderPlatform() const
+{
+	return GetPreviewComponent()->GetWorld()->Scene->GetShaderPlatform();
 }
 
 UNiagaraComponent* FNiagaraBakerRenderer::GetPreviewComponent() const

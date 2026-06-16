@@ -337,7 +337,7 @@ class FClearIndirectDispatchArgsCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FClearIndirectDispatchArgsCS, "/Engine/Private/RendererUtils.usf", "ClearIndirectDispatchArgsCS", SF_Compute);
 
-void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGBufferRef IndirectArgsRDG, const FIntVector3 &DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride)
+void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGBufferRef IndirectArgsRDG, const FIntVector3 &DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride)
 {
 	// Need room for XYZ dims at least.
 	check(IndirectArgStride >= 3);
@@ -345,11 +345,10 @@ void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, ERHIFeatureLeve
 	FClearIndirectDispatchArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearIndirectDispatchArgsCS::FParameters>();
 	PassParameters->NumIndirectArgs = NumIndirectArgs;
 	PassParameters->IndirectArgStride = IndirectArgStride;
-	PassParameters->DimClearValue = DimClearValue; 
+	PassParameters->DimClearValue = DimClearValue;
 	PassParameters->OutIndirectArgsBuffer = GraphBuilder.CreateUAV(IndirectArgsRDG);
 
-	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ComputeShader = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel])->GetShader<FClearIndirectDispatchArgsCS>();
+	auto ComputeShader = GetGlobalShaderMap(ShaderPlatform)->GetShader<FClearIndirectDispatchArgsCS>();
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -360,9 +359,9 @@ void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, ERHIFeatureLeve
 	);
 }
 
-FRDGBufferRef CreateAndClearIndirectDispatchArgs(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, const TCHAR* Name, const FIntVector3& DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride)
+FRDGBufferRef CreateAndClearIndirectDispatchArgs(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const TCHAR* Name, const FIntVector3& DimClearValue, uint32 NumIndirectArgs, uint32 IndirectArgStride)
 {
 	FRDGBufferRef IndirectArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(NumIndirectArgs * IndirectArgStride), Name);
-	AddClearIndirectDispatchArgsPass(GraphBuilder, FeatureLevel, IndirectArgsRDG, DimClearValue, NumIndirectArgs, IndirectArgStride);
+	AddClearIndirectDispatchArgsPass(GraphBuilder, ShaderPlatform, IndirectArgsRDG, DimClearValue, NumIndirectArgs, IndirectArgStride);
 	return IndirectArgsRDG;
 }

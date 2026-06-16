@@ -1112,9 +1112,10 @@ void FGPUSkinCache::ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots)
 
 //////////////////////////////////////////////////////////////////////////
 
-FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWorld)
-	: DynamicMeshBoundsBuffer(DoesPlatformSupportDynamicMeshBounds(GetFeatureLevelShaderPlatform(InFeatureLevel)) ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
-	, FeatureLevel(InFeatureLevel)
+FGPUSkinCache::FGPUSkinCache(EShaderPlatform InShaderPlatform, UWorld* InWorld)
+	: DynamicMeshBoundsBuffer(DoesPlatformSupportDynamicMeshBounds(InShaderPlatform) ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
+	, FeatureLevel(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform))
+	, ShaderPlatform(InShaderPlatform)
 	, World(InWorld)
 {
 	check(World);
@@ -1316,8 +1317,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmd
 	FRecomputeTangentsPerVertexCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRecomputeTangentsPerVertexCS::FBlendUsingVertexColorDim>(DispatchData.Section->RecomputeTangentsVertexMaskChannel != ESkinVertexColorChannel::None);
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 	TShaderMapRef<FRecomputeTangentsPerVertexCS> ComputeShader(GlobalShaderMap, PermutationVector);
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
@@ -1382,8 +1382,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 		}, ERHITransitionCreateFlags::AllowDecayPipelines);
 	}
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 	const bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
 	const bool bUseDuplicatedVertices = GUseDuplicatedVerticesForRecomputeTangents && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
@@ -1490,7 +1489,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsHalfEdgeGatherPass(FRHICommandList
 	PermutationVector.Set<FRecomputeTangentsHalfEdgeGatherCS::FBlendUsingVertexColorDim>(bBlend);
 	PermutationVector.Set<FRecomputeTangentsHalfEdgeGatherCS::FFullPrecisionUVDim>(bFullPrecisionUV);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 	TShaderMapRef<FRecomputeTangentsHalfEdgeGatherCS> ComputeShader(GlobalShaderMap, PermutationVector);
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
@@ -1678,7 +1677,7 @@ struct FGPUSkinCache::FTaskData
 
 UE::Tasks::FTask FGPUSkinCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask, ERHIPipeline InPipeline)
 {
-	FTaskData* TaskData = &GraphBuilder.Blackboard.Create<FTaskData>(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), InPipeline);
+	FTaskData* TaskData = &GraphBuilder.Blackboard.Create<FTaskData>(GraphBuilder, ShaderPlatform, InPipeline);
 
 	TaskData->SetupTask = GraphBuilder.AddSetupTask([this, TaskData]
 	{
@@ -2009,8 +2008,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache_UpdateSkinningBatches);
 		SCOPED_DRAW_EVENT(RHICmdList, GPUSkinCache_UpdateSkinningBatches);
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		auto* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		auto* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		int32 LastShaderIndex = -1;
 		TShaderRef<FGPUSkinCacheCS> Shader;

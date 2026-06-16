@@ -604,7 +604,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 				FHitProxyConsumer* HitProxyConsumer = nullptr;
 				const float DPIScale = 1.0f;
-				FCanvas Canvas = FCanvas(RenderTargetResource, HitProxyConsumer, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, DPIScale);
+				FCanvas Canvas = FCanvas(RenderTargetResource, HitProxyConsumer, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, DPIScale);
 		
 				// Construct the sample state that reflects the current render sample
 				UE::MovieGraph::FMovieGraphSampleState SampleState;

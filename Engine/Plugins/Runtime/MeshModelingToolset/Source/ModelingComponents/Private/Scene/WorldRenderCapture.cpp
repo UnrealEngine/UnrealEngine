@@ -620,8 +620,8 @@ bool FWorldRenderCapture::CaptureUsingPostProcessMaterialPipe(
 	// can we fully disable auto-exposure?
 	NewView->FinalPostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
 
-	// do we actually need for force SM5 here? 
-	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, this->World, ERHIFeatureLevel::SM5, FCanvas::CDM_DeferDrawing, 1.0f);
+	// Previously pinned to SM5; now deliberately follows the world's shader platform (e.g. SM6) so the capture matches the active renderer.
+	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, this->World, this->World->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 	Canvas.Clear(FLinearColor::Transparent);
 
 	UE::Internal::PerformSceneRender(&Canvas, &ViewFamily);
@@ -728,7 +728,7 @@ bool FWorldRenderCapture::CaptureDeviceDepthFromPosition(
 		Extension->SetupView(ViewFamily, *NewView);
 	}
 
-	FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), NewView->GetFeatureLevel());
+	FCanvas Canvas(RenderTargetResource, nullptr, FGameTime(), NewView->GetShaderPlatform());
 	Canvas.Clear(FLinearColor::Transparent);
 
 	// Unlike other capture types, we don't need to cache any shaders before we capture the device depth render

@@ -636,7 +636,7 @@ bool FMeshRenderer::RenderMaterial(struct FMaterialMergeData& InMaterialData, FM
 
 	{
 		// Create a canvas for the render target and clear it to black
-		FCanvas Canvas(RTResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIFeatureLevel);
+		FCanvas Canvas(RTResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform);
 
 #if 0	// original FFlattenMaterial code - kept here for comparison
 
@@ -769,7 +769,7 @@ bool FMeshRenderer::RenderMaterialTexCoordScales(struct FMaterialMergeData& InMa
 
 	// Create a canvas for the render target and clear it to transparent
 	FTextureRenderTargetResource* RTResource = InRenderTarget->GameThread_GetRenderTargetResource();
-	FCanvas Canvas(RTResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIFeatureLevel);
+	FCanvas Canvas(RTResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform);
 	const FRenderTarget* CanvasRenderTarget = Canvas.GetRenderTarget();
 	Canvas.Clear(FLinearColor::Transparent);
 

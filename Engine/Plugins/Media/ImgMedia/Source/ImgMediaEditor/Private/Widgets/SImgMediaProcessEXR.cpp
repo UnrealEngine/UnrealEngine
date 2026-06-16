@@ -1101,7 +1101,7 @@ void SImgMediaProcessEXR::DrawTextureToRenderTarget()
 		RenderTargetResource,
 		nullptr,
 		World,
-		World->GetFeatureLevel());
+		World->GetShaderPlatform());
 	Canvas->Init(RenderTarget->SizeX, RenderTarget->SizeY, nullptr, &RenderCanvas);
 	Canvas->Update();
 

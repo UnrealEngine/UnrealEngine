@@ -629,7 +629,7 @@ bool FDisplayClusterScenePreviewModule::OnTick(float DeltaTime)
 				}
 
 				FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
-				FCanvas Canvas(RenderTargetResource, nullptr, FGameTime::GetTimeSinceAppStart(), World->Scene->GetFeatureLevel());
+				FCanvas Canvas(RenderTargetResource, nullptr, FGameTime::GetTimeSinceAppStart(), World->Scene->GetShaderPlatform());
 
 				InternalRenderImmediate(Job.RendererId, *Config, Job.Settings, Canvas);
 				Job.ResultDelegate.Execute(RenderTargetResource);
