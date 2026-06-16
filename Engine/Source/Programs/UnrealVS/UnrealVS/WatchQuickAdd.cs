@@ -30,6 +30,7 @@ namespace UnrealVS
 
 		private class SettingsFile
 		{
+			public int Version { get; set; }
 			public List<WatchGroup> Groups { get; set; }
 			public List<ConfigSuffixeItem> ConfigSuffixes { get; set; }
 		}
@@ -94,8 +95,8 @@ namespace UnrealVS
 			MenuCommand.Enabled = bVisible;
 		}
 
-		// Returns path to <SolutionDir>/.unrealvs/watch.local.json, ensuring the file exists.
-		// Creates it from the embedded resource if absent.
+		// Returns path to <SolutionDir>/.unrealvs/watch.local.json, ensuring the file exists and is up to date.
+		// Creates or overwrites it from the embedded resource if absent or if the embedded version is newer.
 		private string GetOrCreateLocalFilePath()
 		{
 			ThreadHelper.ThrowIfNotOnUIThread();
@@ -109,22 +110,33 @@ namespace UnrealVS
 			string UnrealVsDir = Path.Combine(Path.GetDirectoryName(SolutionPath), UnrealVsFolderName);
 			string LocalFilePath = Path.Combine(UnrealVsDir, LocalFileName);
 
-			if (!File.Exists(LocalFilePath))
+			try
 			{
-				try
+				string EmbeddedContent = ReadEmbeddedResource(EmbeddedResourceName);
+				if (EmbeddedContent == null)
+				{
+					return File.Exists(LocalFilePath) ? LocalFilePath : null;
+				}
+
+				bool NeedsWrite = !File.Exists(LocalFilePath);
+				if (!NeedsWrite)
+				{
+					JsonSerializerOptions JsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+					SettingsFile EmbeddedSettings = JsonSerializer.Deserialize<SettingsFile>(EmbeddedContent, JsonOptions);
+					SettingsFile LocalSettings = JsonSerializer.Deserialize<SettingsFile>(File.ReadAllText(LocalFilePath), JsonOptions);
+					NeedsWrite = EmbeddedSettings?.Version != LocalSettings?.Version;
+				}
+
+				if (NeedsWrite)
 				{
 					Directory.CreateDirectory(UnrealVsDir);
-					string DefaultContent = ReadEmbeddedResource(EmbeddedResourceName);
-					if (DefaultContent != null)
-					{
-						File.WriteAllText(LocalFilePath, DefaultContent);
-					}
+					File.WriteAllText(LocalFilePath, EmbeddedContent);
 				}
-				catch (Exception Ex)
-				{
-					Logging.WriteLine($"WatchQuickAdd: Failed to create local file: {Ex.Message}");
-					return null;
-				}
+			}
+			catch (Exception Ex)
+			{
+				Logging.WriteLine($"WatchQuickAdd: Failed to create/update local file: {Ex.Message}");
+				return File.Exists(LocalFilePath) ? LocalFilePath : null;
 			}
 
 			return LocalFilePath;

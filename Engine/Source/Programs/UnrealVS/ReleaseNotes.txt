@@ -1,3 +1,8 @@
+1.89.1.2
+* Add the GetPathName watch command in Watch.json
+* Add a Watch.json schema version.
+* Fix crash in File Browser when a file can't be edited, and the user tries to add an include statement.
+
 1.89.0.0
 * Flattened project layout: merged UnrealVS.Shared shared-project into the main UnrealVS project and renamed UnrealVS.2022 to UnrealVS.
 

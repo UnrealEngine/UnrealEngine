@@ -400,15 +400,23 @@ namespace UnrealVS
 				AddBeforeLine = LastLine;
 			}
 
-			EditPoint.LineDown(AddBeforeLine - 1);
-			EditPoint.Insert($"{PasteString}\r\n");
-			if (bAddSpace)
+			try
 			{
-				EditPoint.Insert("\r\n");
+				EditPoint.LineDown(AddBeforeLine - 1);
+				EditPoint.Insert($"{PasteString}\r\n");
+				if (bAddSpace)
+				{
+					EditPoint.Insert("\r\n");
+				}
+				Doc.Selection.MoveTo(AddBeforeLine, 0);
+				Doc.Selection.SelectLine();
+				EditPoint.TryToShow();
 			}
-			Doc.Selection.MoveTo(AddBeforeLine, 0);
-			Doc.Selection.SelectLine();
-			EditPoint.TryToShow();
+			catch (Exception Ex)
+			{
+				Logging.WriteLine($"InsertIncludeIntoDocument failed");
+				Logging.WriteLine(Ex.ToString());
+			}
 		}
 
 		private void FilterEditBox_KeyDown(object Sender, KeyEventArgs E)

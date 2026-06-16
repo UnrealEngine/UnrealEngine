@@ -1,4 +1,5 @@
 {
+    "version": 1,
     "groups": [
         {
             "name": "Engine",
@@ -7,15 +8,21 @@
                 { "name": "GFrameCounter", "expression": "GFrameCounter", "module": "Core" },
                 { "name": "GFrameNumber", "expression": "GFrameNumber", "module": "Core" },
                 { "name": "GAverageFPS", "expression": "GAverageFPS", "module": "Engine" },
-				{ "name": "PrintScriptCallstack", "expression": "PrintScriptCallstack()", "module": "Core" }
+                { "name": "PrintScriptCallstack", "expression": "PrintScriptCallstack()", "module": "Core" }
             ]
         },
-		{
+        {
+            "name": "UObject",
+            "items": [
+                { "name": "GetPathName", "expression": "((UObject*)0x00000000)->GetPathName(0)", "module": "CoreUObject" }
+            ]
+        },
+        {
             "name": "Editor",
             "items": [
                 { "name": "GIsEditor", "expression": "GIsEditor", "module": "Core" },
-				{ "name": "GCurrentLevelEditingViewportClient", "expression": "GCurrentLevelEditingViewportClient", "module": "UnrealEd" },
-				{ "name": "GPlayInEditorContextString", "expression": "GPlayInEditorContextString", "module": "Engine" }
+                { "name": "GCurrentLevelEditingViewportClient", "expression": "GCurrentLevelEditingViewportClient", "module": "UnrealEd" },
+                { "name": "GPlayInEditorContextString", "expression": "GPlayInEditorContextString", "module": "Engine" }
             ]
         },
         {
@@ -49,11 +56,11 @@
             ]
         }
     ],
-	"configSuffixes": [
-		{ "configuration": "Shipping", "suffix": "-Win64-Shipping" },
-		{ "configuration": "Test", "suffix": "-Win64-Test" },
-		{ "configuration": "Debug", "suffix": "-Win64-Debug" },
-		{ "configuration": "Development", "suffix": "" },
-		{ "configuration": "DebugGame", "suffix": "" }
+    "configSuffixes": [
+        { "configuration": "Shipping", "suffix": "-Win64-Shipping" },
+        { "configuration": "Test", "suffix": "-Win64-Test" },
+        { "configuration": "Debug", "suffix": "-Win64-Debug" },
+        { "configuration": "Development", "suffix": "" },
+        { "configuration": "DebugGame", "suffix": "" }
     ]
 }
