@@ -131,6 +131,8 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* S
 		Archive.Seek(SpotSpan.Offset);
 	}
 
+	check(Archive.IsLoading());
+
 	uint32 Marker, Size;
 
 	Archive << Marker;
