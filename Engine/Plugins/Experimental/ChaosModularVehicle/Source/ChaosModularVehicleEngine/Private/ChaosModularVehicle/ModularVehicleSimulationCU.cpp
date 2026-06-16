@@ -32,6 +32,9 @@ FAutoConsoleVariableRef CVarChaosModularVehiclesRaycastsEnabled(TEXT("p.ModularV
 bool bModularVehicle_ResimRaycastCache_Enabled = false;
 FAutoConsoleVariableRef CVarModularVehicleResimRaycastCache(TEXT("p.ModularVehicle.ResimRaycastCache.Enabled"), bModularVehicle_ResimRaycastCache_Enabled, TEXT("Enable/Disable caching suspension raycasts for replay during network resimulation. When disabled, full raycasts are performed during resim frames."));
 
+bool bModularVehicle_ResimRaycastCache_IncludeLocalPlayer = false;
+FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheIncludeLocalPlayer(TEXT("p.ModularVehicle.ResimRaycastCache.IncludeLocalPlayer"), bModularVehicle_ResimRaycastCache_IncludeLocalPlayer, TEXT("When enabled (alongside ResimRaycastCache.Enabled), also use the cached suspension raycasts during resim for the locally controlled vehicle. When disabled, the locally controlled vehicle always performs full raycasts during resim and only simulated proxies use the cache."));
+
 #if CHAOS_DEBUG_DRAW
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowRaycasts(TEXT("p.ModularVehicle.ShowSuspensionRaycasts"), GModularVehicleDebugParams.ShowSuspensionRaycasts, TEXT("Enable/Disable Suspension Raycast Visualisation."));
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowWheelData(TEXT("p.ModularVehicle.ShowWheelData"), GModularVehicleDebugParams.ShowWheelData, TEXT("Enable/Disable Displaying Wheel Simulation Data."));
@@ -227,7 +230,10 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		
 		const TArray<FSimModuleTree::FSimModuleNode>& ModuleArray = SimModuleTree->GetSimulationModuleTree();
 
-		const bool bCacheEnabled = bModularVehicle_ResimRaycastCache_Enabled && bUsingNetworkPhysicsPrediction && !InputData.bIsLocallyControlled;
+		// Simulated proxies always use the cache; the locally controlled vehicle only
+		// uses it when explicitly opted in via the IncludeLocalPlayer CVar.
+		const bool bControllerAllowsCache = !InputData.bIsLocallyControlled || bModularVehicle_ResimRaycastCache_IncludeLocalPlayer;
+		const bool bCacheEnabled = bModularVehicle_ResimRaycastCache_Enabled && bUsingNetworkPhysicsPrediction && bControllerAllowsCache;
 		const bool bWriteCache = bCacheEnabled && !bIsResimming;
 		const bool bUseResimCache = bCacheEnabled && bIsResimming && bSuspensionRaycastCacheValid;
 
