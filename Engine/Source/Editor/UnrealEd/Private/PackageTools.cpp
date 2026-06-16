@@ -57,6 +57,7 @@
 #include "Logging/MessageLog.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/ReferenceChainSearch.h"
 
 #include "AssetCompilingManager.h"
 
@@ -67,6 +68,7 @@
 #include "AssetToolsModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/WildcardString.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PackageTools)
 
@@ -79,6 +81,23 @@ namespace UE::UnrealEd
 {
 namespace PackageTools_Private
 {
+
+static FString DebugLogRefsForObject;
+FAutoConsoleVariableRef CVarDebugLogRefsForObject(TEXT("PackageTools.UnloadPackages.DebugLogRefsForObject"), DebugLogRefsForObject, TEXT("Log refs before GC for objects whose path matches this wildcard pattern (e.g. /Game/Path/* or *Asset). Empty disables."), ECVF_Default);
+
+bool ShouldDebugLogRefsForObject(const UObject* InObject)
+{
+	if (!InObject || DebugLogRefsForObject.IsEmpty())
+	{
+		return false;
+	}
+
+	TStringBuilder<512> PathName;
+	InObject->GetPathName(nullptr, PathName);
+	const FStringView PathNameView = PathName.ToView();
+	return FWildcardString::IsMatchSubstring(*DebugLogRefsForObject, PathNameView.GetData(), PathNameView.GetData() + PathNameView.Len(), ESearchCase::IgnoreCase);
+}
+
 static bool bUnloadPackagesUnloadsPrimaryAssets = true;
 FAutoConsoleVariableRef CVarUnloadPackagesUnloadsPrimaryAssets(TEXT("PackageTools.UnloadPackagesUnloadsPrimaryAssets"), bUnloadPackagesUnloadsPrimaryAssets, TEXT("During unload packages, also unload primary assets"), ECVF_Default);
 
@@ -498,6 +517,8 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				FlushRenderingCommands();
 			}
 
+			TArray<FWeakObjectPtr> ObjectsToLogRefsFor;
+
 			// Now try to clean up assets in all packages to unload.
 			bool bScriptPackageWasUnloaded = false;
 			int32 PackageIndex = 0;
@@ -536,6 +557,11 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				FCoreDelegates::CleanupUnloadingObjects.Broadcast(ObjectsInPackage);
 				for (UObject* Obj : ObjectsInPackage)
 				{
+					if (UE::UnrealEd::PackageTools_Private::ShouldDebugLogRefsForObject(Obj))
+					{
+						ObjectsToLogRefsFor.Add(Obj);
+					}
+
 					// Asset manager can hold hard references to this object and prevent GC
 					if (UE::UnrealEd::PackageTools_Private::bUnloadPackagesUnloadsPrimaryAssets)
 					{
@@ -620,6 +646,19 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 					// The package was marked dirty as a result of something that happened above (e.g callbacks in CollectGarbage).  
 					// Dirty packages we actually care about unloading were filtered above so if the package becomes dirty here it should still be unloaded
 					PackageBeingUnloaded->SetDirtyFlag(false);
+				}
+			}
+
+			// Debugging feature to help track down source of GC object leaks
+			if (ObjectsToLogRefsFor.Num() > 0)
+			{
+				TArray<UObject*> ResolvedObjectsToLogRefsFor;
+				CopyFromWeakArray(ResolvedObjectsToLogRefsFor, ObjectsToLogRefsFor);
+
+				if (ResolvedObjectsToLogRefsFor.Num() > 0)
+				{
+					UE_LOGF(LogPackageTools, Log, "UnloadPackages() logging references before first GC to help track down leaks because PackageTools.UnloadPackages.DebugLogRefsForObject has been set");
+					FReferenceChainSearch(ResolvedObjectsToLogRefsFor, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
 				}
 			}
 
