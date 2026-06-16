@@ -575,8 +575,17 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	const bool bMiddleMouseUp = EffectingButton == EKeys::MiddleMouseButton && bHasMouseCapture;
 	const bool bAnyMouseButtonUp = bLeftMouseUp || bMiddleMouseUp || bRightMouseUp;
 
+	const bool bHasControllerDrag = MouseDragType != DRAG_NONE
+		|| ScrubDragOperation.IsSet()
+		|| KeyAndMarkDragOperation.IsValid();
+	const bool bHasTransactionalDrag = MouseDragType == DRAG_PLAYBACK_START
+		|| MouseDragType == DRAG_PLAYBACK_END
+		|| MouseDragType == DRAG_SELECTION_START
+		|| MouseDragType == DRAG_SELECTION_END
+		|| MouseDragType == DRAG_MARK;
+
 	// 3) Key click/selection handling
-	if (HandleScrubReleaseKeySelection(MouseInput))
+	if (!bHasTransactionalDrag && HandleScrubReleaseKeySelection(MouseInput))
 	{
 		ResetInput();
 		return FReply::Handled().ReleaseMouseCapture();
@@ -601,10 +610,6 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	}
 
 	// 4) Base class fall through for state management and event broadcasting
-	const bool bHasControllerDrag = MouseDragType != DRAG_NONE
-		|| ScrubDragOperation.IsSet()
-		|| KeyAndMarkDragOperation.IsValid();
-
 	if (bAnyMouseButtonUp && bHasControllerDrag)
 	{
 		if (KeyAndMarkDragOperation.IsValid() && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
@@ -627,6 +632,13 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 			}
 		}
 
+		if (bHasTransactionalDrag)
+		{
+			EndAnyInProgressTransactionalDrag();
+			ResetInput();
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+
 		const FFrameTime MouseTime = ComputeMouseFrameTime(MouseInput, true);
 
 		OutReply = OnMouseButtonUp_MouseDragType(OwnerWidget, InGeometry, InPointerEvent, MouseInput.RangeToScreen, MouseTime);
@@ -636,6 +648,15 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 			ResetInput();
 			return OutReply;
 		}
+	}
+
+	// If Slate has already moved mouse capture elsewhere, we can still receive the
+	// button-up after a transactional range/mark drag and must end the BeginDrag.
+	if (!bAnyMouseButtonUp && EffectingButton == EKeys::LeftMouseButton && bHasTransactionalDrag)
+	{
+		EndAnyInProgressTransactionalDrag();
+		ResetInput();
+		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	ResetInput();
@@ -1326,6 +1347,7 @@ void FToolableTimeSliderController::EndAnyInProgressTransactionalDrag()
 	}
 
 	MouseDragType = DRAG_NONE;
+	bMouseDownInRegion = false;
 }
 
 FFrameTime FToolableTimeSliderController::ComputeMouseFrameTime(const FMouseInputData& InMouseInput, const bool bInCheckSnapping) const
