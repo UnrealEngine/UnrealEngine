@@ -477,6 +477,27 @@ FOverriddenPropertyNodeID FOverriddenPropertyNodeID::RootNodeId()
 	return Result;
 }
 
+FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromPropertyData(const FPropertyVisitorInfo& Info, const FPropertyVisitorData& Data)
+{
+	if (const FProperty* Property = Info.Property)
+	{
+		switch (Info.PropertyInfo)
+		{
+		case EPropertyVisitorInfoType::MapKey:
+			return FromMapKey(Info.Property, Data.PropertyData);
+		case EPropertyVisitorInfoType::ContainerIndex:
+			if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Info.Property))
+			{
+				return FromArrayElement(ObjectProperty, Data.PropertyData);
+			}
+			break;
+		default:
+			return FOverriddenPropertyNodeID(Property);
+		}
+	}
+	return FOverriddenPropertyNodeID();
+}
+
 FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromArrayElement(TNotNull<const FObjectPropertyBase*> ElementProperty, const void* ElementData)
 {
 	if (const UObject* CurrentObject = ElementProperty->GetObjectPropertyValue(ElementData))

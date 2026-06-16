@@ -316,6 +316,8 @@ struct FOverriddenPropertyPath
 		CachedHash = 0;
 	}
 
+	const TArray<FName>& GetNames() const { return Path; }
+	
 	COREUOBJECT_API FString ToString() const;
 
 private:
@@ -366,6 +368,8 @@ struct FOverriddenPropertyNodeID
 
 	static COREUOBJECT_API FOverriddenPropertyNodeID RootNodeId();
 
+	static COREUOBJECT_API FOverriddenPropertyNodeID FromPropertyData(const FPropertyVisitorInfo& Info, const FPropertyVisitorData& Data);
+	
 	// Overridden property node array helpers
 	static COREUOBJECT_API FOverriddenPropertyNodeID FromArrayElement(TNotNull<const FObjectPropertyBase*> ElementProperty, const void* ElementData);
 	
@@ -398,6 +402,9 @@ struct FOverriddenPropertyNodeID
 	{
 		return GetTypeHash(NodeID.Path);
 	}
+
+	const FOverriddenPropertyPath& GetPath() const { return Path; }
+	const UObject* GetObject() const { return Object.Get(); }
 
 private:
 	UPROPERTY()
@@ -456,9 +463,9 @@ public:
 		return Operation;
 	}
 
-	void SetOperation(EOverriddenPropertyOperation InOperation);
+	UE_API void SetOperation(EOverriddenPropertyOperation InOperation);
 
-	TArrayView<FOverriddenPropertyNode> GetSubPropertyNodes()
+	TArray<FOverriddenPropertyNode>& GetSubPropertyNodes()
 	{
 		return SubPropertyNodes;
 	}
@@ -468,6 +475,16 @@ public:
 		return SubPropertyNodes;
 	}
 
+	FOverriddenPropertyNode* FindNode(const FOverriddenPropertyNodeID& InNodeID)
+	{
+		return const_cast<FOverriddenPropertyNode*>(static_cast<const FOverriddenPropertyNode*>(this)->FindNode(InNodeID));
+	}
+	
+	const FOverriddenPropertyNode* FindNode(const FOverriddenPropertyNodeID& InNodeID) const
+	{
+		return SubPropertyNodes.FindByKey(InNodeID);
+	}
+	
 	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID);
 
 	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID);
@@ -652,6 +669,11 @@ public:
 	bool WasAdded() const
 	{
 		return bWasAdded;
+	}
+
+	void SetWasAdded(bool bInWasAdded)
+	{
+		bWasAdded = bInWasAdded;
 	}
 
 	TObjectPtr<UObject> GetOwner() const

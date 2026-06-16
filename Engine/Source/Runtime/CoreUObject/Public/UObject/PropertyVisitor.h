@@ -220,6 +220,11 @@ public:
 	 * @return the archive serialized property chain built from the property path
 	 */
 	COREUOBJECT_API FArchiveSerializedPropertyChain ToSerializedPropertyChain() const;
+	/**
+	 * Converts path to a property chain
+	 * @returns the property chain built from the property path
+	 */
+	COREUOBJECT_API FEditPropertyChain ToPropertyChain() const;
 
 protected:
 	TArray<FPropertyVisitorInfo> Path;
@@ -388,5 +393,7 @@ COREUOBJECT_API bool PathIsContainedWithin(TArrayView<const FPropertyVisitorInfo
 
 /** Convert the given path to a serialized property chain */
 COREUOBJECT_API FArchiveSerializedPropertyChain PathToSerializedPropertyChain(TArrayView<const FPropertyVisitorInfo> Path);
+/** Convert the given path to a property chain */
+COREUOBJECT_API FEditPropertyChain PathToPropertyChain(TArrayView<const FPropertyVisitorInfo> Path);
 
 } // namespace PropertyVisitorHelpers

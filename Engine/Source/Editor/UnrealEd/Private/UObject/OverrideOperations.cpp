@@ -5,9 +5,14 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogCategory.h"
 #include "ScopedTransaction.h"
+#include "Algo/Copy.h"
+#include "Engine/Engine.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverrideEventHelper.h"
 #include "UObject/UnrealType.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOverrideOps, Display, All);
 
@@ -222,6 +227,327 @@ static void ResetObjectTreeRecursive(TNotNull<UObject*> Object, FObjectInstancin
 	}
 }
 	
+/** Walks through all instance object properties of Root and outputs their subobjects into OutSubObjects. */
+static void GetInstancedSubObjects(TSet<TNotNull<UObject*>>& OutSubObjects, TNotNull<UObject*> Root,
+	EGetObjectsFlags GetObjectsFlags = EGetObjectsFlags::IncludeNestedObjects, EObjectFlags ExcludeFlags = RF_NoFlags)
+{
+	TNotNull<UClass*> Class = Root->GetClass();
+	Class->Visit(Root, [&OutSubObjects, Root, GetObjectsFlags, ExcludeFlags](const FPropertyVisitorContext& Context)
+		{
+			const FPropertyVisitorPath& Path = Context.Path;
+			const FPropertyVisitorData& Data = Context.Data;
+			const FProperty* Property = Path.Top().Property;
+
+			if (!Property->ContainsInstancedObjectProperty())
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			if (!Property->HasAnyPropertyFlags(CPF_InstancedReference))
+			{
+				return EPropertyVisitorControlFlow::StepInto;
+			}
+
+			const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+			UObject* Object = ObjectProperty ? ObjectProperty->GetObjectPropertyValue(Data.PropertyData) : nullptr;
+			if (!Object || EnumHasAnyFlags(Object->GetFlags(), ExcludeFlags) ||
+				(!EnumHasAnyFlags(GetObjectsFlags, EGetObjectsFlags::EvenIfUnreachable) && !IsValid(Object)))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			
+			check(Object->IsIn(Root));
+			check(!OutSubObjects.Contains(Object));
+
+			OutSubObjects.Add(Object);
+
+			const bool bIncludeNested = EnumHasAnyFlags(GetObjectsFlags, EGetObjectsFlags::IncludeNestedObjects);
+			return bIncludeNested ? EPropertyVisitorControlFlow::StepInto : EPropertyVisitorControlFlow::StepOver;
+		}, FPropertyVisitorContext::EScope::ObjectRefs);
+}
+
+/** Helper to recursively create subobjects on NewInstance that are missing on OldInstance. */
+static void PreCreateSubObjectsRecursive(TMap<TNotNull<UObject*>, TNotNull<UObject*>>& ReplacedObjects, TNotNull<UObject*> NewInstance,
+	TNotNull<UObject*> OldInstance, const TSet<TNotNull<UObject*>>& AllowedOldObjects)
+{
+	ReplacedObjects.Add(OldInstance, NewInstance);
+	
+	TArray<UObject*> OldSubObjects;
+	GetObjectsWithOuter(OldInstance, OldSubObjects, EGetObjectsFlags::None, RF_Transient | RF_MirroredGarbage);
+	for (UObject* OldSubObject : OldSubObjects)
+	{
+		FName SubObjectName = OldSubObject->GetFName();
+		TNotNull<UClass*> SubObjectClass = OldSubObject->GetClass();
+		UObject* NewSubObject = StaticFindObjectFast(nullptr, NewInstance, SubObjectName);
+		if (!NewSubObject)
+		{
+			if (!AllowedOldObjects.Contains(OldSubObject))
+			{
+				continue;
+			}
+			
+			TNotNull<UObject*> NewInstanceArchetype = NewInstance->GetArchetype();
+			UObject* Template = StaticFindObjectFast(SubObjectClass, NewInstanceArchetype, SubObjectName, EFindObjectFlags::ExactClass);
+			NewSubObject = NewObject<UObject>(NewInstance, SubObjectClass, SubObjectName, OldSubObject->GetFlags(), Template);
+		}
+		PreCreateSubObjectsRecursive(ReplacedObjects, NewSubObject, OldSubObject, AllowedOldObjects);
+	}
+}
+/** Creates missing subobjects on NewInstance based on OldInstance. Writes all old objects and their equivalents into ReplacedObjects. */
+static void PreCreateSubObjects(TMap<TNotNull<UObject*>, TNotNull<UObject*>>& ReplacedObjects, TNotNull<UObject*> NewInstance, TNotNull<UObject*> OldInstance)
+{
+	TSet<TNotNull<UObject*>> OldSubObjects;
+	GetInstancedSubObjects(OldSubObjects, OldInstance, EGetObjectsFlags::IncludeNestedObjects);
+
+	PreCreateSubObjectsRecursive(ReplacedObjects, NewInstance, OldInstance, OldSubObjects);
+}
+
+/** Helper type to store some data about properties that should be replaced. */
+struct FPropertyToReplace
+{
+	TNotNull<UObject*> Owner;
+	FPropertyVisitorPath Path;
+	void* Data;
+	TNotNull<UObject*> NewValue;
+};
+/** Searches the object tree of Object for references provided by ReplacedObjects and stores their info in OutProperties. */
+template<typename ObjectPredicateType>
+static void GetPropertiesToReplaceRecursive(TArray<FPropertyToReplace>& OutProperties, TNotNull<UObject*> Object,
+	const TMap<TNotNull<UObject*>, TNotNull<UObject*>>& ReplacedObjects, const ObjectPredicateType& ObjectPredicate)
+{
+	UClass* Class = Object->GetClass();
+	Class->Visit(Object, [Object, &OutProperties, &ReplacedObjects](const FPropertyVisitorContext& Context)
+		{
+			const FProperty* Property = Context.Path.Num() > 0 ? Context.Path.Top().Property : nullptr;
+			if (!Property)
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+			if (!ObjectProperty)
+			{
+				return EPropertyVisitorControlFlow::StepInto;
+			}
+	
+			if (UObject* RefObject = ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData))
+			{
+				if (TNotNull<UObject*> const* Replacement = ReplacedObjects.Find(RefObject))
+				{
+					OutProperties.Emplace(Object, Context.Path, Context.Data.PropertyData, *Replacement);
+				}
+			}
+			return EPropertyVisitorControlFlow::StepOver;						
+		}, FPropertyVisitorContext::EScope::ObjectRefs);
+	
+	ForEachObjectWithOuter(Object, [&OutProperties, &ReplacedObjects, &ObjectPredicate](UObject* SubObject)
+	{
+		if (ObjectPredicate(SubObject))
+		{
+			GetPropertiesToReplaceRecursive(OutProperties, SubObject, ReplacedObjects, ObjectPredicate);
+		}
+	}, EGetObjectsFlags::None, RF_MirroredGarbage);
+}
+/** Replaces all object references provided by ReplacedObjects in the object tree of Root. Uses Pre/PostEditChange for notifications. */
+template<typename ObjectPredicateType>
+static void ReplaceReferences(TNotNull<UObject*> Root, const TMap<TNotNull<UObject*>, TNotNull<UObject*>>& ReplacedObjects,
+	ObjectPredicateType&& ObjectPredicate)
+{
+	TArray<FPropertyToReplace> PropertiesToModify;
+	GetPropertiesToReplaceRecursive(PropertiesToModify, Root, ReplacedObjects, ObjectPredicate);
+	if (PropertiesToModify.IsEmpty())
+	{
+		return;
+	}
+
+	// Now, update the object references to the new ones. Use Pre/PostEditChange to notify and create overrides.
+	
+	// Go top to bottom, so we prepare the most outer objects first.
+	for (auto It = PropertiesToModify.begin(); It != PropertiesToModify.end(); ++It)
+	{
+		FEditPropertyChain Chain(It->Path.ToPropertyChain());
+		It->Owner->PreEditChange(Chain);
+	}
+	
+	for (auto It = PropertiesToModify.begin(); It != PropertiesToModify.end(); ++It)
+	{
+		const FObjectPropertyBase* Property = static_cast<const FObjectPropertyBase*>(It->Path.Top().Property);
+		Property->SetObjectPropertyValue(It->Data, It->NewValue);
+	}
+	
+	// Go backwards on the way out, so we close the bottom subobjects first.
+	for (auto It = PropertiesToModify.rbegin(); It != PropertiesToModify.rend(); ++It)
+	{
+		FEditPropertyChain Chain(It->Path.ToPropertyChain());
+		
+		const FPropertyVisitorInfo& TopInfo = It->Path.Top();
+		FProperty* Property = const_cast<FProperty*>(TopInfo.Property);
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::Unspecified);
+		TMap<FPropertyChangeEventContainerKey, int32> Keys;
+		if (TopInfo.Index != INDEX_NONE)
+		{
+			Keys.Add(FPropertyChangeEventContainerKey(Property), TopInfo.Index);
+			PropertyChangedEvent.SetArrayIndexPerObject(MakeArrayView(&Keys, 1));
+		}
+
+		FPropertyChangedChainEvent PropertyChangedChainEvent(Chain, PropertyChangedEvent);
+		It->Owner->PostEditChangeChainProperty(PropertyChangedChainEvent);
+	}
+}
+
+/** Converts all overrides from the SourceNode into DestNode based on Object. */
+static void ConvertOverriddenNodeForReclass(TNotNull<UObject*> Object, FOverriddenPropertyNode& DestNode, const FOverriddenPropertyNode& SourceNode)
+{
+	TArray<FOverriddenPropertyNode>& DestSubNodes = DestNode.GetSubPropertyNodes();
+	for (const FOverriddenPropertyNode& SourceSubNode : SourceNode.GetSubPropertyNodes())
+	{
+		EOverriddenPropertyOperation Operation = SourceSubNode.GetOperation();
+		const FOverriddenPropertyNodeID& NodeID = SourceSubNode.GetNodeID();
+		
+		// Add this override to the destination node. Since we start copying from self and then go up the archetype chain, don't overwrite
+		// existing overrides as those will come from self/the preceding archetype and thus should take precedence.
+		switch (Operation)
+		{
+		case EOverriddenPropertyOperation::Replace:
+		case EOverriddenPropertyOperation::Modified:
+		case EOverriddenPropertyOperation::Remove:
+			{
+				FOverriddenPropertyNode* DestSubNode = DestSubNodes.FindByKey(NodeID);
+				if (!DestSubNode)
+				{
+					// We could check here that the property even exists on the new class. But serialization will already fix invalid overrides for us.
+					DestSubNode = &DestSubNodes.Add_GetRef(FOverriddenPropertyNode(NodeID));
+					DestSubNode->SetOperation(Operation);
+				}
+
+				if (Operation == EOverriddenPropertyOperation::Modified)
+				{
+					ConvertOverriddenNodeForReclass(Object, *DestSubNode, SourceSubNode); // Go deeper if it's just modified.
+				}
+			}
+			break;
+		case EOverriddenPropertyOperation::Add:
+			{
+				// We need to adjust the node id to hold the correct instance object.
+				const UObject* OldIDObject = NodeID.GetObject();
+				if (!OldIDObject)
+				{
+					UE_LOGF(LogTemp, Error, "Object '%ls' has invalid Add override node id: %ls", *Object->GetName(), *NodeID.ToString());
+					continue;
+				}
+			
+				UObject* NewIDObject = StaticFindObjectFast(OldIDObject->GetClass(), Object, OldIDObject->GetFName(), EFindObjectFlags::ExactClass);					
+				if (!NewIDObject)
+				{
+					// This object was probably deleted through a preceding "Remove" override.
+					continue;
+				}
+
+				FOverriddenPropertyNodeID NewNodeID(NewIDObject);
+				FOverriddenPropertyNode* DestSubNode = DestSubNodes.FindByKey(NewNodeID);
+				if (!DestSubNode)
+				{
+					DestSubNode = &DestSubNodes.Add_GetRef(FOverriddenPropertyNode(NewNodeID));
+					DestSubNode->SetOperation(Operation);
+				}
+				
+				if (FOverriddenPropertySet* SubSet = FOverridableManager::Get().GetOverriddenProperties(NewIDObject))
+				{
+					SubSet->SetWasAdded(true);
+				}
+			}
+			break;
+		default:
+			break;
+		}
+	}
+}
+/**
+ * Adjusts overrides ON THE OLD OBJECT as preparation for CPFUO. Walks up the old object's archetype chain, until hitting one that also exists on the
+ * new class, while trying to convert all overrides of the visited archetype.
+ */
+static void ConvertOverridesForCPFUO(TNotNull<UObject*> OldObject, TNotNull<const UObject*> NewObject)
+{
+	FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(OldObject);
+	if (!Overrides)
+	{
+		return;
+	}
+	
+	TSet<TNotNull<const UObject*>> NewArchetypes;
+	for (const UObject* Current = NewObject; Current; Current = Current->GetArchetype())
+	{
+		NewArchetypes.Add(Current);
+	}
+	
+	FOverriddenPropertyNode& SourceNode = Overrides->GetRootOverriddenPropertyNode();
+	FOverriddenPropertyNode OldSourceNode = std::exchange(SourceNode, FOverriddenPropertyNode());
+	ConvertOverriddenNodeForReclass(OldObject, SourceNode, OldSourceNode);
+	
+	// Copy over overrides of all archetypes of the source until we hit one of the target's archetype.
+	for (UObject* Archetype = OldObject->GetArchetype(); Archetype && !NewArchetypes.Contains(Archetype); Archetype = Archetype->GetArchetype())
+	{
+		if (const FOverriddenPropertySet* ArchetypeOverrides = FOverridableManager::Get().GetOverriddenProperties(Archetype))
+		{
+			const FOverriddenPropertyNode& ArchetypeNode = ArchetypeOverrides->GetRootOverriddenPropertyNode();
+			ConvertOverriddenNodeForReclass(OldObject, SourceNode, ArchetypeNode);
+		}
+	}
+}
+
+/** RAII helper that caches overrides of the given object tree on construction and restores them on destruction. */
+struct FCacheAndRestoreOverrides
+{
+	FCacheAndRestoreOverrides(TNotNull<UObject*> Object)
+	{
+		if (FOverriddenPropertySet* Set = FOverridableManager::Get().GetOverriddenProperties(Object))
+		{
+			Overrides.Add(*Set);
+		}
+	
+		ForEachObjectWithOuter(Object, [this](UObject* SubObject)
+		{
+			if (FOverriddenPropertySet* Set = FOverridableManager::Get().GetOverriddenProperties(SubObject))
+			{
+				Overrides.Add(*Set);
+			}
+		});
+	}
+
+	~FCacheAndRestoreOverrides()
+	{
+		for (FOverriddenPropertySet& Data : Overrides)
+		{
+			if (UObject* Object = Data.GetOwner())
+			{
+				if (FOverriddenPropertySet* SetPtr = FOverridableManager::Get().GetOverriddenProperties(Object))
+				{
+					*SetPtr = MoveTemp(Data);
+				}
+			}
+		}
+	}
+
+	TArray<FOverriddenPropertySet> Overrides;
+};
+
+/** Tests if the object is considered a DSO according to override or UE rules depending on status. */
+static bool IsDefaultSubObject(TNotNull<UObject*> Object)
+{
+	if (Object->HasAnyFlags(RF_DefaultSubObject))
+	{
+		return true;
+	}
+	
+	if (FOverridableManager::Get().IsEnabled(Object))
+	{
+		const UObject* Archetype = Object->GetArchetype();
+		return Archetype && !Archetype->HasAnyFlags(RF_ClassDefaultObject);
+	}
+	
+	return Object->IsDefaultSubobject();
+}
+
 }
 
 bool ResetObject(TNotNull<UObject*> Object, const TFunction<bool(TNotNull<const FProperty*>)>& PropertyPredicate)
@@ -269,6 +595,103 @@ bool ResetObjectTree(TNotNull<UObject*> Object, const TFunction<bool(TNotNull<co
 	
 	Private::ResetObjectTreeRecursive(Object, InstancingGraph, ObjectTree, ObjectPredicate, PropertyPredicate);
 	return true;
+}
+
+bool CanReplaceObjectWithNewClass(TNotNull<UObject*> Object, TNotNull<UClass*> NewClass, const FReplaceObjectWithNewClassParams& Params)
+{
+	if (Object->HasAnyFlags(RF_ClassDefaultObject | RF_MirroredGarbage) || !Object->CanModify())
+	{
+		return false;
+	}
+	
+	if (NewClass->HasAnyClassFlags(CLASS_Abstract | CLASS_NewerVersionExists))
+	{
+		return false;
+	}
+	
+	return true;
+}
+
+UObject* ReplaceObjectWithNewClass(TNotNull<UObject*> OldInstance, TNotNull<UClass*> NewClass, const FReplaceObjectWithNewClassParams& Params)
+{
+	TNotNull<UClass*> OldClass = OldInstance->GetClass();
+	if (OldClass == NewClass)
+	{
+		return OldInstance;
+	}
+	
+	if (!CanReplaceObjectWithNewClass(OldInstance, NewClass, Params))
+	{
+		UE_LOGF(LogOverrideOps, Error, "Unable to replace object '%ls' with new class.", *OldInstance->GetName());
+		return nullptr;
+	}
+	
+	// Move the old object out of the way.
+	UObject* Outer = OldInstance->GetOuter();
+	const FName Name = OldInstance->GetFName();
+	{
+		const FName ReplacedName = MakeUniqueObjectName(Outer, OldClass, *FString::Printf(TEXT("REPLACED_%s"), *Name.ToString()));
+		if (!OldInstance->Rename(*ReplacedName.ToString(), nullptr, REN_DontCreateRedirectors))
+		{
+			UE_LOGF(LogOverrideOps, Error, "Failed reclassing '%ls': Unable to rename old object.", *OldInstance->GetName());
+			return nullptr;
+		}
+	}
+	
+	// Construct the new object.
+	EObjectFlags ObjectFlags = OldInstance->GetFlags();
+	UPackage* ExternalPackage = OldInstance->GetExternalPackage();
+	UObject* NewInstance = NewObject<UObject>(Outer, NewClass, Name, ObjectFlags, nullptr, false, nullptr, ExternalPackage);
+	check(NewInstance && NewInstance != OldInstance);
+	
+	// Copy content from the old to the new objects.
+	TMap<TNotNull<UObject*>, TNotNull<UObject*>> ReplacedObjects;
+	{
+		// Create missing subobjects from the old object.
+		Private::PreCreateSubObjects(ReplacedObjects, NewInstance, OldInstance);
+
+		// Cache all overrides of the old objects, as we temporarily modify them below.
+		Private::FCacheAndRestoreOverrides CacheAndRestoreOverrides(OldInstance);
+	
+		// Convert overrides on the OLD objects as preparation for CPFUO below (DSOs may become non-DSOs or vice versa).
+		for (const auto& [OldObject, NewObject] : ReplacedObjects)
+		{
+			Private::ConvertOverridesForCPFUO(OldObject, NewObject);
+		}
+
+		// Copy all properties and overrides from the old objects to the new objects.
+		UEngine::FCopyPropertiesForUnrelatedObjectsParams Options;
+		Options.bReplaceObjectClassReferences = false;
+		Options.bReplaceInternalReferenceUponRead = true;
+		Options.bNotifyObjectReplacement = false;
+		Options.bOnlyHandleDirectSubObjects = true;
+		TMap<UObject*, UObject*> ReplacementMappings;
+		Algo::Copy(ReplacedObjects, ReplacementMappings); // CPFUO may modify the map, so create a copy.
+		Options.OptionalReplacementMappings = &ReplacementMappings;
+		for (const auto& [OldObject, NewObject] : ReplacedObjects)	
+		{
+			if (!Private::IsDefaultSubObject(NewObject))
+			{
+				UEngine::CopyPropertiesForUnrelatedObjects(OldObject, NewObject, Options);
+				FOverridableManager::Get().RestoreOverrideState(OldObject, NewObject);
+			}
+		}
+	}
+	
+	// Replace references if needed.
+	for (TNotNull<UObject*> ObjectToSearch : Params.SearchForRefReplacement)
+	{
+		Private::ReplaceReferences(ObjectToSearch, ReplacedObjects, [OldInstance, NewInstance](TNotNull<const UObject*> Object)
+			{
+				return Object != OldInstance && Object != NewInstance; // Skip the old and new objects.
+			});
+	}
+	
+	if (Params.OutReplacedObjects)
+	{
+		*Params.OutReplacedObjects = MoveTemp(ReplacedObjects);
+	}
+	return NewInstance;
 }
 	
 }

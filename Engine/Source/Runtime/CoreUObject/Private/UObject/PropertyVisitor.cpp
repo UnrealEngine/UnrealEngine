@@ -99,6 +99,11 @@ FArchiveSerializedPropertyChain FPropertyVisitorPath::ToSerializedPropertyChain(
 	return PropertyVisitorHelpers::PathToSerializedPropertyChain(Path);
 }
 
+FEditPropertyChain FPropertyVisitorPath::ToPropertyChain() const
+{
+	return PropertyVisitorHelpers::PathToPropertyChain(Path);
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EPropertyVisitorControlFlow PropertyVisitorHelpers::VisitProperty(const UStruct* PropertyOwner, const FProperty* Property, FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc)
 {
@@ -263,6 +268,17 @@ FArchiveSerializedPropertyChain PropertyVisitorHelpers::PathToSerializedProperty
 	{
 		// @todo add container index eventually if we ever have this information
 		Chain.PushProperty(const_cast<FProperty*>(Info.Property), Info.Property->IsEditorOnlyProperty());
+	}
+	return Chain;
+}
+
+FEditPropertyChain PropertyVisitorHelpers::PathToPropertyChain(TArrayView<const FPropertyVisitorInfo> Path)
+{
+	FEditPropertyChain Chain;
+	for (const FPropertyVisitorInfo& Info : Path)
+	{
+		// @todo add container index eventually if we ever have this information
+		Chain.AddTail(const_cast<FProperty*>(Info.Property));
 	}
 	return Chain;
 }

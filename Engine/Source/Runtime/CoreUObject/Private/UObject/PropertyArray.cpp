@@ -369,11 +369,22 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 				{
 					if (Object)
 					{
+						auto IsEquivalent = [](const UObject* A, const UObject* B)
+							{
+								if (A == B)
+								{
+									return true;
+								}
+
+								// When reclassing objects, the subobjects might differ while still being or becoming related through archetypes.
+								return A && B && A->GetFName() == B->GetFName() && A->GetClass() == B->GetClass();
+							};
+						
 						const int32 ArrayNum = ArrayHelper.Num();
 						for (int i = 0; i < ArrayNum; ++i)
 						{
 							UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i));
-							if (CurrentObject == Object || (Object2 && CurrentObject == Object2))
+							if (IsEquivalent(CurrentObject, Object) || (Object2 && IsEquivalent(CurrentObject, Object2)))
 							{
 								return i;
 							}
@@ -584,6 +595,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 
 			// Container for temporarily tracking some indices
 			TArray<int32> RemovedIndices;
+			TArray<const UObject*> RemovedObjects; // Container for removed objects for which no index was found.
 			TArray<int32> AddedIndices;
 			TArray<int32> ShadowIndices;
 
@@ -651,6 +663,11 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 										if (DefaultIndex != INDEX_NONE)
 										{
 											RemovedIndices.Add(DefaultIndex);
+										}
+										else if (const UObject* RemovedObject = SubNode.GetNodeID().GetObject(); IsValid(RemovedObject) && !RemovedObject->HasAnyFlags(RF_Transient))
+										{
+											// Track it even if no index was found, maybe it will be found upon deserialization, e.g. when reclassing objects.
+											RemovedObjects.Add(RemovedObject);
 										}
 										else
 										{
@@ -731,11 +748,16 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 					int32 NumReplaced = INDEX_NONE;
 					Record.EnterArray(TEXT("Replaced"), NumReplaced);
 
-					int32 NumRemoved = RemovedIndices.Num();
+					int32 NumRemoved = RemovedIndices.Num() + RemovedObjects.Num();
 					FStructuredArchive::FArray RemovedArray = Record.EnterArray(TEXT("Removed"), NumRemoved);
 					for (int32 i : RemovedIndices)
 					{
 						SerializeContainerItem(RemovedArray.EnterElement(), DefaultsArrayHelper.GetRawPtr(i));
+					}
+					for (const UObject* RemovedObject : RemovedObjects)
+					{
+						TObjectPtr<const UObject> ObjectPtr(RemovedObject); // We are casting away the const below, but ScriptArrayHelper does it too.
+						SerializeContainerItem(RemovedArray.EnterElement(), reinterpret_cast<uint8*>(&ObjectPtr));
 					}
 
 					// We should not have modified elements anymore but keeping for eventual support of modified values like struct

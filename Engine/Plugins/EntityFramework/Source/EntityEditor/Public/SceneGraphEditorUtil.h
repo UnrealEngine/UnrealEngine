@@ -329,4 +329,12 @@ namespace UE::SceneGraphEditorUtil
 	 * @returns True if the operation succeeded, otherwise false.
  	 */
 	ENTITYEDITOR_API bool ResetEntity(TNotNull<verse::entity*> Entity, bool bExcludeDescendants);
+
+	/**
+	 * Breaks the prefab into a plain entity while keeping all descendants and properties.
+	 * Supports transactions, but does not start a transaction scope on its own.
+	 * @param Entity The (root) entity that should be broken. Must be a prefab.
+	 * @returns The recreated entity if the operation succeeds, otherwise nullptr. (Or the input if the class is already correct.)
+	  */
+	ENTITYEDITOR_API verse::entity* BreakPrefab(TNotNull<verse::entity*> Entity);
 }//end UE::SceneGraphEditorUtil

@@ -51,6 +51,9 @@
 #include "ISceneOutliner.h"
 #include "UObject/OverrideOperations.h"
 #include "VerseVM/VVMNames.h"
+#include "Selection.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "SceneGraphEditorUtil"
 
@@ -77,6 +80,144 @@ namespace UE::SceneGraphEditorUtilLocals
 		}
 		
 		return nullptr;
+	}
+	
+	/** Resets all entity proxy actors and proxy components of Entity and its descendants. */
+	static void ResetEntityProxyActors(TNotNull<ALevelEntity*> LevelEntityActor, TNotNull<verse::entity*> Entity)
+	{
+		TArray<UEntityProxyActorComponent*> ProxyComponents;
+		FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&ProxyComponents, LevelEntityActor](TNotNull<verse::entity*> Entity)
+			{
+				if (AEntityProxyActor* ProxyActor = LevelEntityActor->GetEntityProxyFromEntity(Entity))
+				{
+					ProxyActor->GetComponents(ProxyComponents);
+					for (UEntityProxyActorComponent* ProxyComponent : ProxyComponents)
+					{
+						ProxyComponent->ResetProxyComponent();
+					}
+					
+					ProxyActor->ResetProxyActor();
+				}
+				return true;
+			});
+	}
+
+	/** Helper function to find the SelectionSet and TEv1 handles that are selected in the given entity tree. */
+	UTypedElementSelectionSet* FindSelectionSetForEntityTree(TSet<TNotNull<UObject*>>& OutSelectedObjects, TNotNull<verse::entity*> Entity)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		OutSelectedObjects.Reset();
+		
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!Storage)
+		{
+			return nullptr;
+		}
+
+		// Do a TEDS query and check if the list of all selected entities & components contains one from our entity tree.
+		static QueryHandle Query = InvalidQueryHandle;
+		if (Query == InvalidQueryHandle)
+		{
+			Query = Storage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementUObjectColumn, FTypedElementSelectionColumn>()
+				.Where()
+				.Any<FEntityComponentTag, FEntityTag>()
+				.Compile());
+		}
+
+		if (Query == InvalidQueryHandle)
+		{
+			return nullptr;
+		}
+
+		// Gather all entities and components in our entity tree in a set.
+		TSet<TNotNull<UObject*>> ObjectsInTree;
+		FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&ObjectsInTree](TNotNull<verse::entity*> Entity)
+			{
+				ObjectsInTree.Add(Entity);
+				FForEachEntityComponentHelper::ForEachComponent(Entity, [&ObjectsInTree](TNotNull<verse::component*> Component)
+					{
+						ObjectsInTree.Add(Component);
+						return true;
+					}, EEntityIterationFlags::IncludePending);
+				return true;
+			});
+		
+		TOptional<FName> SelectionSetName;
+		const FQueryResult QueryResult = Storage->RunQuery(Query, CreateDirectQueryCallbackBinding(
+			[&ObjectsInTree, &SelectionSetName, &OutSelectedObjects](const IDirectQueryContext& Context, const FTypedElementUObjectColumn* Objects,
+				const FTypedElementSelectionColumn* SelectionColumns)
+			{
+				const uint32 RowCount = Context.GetRowCount();
+				TConstArrayView<RowHandle> RowHandles = Context.GetRowHandles();
+				for (uint32 RowIndex = 0; RowIndex < RowCount; ++RowIndex)
+				{
+					// Check if this selected UObject is part of our entity tree.
+					if (UObject* Object = Objects[RowIndex].Object.Get(); IsValid(Object) && ObjectsInTree.Contains(Object))
+					{
+						SelectionSetName = SelectionColumns[RowIndex].SelectionSet;
+						OutSelectedObjects.Add(Object);
+					}
+				}
+			})
+		);
+
+		if (QueryResult.Completed != FQueryResult::ECompletion::Fully || !SelectionSetName.IsSet() || OutSelectedObjects.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		// Find the correct TEv1 selection set for our selected objects.
+		for (TObjectIterator<UTypedElementSelectionSet> It; It; ++It)
+		{
+			if (It->GetNameForTedsIntegration() == *SelectionSetName)
+			{
+				return *It;
+			}
+		}	
+		return nullptr;
+	}
+
+	/** Gets all TEv1 handles of entities and components in Objects. */
+	static void GetTypedElementHandles(TArray<FTypedElementHandle>& OutHandles, const TSet<TNotNull<UObject*>>& Objects, bool bAllowCreate)
+	{
+		OutHandles.Reset(Objects.Num());
+		for (TNotNull<UObject*> Object : Objects)
+		{
+			FTypedElementHandle Handle;
+			if (verse::entity* Entity = Cast<verse::entity>(Object))
+			{
+				Handle = EntityTypedElementSupport::AcquireTypedElementHandle(Entity, bAllowCreate);
+			}
+			else if (verse::component* Component = Cast<verse::component>(Object))
+			{
+				Handle = EntityTypedElementSupport::AcquireTypedElementHandle(Component, bAllowCreate);
+			}
+
+			if (Handle)
+			{
+				OutHandles.Add(Handle);
+			}
+		}
+	}
+
+	/** Helper to manually refresh some editor parts. */
+	static void RefreshEditor(TNotNull<UObject*> Object)
+	{
+		// Currently, we have to force a full refresh because of an issue in the outliner that happens when saving changes. See UE-193877.
+		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+		if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
+		{
+			for (const TWeakPtr<ISceneOutliner>& SceneOutlinerPtr : LevelEditor->GetAllSceneOutliners())
+			{
+				if (TSharedPtr<ISceneOutliner> SceneOutliner = SceneOutlinerPtr.Pin())
+				{
+					SceneOutliner->FullRefresh();
+				}
+			}
+		}
 	}
 }
 
@@ -1224,6 +1365,108 @@ bool UE::SceneGraphEditorUtil::ResetEntity(TNotNull<verse::entity*> Entity, bool
 		}
 	}
 	return bResult;
+}
+
+verse::entity* UE::SceneGraphEditorUtil::BreakPrefab(TNotNull<verse::entity*> OldInstance)
+{
+	using namespace UE::SceneGraphEditorUtilLocals;	
+	TNotNull<UClass*> OldClass = OldInstance->GetClass();
+	TNotNull<UClass*> NewClass = verse::entity::StaticClass();
+	if (OldClass == NewClass)
+	{
+		return OldInstance;
+	}
+
+	if (!OldClass->IsInBlueprint())
+	{
+		UE_LOGF(LogSceneGraph, Error, "Failed to break prefab '%ls': Root entity is not a prefab!", *OldInstance->GetName());
+		return nullptr;
+	}
+	
+	OverrideOperations::FReplaceObjectWithNewClassParams Params;
+	if (!OverrideOperations::CanReplaceObjectWithNewClass(OldInstance, NewClass, Params))
+	{
+		UE_LOGF(LogSceneGraph, Error, "Failed to break prefab '%ls'.", *OldInstance->GetName());
+		return nullptr;
+	}
+
+	// First, deselect all objects in our entity tree. Use TEv1 handles, so that undo/redo is supported.
+	TSet<TNotNull<UObject*>> SelectedObjects;
+	UTypedElementSelectionSet* SelectionSet = FindSelectionSetForEntityTree(SelectedObjects, OldInstance);
+	if (SelectionSet && !SelectedObjects.IsEmpty())
+	{
+		constexpr bool bAllowCreate = false;
+		TArray<FTypedElementHandle> SelectedHandles;
+		GetTypedElementHandles(SelectedHandles, SelectedObjects, bAllowCreate);
+		SelectionSet->DeselectElements(SelectedHandles, FTypedElementSelectionOptions());
+	}
+	
+	// Move proxies out of the way so that they don't interfere.
+	ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(OldInstance);
+	if (SceneGraph::AreEntityProxyActorsEnabled() && LevelEntityActor)
+	{
+		ResetEntityProxyActors(LevelEntityActor, OldInstance);
+	}
+	
+	// We want to receive the replaced objects to restore the selection.
+	TMap<TNotNull<UObject*>, TNotNull<UObject*>> ReplacedObjects;
+	Params.OutReplacedObjects = &ReplacedObjects;
+
+	// Use the outermost package (level or CDO asset) for reference replacement.
+	TNotNull<UObject*> Package = OldInstance->GetOutermost()->GetPackage();
+	Params.SearchForRefReplacement = MakeArrayView(&Package, 1);
+	
+	// Remove and de-initialize the old entity if needed.
+	verse::entity* Parent = OldInstance->GetParentNative();
+	if (Parent)
+	{
+		// Theoretically, ReplaceObjectWithNewClass should be able to handle this already.
+		// Practically, entity proxy actors get in the way.
+		SceneGraphAPI::RemoveOwnedEntity(Parent, OldInstance);
+	}
+
+	// Replace the entity.
+	verse::entity* NewInstance = Cast<verse::entity>(OverrideOperations::ReplaceObjectWithNewClass(OldInstance, NewClass, Params));
+	if (!NewInstance)
+	{
+		if (Parent)
+		{
+			SceneGraphAPI::AddEntity(Parent, OldInstance);
+		}
+		return nullptr;
+	}
+
+	// Theoretically, SceneGraphAPI should already be doing this. Practically, this is needed for some updates e.g. in the Prefab Editor.
+	if (LevelEntityActor)
+	{
+		LevelEntityActor->DestroyEntity(OldInstance);
+	}
+	
+	// Add and initialize the new entity if needed.
+	if (Parent)
+	{
+		SceneGraphAPI::AddEntity(Parent, NewInstance);
+	}
+	
+	// Reselect objects that were selected.
+	if (SelectionSet && !SelectedObjects.IsEmpty())
+	{
+		for (const auto& [OldObject, NewObject] : ReplacedObjects)
+		{
+			if (SelectedObjects.Remove(OldObject) > 0)
+			{
+				SelectedObjects.Add(NewObject);
+			}
+		}
+
+		constexpr bool bAllowCreate = true;
+		TArray<FTypedElementHandle> SelectedHandles;
+		GetTypedElementHandles(SelectedHandles, SelectedObjects, bAllowCreate);
+		SelectionSet->SelectElements(SelectedHandles, FTypedElementSelectionOptions());
+	}
+	
+	RefreshEditor(NewInstance);
+	return NewInstance;
 }
 
 #undef LOCTEXT_NAMESPACE // SceneGraphEditorUtil

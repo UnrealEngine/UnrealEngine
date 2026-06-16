@@ -41,6 +41,13 @@ static FAutoConsoleVariableRef CVarEnableResetPrefabFeature(
 	ECVF_Default
 );
 
+static bool bEnableBreakPrefabFeature = true;
+static FAutoConsoleVariableRef CVarEnableBreakPrefabFeature(
+	TEXT("Entity.EnableBreakPrefabFeature"), bEnableBreakPrefabFeature,
+	TEXT("Enables the 'Break Prefab' feature in the entity context menu."),
+	ECVF_Default
+);
+
 namespace UE::SceneGraphEditorUIUtilLocals
 {
 	bool NYIMenuEntry_CanExecuteAction()
@@ -115,6 +122,22 @@ namespace UE::SceneGraphEditorUIUtilLocals
 		}
 
 		UE::SceneGraphEditorUIUtil::SplitByHasOwnerInList(Input, Input, /*HasOwnerInSet*/ nullptr, &Output, /*bIncludeSelfAsOwner*/ false);
+	}
+
+	static void BreakPrefabInstances(TConstArrayView<TNotNull<verse::entity*>> Entities)
+	{
+		TArray<TNotNull<verse::entity*>> Roots;
+		GetPrefabInstanceRoots(Roots, Entities);
+		if (Roots.IsEmpty())
+		{
+			return;
+		}
+
+		FScopedTransaction ScopedTransaction(LOCTEXT("BreakPrefabInstances", "Break Prefab Instances"));
+		for (TNotNull<verse::entity*> Entity : Roots)
+		{
+			UE::SceneGraphEditorUtil::BreakPrefab(Entity);
+		}
 	}
 }
 
@@ -590,6 +613,26 @@ void UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(FToolMen
 				FExecuteAction::CreateLambda([Selection]()
 				{
 					SceneGraphEditorUIUtilLocals::ResetPrefabInstances(Selection);
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateLambda([bValid = bHasPrefabInstanceRoot] { return bValid; })
+			),
+			EUserInterfaceActionType::Button
+		);
+	}
+
+	if (bEnableBreakPrefabFeature)
+	{
+		Section.AddMenuEntry(
+			"BreakEntityPrefab",
+			LOCTEXT("BreakEntityPrefab_Title", "Break Prefab"),
+			LOCTEXT("BreakEntityPrefab_Tooltip", "Breaks the prefab connection on the selected entities, reclassing them to plain entities while preserving property data."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([Selection]()
+				{
+					SceneGraphEditorUIUtilLocals::BreakPrefabInstances(Selection);
 				}),
 				FCanExecuteAction(),
 				FIsActionChecked(),
