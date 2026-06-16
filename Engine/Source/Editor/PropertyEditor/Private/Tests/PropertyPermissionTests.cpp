@@ -214,7 +214,7 @@ bool FPropertyEditorTests_PropertyPermissions::RunTest(const FString& Parameters
 		// BTwo for an instance of struct B or C should be allowed
 		// Properties from struct C for an instance of struct C should be allowed
 		AddPermissionList(FPropertyEditorPermissionTestStructA::StaticStruct(), { "Dummy" }, {}, EPropertyPermissionListRules::AllowListAllSubclassProperties);
-		AddPermissionList(FPropertyEditorPermissionTestStructB::StaticStruct(), {}, { "BOne" }, EPropertyPermissionListRules::UseExistingPermissionList);
+		AddPermissionList(FPropertyEditorPermissionTestStructB::StaticStruct(), {}, { "BOne" }, EPropertyPermissionListRules::AllowListAllSubclassProperties);
 		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "AOne", false, TEXT("[Test9] AOne on struct A"));
 		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "ATwo", false, TEXT("[Test9] ATwo on struct A"));
 		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "AOne", false, TEXT("[Test9] AOne on struct B"));
@@ -230,7 +230,70 @@ bool FPropertyEditorTests_PropertyPermissions::RunTest(const FString& Parameters
 	}
 
 	PermissionList.ClearPermissionList();
-	
+
+	{
+		// Allow all properties from struct A and all its subclasses
+		// Properties from struct A for instances of struct A, B, or C should be allowed
+		// Properties from struct B for instances of struct B or C should be allowed
+		// Properties from struct C for instances of struct C should be allowed
+		AddPermissionList(FPropertyEditorPermissionTestStructA::StaticStruct(), {}, {}, EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses);
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "AOne", true, TEXT("[Test10] AOne on struct A"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "ATwo", true, TEXT("[Test10] ATwo on struct A"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "AOne", true, TEXT("[Test10] AOne on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "ATwo", true, TEXT("[Test10] ATwo on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "BOne", true, TEXT("[Test10] BOne on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "BTwo", true, TEXT("[Test10] BTwo on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "AOne", true, TEXT("[Test10] AOne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "ATwo", true, TEXT("[Test10] ATwo on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "BOne", true, TEXT("[Test10] BOne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "BTwo", true, TEXT("[Test10] BTwo on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "COne", true, TEXT("[Test10] COne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "CTwo", true, TEXT("[Test10] CTwo on struct C"));
+
+		// Allow COne property from struct C
+		// Properties from struct A for instances of struct A, B, or C should be allowed
+		// Properties from struct B for instances of struct B or C should be allowed
+		// Properties from struct C for instances of struct C should only include COne, because C defines its own PermissionList which stops the AllowListAllPropertiesIncludingSubclasses chain
+		AddPermissionList(FPropertyEditorPermissionTestStructC::StaticStruct(), { "COne" }, {}, EPropertyPermissionListRules::UseExistingPermissionList);
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "AOne", true, TEXT("[Test11] AOne on struct A"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "ATwo", true, TEXT("[Test11] ATwo on struct A"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "AOne", true, TEXT("[Test11] AOne on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "ATwo", true, TEXT("[Test11] ATwo on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "BOne", true, TEXT("[Test11] BOne on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "BTwo", true, TEXT("[Test11] BTwo on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "AOne", true, TEXT("[Test11] AOne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "ATwo", true, TEXT("[Test11] ATwo on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "BOne", true, TEXT("[Test11] BOne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "BTwo", true, TEXT("[Test11] BTwo on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "COne", true, TEXT("[Test11] COne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "CTwo", false, TEXT("[Test11] CTwo on struct C"));
+	}
+
+	PermissionList.ClearPermissionList();
+
+	{
+		// AllowListAllProperties on struct A only (B and C have no entries)
+		// AllowListAllProperties does NOT propagate to child structs with missing entries — only A's own fields are exposed for B and C instances
+		// Properties from struct A for instances of struct A, B, or C should be allowed
+		// Properties from struct B for instances of struct B or C should be denied (B has no entry and AllowListAllProperties does not propagate)
+		// Properties from struct C for instances of struct C should be denied (C has no entry and AllowListAllProperties does not propagate)
+		AddPermissionList(FPropertyEditorPermissionTestStructA::StaticStruct(), {}, {}, EPropertyPermissionListRules::AllowListAllProperties);
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "AOne", true, TEXT("[Test12] AOne on struct A"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructA::StaticStruct(), "ATwo", true, TEXT("[Test12] ATwo on struct A"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "AOne", true, TEXT("[Test12] AOne on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "ATwo", true, TEXT("[Test12] ATwo on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "BOne", false, TEXT("[Test12] BOne on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructB::StaticStruct(), "BTwo", false, TEXT("[Test12] BTwo on struct B"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "AOne", true, TEXT("[Test12] AOne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "ATwo", true, TEXT("[Test12] ATwo on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "BOne", false, TEXT("[Test12] BOne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "BTwo", false, TEXT("[Test12] BTwo on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "COne", false, TEXT("[Test12] COne on struct C"));
+		TestDoesPropertyPassFilter(FPropertyEditorPermissionTestStructC::StaticStruct(), "CTwo", false, TEXT("[Test12] CTwo on struct C"));
+	}
+
+	PermissionList.ClearPermissionList();
+
 	return true;
 }
 

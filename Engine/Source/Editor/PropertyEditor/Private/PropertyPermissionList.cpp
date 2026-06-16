@@ -418,11 +418,21 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 	EPropertyPermissionListRules EntryRule = EPropertyPermissionListRules::UseExistingPermissionList;
 	if (Entry)
 	{
-		// This causes an issue in the case where a struct should have no AllowList properties but wants use AllowListAllSubclassProperties
-		// In this case, simply add a dummy AllowList entry that (likely) won't ever collide with a real property name
-		if (Entry->PermissionList.GetAllowList().Num() == 0 || Entry->Rules == EPropertyPermissionListRules::AllowListAllProperties)
+		if (Entry->Rules == EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses)
+		{
+			EntryRule = EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses;
+		}
+		else if (Entry->Rules == EPropertyPermissionListRules::AllowListAllProperties)
 		{
 			EntryRule = EPropertyPermissionListRules::AllowListAllProperties;
+		}
+		// This causes an issue in the case where a struct should have no AllowList properties but wants use AllowListAllSubclassProperties
+		// In this case, simply add a dummy AllowList entry that (likely) won't ever collide with a real property name
+		else if (Entry->PermissionList.GetAllowList().Num() == 0)
+		{
+			EntryRule = Entry->Rules == EPropertyPermissionListRules::AllowListAllSubclassProperties
+				? EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses
+				: EPropertyPermissionListRules::AllowListAllProperties;
 		}
 		else if (Entry->Rules == EPropertyPermissionListRules::AllowListAllSubclassProperties)
 		{
@@ -431,23 +441,37 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 	}
 	else
 	{
-		// If we don't have a raw entry then we propagate the rule from our parent struct to avoid breaking AllowListAllProperties or AllowListAllSubclassProperties chains
-		EntryRule = SuperEntryRule;
+		// AllowListAllPropertiesIncludingSubclasses and AllowListAllSubclassProperties propagate as AllowListAllPropertiesIncludingSubclasses through missing entries
+		// AllowListAllProperties only applies to the struct it's declared on and does not propagate through missing entries
+		if (SuperEntryRule == EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses || SuperEntryRule == EPropertyPermissionListRules::AllowListAllSubclassProperties)
+		{
+			EntryRule = EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses;
+		}
+		else if (SuperEntryRule == EPropertyPermissionListRules::AllowListAllProperties && NewPermissionList.GetAllowList().Num() == 0)
+		{
+			// We've broken an AllowListAllProperties chain with a missing entry, so we need to allow list all the super class fields here since this class doesn't expose anything itself
+			check(SuperStruct); // Must be set as SuperEntryRule != UseExistingPermissionList
+			AllowAllFields(SuperStruct, EFieldIterationFlags::IncludeSuper);
+		}
+	}
+
+	// Apply the "allow all" rules for this type, both for explicit and missing entries
+	if (EntryRule == EPropertyPermissionListRules::AllowListAllProperties || EntryRule == EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses)
+	{
+		// Allow all fields if requested
+		// If the allow list inherited from our parent(s) is empty then that already implies all fields are visible, so we can just keep the list as empty
+		if (NewPermissionList.GetAllowList().Num() > 0)
+		{
+			AllowAllFields(Struct, EFieldIterationFlags::None);
+		}
 	}
 
 	// If this entry has explicit rules, append them on-top of any permission rules inherited from our parent(s)
 	if (Entry)
 	{
-		if (EntryRule == EPropertyPermissionListRules::AllowListAllProperties)
+		if (EntryRule == EPropertyPermissionListRules::AllowListAllProperties || EntryRule == EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses)
 		{
-			// Allow all fields if requested
-			// If the allow list inherited from our parent(s) is empty then that already implies all fields are visible, so we can just keep the list as empty
-			if (NewPermissionList.GetAllowList().Num() > 0)
-			{
-				AllowAllFields(Struct, EFieldIterationFlags::None);
-			}
-
-			// If the AllowList is empty, we only want to append the DenyLists
+			// When doing an "allow all", we only want to append the DenyLists
 			FNamePermissionList DuplicatePermissionList = Entry->PermissionList;
 			// Hack to get around the fact that there's no easy way to only clear an AllowList
 			TMap<FName, FPermissionListOwners>& AllowList = const_cast<TMap<FName, FPermissionListOwners>&>(DuplicatePermissionList.GetAllowList());
@@ -458,24 +482,13 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 		{
 			check(Entry->PermissionList.GetAllowList().Num() > 0);
 
-			// If the parent struct is explicitly allowing all properties but has an empty allow list, then we need to explicitly allow all of its fields before appending our permissions
-			if (SuperEntryRule == EPropertyPermissionListRules::AllowListAllProperties && NewPermissionList.GetAllowList().Num() == 0)
+			// If the parent struct is explicitly doing an "allow all" but we still have an empty allow list, then we need to explicitly allow all of its fields before appending our permissions
+			if ((SuperEntryRule == EPropertyPermissionListRules::AllowListAllProperties || SuperEntryRule == EPropertyPermissionListRules::AllowListAllPropertiesIncludingSubclasses) && NewPermissionList.GetAllowList().Num() == 0)
 			{
-				check(SuperStruct);
+				check(SuperStruct); // Must be set as SuperEntryRule != UseExistingPermissionList
 				AllowAllFields(SuperStruct, EFieldIterationFlags::IncludeSuper);
 			}
 			NewPermissionList.Append(Entry->PermissionList);
-		}
-	}
-
-	// Did our super class ask for sub-classes to expose all their properties? If so, respect that request unless we define our own permission rules
-	EPropertyPermissionListRules EntryRuleToPropagate = EntryRule;
-	if ((!Entry || EntryRule == EPropertyPermissionListRules::AllowListAllProperties) && SuperEntryRule == EPropertyPermissionListRules::AllowListAllSubclassProperties)
-	{
-		EntryRuleToPropagate = EPropertyPermissionListRules::AllowListAllSubclassProperties;
-		if (NewPermissionList.GetAllowList().Num() > 0)
-		{
-			AllowAllFields(Struct, EFieldIterationFlags::None);
 		}
 	}
 
@@ -490,7 +503,7 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 
 		return CachedPropertyPermissionList.Add(Struct, MakeShared<FCachedPermissionList>(
 			MoveTemp(NewPermissionList),
-			EntryRuleToPropagate
+			EntryRule
 			));
 	}
 }

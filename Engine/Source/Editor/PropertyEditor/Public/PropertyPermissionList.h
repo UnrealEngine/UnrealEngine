@@ -20,27 +20,53 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FIsEnabledForPackage, const UPackage*);
 DECLARE_DELEGATE_RetVal_OneParam(TOptional<bool>, FCustomDetailTreeNodePermissionDelegate, TSharedRef<FDetailTreeNode> DetailTreeNode);
 
 /**
- * A hierarchical set of rules that can be used to PermissionList all properties of specific Structs without
- * having to manually add every single property in those Structs. These rules are applied in order from
- * the base Struct to the leaf Struct. UseExistingPermissionList has dual-functionality to alternatively
- * inherit the parent Struct's rule if no PermissionList is manually defined.
+ * A hierarchical set of rules that can be used to PermissionList all properties of specific structs without having to manually add every single property in those structs.
+ * These rules are applied in order from the base struct to the leaf struct, and may propagate through structs that don't specify a PermissionList.
  * 
  * For example, if you have:
- * class A - (UseExistingPermissionList "MyProp")						PermissionList = "MyProp"
- * class B : public class A - (AllowListAllProperties)					PermissionList = "MyProp","PropA1","PropA2"
- * class C : public class B - (UseExistingPermissionList "AnotherProp")	PermissionList = "MyProp","PropA1","PropA2","AnotherProp"
- * class D : public class B - (UseExistingPermissionList)				PermissionList = "MyProp","PropA1","PropA2","PropD1","PropD2"
- * Note that because class C manually defines a PermissionList, it does not inherit the AllowListAllProperties rule from class B, while
- * class D does not define a PermissionList, so it does inherit the rule, causing all of class D's properties to also get added to the AllowList.
+ * class A - (UseExistingPermissionList "MyProp")						  PermissionList = "MyProp"
+ * class B : public class A - (AllowListAllPropertiesIncludingSubclasses) PermissionList = "MyProp","PropA1","PropA2"
+ * class C : public class B - (UseExistingPermissionList "AnotherProp")	  PermissionList = "MyProp","PropA1","PropA2","AnotherProp"
+ * class D : public class B - (UseExistingPermissionList)				  PermissionList = "MyProp","PropA1","PropA2","PropD1","PropD2"
+ * 
+ * Note that because class C manually specifies a PermissionList, it does not inherit the AllowListAllPropertiesIncludingSubclasses rule from class B, 
+ * while class D does not specify a PermissionList, so it does inherit the rule, causing all of class D's properties to also get added to the AllowList.
  */
 enum class EPropertyPermissionListRules : uint8
 {
-	// If no PermissionList is manually defined for this Struct, AllowList all properties from this Struct and its subclasses
+	/**
+	 * === IMPORTANT ===
+	 * 
+	 * The Rule given to AddPermissionList is modified when the given PermissionList has an empty AllowList:
+	 *   - If the Rule was AllowListAllSubclassProperties, then the effective Rule becomes AllowListAllPropertiesIncludingSubclasses.
+	 *   - If the Rule was UseExistingPermissionList, then the effective Rule becomes AllowListAllProperties.
+	 * 
+	 * If you need to avoid this (ie, you did mean to only AllowListAllSubclassProperties and nothing from this struct) then you have to provide a dummy entry in the AllowList.
+	 */ 
+
+	/**
+	 * AllowList all properties from this struct (including inherited properties).
+	 * @note This Rule does NOT propagate to any child structs, even those that don't specify a PermissionList.
+	 */
 	AllowListAllProperties,
-	// If a PermissionList is manually defined for this Struct, AllowList all properties from this Struct's subclasses.
-	// If this functionality is needed without any properties to AllowList, a fake property must be added to AllowList instead.
+
+	/**
+	 * AllowList all properties from this struct (including inherited properties) AND its child structs.
+	 * @note This Rule propagates to child structs that don't specify a PermissionList (as AllowListAllPropertiesIncludingSubclasses), 
+	 *       though the propagation will stop at any structs that do specify a PermissionList (unless their own Rule is AllowListAllPropertiesIncludingSubclasses or AllowListAllSubclassProperties).
+	 */
+	AllowListAllPropertiesIncludingSubclasses,
+
+	/**
+	 * AllowList all properties from this struct's children, or act like AllowListAllPropertiesIncludingSubclasses if the given PermissionList has an empty AllowList.
+	 * @note This Rule propagates to child structs that don't specify a PermissionList (as AllowListAllPropertiesIncludingSubclasses),
+	 *       though the propagation will stop at any structs that do specify a PermissionList (unless their own Rule is AllowListAllPropertiesIncludingSubclasses or AllowListAllSubclassProperties).
+	 */
 	AllowListAllSubclassProperties,
-	// If a PermissionList is manually defined for this struct, PermissionList those properties. Otherwise, use the parent Struct's rule.
+
+	/**
+	 * AllowList the specified properties, or act like AllowListAllProperties if the given PermissionList has an empty AllowList.
+	 */
 	UseExistingPermissionList
 };
 
