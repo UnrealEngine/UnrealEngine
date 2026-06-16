@@ -18,6 +18,7 @@
 #include "Traits/BlendSmoother.h"
 #include "Traits/BlendStackTrait.h"
 #include "UAF/UAFAssetFactory.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 
 namespace UE::UAF::Chooser
 {
@@ -65,14 +66,26 @@ public:
 
 		FUAFAnimNodeFactory::RegisterAsset(UUAFAnimChooserTable::StaticClass(), [](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 			{
-				UUAFAnimChooserTable* Chooser = CastChecked<UUAFAnimChooserTable>(Object);
-				return FUAFChooserPlayerNode::CreateInstance(Context, Chooser, nullptr);
+				if (UUAFAnimChooserTable* Chooser = CastChecked<UUAFAnimChooserTable>(Object))
+				{
+					FUAFChooserPlayerNodeDesc Desc;
+					Desc.Chooser = Chooser;
+					return MakeAnimNodeWithDesc<FUAFChooserPlayerNode>(Context, Desc);
+				}
+				return FUAFAnimNodePtr();
 			});
 
 		ChooserStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Chooser::StaticStruct(), [](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
 			{
-				FUAFGraphFactoryAsset_Chooser ChooserData = Struct.Get<FUAFGraphFactoryAsset_Chooser>();
-				return FUAFChooserPlayerNode::CreateInstance(Context, ChooserData.ChooserTable, nullptr, ChooserData.EvaluationFrequency);
+				const FUAFGraphFactoryAsset_Chooser& ChooserData = Struct.Get<FUAFGraphFactoryAsset_Chooser>();
+				if (ChooserData.ChooserTable)
+				{
+					FUAFChooserPlayerNodeDesc Desc;
+					Desc.Chooser = const_cast<UUAFAnimChooserTable*>(ChooserData.ChooserTable.Get());
+					Desc.EvaluationFrequency = ChooserData.EvaluationFrequency;
+					return MakeAnimNodeWithDesc<FUAFChooserPlayerNode>(Context, Desc);
+				}
+				return FUAFAnimNodePtr();
 			});
 	}
 

@@ -16,6 +16,7 @@ private:
 	virtual void ShutdownModule() override;
 	
 	FTopLevelAssetPath ChooserClassPath;
+	FTopLevelAssetPath ProxyClassPath;
 };
 
 }

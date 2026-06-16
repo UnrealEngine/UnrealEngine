@@ -22,10 +22,17 @@
 #include "AnimNode/UAFChooserPlayerNode.h"
 
 #include "ChooserOutlinerItemDetails.h"
+#include "ProxyAsset.h"
 #include "ToolMenus.h"
+#include "AnimNode/UAFProxyPlayerNode.h"
 #include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserEditorModule"
+
+namespace UE::UAF::Chooser
+{
+	struct FUAFProxyPlayerNodeDesc;
+}
 
 namespace UE::UAF::ChooserEditor
 {
@@ -76,6 +83,14 @@ void FModule::StartupModule()
 				ChooserPlayer.Chooser = Chooser;
 				return ChooserPlayer;
 			});
+	
+	ProxyClassPath = FUAFAnimNodeDataFactory::RegisterAsset<Chooser::FUAFProxyPlayerNodeDesc, UProxyAsset>(
+	[](UProxyAsset* ProxyAsset)
+		{
+			Chooser::FUAFProxyPlayerNodeDesc ProxyPlayer;
+			ProxyPlayer.ProxyAsset = ProxyAsset; 
+			return ProxyPlayer;
+		});
 
 	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimChooserTable::StaticClass()->GetClassPathName());
@@ -222,6 +237,7 @@ void FModule::StartupModule()
 void FModule::ShutdownModule()
 {
 	FUAFAnimNodeDataFactory::UnregisterAsset(ChooserClassPath);
+	FUAFAnimNodeDataFactory::UnregisterAsset(ProxyClassPath);
 
 	if (UObjectInitialized())
 	{

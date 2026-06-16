@@ -11,6 +11,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
+#include "AnimNode/AnimNodeResult.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
 
