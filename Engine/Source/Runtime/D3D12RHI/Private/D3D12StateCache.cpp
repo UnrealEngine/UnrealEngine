@@ -967,6 +967,17 @@ void FD3D12StateCache::ApplySamplerTables(const FD3D12RootSignature* const pRoot
 				check(NumSamplers[Stage] > 0 && NumSamplers[Stage] <= MAX_SAMPLERS);
 				NumSamplers[SF_NumStandardFrequencies] += NumSamplers[Stage];
 			}
+			else if (FD3D12RootSignature::IsValidBindSlot(pRootSignature->SamplerRDTBindSlot(EShaderFrequency(Stage))))
+			{
+				// Zero-sampler stage with RS-declared sampler root descriptor table:
+				// stale binding from the previous draw references the old heap after a
+				// Global->Local heap switch, tripping D3DDebug even though the GPU never
+				// reads this slot. Fix: request one filler slot so the rebuild loop
+				// allocates in the current heap and emits a valid Set*RootDescriptorTable.
+				CurrentShaderDirtySamplerSlots[Stage] = SamplerSlotMask(1);  // bit 0 -- one filler slot
+				NumSamplers[Stage] = 1;
+				NumSamplers[SF_NumStandardFrequencies] += 1;
+			}
 		}
 	};
 
