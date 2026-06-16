@@ -32,6 +32,9 @@ FAutoConsoleVariableRef CVarChaosModularVehiclesRaycastsEnabled(TEXT("p.ModularV
 bool bModularVehicle_ResimRaycastCache_Enabled = false;
 FAutoConsoleVariableRef CVarModularVehicleResimRaycastCache(TEXT("p.ModularVehicle.ResimRaycastCache.Enabled"), bModularVehicle_ResimRaycastCache_Enabled, TEXT("Enable/Disable caching suspension raycasts for replay during network resimulation. When disabled, full raycasts are performed during resim frames."));
 
+bool bModularVehicle_IgnoreQueryOnlyShapesForSuspension = true;
+FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEXT("p.ModularVehicle.IgnoreQueryOnlyShapesForSuspension"), bModularVehicle_IgnoreQueryOnlyShapesForSuspension, TEXT("Whether to ignore QueryOnly shapes for suspension raycasts."));
+
 bool bModularVehicle_ResimRaycastCache_IncludeLocalPlayer = false;
 FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheIncludeLocalPlayer(TEXT("p.ModularVehicle.ResimRaycastCache.IncludeLocalPlayer"), bModularVehicle_ResimRaycastCache_IncludeLocalPlayer, TEXT("When enabled (alongside ResimRaycastCache.Enabled), also use the cached suspension raycasts during resim for the locally controlled vehicle. When disabled, the locally controlled vehicle always performs full raycasts during resim and only simulated proxies use the cache."));
 
@@ -485,7 +488,9 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 									SweepParams.bSweepComplex = TraceParams.bTraceComplex;
 									FTransform SphereStart(FQuat::Identity,TraceStart);
 									const FPhysicsShapeAdapter SphereShapeAdapter(FQuat::Identity, FCollisionShape::MakeSphere(WheelRadius));
-									bHasActualHit = CollisionInterface.ShapeSweep(BlockingPhysicsObjects, SphereShapeAdapter.GetGeometry(), SphereStart, TraceEnd, SweepParams, SweepResult);
+									const bool bHasHit = CollisionInterface.ShapeSweep(BlockingPhysicsObjects, SphereShapeAdapter.GetGeometry(), SphereStart, TraceEnd, SweepParams, SweepResult);
+									const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && SweepResult.Shape) ? SweepResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
+									bHasActualHit = bHasHit && !bIgnoreShape;
 									if (bHasActualHit)
 									{
 										HitResult.WorldPosition = SweepResult.WorldPosition;
@@ -505,7 +510,9 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 								{
 									ChaosInterface::FPTRaycastHit RayResult = ChaosInterface::FPTRaycastHit();
 									QUICK_SCOPE_CYCLE_COUNTER(STAT_VehicleSim_LineTrace);
-									bHasActualHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
+									const bool bHasHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
+									const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && RayResult.Shape) ? RayResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
+									bHasActualHit = bHasHit && !bIgnoreShape;
 									if (bHasActualHit)
 									{
 										HitResult.WorldPosition = RayResult.WorldPosition;
