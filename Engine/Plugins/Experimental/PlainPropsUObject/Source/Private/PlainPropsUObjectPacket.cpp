@@ -3,6 +3,8 @@
 #include "PlainPropsLinker.h"
 #include "PlainPropsRestoreOverridableInternal.h"
 #include "PlainPropsUObjectLoadSave.h"
+#include "Serialization/LargeMemoryReader.h"
+#include "Serialization/LargeMemoryWriter.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
 #include "UObject/PackageOffsetTable.h"
@@ -101,6 +103,16 @@ void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void WriteUObjectPacket(FLinkerSave& Linker, const FUObjectPacket& Packet)
+{
+	FArchive* Saver = Linker.Saver;
+	check(Saver != nullptr);
+
+	FPackageOffsetTableBuilder::FSpanScope SpotSpan = Linker.OffsetTable.Open(PacketSpotFourCc, *Saver);
+	WriteUObjectPacket(*Saver, Packet);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int64 FindUObjectPacket(const FLinkerLoad& Linker)
 {
 	const FPackageOffsetTable& OffsetTable = Linker.OffsetTable;
@@ -111,6 +123,42 @@ int64 FindUObjectPacket(const FLinkerLoad& Linker)
 	}
 
 	return AuxSpan.Offset;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacket ReadUObjectPacket(const FLinkerSave& Linker)
+{
+	// To find and load the spot and get the NSS packet we need reading archive. The
+	// saving linker is writing by nature. Here we rely on prior knowledge/assumption
+	// that async saving is in use and that means a memory archive.
+	check(Linker.GetDebugName() == TEXT("$$Memory$$"));
+
+	FLargeMemoryWriter& MemoryWriter = *(FLargeMemoryWriter*)(Linker.Saver);
+	FMemoryView View = MemoryWriter.GetView();
+	FLargeMemoryReader MemoryReader((const uint8*)(View.GetData()), View.GetSize());
+
+	uint32 Value;
+	MemoryReader << Value;
+	if (Value != PACKAGE_FILE_TAG)
+	{
+		return {};
+	}
+
+	MemoryReader << Value;
+	Value = (Value & 0x7fff'ffff) >> 8;
+	if (Value == 0x007f'ffff)
+	{
+		return {};
+	}
+	MemoryReader.Seek(Value);
+
+	FPackageOffsetTable Spot;
+	if (!Spot.Read(MemoryReader))
+	{
+		return {};
+	}
+
+	return ReadUObjectPacket(MemoryReader, &Spot);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
