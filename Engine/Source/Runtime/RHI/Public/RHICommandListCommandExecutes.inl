@@ -505,6 +505,12 @@ void FRHICommandBuildAccelerationStructures::Execute(FRHICommandListBase& CmdLis
 	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params, ScratchBufferRange);
 }
 
+void FRHICommandBuildOpacityMicromapArrays::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(BuildAccelerationStructure);
+	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params, ScratchBufferRange);
+}
+
 void FRHICommandExecuteMultiIndirectClusterOperation::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(ExecuteMultiIndirectClusterOperation);

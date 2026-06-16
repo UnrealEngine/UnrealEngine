@@ -3481,6 +3481,60 @@ enum class ERayTracingGeometryInitializerType : uint8
 };
 DECLARE_INTRINSIC_TYPE_LAYOUT(ERayTracingGeometryInitializerType);
 
+enum class ERHIOpacityMicromapFormat : uint8
+{
+	TwoState,
+	FourState
+};
+DECLARE_INTRINSIC_TYPE_LAYOUT(ERHIOpacityMicromapFormat);
+
+struct FRHIOpacityMicromapHistogramEntry
+{
+	uint32 Num = 0;
+	uint16 SubdivisionLevel = 0;
+	ERHIOpacityMicromapFormat Format = ERHIOpacityMicromapFormat::TwoState;
+};
+
+struct FRHIOpacityMicromapDesc
+{
+	// Byte offset of this micromap data within the input buffer provided in FRHIOpacityMicromapBuildParams.
+	uint32 ByteOffset = 0;
+	uint16 SubdivisionLevel = 0;
+	ERHIOpacityMicromapFormat Format = ERHIOpacityMicromapFormat::TwoState;
+};
+
+// Describes the input data for building a standalone, shareable opacity micromap array resource (FRHIOpacityMicromapArray).
+// The built micromap array can be referenced by multiple FRHIRayTracingGeometry segments, avoiding a rebuild per geometry.
+struct FRHIOpacityMicromapArrayDesc
+{
+	// Histogram describing the opacity micromap descriptors in the array.
+	TArray<FRHIOpacityMicromapHistogramEntry> HistogramDesc;
+
+	// Use FDebugName for auto-generated debug names with numbered suffixes, it is a variation of FMemoryImageName with optional number postfix.
+	FDebugName DebugName;
+	// Store the path name of the owner object for resource tracking. FMemoryImageName allows a conversion to/from FName.
+	FName OwnerName;
+};
+
+// Size requirements of a built micromap array, returned by RHICalcOpacityMicromapArraySize.
+struct FRHIOpacityMicromapArraySize
+{
+	uint64 ResultSize = 0;
+	uint64 BuildScratchSize = 0;
+};
+
+// Per-segment link from a ray tracing geometry to a shared micromap array resource.
+// The micromap array data itself is owned by the FRHIOpacityMicromapArray and the geometry only references it
+// (plus its own per-segment IndexBuffer mapping triangles to micromap array entries).
+struct FRHIRayTracingGeometryOpacityMicromapLink
+{
+	// Shared micromap array referenced by this segment. Kept alive by the owning geometry.
+	FOpacityMicromapArrayRHIRef MicromapArray = nullptr;
+
+	// Per-segment buffer mapping each triangle to an entry in the micromap array.
+	FBufferRHIRef IndexBuffer = nullptr;
+};
+
 struct FRayTracingGeometrySegment
 {
 public:
@@ -3540,6 +3594,9 @@ public:
 	// All ray tracing geometries must have at least one segment.
 	TArray<FRayTracingGeometrySegment> Segments;
 
+	// Optional per-segment opacity-micromap links. Either empty (no segment uses OMM) or one entry per Segment.
+	TArray<FRHIRayTracingGeometryOpacityMicromapLink> SegmentsOpacityMicromaps;
+
 	// Offline built geometry data. If null, the geometry will be built by the RHI at runtime.
 	FResourceArrayUploadInterface* OfflineData = nullptr;
 	FRayTracingGeometryOfflineDataHeader OfflineDataHeader;
@@ -3569,6 +3626,20 @@ public:
 
 		return 0;
 	}
+
+	const FRHIRayTracingGeometryOpacityMicromapLink* GetSegmentOpacityMicromap(int32 SegmentIndex) const
+	{
+		return SegmentsOpacityMicromaps.IsEmpty() ? nullptr : &SegmentsOpacityMicromaps[SegmentIndex];
+	}
+
+#if DO_CHECK
+	void ValidateOpacityMicromapLinks() const
+	{
+		checkf(SegmentsOpacityMicromaps.Num() == 0 || SegmentsOpacityMicromaps.Num() == Segments.Num(),
+			TEXT("SegmentsOpacityMicromaps must be empty or have exactly one entry per segment (%d segments, %d OMM links)."),
+			Segments.Num(), SegmentsOpacityMicromaps.Num());
+	}
+#endif
 };
 
 #if DO_CHECK
@@ -3766,6 +3837,27 @@ protected:
 	{}
 
 	FRayTracingAccelerationStructureSize SizeInfo = {};
+};
+
+/** Standalone, shareable opacity micromap array resource. */
+class FRHIOpacityMicromapArray
+	: public FRHIResource
+#if ENABLE_RHI_VALIDATION
+	, public RHIValidation::FAccelerationStructureResource
+#endif
+{
+public:
+	FRHIOpacityMicromapArraySize GetSizeInfo() const
+	{
+		return SizeInfo;
+	}
+
+protected:
+	FRHIOpacityMicromapArray()
+		: FRHIResource(RRT_RayTracingOpacityMicromapArray)
+	{}
+
+	FRHIOpacityMicromapArraySize SizeInfo = {};
 };
 
 using FRayTracingAccelerationStructureAddress UE_DEPRECATED(5.7, "FRayTracingAccelerationStructureAddress is deprecated and should no longer be used.") = uint64;

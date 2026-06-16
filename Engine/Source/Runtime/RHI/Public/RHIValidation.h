@@ -967,6 +967,18 @@ public:
 		return Result;
 	}
 
+	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer) override final
+	{
+		FOpacityMicromapArrayRHIRef Result = RHI->RHICreateOpacityMicromapArray(RHICmdList, Initializer);
+		Result->InitBarrierTracking(ERHIAccess::BVHWrite, *Initializer.DebugName.ToString()); // Micromap arrays are always created in BVHWrite state
+		return Result;
+	}
+
+	virtual FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer) override final
+	{
+		return RHI->RHICalcOpacityMicromapArraySize(Initializer);
+	}
+
 	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency) override final
 	{
 		return RHI->RHICreateRayTracingShader(CreateShaderDesc, ShaderFrequency);

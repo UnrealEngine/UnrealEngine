@@ -758,6 +758,9 @@ public:
 #endif
 	virtual void RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 
@@ -1110,6 +1113,13 @@ public:
 
 		ContextRedirect(RHIBuildAccelerationStructures(Params, ScratchBufferRange));
 	}
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override
+	{
+		ContextRedirect(RHIBuildAccelerationStructures(Params, ScratchBufferRange));
+	}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override
 	{

@@ -29,6 +29,7 @@ struct FViewportBounds;
 struct FRayTracingShaderBindings;
 struct FRayTracingGeometrySegment;
 struct FRayTracingGeometryBuildParams;
+struct FRHIOpacityMicromapBuildParams;
 struct FRayTracingClusterOperationParams;
 struct FRayTracingSceneBuildParams;
 struct FRayTracingLocalShaderBindings;
@@ -476,6 +477,11 @@ public:
 		checkNoEntry();
 	}
 
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+	{
+		checkNoEntry();
+	}
+
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
 	{
 		checkNoEntry();
@@ -592,6 +598,18 @@ struct FRayTracingGeometryBuildParams
 	// Optional array of geometry segments that can be used to change per-segment vertex buffers.
 	// Only fields related to vertex buffer are used. If empty, then geometry vertex buffers are not changed.
 	TConstArrayView<FRayTracingGeometrySegment> Segments;
+};
+
+struct FRHIOpacityMicromapBuildParams
+{
+	// Micromap array to be built. Must have been created with RHICreateOpacityMicromapArray().
+	FRHIOpacityMicromapArray* MicromapArray = nullptr;
+
+	// Raw micromap input data (packed OMM data).
+	FRHIBuffer* InputBuffer = nullptr;
+
+	// Descriptor of each micromap in the array.
+	TConstArrayView<FRHIOpacityMicromapDesc> Descs;
 };
 
 struct FRayTracingSceneBuildParams
