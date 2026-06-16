@@ -32,8 +32,11 @@ struct FMassEntityTemplateID
 private:
 	friend FMassEntityTemplateIDFactory;
 	// use FMassEntityTemplateIDFactory to access this constructor flavor
+	// FlavorHash stores the int32 flavor as a uint32 via an explicit, bit-preserving reinterpret
+	// (a high-bit flavor that "looks negative" as int32 round-trips intact, since the cast only
+	// reinterprets the bits and doesn't change the value's representation).
 	explicit FMassEntityTemplateID(const FGuid& InGuid, const int32 InFlavorHash = 0)
-		: ConfigGuid(InGuid), FlavorHash(InFlavorHash)
+		: ConfigGuid(InGuid), FlavorHash(static_cast<uint32>(InFlavorHash))
 	{
 		 const uint64 GuidHash = CityHash64((char*)&ConfigGuid, sizeof(FGuid));
 		 TotalHash = CityHash128to64({GuidHash, (uint64)InFlavorHash});
@@ -76,6 +79,19 @@ public:
 	}
 
 	MASSSPAWNER_API FString ToString() const;
+
+	/** Returns the source FMassEntityConfig asset's GUID. Used by MassIrisReplication to
+	 *  identify the template across server/client without going through reflection. */
+	const FGuid& GetConfigGuid() const
+	{
+		return ConfigGuid;
+	}
+
+	/** Returns the flavor-hash component of the template ID (0 if not a flavor variant). */
+	uint32 GetFlavorHash() const
+	{
+		return FlavorHash;
+	}
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category="Mass")

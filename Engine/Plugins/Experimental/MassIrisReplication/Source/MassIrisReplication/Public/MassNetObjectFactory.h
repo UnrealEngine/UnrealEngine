@@ -1,0 +1,141 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MassNetTypes.h"
+#include "MassCommonTypes.h"
+#include "Misc/Guid.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
+#include "MassNetObjectFactory.generated.h"
+
+#define UE_API MASSIRISREPLICATION_API
+
+class UMassNetServerSubsystem;
+class UMassNetClientSubsystem;
+
+namespace UE::Net
+{
+
+/**
+ * Protocol version baked into every creation header.
+ * Bump when the wire format of FMassNetCreationHeader or the post-header byte stream
+ * changes in a way an older receiver would mis-deserialize. SchemaId covers fragment-
+ * layout drift; this constant covers the header itself.
+ */
+inline constexpr uint32 MassNetProtocolVersion = 1;
+
+/**
+ * Creation header for Mass Iris replication.
+ * Packs ProtocolVersion + TemplateId + SchemaId so the client can recreate the entity.
+ */
+class FMassNetCreationHeader : public FNetObjectCreationHeader
+{
+public:
+	/** Wire-format protocol version (see MassNetProtocolVersion). */
+	uint32 ProtocolVersion = MassNetProtocolVersion;
+
+	/** Identifies the MassEntityConfig template for client-side entity creation. */
+	uint32 TemplateId = 0;
+
+	/** Schema hash identifying the replication profile (fragment layout). */
+	FMassNetSchemaId SchemaId = InvalidMassNetSchemaId;
+
+	/** Fragment type paths for client-side profile reconstruction. */
+	TArray<FString> FragmentTypePaths;
+
+	/**
+	 * Template ID components for client-side template-based entity spawning.
+	 * The client uses FMassEntityTemplateIDFactory to reconstruct a FMassEntityTemplateID
+	 * from these raw components and spawn entities via UMassSpawnerSubsystem::SpawnEntities,
+	 * which provides the full entity template (all fragments, shared fragments, chunk
+	 * fragments, tags) instead of just the replicated fragment types.
+	 */
+	FGuid TemplateConfigGuid;
+	uint32 TemplateFlavorHash = 0;
+
+	/** Server entity's NetID for client-side actor-entity binding via MassAgentComponent. */
+	FMassNetworkID EntityNetID;
+
+	UE_API virtual FString ToString() const override;
+};
+
+} // namespace UE::Net
+
+/**
+ * Iris UNetObjectFactory subclass for Mass replication.
+ * Handles Approach 1 (proxy-per-entity) creation.
+ *
+ * Server: packs TemplateId + SchemaId into creation headers.
+ * Client: creates proxy UObject and (eventually) spawns Mass entity from template.
+ */
+UCLASS(MinimalAPI)
+class UMassNetObjectFactory : public UNetObjectFactory
+{
+	GENERATED_BODY()
+
+public:
+	/** Static factory name used for registration. */
+	UE_API static FName GetFactoryName();
+
+	// ~UNetObjectFactory interface
+	UE_API virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
+
+	UE_API virtual void PostInstantiation(const FPostInstantiationContext& Context) override;
+
+	UE_API virtual void DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext) override;
+
+	UE_API virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
+
+	UE_API virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) override;
+
+	/**
+	 * Fills the per-object replication params Iris reads on the params-less StartReplicatingRootObject
+	 * path: world-location update (for the spatial grid filter), the explicit spatial dynamic filter,
+	 * per-frame polling (push-model dirtiness), and per-trait static priority. Mirrors the
+	 * FRootObjectReplicationParams that UMassNetRegistrationProcessor currently passes inline to the
+	 * deprecated overload.
+	 */
+	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) override;
+
+protected:
+	// ~UNetObjectFactory interface
+	UE_API virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndFillHeader(UE::Net::FNetRefHandle Handle) override;
+
+	UE_API virtual bool SerializeHeader(const UE::Net::FCreationHeaderContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
+
+	UE_API virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndDeserializeHeader(const UE::Net::FCreationHeaderContext& Context) override;
+
+	UE_API virtual void OnInit() override;
+
+private:
+	/** Cached server-side subsystem (created on NM_DedicatedServer / NM_ListenServer worlds).
+	 *  Read by CreateAndFillHeader. Null on pure NM_Client. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMassNetServerSubsystem> ServerSubsystem = nullptr;
+
+	/** Cached client-side subsystem (created on NM_Client / NM_ListenServer worlds).
+	 *  Read by InstantiateReplicatedObjectFromHeader / PostInstantiation / DetachedFromReplication.
+	 *  Null on pure NM_DedicatedServer. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMassNetClientSubsystem> ClientSubsystem = nullptr;
+
+	/**
+	 * Poll frequency (Hz) used for proxies near a viewer, and as the fallback when
+	 * the entity lacks distance-to-viewer signal. 0 = poll every frame.
+	 */
+	static constexpr float DefaultMassNetPollFrequency = 0.0f;
+
+	/** Poll frequency (Hz) for proxies in the mid distance band. */
+	static constexpr float MidRateMassNetPollFrequency = 30.0f;
+
+	/** Poll frequency (Hz) for proxies in the far distance band. */
+	static constexpr float LowRateMassNetPollFrequency = 10.0f;
+
+	/** Squared distance (cm^2) below which DefaultMassNetPollFrequency applies. */
+	static constexpr float NearDistanceSqThreshold = 2000.0f * 2000.0f;
+
+	/** Squared distance (cm^2) below which MidRateMassNetPollFrequency applies (and beyond Near). */
+	static constexpr float MidDistanceSqThreshold = 8000.0f * 8000.0f;
+};
+
+#undef UE_API
