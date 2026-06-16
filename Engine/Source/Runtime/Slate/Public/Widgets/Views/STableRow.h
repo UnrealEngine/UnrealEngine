@@ -333,22 +333,16 @@ public:
 
 	int32 PaintSelection( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 	{
-		TSharedRef< ITypedTableView<ItemType> > OwnerTable = OwnerTablePtr.Pin().ToSharedRef();
-		const bool bIsActive = OwnerTable->AsWidget()->HasKeyboardFocus();
-
-		if (const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = GetItemForThis(OwnerTable))
+		if (SelectorFocusedAttribute.Get())
 		{
-			if (bIsActive && OwnerTable->Private_UsesSelectorFocus() && OwnerTable->Private_HasSelectorFocus(*MyItemPtr))
-			{
-				FSlateDrawElement::MakeBox(
-					OutDrawElements,
-					LayerId++,
-					AllottedGeometry.ToPaintGeometry(),
-					&Style->SelectorFocusedBrush,
-					ESlateDrawEffect::None,
-					Style->SelectorFocusedBrush.GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
-				);
-			}
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				LayerId++,
+				AllottedGeometry.ToPaintGeometry(),
+				&Style->SelectorFocusedBrush,
+				ESlateDrawEffect::None,
+				Style->SelectorFocusedBrush.GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
+			);
 		}
 		return LayerId;
 	}
@@ -1130,6 +1124,7 @@ public:
 		, bShowSelection(true)
 		, SignalSelectionMode( ETableRowSignalSelectionMode::Deferred )
 		, ItemDropZoneAttribute(*this, TOptional<EItemDropZone>())
+		, SelectorFocusedAttribute(*this, false)
 	{
 #if WITH_ACCESSIBILITY
 		// As the contents of table rows could be anything,
@@ -1164,6 +1159,8 @@ protected:
 		SetBorderImage(TAttribute<const FSlateBrush*>(this, &STableRow::GetBorder));
 
 		this->SetForegroundColor(TAttribute<FSlateColor>( this, &STableRow::GetForegroundBasedOnSelection ));
+
+		SelectorFocusedAttribute.Assign(*this, TAttribute<bool>(this, &STableRow::IsSelectorFocused));
 
 		this->OnCanAcceptDrop = InArgs._OnCanAcceptDrop;
 		this->OnAcceptDrop = InArgs._OnAcceptDrop;
@@ -1214,6 +1211,18 @@ protected:
 		}
 
 		return NonSelectedForeground;
+	}
+
+	bool IsSelectorFocused() const
+	{
+		const TSharedPtr<ITypedTableView<ItemType>> OwnerTable = OwnerTablePtr.Pin();
+		if (!OwnerTable.IsValid() || !OwnerTable->AsWidget()->HasKeyboardFocus() || !OwnerTable->Private_UsesSelectorFocus())
+		{
+			return false;
+		}
+
+		const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = GetItemForThis(OwnerTable.ToSharedRef());
+		return MyItemPtr != nullptr && OwnerTable->Private_HasSelectorFocus(*MyItemPtr);
 	}
 
 	virtual ESelectionMode::Type GetSelectionMode() const override
@@ -1316,12 +1325,16 @@ private:
 
 	/** Are we currently dragging/dropping over this item? */
 	TSlateAttribute<TOptional<EItemDropZone>> ItemDropZoneAttribute;
+
+	/** Should this row draw the selector-focus brush? */
+	TSlateAttribute<bool> SelectorFocusedAttribute;
 };
 
 template<typename ItemType>
 inline void STableRow<ItemType>::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ItemDropZoneAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, SelectorFocusedAttribute, EInvalidateWidgetReason::Paint);
 }
 
 

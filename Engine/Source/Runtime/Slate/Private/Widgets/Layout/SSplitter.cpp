@@ -11,6 +11,8 @@ void SSplitter::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeI
 {
 	FSlateWidgetSlotAttributeInitializer Initializer = SLATE_ADD_PANELCHILDREN_DEFINITION(AttributeInitializer, Children);
 	FSlot::RegisterAttributes(Initializer);
+
+	AttributeInitializer.OverrideInvalidationReason("EnabledState", FSlateAttributeDescriptor::FInvalidateWidgetReasonAttribute{EInvalidateWidgetReason::Paint});
 }
 
 SSplitter::FSlot::FSlot()
@@ -525,6 +527,7 @@ FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent&
 		if (HoveredHandleIndex != PreviousHoveredHandleIndex)
 		{
 			OnHandleHovered.ExecuteIfBound(HoveredHandleIndex);
+			Invalidate(EInvalidateWidgetReason::Paint);
 		}
 
 		return FReply::Unhandled();
@@ -563,6 +566,7 @@ void SSplitter::OnMouseLeave( const FPointerEvent& MouseEvent )
 	if (HoveredHandleIndex != PreviousHoveredHandleIndex)
 	{
 		OnHandleHovered.ExecuteIfBound(HoveredHandleIndex);
+		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 

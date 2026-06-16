@@ -24,6 +24,15 @@
  */
 
 template< typename OptionType >
+class SSegmentedControl;
+
+template< typename OptionType >
+struct TWidgetTypeTraits<SSegmentedControl<OptionType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template< typename OptionType >
 class SSegmentedControl : public SCompoundWidget
 {
 
@@ -84,6 +93,10 @@ public:
 		void SetText(TAttribute<FText> InText)
 		{
 			_Text = MoveTemp(InText);
+			if (TSharedPtr<STextBlock> TextBlock = _TextBlock.Pin())
+			{
+				TextBlock->SetText(_Text);
+			}
 		}
 
 		FText GetText() const
@@ -94,6 +107,10 @@ public:
 		void SetIcon(TAttribute<const FSlateBrush*> InBrush)
 		{
 			_Icon = MoveTemp(InBrush);
+			if (TSharedPtr<SImage> IconImage = _IconImage.Pin())
+			{
+				IconImage->SetImage(_Icon);
+			}
 		}
 
 		const FSlateBrush* GetIcon() const
@@ -104,6 +121,10 @@ public:
 		void SetToolTip(TAttribute<FText> InTooltip)
 		{
 			_Tooltip = MoveTemp(InTooltip);
+			if (TSharedPtr<SCheckBox> CheckBox = _CheckBox.Pin())
+			{
+				CheckBox->SetToolTipText(_Tooltip);
+			}
 		}
 
 		FText GetToolTip() const
@@ -111,9 +132,13 @@ public:
 			return _Tooltip.Get();
 		}
 
-		void SetVisibility(EVisibility InVisibility)
+		void SetVisibility(TAttribute<EVisibility> InVisibility)
 		{
 			_Visibility = MoveTemp(InVisibility);
+			if (TSharedPtr<SCheckBox> CheckBox = _CheckBox.Pin())
+			{
+				CheckBox->SetVisibility(_Visibility);
+			}
 		}
 
 		EVisibility GetVisibility() const
@@ -132,6 +157,8 @@ public:
 
 		OptionType _Value;
 		TWeakPtr<SCheckBox> _CheckBox;
+		TWeakPtr<STextBlock> _TextBlock;
+		TWeakPtr<SImage> _IconImage;
 	};
 
 	static typename FSlot::FSlotArguments Slot(const OptionType& InValue)
@@ -245,15 +272,11 @@ public:
 			FSlot* ChildSlotPtr = &Children[SlotIndex];
 			const OptionType ChildValue = ChildSlotPtr->_Value;
 
-			TAttribute<FVector2D> SpacerLambda = FVector::ZeroVector;
-			if (ChildSlotPtr->_Icon.IsBound() || ChildSlotPtr->_Text.IsBound())
+			// Bound rather than a static size so a later SetIcon or SetText is reflected.
+			TAttribute<FVector2D> SpacerLambda = MakeAttributeLambda([ChildSlotPtr]()
 			{
-				SpacerLambda = MakeAttributeLambda([ChildSlotPtr]() { return (ChildSlotPtr->_Icon.Get() != nullptr && !ChildSlotPtr->_Text.Get().IsEmpty()) ? FVector2D(8.0f, 1.0f) : FVector2D::ZeroVector; });
-			}
-			else
-			{
-				SpacerLambda = (ChildSlotPtr->_Icon.Get() != nullptr && !ChildSlotPtr->_Text.Get().IsEmpty()) ? FVector2D(8.0f, 1.0f) : FVector2D::ZeroVector;
-			}
+				return (ChildSlotPtr->GetIcon() != nullptr && !ChildSlotPtr->GetText().IsEmpty()) ? FVector2D(8.0f, 1.0f) : FVector2D::ZeroVector;
+			});
 
 			if (Child == SNullWidget::NullWidget)
 			{
@@ -263,7 +286,7 @@ public:
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					SNew(SImage)
+					SAssignNew(ChildSlotPtr->_IconImage, SImage)
 					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(ChildSlotPtr->_Icon)
 				]	
@@ -279,7 +302,7 @@ public:
 				.VAlign(VAlign_Center)
 				.AutoWidth()
 				[
-					SNew(STextBlock)
+					SAssignNew(ChildSlotPtr->_TextBlock, STextBlock)
 					.TextStyle(TextStyle)
 					.Text(ChildSlotPtr->_Text) 
 				];
