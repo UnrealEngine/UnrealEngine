@@ -19,9 +19,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyRefHelpers.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "IPropertyUtilities.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "IDetailChildrenBuilder.h"
 #include "IStructureDataProvider.h"
 #include "PropertyBindingExtension.h"

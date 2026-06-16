@@ -227,11 +227,6 @@ private:
 };
 }  // End namespace Chaos::Softs
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#if !defined(CHAOS_COLLISION_SPRING_ISPC_ENABLED_DEFAULT)
-#define CHAOS_COLLISION_SPRING_ISPC_ENABLED_DEFAULT 1
-#endif
-#endif
 
 UE_DEPRECATED(5.6, "This variable has been renamed bChaos_KinematicTriangleMesh_ISPC_Enabled")
 static constexpr bool bChaos_CollisionSpring_ISPC_Enabled = false;

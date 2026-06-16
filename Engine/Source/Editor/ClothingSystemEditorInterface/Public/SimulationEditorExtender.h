@@ -7,9 +7,6 @@
 
 #define UE_API CLOTHINGSYSTEMEDITORINTERFACE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-class UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.") IClothingSimulation;
-#endif
 
 class UClass;
 class FMenuBuilder;

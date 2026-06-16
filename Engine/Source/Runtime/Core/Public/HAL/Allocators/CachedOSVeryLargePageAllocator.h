@@ -143,8 +143,5 @@ private:
 };
 CORE_API extern bool GEnableVeryLargePageAllocator;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "HAL/CriticalSection.h"
-#endif
 
 #endif // UE_USE_VERYLARGEPAGEALLOCATOR

@@ -342,17 +342,3 @@ protected:
 } // end namespace UE::Geometry
 } // end namespace UE
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "BoxTypes.h"
-#include "IndexTypes.h"
-#include "MatrixTypes.h"
-#include "Math/UnrealMathSSE.h"
-#include "Math/UnrealMathUtility.h"
-#include "Templates/UnrealTemplate.h"
-#include "HAL/PlatformCrt.h"
-#include "CoreMinimal.h"
-#include "CompGeom/PolygonTriangulation.h"
-#include "Curve/CurveUtil.h"
-#include "MathUtil.h"
-#include "Misc/AssertionMacros.h"
-#endif

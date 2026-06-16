@@ -2418,20 +2418,3 @@ private:
 	FParticleSystemCustomVersion() {}
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#include "Containers/IndirectArray.h"
-#include "Stats/Stats.h"
-#include "UObject/ObjectMacros.h"
-#include "Math/RandomStream.h"
-#include "RHI.h"
-#include "RenderResource.h"
-#include "UniformBuffer.h"
-#include "PrimitiveViewRelevance.h"
-#include "PrimitiveSceneProxy.h"
-#include "Materials/MaterialInterface.h"
-#include "MeshBatch.h"
-#include "MeshParticleVertexFactory.h"
-#include "PrimitiveSceneProxy.h"
-#include "ParticleSystemSceneProxy.h"
-#endif

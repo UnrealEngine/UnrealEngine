@@ -3,9 +3,6 @@
 #pragma once
 
 #include "Modules/ModuleManager.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 /**
 * The public interface to this module

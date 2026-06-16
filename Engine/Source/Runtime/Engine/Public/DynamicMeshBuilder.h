@@ -248,6 +248,3 @@ public:
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "LocalVertexFactory.h"
-#endif

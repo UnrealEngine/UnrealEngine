@@ -361,6 +361,3 @@ void BeginUpdateGPUSpriteResources(FGPUSpriteResources* Resources, const FGPUSpr
  */
 void BeginReleaseGPUSpriteResources(FGPUSpriteResources* Resources);
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SceneView.h"
-#endif

@@ -71,6 +71,3 @@ typedef FUnixPlatformString FPlatformString;
 // uint64 format specifier for uppercase hexadecimal output
 #define UINT64_X_FMT "llX"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "GenericPlatform/StandardPlatformString.h"
-#endif

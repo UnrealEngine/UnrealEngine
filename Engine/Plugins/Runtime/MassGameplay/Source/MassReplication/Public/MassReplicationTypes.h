@@ -8,10 +8,6 @@
 #include "MassLODLogic.h"
 #include "HierarchicalHashGrid2D.h"
 #include "MassNetTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassLODSubsystem.h"
-#include "MassObserverProcessor.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassReplicationTypes.generated.h"
 
 

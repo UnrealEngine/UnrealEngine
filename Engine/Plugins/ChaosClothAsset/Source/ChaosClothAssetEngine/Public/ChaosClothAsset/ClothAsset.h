@@ -12,10 +12,6 @@
 
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-class UAnimationAsset;
-class USkeletalMesh;
-#endif
 
 class FSkeletalMeshModel;
 struct FSkeletalMeshLODInfo;

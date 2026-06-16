@@ -7,11 +7,6 @@
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
 #include "Misc/Fork.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// the following is a new header, but it contains some types moved over from other places, and including
-// said header ties everything together. Engine code has been updated to not require it
-#include "MassObserverNotificationTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassObserverManager.generated.h"
 
 

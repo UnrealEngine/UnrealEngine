@@ -4,9 +4,6 @@
 
 #include "StateTreeTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Debugger/StateTreeDebug.h"
-#endif
 
 class UStateTree;
 class UObject;

@@ -5,9 +5,6 @@ GameplayDebuggerSettings.h: Declares the UGameplayDebuggerSettings class.
 =============================================================================*/
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "VisualLogger/VisualLoggerTypes.h"

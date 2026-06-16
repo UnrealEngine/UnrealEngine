@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "CoreMinimal.h"
-#include "UObject/WeakObjectPtr.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
 #include "BindableProperty.h"
 #include "Containers/Ticker.h"

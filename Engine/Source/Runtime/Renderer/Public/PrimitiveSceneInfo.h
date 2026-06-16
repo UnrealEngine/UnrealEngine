@@ -878,6 +878,3 @@ struct FPrimitiveOctreeSemantics
 	static void SetOctreeNodeIndex(const FPrimitiveSceneInfoCompact& Element, FOctreeElementId2 Id);
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MeshPassProcessor.h"
-#endif

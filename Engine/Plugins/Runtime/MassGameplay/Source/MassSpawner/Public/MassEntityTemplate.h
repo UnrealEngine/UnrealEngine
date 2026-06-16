@@ -2,17 +2,10 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityManager.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassTranslator.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/Guid.h"
 #include "Hash/CityHash.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassCommonTypes.h"
-#include "MassProcessingTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTemplate.generated.h"
 
 

@@ -211,11 +211,3 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "StaticMeshSceneProxy.h"
-#include "Engine/StaticMesh.h"
-#include "Materials/Material.h"
-#include "Engine/Engine.h"
-#include "StaticMeshComponentLODInfo.h"
-#include "Rendering/NaniteResources.h"
-#endif

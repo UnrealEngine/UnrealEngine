@@ -6,11 +6,6 @@
 #include "Containers/ArrayView.h"
 #include "EngineDefines.h"
 #include "Engine/EngineTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// previously included by GPUSceneWriter.h
-#include "ShaderParameterMacros.h"
-#include "ShaderParameters.h"
-#endif
 #include "HitProxies.h"
 #include "RHIDefinitions.h"
 #include "SceneDefinitions.h"

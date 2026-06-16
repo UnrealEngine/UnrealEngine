@@ -2389,6 +2389,3 @@ FVector3f GetTypedSkinnedVertexPosition(
 	const TArray<FMatrix44f> & RefToLocals = TArray<FMatrix44f>()
 );
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Rendering/SkinWeightProfile.h"
-#endif

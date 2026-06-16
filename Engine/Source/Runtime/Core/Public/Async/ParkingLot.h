@@ -128,6 +128,3 @@ UE_API uint32 WakeAll(const void* Address);
 
 #undef UE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/Function.h"
-#endif

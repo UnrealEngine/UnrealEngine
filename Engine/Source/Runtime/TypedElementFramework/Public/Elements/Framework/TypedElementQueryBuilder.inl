@@ -1315,6 +1315,3 @@ e.g. void(ISubqueryContext& Context, RowHandle Row, ColumnType0& ColumnA, const 
 	}
 } // namespace UE::Editor::DataStorage::Queries
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/IsConst.h"
-#endif

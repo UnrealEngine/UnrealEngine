@@ -132,6 +132,3 @@ protected:
 	LAYOUT_FIELD_EDITORONLY(FMemoryImageString, DebugDescription);
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SceneView.h"
-#endif

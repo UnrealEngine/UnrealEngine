@@ -7,9 +7,6 @@
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeTaskBase.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeTypes.generated.h"
 
 enum class EProcessorExecutionFlags : uint8;

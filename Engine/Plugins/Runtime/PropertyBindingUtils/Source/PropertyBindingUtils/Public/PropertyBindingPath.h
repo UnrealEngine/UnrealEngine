@@ -5,11 +5,6 @@
 #include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "PropertyBindingBindableStructDescriptor.h"
-#include "PropertyBindingDataView.h"
-
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #include "PropertyBindingPath.generated.h"
 

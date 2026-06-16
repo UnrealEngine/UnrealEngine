@@ -3,9 +3,6 @@
 #pragma once
 
 #include "GeometryCollection/ManagedArray.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ChaosClothAsset/ClothCollectionOptionalSchemas.h"
-#endif
 #include "ChaosClothAsset/ClothCollectionExtendedSchemas.h"
 #include "ChaosClothAsset/IsUserAttributeType.h"
 

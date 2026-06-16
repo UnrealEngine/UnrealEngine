@@ -6,14 +6,8 @@
 #include "Containers/StaticArray.h"
 #include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "MassEntityQuery.h"
-#endif
 #include "MassObserverManager.h"
 #include "Containers/MpscQueue.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "MassRequirementAccessDetector.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/FunctionFwd.h"
 #include "MassEntityManagerStorage.h"
 #include "Mass/ArchetypeGroup.h"

@@ -5,9 +5,6 @@
 
 #include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Mass/ExternalSubsystemTraits.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityQuery.h"
 #include "MassArchetypeTypes.h"
 #include "MassSubsystemAccess.h"

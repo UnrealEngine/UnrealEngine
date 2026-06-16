@@ -13,10 +13,6 @@
 #include "DynamicMeshProcessor.h"
 #include "Dataflow/DataflowMesh.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// Some mesh-specific nodes have been moved to their own plugin
-#include "Dataflow/MeshBooleanNodes.h"
-#endif
 
 #include "GeometryCollectionMeshNodes.generated.h"
 

@@ -772,6 +772,3 @@ public:
 
 ENUM_CLASS_FLAGS(FAnimationRuntime::EBlendPosesPerBoneFilterFlags);
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Components/SkinnedMeshComponent.h"
-#endif

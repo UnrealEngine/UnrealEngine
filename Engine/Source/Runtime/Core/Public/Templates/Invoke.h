@@ -133,9 +133,6 @@ struct TInvokeResult : UE::Core::Private::TInvokeResult_Impl<void, FuncType, Arg
 template <typename FuncType, typename... ArgTypes>
 using TInvokeResult_T = typename TInvokeResult<FuncType, ArgTypes...>::Type;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/UnrealTemplate.h"
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Traits/MemberFunctionPtrOuterDeprecated.h"

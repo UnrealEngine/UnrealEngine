@@ -377,6 +377,3 @@ private:
 	static ENGINE_API TArray<FSkeletalMaterial>& GetSkeletalMaterialDummyArray();
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "PSOPrecache.h"
-#endif

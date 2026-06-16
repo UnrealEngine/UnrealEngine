@@ -22,10 +22,6 @@
 #if WITH_ENGINE
 #include "Engine/PoseWatchRenderData.h"
 #endif
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "ClothingSimulationInterface.h"
-#include "ClothingSimulationFactory.h"
-#endif
 
 #include "SkeletalMeshComponent.generated.h"
 

@@ -44,8 +44,5 @@
 #include "Traits/IsCharEncodingSimplyConvertibleTo.h"
 #include "AutoRTFM.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Misc/OutputDevice.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
 #include <type_traits>

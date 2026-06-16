@@ -1200,6 +1200,3 @@ private:
 	uint8 bUseMainInstanceMontageEvaluationData : 1;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Animation/AnimTrace.h"
-#endif

@@ -1684,6 +1684,3 @@ ENGINE_API FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResou
 	EShaderPlatform InShaderPlatform,
 	EMaterialQualityLevel::Type QualityLevel);
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Materials/MIR/MIRModule.h"
-#endif

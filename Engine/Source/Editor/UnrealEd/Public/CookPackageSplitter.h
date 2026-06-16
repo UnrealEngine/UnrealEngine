@@ -10,9 +10,6 @@
 #include "Containers/List.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif
 #include "Hash/Blake3.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PreprocessorHelpers.h"

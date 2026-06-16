@@ -700,9 +700,6 @@ TPromise<ResultType> MakeFulfilledPromise(ArgTypes&&... Args)
 	return Promise;
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/Requires.h"
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Templates/Models.h"

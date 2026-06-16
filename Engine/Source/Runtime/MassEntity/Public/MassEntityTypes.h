@@ -9,16 +9,9 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Mass/ExternalSubsystemTraits.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/SharedStruct.h"
 #include "MassEntityConcepts.h"
 #include "Mass/TestableEnsures.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Mass/ExternalSubsystemTraits.h"
-#include "Mass/EntityHandle.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassElement.h"
 #include "MassEntityTypes.generated.h"
 

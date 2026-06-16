@@ -86,9 +86,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Widgets/Input/IVirtualKeyboardEntry.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Widgets/Text/ISlateEditableTextWidget.h"
-#endif
 #include "Widgets/Text/SMultiLineEditableText.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SEditableText.h"

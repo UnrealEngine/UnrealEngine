@@ -132,8 +132,3 @@ namespace PackageAccessTracking_Private
 };
 #endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Misc/PackageName.h"
-#include "UObject/ObjectHandle.h"
-#include "UObject/Package.h"
-#endif

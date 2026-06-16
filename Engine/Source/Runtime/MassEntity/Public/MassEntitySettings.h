@@ -5,9 +5,6 @@
 #include "MassSettings.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassProcessor.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "StructUtils/InstancedStruct.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntitySettings.generated.h"
 
 #define GET_MASS_CONFIG_VALUE(a) \

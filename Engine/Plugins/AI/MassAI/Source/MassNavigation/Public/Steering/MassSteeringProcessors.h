@@ -4,9 +4,6 @@
 
 #include "MassEntityQuery.h"
 #include "MassProcessor.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassObserverProcessor.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassSteeringProcessors.generated.h"
 
 /** 

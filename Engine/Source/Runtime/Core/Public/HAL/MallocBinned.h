@@ -336,6 +336,3 @@ public:
 	virtual const TCHAR* GetDescriptiveName() override;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#	include "HAL/CriticalSection.h"
-#endif

@@ -604,6 +604,3 @@ namespace NiagaraDataSetPrivate
 	}
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "NiagaraCompileHashVisitor.h"
-#endif

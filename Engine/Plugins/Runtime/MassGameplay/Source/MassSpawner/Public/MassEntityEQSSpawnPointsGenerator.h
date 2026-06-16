@@ -2,9 +2,6 @@
 
 #pragma once 
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntitySpawnDataGeneratorBase.h"
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "MassEntityEQSSpawnPointsGenerator.generated.h"

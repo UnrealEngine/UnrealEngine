@@ -3,16 +3,9 @@
 #pragma once
 
 #include "UObject/Class.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Containers/ArrayView.h"
-#include "Containers/UnrealString.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
 #include "Mass/ArchetypeGroup.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Mass/ExternalSubsystemTraits.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRequirements.h"
 
 #define UE_API MASSENTITY_API

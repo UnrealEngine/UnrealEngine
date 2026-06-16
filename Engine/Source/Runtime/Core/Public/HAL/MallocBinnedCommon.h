@@ -971,9 +971,6 @@ private:
 	}
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#	include "HAL/CriticalSection.h"
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #	include "ProfilingDebugging/CsvProfiler.h"

@@ -3,14 +3,8 @@
 #pragma once
 
 #include "MassSignalProcessorBase.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassStateTreeFragments.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassObserverProcessor.h"
 #include "MassProcessorDependencySolver.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassLODTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeProcessors.generated.h"
 
 struct FMassStateTreeExecutionContext;

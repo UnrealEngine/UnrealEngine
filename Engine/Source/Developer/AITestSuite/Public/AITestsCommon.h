@@ -3,10 +3,6 @@
 #pragma once
 
 #include "UObject/Package.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "UObject/UObjectGlobals.h"
-#include "CoreGlobals.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Misc/AutomationTest.h"
 #include "TestLogger.h"
 #include "Engine/EngineBaseTypes.h"

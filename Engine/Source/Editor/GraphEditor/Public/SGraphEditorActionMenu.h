@@ -11,9 +11,6 @@
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Widgets/Input/SEditableTextBox.h"
-#endif
 #include "SGraphActionMenu.h"
 #include "Widgets/Layout/SBorder.h"
 

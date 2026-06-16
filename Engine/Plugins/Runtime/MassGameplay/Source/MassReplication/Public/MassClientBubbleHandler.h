@@ -15,10 +15,6 @@
 #include "MassEntityView.h"
 #include "MassEntityQuery.h"
 #include "MassClientBubbleHandlerInterface.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityManager.h"
-#include "MassSpawnerTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #include "MassClientBubbleHandler.generated.h"
 

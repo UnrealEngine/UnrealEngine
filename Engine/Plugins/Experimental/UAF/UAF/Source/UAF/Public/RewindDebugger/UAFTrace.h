@@ -2,11 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "CoreMinimal.h"
-#include "ObjectTrace.h"
-#include "StructUtils/PropertyBag.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
 #include "CoreTypes.h"
 #include "Misc/Guid.h"

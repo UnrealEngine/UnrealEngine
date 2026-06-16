@@ -7,9 +7,6 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/EngineTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Net/NetworkMetricsDatabase.h"
-#endif
 #include "HAL/IConsoleManager.h"
 #include "Iris/IrisConfig.h"
 #include "Math/RandomStream.h"

@@ -1888,6 +1888,3 @@ ENGINE_API bool IsParallelGatherDynamicMeshElementsEnabled();
 // Whether scene proxies will have GetDynamicRayTracingInstances called in parallel.
 ENGINE_API bool IsParallelGatherDynamicRayTracingInstancesEnabled();
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SceneView.h"
-#endif

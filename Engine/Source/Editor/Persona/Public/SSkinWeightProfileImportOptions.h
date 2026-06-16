@@ -10,9 +10,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "IDetailCustomization.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Widgets/Input/SEditableTextBox.h"
-#endif
 #include "PropertyHandle.h"
 #include "Engine/SkeletalMesh.h"
 

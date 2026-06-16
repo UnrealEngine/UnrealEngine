@@ -9,10 +9,6 @@
 #include "LandscapeEditLayerTargetTypeState.h"
 #include "LandscapeEditLayerTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "LandscapeEditLayerMergeRenderContext.h"
-#include "LandscapeEditLayerMergeRenderBlackboardItem.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #include "LandscapeEditLayerRenderer.generated.h"
 

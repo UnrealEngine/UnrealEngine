@@ -11,14 +11,6 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-class UChaosClothAsset;
-class UChaosClothComponent;
-namespace Chaos
-{
-	class FClothVisualization;
-}
-#endif
 
 namespace Chaos
 {

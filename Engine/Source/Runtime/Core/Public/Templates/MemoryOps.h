@@ -307,8 +307,3 @@ FORCENOINLINE bool CompareItems(const ElementType* A, const ElementType* B, Size
 	return true;
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/IsTriviallyCopyAssignable.h"
-#include "Templates/IsTriviallyCopyConstructible.h"
-#include "Templates/Requires.h"
-#endif

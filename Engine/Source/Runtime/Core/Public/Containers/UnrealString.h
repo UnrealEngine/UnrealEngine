@@ -299,6 +299,3 @@ namespace UE::Core::Private
 
 #include "Misc/StringFormatArg.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Misc/StringOutputDevice.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7

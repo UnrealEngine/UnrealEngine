@@ -905,6 +905,3 @@ template <UE::CStringViewable OtherRangeType>
 	return Compare(MakeStringView(Other), SearchCase);
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/Requires.h"
-#endif

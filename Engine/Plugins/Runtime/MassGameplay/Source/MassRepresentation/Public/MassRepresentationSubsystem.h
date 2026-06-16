@@ -4,9 +4,6 @@
 
 #include "GameFramework/Actor.h"
 #include "Misc/MTAccessDetector.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassCommonTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassActorSpawnerSubsystem.h"

@@ -5,19 +5,12 @@
 #include "StructUtils/InstancedStruct.h"
 #include "IndexedHandle.h"
 #include "Delegates/Delegate.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassCommonTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Templates/SubclassOf.h"
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectKey.h"
 #include "MassSubsystemBase.h"
 #include "Mass/EntityHandle.h"
 #include "StructUtils/StructView.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityTypes.h"
-#include "MassCommonTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassActorSpawnerSubsystem.generated.h"
 
 

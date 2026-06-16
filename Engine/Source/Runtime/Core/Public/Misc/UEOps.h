@@ -361,6 +361,3 @@ template <typename LhsType, typename RhsType>
 
 #undef UE_OPS_WORKAROUND_PRIVATE
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/Requires.h"
-#endif

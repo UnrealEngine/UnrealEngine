@@ -6,9 +6,6 @@
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "Components/ActorComponent.h"
 #include "Misc/MTAccessDetector.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassCommonTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassVisualizationComponent.generated.h"
 
 class UInstancedStaticMeshComponent;

@@ -314,8 +314,5 @@ public:
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#	include "HAL/CriticalSection.h"
-#endif
 
 #endif	//~PLATFORM_HAS_FPlatformVirtualMemoryBlock

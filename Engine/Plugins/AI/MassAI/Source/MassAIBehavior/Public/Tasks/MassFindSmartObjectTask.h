@@ -2,10 +2,6 @@
 
 #pragma once
 #include "MassStateTreeTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SmartObjectSubsystem.h"
-#include "MassSignalSubsystem.h"
-#endif
 #include "MassSmartObjectRequest.h"
 #include "MassFindSmartObjectTask.generated.h"
 

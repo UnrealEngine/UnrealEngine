@@ -8,9 +8,6 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Serialization/BulkData.h"
-#endif
 
 #include "AtmosphericFogComponent.generated.h"
 

@@ -9,9 +9,6 @@
 #include "LandscapeBlueprintBrushBase.h"
 #include "LandscapeEditTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "LandscapeEditLayerRenderer.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/SubclassOf.h"

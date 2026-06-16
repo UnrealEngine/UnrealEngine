@@ -4,9 +4,6 @@
 
 #include "GameplayInteractionsTypes.h"
 #include "Annotations/SmartObjectSlotEntranceAnnotation.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SmartObjectSubsystem.h"
-#endif
 #include "StateTreeTask_FindSlotEntranceLocation.generated.h"
 
 class USmartObjectSubsystem;

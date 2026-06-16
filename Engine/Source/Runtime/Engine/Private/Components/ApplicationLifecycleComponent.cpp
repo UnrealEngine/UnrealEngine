@@ -42,6 +42,3 @@ void UApplicationLifecycleComponent::OnUnregister()
 	FCoreDelegates::OnLowPowerMode.RemoveAll(this);
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/IsConst.h"
-#endif

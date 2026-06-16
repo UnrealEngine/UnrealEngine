@@ -924,6 +924,3 @@ private:
 	mutable std::remove_const_t<FunctorType> Functor;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "Templates/RemoveReference.h"
-#endif

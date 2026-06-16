@@ -12,9 +12,6 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Logging/TokenizedMessage.h"
 #include "UObject/ObjectKey.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "StructUtils/InstancedStruct.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 class FOutputDevice;
 class FStructOnScope;

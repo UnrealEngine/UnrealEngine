@@ -12,9 +12,6 @@
 #include "Debugger/StateTreeTrace.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "StateTreeAsyncExecutionContext.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #define UE_API STATETREEMODULE_API
 
