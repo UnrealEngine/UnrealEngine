@@ -37,7 +37,7 @@ void FVerseModifierStackEntry::OverrideModifierForNetworking() const
 
 int32 UVerseModifierStackImpl::GetNumStackEntries() const
 {
-	return StackPrivate->Entries.Get().Num();
+	return StackPrivate->GetNumStackEntries();
 }
 
 TOptional<FVerseModifierStackEntry> UVerseModifierStackImpl::GetStackEntry(int32 InIndex) const

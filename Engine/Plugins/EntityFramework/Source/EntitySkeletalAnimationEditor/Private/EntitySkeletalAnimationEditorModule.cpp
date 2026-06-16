@@ -5,6 +5,8 @@
 #include "SkeletalAnimationCustomization.h"
 #include "SkeletonModifierStackCustomization.h"
 #include "SkeletonModifierStackEntryCustomization.h"
+#include "SkeletalMeshDefaultModifiersCustomization.h"
+#include "PersonaModule.h"
 #include "VerseModifierStack.h"
 #include "VerseModifierStackEntry.h"
 #include "Modules/ModuleManager.h" 
@@ -27,6 +29,9 @@ class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 		SkeletalAnimationClassName = verse::skeletal_animation::StaticClass()->GetFName();
 		PropertyModule.RegisterCustomPropertyTypeLayout(SkeletalAnimationClassName,
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FSkeletalAnimationCustomization>(); }));
+		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
+		PersonaModule.GetCustomizeMeshDetailsDelegates().Add(
+			FPersonaModule::FOnCustomizeMeshDetails::CreateStatic(&FSkeletalMeshDefaultModifiersCustomization::OnCustomizeMeshDetails));
 	}
 
 	virtual void ShutdownModule() override

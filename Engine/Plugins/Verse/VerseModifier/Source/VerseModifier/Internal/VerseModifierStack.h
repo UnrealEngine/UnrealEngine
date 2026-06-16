@@ -9,6 +9,8 @@
 #define UE_API VERSEMODIFIER_API
 
 struct FVerseRational;
+class USkeletalMeshDefaultModifierStackUserData;
+class UMeshEntityComponentImpl_Skinned;
 
 UCLASS(MinimalAPI)
 class UVerseModifierStackBaseInternal : public UObject
@@ -50,6 +52,9 @@ class modifier_stack : public UVerseModifierStackBaseInternal
 
 	friend UVerseModifierStackImpl;
 	friend modifier_stack_entry;
+
+	friend ::USkeletalMeshDefaultModifierStackUserData;
+	friend ::UMeshEntityComponentImpl_Skinned;
 
 public:
 #if WITH_EDITOR
@@ -115,7 +120,17 @@ private:
 	bool NotifyEntryRemoved(TNonNullPtr<verse::modifier_stack_entry> InEntry, ENotifyChanged InNotifyModifiersChanged);
 
 	// Utilty function to get an entry wrapper. Optional can be unset if objects are unset/non-replicated etc.
-	TOptional<FVerseModifierStackEntry> GetStackEntry(int32 InIndex) const;
+	UE_API TOptional<FVerseModifierStackEntry> GetStackEntry(int32 InIndex) const;
+
+	// Number of entries currently on the stack.
+	UE_API int32 GetNumStackEntries() const;
+
+	// Construct a modifier of the given class (outered to this stack) and add it at the given position.
+	//
+	// NOT a general-purpose way to add modifiers, do not reuse this! It exists solely for the
+	// temporary skeletal-mesh default-modifier seeding bridge, which rebuilds a stack from persisted
+	// descriptor data. Expected to be made editor-only once virtual_class removes the runtime seeding bridge.
+	UE_API void AddModifierByClass(UClass* ModifierClass, FVerseRational const& Position);
 
 private:
 	void CheckSorted() const;

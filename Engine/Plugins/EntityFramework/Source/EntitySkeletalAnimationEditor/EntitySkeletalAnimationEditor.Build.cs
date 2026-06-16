@@ -15,6 +15,7 @@ public class EntitySkeletalAnimationEditor : ModuleRules
 				"Engine",
 				"EntitySkeletalAnimation",
 				"PropertyEditor",
+				"Persona",
 				"Slate",
 				"SlateCore",
 				"TedsEverythingPicker",

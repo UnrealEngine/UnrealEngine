@@ -113,6 +113,24 @@ void modifier_stack::OnRep_Entries()
 	}
 }
 
+int32 modifier_stack::GetNumStackEntries() const
+{
+	return Entries.Get().Num();
+}
+
+void modifier_stack::AddModifierByClass(UClass* ModifierClass, FVerseRational const& Position)
+{
+	// NOT a general-purpose way to add modifiers, do not reuse this! It exists solely for the
+	// temporary skeletal-mesh default-modifier seeding bridge, which rebuilds a stack from persisted
+	// descriptor data. Expected to be made editor-only once virtual_class removes the runtime seeding bridge.
+	if (ModifierClass == nullptr)
+	{
+		return;
+	}
+	UObject* ModifierObject = NewObject<UObject>(this, ModifierClass, NAME_None, RF_Transactional);
+	AddModifierInternal(TInterfaceInstance<modifier>(ModifierObject), Position);
+}
+
 TInterfaceInstance<verse::cancelable> modifier_stack::AddModifierInternal(TInterfaceInstance<modifier> Modifier, FVerseRational Position)
 {
 	// Create new stack entry
