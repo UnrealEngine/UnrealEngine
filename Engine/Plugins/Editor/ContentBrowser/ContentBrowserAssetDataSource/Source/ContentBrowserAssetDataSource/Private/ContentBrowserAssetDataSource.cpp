@@ -2817,9 +2817,7 @@ bool UContentBrowserAssetDataSource::DuplicateItem(const FContentBrowserItemData
 	if (ContentBrowserAssetData::DuplicateItem(AssetTools, this, InItem, SourceAsset, NewAssetData))
 	{
 		FName VirtualizedPath;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FName InternalPath = NewAssetData.ObjectPath;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FName InternalPath = FName(NewAssetData.GetObjectPathString());
 		TryConvertInternalPathToVirtual(InternalPath, VirtualizedPath);
 
 		FContentBrowserItemData NewItemData(
@@ -3271,9 +3269,7 @@ bool UContentBrowserAssetDataSource::Legacy_TryConvertAssetDataToVirtualPath(con
 {
 	return InAssetData.AssetClassPath != FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class")) // Ignore legacy class items
 		&& ContentBrowserAssetData::IsPrimaryAsset(InAssetData)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		&& TryConvertInternalPathToVirtual(InUseFolderPaths ? InAssetData.PackagePath : InAssetData.ObjectPath, OutPath);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		&& TryConvertInternalPathToVirtual(InUseFolderPaths ? InAssetData.PackagePath : FName(InAssetData.GetObjectPathString()), OutPath);
 }
 
 void UContentBrowserAssetDataSource::RemoveUnusedCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter)
@@ -3370,9 +3366,7 @@ FContentBrowserItemData UContentBrowserAssetDataSource::CreateAssetFolderItem(co
 FContentBrowserItemData UContentBrowserAssetDataSource::CreateAssetFileItem(const FAssetData& InAssetData)
 {
 	FName VirtualizedPath;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FName InternalPath = InAssetData.ObjectPath;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FName InternalPath = FName(InAssetData.GetObjectPathString());
 	TryConvertInternalPathToVirtual(InternalPath, VirtualizedPath);
 
 	const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(InAssetData.PackagePath);
@@ -3383,9 +3377,7 @@ FContentBrowserItemData UContentBrowserAssetDataSource::CreateAssetFileItem(cons
 FContentBrowserItemData UContentBrowserAssetDataSource::CreateUnsupportedAssetFileItem(const FAssetData& InAssetData)
 {
 	FName VirtualizedPath;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FName InternalPath = InAssetData.ObjectPath;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FName InternalPath = FName(InAssetData.GetObjectPathString());
 	TryConvertInternalPathToVirtual(InternalPath, VirtualizedPath);
 
 	return ContentBrowserAssetData::CreateUnsupportedAssetFileItem(this, VirtualizedPath, InternalPath, InAssetData);
@@ -4056,9 +4048,7 @@ void UContentBrowserAssetDataSource::OnBeginCreateAsset(const FName InDefaultAss
 		FAssetData NewAssetData(*(InPackagePath.ToString() / InDefaultAssetName.ToString()), InPackagePath, InDefaultAssetName, ClassToUse->GetClassPathName());
 
 		FName VirtualizedPath;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FName InternalPath = NewAssetData.ObjectPath;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FName InternalPath = FName(NewAssetData.GetObjectPathString());
 		TryConvertInternalPathToVirtual(InternalPath, VirtualizedPath);
 
 		FContentBrowserItemData NewItemData(

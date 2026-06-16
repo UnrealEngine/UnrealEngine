@@ -2122,10 +2122,8 @@ void PopulateAssetFileContextMenu(UContentBrowserDataSource* InOwnerDataSource, 
 				FName VirtualPathToShow;
 				if (OwnerDataSourcePtr->Legacy_TryConvertAssetDataToVirtualPath(AssetToShow, /*bUseFolderPaths*/false, VirtualPathToShow))
 				{
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					ItemsToShow.Emplace(
-						CreateAssetFileItem(OwnerDataSourcePtr, VirtualPathToShow, AssetToShow.ObjectPath, AssetToShow));
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						CreateAssetFileItem(OwnerDataSourcePtr, VirtualPathToShow, FName(AssetToShow.GetObjectPathString()), AssetToShow));
 				}
 			}
 			OnShowInPathsView.Execute(ItemsToShow);

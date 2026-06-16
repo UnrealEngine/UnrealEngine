@@ -617,9 +617,7 @@ bool UContentBrowserClassDataSource::Legacy_TryConvertPackagePathToVirtualPath(c
 bool UContentBrowserClassDataSource::Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath)
 {
 	return (InAssetData.AssetClassPath == FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class"))) // Ignore non-class class items
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		&& TryConvertInternalPathToVirtual(InUseFolderPaths ? InAssetData.PackagePath : InAssetData.ObjectPath, OutPath);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		&& TryConvertInternalPathToVirtual(InUseFolderPaths ? InAssetData.PackagePath : FName(InAssetData.GetObjectPathString()), OutPath);
 }
 
 bool UContentBrowserClassDataSource::IsKnownClassPath(const FName InPackagePath) const
