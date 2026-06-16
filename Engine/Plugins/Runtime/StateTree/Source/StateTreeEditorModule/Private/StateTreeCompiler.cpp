@@ -65,7 +65,7 @@ namespace UE::StateTree::Compiler
 	// Version used by AppendToClassSchema. Bump this version number when a recompile of all assets is needed.
 	//Only bump when only the compiler changes.
 	//You do not need to bump the version when the memory layout of UStateTree has changed.
-	static constexpr int32 ClassSchemaVersion = 10;
+	static constexpr int32 ClassSchemaVersion = 11;
 
 	FAutoConsoleVariable CVarLogEnableParameterDelegateDispatcherBinding(
 		TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"),
@@ -373,6 +373,7 @@ namespace UE::StateTree::Compiler
 		int32 MaskBufferIndex;	// Index of FStateTreeTasksCompletionStatus::Buffer.
 		int32 MaskFirstTaskBitOffset; // Inside FStateTreeTasksCompletionStatus::Buffer[MaskBufferIndex], the bit offset of the first task.
 		int32 FullMaskEndTaskBitOffset; // the next bit that the next child can take in the full FStateTreeTasksCompletionStatus::Buffer.
+		int32 NumberOfBitsNeeded; // the number of bits needed for this mask, including the bits that are not set in the mask but are needed to be reserved for the tasks that are not considered for completion.
 	};
 
 	/** Makes the completion mask for the state or frame. */
@@ -425,7 +426,7 @@ namespace UE::StateTree::Compiler
 			// Do not shift the mask. Use the next int32
 			const int32 NewMaskFirstTaskBitOffset = 0;
 			const int32 NewMaskEndTaskBitOffset = (NewMaskBufferIndex * NumberOfBitsPerMask) + NumberOfBitsNeeded;
-			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset };
+			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset, .NumberOfBitsNeeded = NumberOfBitsNeeded };
 		}
 		else
 		{
@@ -434,7 +435,7 @@ namespace UE::StateTree::Compiler
 
 			Mask <<= NewMaskFirstTaskBitOffset;
 
-			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset };
+			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset, .NumberOfBitsNeeded = NumberOfBitsNeeded };
 		}
 	}
 
@@ -1438,11 +1439,26 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 				bSucceeded = false;
 				continue;
 			}
+			const int32 CompletionTasksNumberOfBits = MaskResult.NumberOfBitsNeeded;
+			if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(CompletionTasksNumberOfBits); Validation.DidFail())
+			{
+				Validation.Log(Log, TEXT("CompletionTasksNumberOfBitsNeeded"));
+				bSucceeded = false;
+				continue;
+			}
+			if (CompletionTasksMaskBitsOffset + CompletionTasksNumberOfBits > FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup)
+			{
+				Log.Reportf(EMessageSeverity::Error, LinkedParamsDesc, TEXT("The StateTree is too complex. CompletionTasksMaskBitsOffset (%d) + CompletionTasksNumberOfBits (%d) exceeds the buffer size (%d)."),
+					CompletionTasksMaskBitsOffset, CompletionTasksNumberOfBits, FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup);
+				bSucceeded = false;
+				continue;
+			}
 
 			CompactState.CompletionTasksMask = MaskResult.Mask;
 			CompactState.CompletionTasksControl = StateTree->Schema->AllowTasksCompletion() ? State->TasksCompletion : EStateTreeTaskCompletionType::Any;
 			CompactState.CompletionTasksMaskBufferIndex = static_cast<uint8>(CompletionTasksMaskBufferIndex);
 			CompactState.CompletionTasksMaskBitsOffset = static_cast<uint8>(CompletionTasksMaskBitsOffset);
+			CompactState.CompletionTasksNumberOfBits = static_cast<uint8>(CompletionTasksNumberOfBits);
 			StateInfos[StateIndex].NextBitIndexForCompletionMask = MaskResult.FullMaskEndTaskBitOffset;
 
 			// Find Frame and update the number of masks.

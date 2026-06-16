@@ -913,6 +913,13 @@ struct FCompactStateTreeState
 	UPROPERTY()
 	uint8 CompletionTasksMaskBitsOffset = 0;
 
+	/**
+	 * Number of bits used by the completion mask. Includes the tasks and the state itself.
+	 * When no tasks are considered for completion, the state needs an extra bit to mark itself as completed.
+	 */
+	UPROPERTY()
+	uint8 CompletionTasksNumberOfBits = 0;
+
 	/** How the tasks control the completion of the state. */
 	UPROPERTY()
 	EStateTreeTaskCompletionType CompletionTasksControl = EStateTreeTaskCompletionType::Any;

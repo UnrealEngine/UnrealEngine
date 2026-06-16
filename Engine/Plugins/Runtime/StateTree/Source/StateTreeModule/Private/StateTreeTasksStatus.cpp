@@ -177,7 +177,7 @@ UE::StateTree::FConstTasksCompletionStatus FStateTreeTasksCompletionStatus::GetS
 void FStateTreeTasksCompletionStatus::Push(const FCompactStateTreeState& State)
 {
 	check(BufferNum > State.CompletionTasksMaskBufferIndex);
-	GetStatus(State).ResetStatus(State.TasksNum);
+	GetStatus(State).ResetStatus(State.CompletionTasksNumberOfBits);
 }
 
 bool FStateTreeTasksCompletionStatus::Serialize(FArchive& Ar)

@@ -45,6 +45,30 @@ namespace UE::StateTree::ExecutionContext
 	};
 
 	UE_API const FStateTreeExecutionFrame* FindExecutionFrame(FActiveFrameID InFrameID, TConstArrayView<FStateTreeExecutionFrame> InActiveFrames, TConstArrayView<FStateTreeExecutionFrame> InTemporaryFrames);
+
+	/** Completion status of a single task, as returned by GetCompletionStatus. */
+	struct FTaskCompletionInfo
+	{
+		/** Node index of the task in the StateTree asset. */
+		int32 TaskNodeIndex = INDEX_NONE;
+		/** Name of the task. */
+		FName Name;
+		/** Completion status of this task. */
+		ETaskCompletionStatus Status = ETaskCompletionStatus::Running;
+	};
+
+	/** Completion status of one active state and all its tasks, as returned by GetCompletionStatus. */
+	struct FStateCompletionInfo
+	{
+		/** The StateTree asset containing the state. */
+		TObjectPtr<const UStateTree> StateTree = nullptr;
+		/** Handle to the state. Invalid when representing global tasks. */
+		FStateTreeStateHandle StateHandle;
+		/** Aggregated completion status for this state (derived from its tasks and control type). */
+		ETaskCompletionStatus CompletionStatus = ETaskCompletionStatus::Running;
+		/** Completion status of each task in this state. */
+		TArray<FTaskCompletionInfo> Tasks;
+	};
 } // UE::StateTree::ExecutionContext
 
 #undef UE_API
