@@ -36,6 +36,7 @@
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
@@ -5032,6 +5033,7 @@ private:
 	FDelegateHandle			OnBpCdoCompiledHandle;
 	TArray<const UStruct*>	PendingDefaultBinds;
 	TArray<FBindId>			SkipStructs;
+	TSet<FName>				CompletedCompiledInPackages;
 };
 
 FPlainPropsBindingCapture::FPlainPropsBindingCapture()
@@ -5117,25 +5119,60 @@ void FPlainPropsBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStruct
 
 void FPlainPropsBindingCapture::OnNewCompiledInTypes()
 {
-	TArray<UEnum*> AllEnums;
-	for (TObjectIterator<UEnum> It; It; ++It)
-	{
-		AllEnums.Add(*It);
-	}
-	OnNewEnums(AllEnums);
+	TRACE_CPUPROFILER_EVENT_SCOPE(OnNewCompiledInTypes);
 
-	TArray<UStruct*> AllStructs;
-	for (TObjectIterator<UStruct> It; It; ++It)
-	{
-		AllStructs.Add(*It);
-	}
-	OnNewStructs(AllStructs);
+	TArray<UEnum*> NewEnums;
+	TArray<UStruct*> NewStructs;
+	EInternalObjectFlags InternalExclusionFlags = GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
 
+	ForEachObjectOfClass(UPackage::StaticClass(), [&](UObject* Pkg)
+	{
+		UPackage* Package = static_cast<UPackage*>(Pkg);
+		if (!Package->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			return;
+		}
+		if (CompletedCompiledInPackages.Contains(Package->GetFName()))
+		{
+			return;
+		}
+
+		bool bAllStructsReady = true;
+		ForEachObjectWithPackage(Package, [InternalExclusionFlags, &NewEnums, &NewStructs, &bAllStructsReady](UObject* Obj)
+		{
+			if (UEnum* Enum = Cast<UEnum>(Obj))
+			{
+				NewEnums.Add(Enum);
+			}
+			else if (UStruct* Struct = Cast<UStruct>(Obj))
+			{
+				if (Struct->HasAnyInternalFlags(InternalExclusionFlags))
+				{
+					bAllStructsReady = false;
+				}
+				else
+				{
+					NewStructs.Add(Struct);
+				}
+			}
+			return true;
+		}, EGetObjectsFlags::None, RF_ClassDefaultObject);
+
+		if (bAllStructsReady)
+		{
+			CompletedCompiledInPackages.Add(Package->GetFName());
+		}
+	});
+
+	OnNewEnums(NewEnums);
+	OnNewStructs(NewStructs);
 	GScratchRanges.Empty();
 }
 
 void FPlainPropsBindingCapture::OnNewBlueprintTypes(UObject* Object)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(OnNewBlueprintTypes);
+
 	UStruct* Struct = Object->GetClass();
 
 	FType Type = IndexType(Struct);
