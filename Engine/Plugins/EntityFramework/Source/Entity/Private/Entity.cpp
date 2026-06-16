@@ -1088,7 +1088,7 @@ void verse::entity::OnObjectsReInstantiated(const TMap<UObject*, UObject*>& OldT
 					// row state stays consistent regardless of which strategy fires.
 					DataStorageCompatibility->RemoveCompatibleObject(OldObject);
 				
-					FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(OldEntity, [DataStorageCompatibility](UObject* Object, const UClass*)
+					FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(OldEntity, [DataStorageCompatibility](UObject* Object)
 					{
 						DataStorageCompatibility->RemoveCompatibleObject(Object);
 					});
@@ -1393,7 +1393,7 @@ void entity::BeginDestroy()
 	{
 		DataStorageCompatibility->RemoveCompatibleObject(this);
 
-		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object, const UClass*)
+		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object)
 		{
 			DataStorageCompatibility->RemoveCompatibleObject(Object);
 		});
@@ -1843,7 +1843,7 @@ void entity::Initialize(entity* InParent)
 		{
 			// Register placeholder-typed objects (these will be components/owned entities for which we were not able to resolve their type at load/re-instancing time).
 			// This also includes subobject placeholders (may be nested) on non-placeholder components.
-			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility, DataStorageInterface, &ExistingRow](UObject* Object, const UClass* ForBaseType)
+			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility, DataStorageInterface, &ExistingRow](UObject* Object)
 			{
 				// Ensure that the placeholder type is added to TEDS type info.
 				// Placeholder types are created when loading and not necessarily followed by a call to FTedsTypeInfoModule::RefreshTypeInfo()
@@ -1859,13 +1859,12 @@ void entity::Initialize(entity* InParent)
 
 					// Only set the parent column for owned entity and component placeholders
 					// This entity is not the direct parent of subobject placeholders
-					if (ForBaseType->IsChildOf<verse::entity>() || ForBaseType->IsChildOf<verse::component>())
+					if (Object->IsA<verse::entity>() || Object->IsA<verse::component>())
 					{
 						DataStorageInterface->AddColumn<FTableRowParentColumn>(PlaceholderObjectRow, { .Parent = ExistingRow });
 					}
 
 					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTag>(PlaceholderObjectRow);
-					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTypeInfoColumn>(PlaceholderObjectRow, { .InferredBaseType = ForBaseType });
 				}
 			});
 		}
@@ -2387,7 +2386,7 @@ void entity::TearDownForReInstantiation(TNotNull<const UWorld*> InWorld)
 		{
 			DataStorageCompatibility->RemoveCompatibleObject(this);
 
-			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object, const UClass*)
+			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object)
 			{
 				DataStorageCompatibility->RemoveCompatibleObject(Object);
 			});

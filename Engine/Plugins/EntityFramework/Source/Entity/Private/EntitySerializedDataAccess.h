@@ -354,8 +354,6 @@ struct FEntitySerializedDataAccess
 	 * Note: Does not include any NULL entries. Includes both entity and component reference containers.
 	 * Also includes subobject placeholders (may be nested) for each non-placeholder component, but does
 	 * not descend into subobject entities.
-	 * The callback includes an inferred base type, determined by the serialized data container context.
-	 * Note: Objects cannot be cast to the inferred base type; it's included only for contextual purposes.
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param Functor Callback invoked for each serialized reference to an object with a placeholder type.
@@ -367,7 +365,7 @@ struct FEntitySerializedDataAccess
 		{
 			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
 			{
-				Functor(ObjectPtr, verse::component::StaticClass());
+				Functor(ObjectPtr);
 			}
 			else if (IsValid(ObjectPtr))
 			{
@@ -383,7 +381,7 @@ struct FEntitySerializedDataAccess
 					{
 						if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(SubobjectPtr))
 						{
-							Functor(SubobjectPtr, SubobjectPtr->GetClass()->GetSuperClass());
+							Functor(SubobjectPtr);
 						}
 						// Descend only if the subobject is not a placeholder and not an entity.
 						else if (!SubobjectPtr->IsA<verse::entity>())
@@ -401,7 +399,7 @@ struct FEntitySerializedDataAccess
 		{
 			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
 			{
-				Functor(ObjectPtr, verse::entity::StaticClass());
+				Functor(ObjectPtr);
 			}
 		}
 	}

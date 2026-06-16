@@ -19,6 +19,6 @@ public:
 	
 private:
 	
-	void SetupQueries_AddPlaceholderMenusIfApplicable(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	void SetupQueries_AddEntityComponentPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_AddSubobjectPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

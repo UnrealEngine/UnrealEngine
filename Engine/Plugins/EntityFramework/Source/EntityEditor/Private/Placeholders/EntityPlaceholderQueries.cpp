@@ -22,11 +22,11 @@
 
 void UEntityPlaceholderQueries::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	SetupQueries_AddPlaceholderMenusIfApplicable(DataStorage);
+	SetupQueries_AddEntityComponentPlaceholderInfo(DataStorage);
 	SetupQueries_AddSubobjectPlaceholderInfo(DataStorage);
 }
 
-void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+void UEntityPlaceholderQueries::SetupQueries_AddEntityComponentPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -35,23 +35,22 @@ void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE:
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Add placeholder column to entity"),
-			FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTypeInfoColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementPropertyBagPlaceholderTypeInfoColumn& ObjectType, const FTableRowParentColumn& ParentColumn, const FTypedElementUObjectColumn& ObjectColumn)
+			TEXT("Add entity or component placeholder info"),
+			FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTableRowParentColumn& ParentColumn, const FTypedElementUObjectColumn& ObjectColumn)
 			{
 				// Get the parent entity from the parent column
 				const RowHandle ParentRow = ParentColumn.Parent;
 
-				// Get the base type so we know if we're dealing with an entity or a component
-				const UStruct* ForBaseType = ObjectType.InferredBaseType.Get();
-				if (ForBaseType == nullptr)
+				UObject* Object = ObjectColumn.Object.Get();
+				if (Object == nullptr)
 				{
 					return;
 				}
 
 				static FName AlertName("PlaceholderAlert");
 				// Add alert
-				if (ForBaseType->IsChildOf<verse::entity>())
+				if (Object->IsA<verse::entity>())
 				{
 					Alerts::AddAlert(Context, Row, AlertName,
 						LOCTEXT("PlaceholderEntityErrorColumn",
@@ -60,7 +59,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE:
 							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
 						FAlertColumnType::Warning);
 				}
-				else if (ForBaseType->IsChildOf<verse::component>())
+				else if (Object->IsA<verse::component>())
 				{
 					Alerts::AddAlert(Context, Row, AlertName,
 						LOCTEXT("PlaceholderComponentErrorColumn",
@@ -73,14 +72,8 @@ void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE:
 				// Add a column that will add a context menu option to delete the placeholder
 				FTedsOutlinerContextMenuColumn PlaceholderSection;
 
-				UObject* Object = ObjectColumn.Object.Get();
-				if (Object == nullptr)
-				{
-					return;
-				}
-
 				// Entity placeholder case
-				if (ForBaseType->IsChildOf<verse::entity>())
+				if (Object->IsA<verse::entity>())
 				{
 					PlaceholderSection.OnCreateContextMenu = MakeShared<FTedsOutlinerContextMenuDelegate>();
 					PlaceholderSection.OnCreateContextMenu->BindLambda([Row, ParentRow, Object](UToolMenu* ToolMenu, SSceneOutliner& SceneOutliner)
@@ -166,7 +159,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE:
 					Context.AddColumn<FTedsOutlinerContextMenuColumn>(Row, MoveTemp(PlaceholderSection));
 				}
 				// Component placeholder case
-				else if (ForBaseType->IsChildOf<verse::component>())
+				else if (Object->IsA<verse::component>())
 				{
 					PlaceholderSection.OnCreateContextMenu = MakeShared<FTedsOutlinerContextMenuDelegate>();
 					PlaceholderSection.OnCreateContextMenu->BindLambda([Row, ParentRow, Object](UToolMenu* ToolMenu, SSceneOutliner& SceneOutliner)
@@ -253,7 +246,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddPlaceholderMenusIfApplicable(UE:
 				}								
 			})
 		.Where()
-			.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Any<FEntityTag, FEntityComponentTag>()
 		.Compile());
 }
 
