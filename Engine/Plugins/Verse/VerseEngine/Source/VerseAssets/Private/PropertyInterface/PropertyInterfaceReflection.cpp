@@ -319,7 +319,7 @@ void FInstancedPropertyInterfaceAssetReflection::ReflectInstancedAsset(FInstance
 	uLang::CUTF8String FullPath = Input.GetFullPath();
 	uLang::CUTF8String FullQualifiedPropertyInterfaceClassName = uLang::CUTF8String("(%s:)%s", *FullPath, *PropertyInterfaceClassName);
 
-	{	
+	{
 		FString ClassDescription;
 		Input.Asset.Data.GetTagValue("BlueprintDescription", ClassDescription);
 		if (!ClassDescription.IsEmpty())
@@ -327,9 +327,11 @@ void FInstancedPropertyInterfaceAssetReflection::ReflectInstancedAsset(FInstance
 			Private::AddDocumentation(ClassStringBuilder, ClassDescription, Input.Indent, Dependencies);
 		}
 
-		ClassStringBuilder.AppendFormat("%s%s := class<public>(parameterized_property_interface):\n",
+		const uLang::CUTF8String IdentifierAccess = Input.GetAccessSpecifier(PropertyInterfaceDefinition.AccessLevel);
+		ClassStringBuilder.AppendFormat("%s%s%s := class<public>(parameterized_property_interface):\n",
 			*Input.Indent,
-			PropertyInterfaceDefinition.GetNameAndAccessAsString(Input).AsCString());
+			TCHAR_TO_UTF8(*PropertyInterfaceDefinition.Name),
+			*IdentifierAccess);
 
 		ClassStringBuilder.AppendFormat("%sUE5Class<override>:property_interface_UE5_definition = (%s:)%s\n",
 			*Input.Indent[1],
@@ -356,10 +358,11 @@ void FInstancedPropertyInterfaceAssetReflection::ReflectInstancedAsset(FInstance
 
 	//Generate the interface containing the property interface field
 	{
-		ClassStringBuilder.AppendFormat("%s%s := interface:\n",
+		const uLang::CUTF8String IdentifierAccess = Input.GetAccessSpecifier(HasPropertyInterfaceDefinition.AccessLevel);
+		ClassStringBuilder.AppendFormat("%s%s%s := interface:\n",
 			*Input.Indent,
-			HasPropertyInterfaceDefinition.GetNameAndAccessAsString(Input).AsCString());
-
+			TCHAR_TO_UTF8(*HasPropertyInterfaceDefinition.Name),
+			*IdentifierAccess);
 		//var MyViewmodel<setter(__Verse_Internal_Accessor_SetMyViewmodel)><getter(__Verse_Internal_Accessor_GetMyViewmodel)>:MyViewmodel
 		//__Verse_Internal_Accessor_GetMyViewmodel<epic_internal>(:accessor):MyViewmodel = __Verse_Internal_GetMyViewmodel()
 		//__Verse_Internal_Accessor_SetMyViewmodel<epic_internal>(:accessor, Value:MyViewmodel):void = __Verse_Internal_SetMyViewmodel(Value)
@@ -403,7 +406,15 @@ void FInstancedPropertyInterfaceAssetReflection::QueryInstancedAsset(FInstancedA
 	FString PropertyInterfaceClassName = Input.Asset.Data.AssetName.ToString();
 	FString HasPropertyInterfaceClassName = FString::Format(TEXT("has_{0}"), { *PropertyInterfaceClassName });
 	FString SubscribablePropertyChangedEventTypeName = FString::Format(TEXT("{0}_subscribable_property_changed_event"), { *PropertyInterfaceClassName });
-	EAccessLevel AccessLevel = Input.Asset.GetAccessLevelNoInternal();
+	EAccessLevel AccessLevel = EAccessLevel::Scoped;
+	if (Input.Asset.Data.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public)
+	{
+		AccessLevel = EAccessLevel::Public;
+	}
+	else if (Input.Asset.Data.GetAssetAccessSpecifier() == EAssetAccessSpecifier::EpicInternal)
+	{
+		AccessLevel = EAccessLevel::EpicInternal;
+	}
 
 	Output.AddFragment(
 		{ 
