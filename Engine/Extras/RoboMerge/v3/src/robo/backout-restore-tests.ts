@@ -444,6 +444,48 @@ export async function runTests(parentLogger: ContextualLogger) {
 			'unknown stream falls back to common-dir prefix')
 	}
 
+	// ---------------- lagging integration: original's target CL exceeds xBack ----
+	// Robomerge iscan integrate the original to the target with a CL number HIGHER than 
+	// the backout's source CL (the global counter moved on). findOriginalTargetCl must
+	// still find that integration -- bounding the search above by xBack drops it
+	// and produces a spurious 'no-original-target-cl' block.
+	{
+		const XO = 100, XB = 200, Y_LATE = 300   // Y_LATE = target integration of XO, submitted late so > XB
+		const sf = '//d/A/F', tf = '//d/B/F'
+		const mock = {
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [{ depotFile: sf, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					case `${sf}@${XO}`: return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${sf}@${XO - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					case `${tf}#2`: return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${tf}#1`: return [{ headRev: 1, headAction: 'edit', headDigest: 'Y', headType: 'text' }]
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tf) {
+					return [{ change: Y_LATE, how: 'edit', toFile: tf, fromFile: sf, startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				}
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tf && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: Y_LATE, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return []
+			},
+		} as any as PerforceContext
+
+		testName = 'findOriginalTargetCl: late integration (target CL > xBack) is still found'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: XO, xBack: XB, logger, knownStreamRoots: [] })
+		assert(a.abortReason === null, `expected no abort, got ${a.abortReason}`)
+		assert(a.originalTargetCl === Y_LATE, `expected Y=${Y_LATE} found despite > xBack, got ${a.originalTargetCl}`)
+	}
+
 	// ---------------- classifyBackoutRestore: block when we can't analyze --------
 	// A confirmed [Backout] whose original we can't locate must BLOCK for human
 	// review, not slide through uncontested. (The production false-positives came

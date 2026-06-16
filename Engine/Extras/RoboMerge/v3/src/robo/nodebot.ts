@@ -1746,8 +1746,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		if (blockage.action) {
-			// Do not generate create shelf or stomp urls for exclusive checkouts
-			if (blockage.failure.kind === 'Merge conflict') {
+			// Do not generate create shelf or stomp urls for exclusive checkouts.
+			if (blockage.failure.kind === 'Merge conflict' || blockage.failure.kind === 'Stomp backout restore needed') {
 				urls.createShelfUrl = OperationUrlHelper.createCreateShelfUrl(
 					externalUrl,
 					botname,
@@ -1756,7 +1756,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					blockage.action.branch.name,
 					blockage.action.branch.stream
 				)
+			}
 
+			if (blockage.failure.kind === 'Merge conflict') {
 				urls.stompUrl = OperationUrlHelper.createStompUrl(
 					externalUrl,
 					botname,
