@@ -3575,7 +3575,7 @@ bool CreateHttpCacheStore(FStringView NodeName, FStringView Config, ICacheStoreO
 		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'StructuredNamespace', falling back to '%ls'", *Params.Name, *Params.Namespace);
 	}
 
-	if (bValidParams && (!Params.Host.StartsWith(TEXT("http://localhost")) || !Params.Host.StartsWith(TEXT("https://localhost"))))
+	if (bValidParams && !Params.Host.StartsWith(TEXT("http://localhost")) && !Params.Host.StartsWith(TEXT("https://localhost")))
 	{
 		bool bValidOAuthAccessToken = !Params.OAuthAccessToken.IsEmpty();
 
