@@ -70,7 +70,7 @@
 	<Option Name="UnrealInsightsBuildConfiguration" DefaultValue="Shipping" Restrict="Development|Debug|Shipping" Description="In which configuration to build Unreal Insights, if included. Shipping, Debug, or Development." />
 	<Option Name="IncludeUnrealInsightsInToolCompile" DefaultValue="false" Description="Include Unreal Insights into Compile Tools prerequisites" />
 	<Option Name="IncludeEpicWebHelperInToolCompile" DefaultValue="false" Description="Include EpicWebHelper into Compile Tools prerequisites" />
-	<Option Name="WithASD" DefaultValue="false" Restrict="true|false" Description="Generate the Advanced Shader Delivery State Object Database (SODB) after the Win64 cook. SODB is attached as a metadata build part on the cooked-build cloud artifact so a downstream PSDB-compile job can retrieve it." />
+	<Option Name="WithASD" DefaultValue="false" Restrict="true|false" Description="Generate the Advanced Shader Delivery State Object Database (SODB) and compile PSDBs after the Win64 cook. SODB is published as a cloud artifact; PSDBs are compiled inline via UBA distributed compilation." />
 	<Option Name="WithDeviceReservation" DefaultValue="$(Horde)" Description="Whether to re-use devices and installed builds for a sequence of tests, where supported"/>
 	<Option Name="DoGPUReshape" DefaultValue="false" Restrict="true|false" Description="Whether to run GPU instrumentation test with GPU Reshape." />
 	<Option Name="PreflightPublishOverride" DefaultValue="false" Restrict="true|false" Description="Set to True to override Preflight Publishing when verifying gated behaviors." />
@@ -731,6 +731,8 @@
 				<Property Name="CloudArtifactPlatformPackagedNodeName" Value="$(PlatformPublishPackagedNodeName) (Cloud)" />
 				<Property Name="CloudArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformGenerateSODBNodeName" Value="$(PreNodeNameWithPlatform)Generate SODB $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="PlatformSetupCompileJobsNodeName" Value="$(PreNodeNameWithPlatform)Setup ASD Compile Jobs $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="PlatformCompilePSDBsNodeName" Value="$(PreNodeNameWithPlatform)Compile ASD PSDBs $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="CloudPlatformSODBArtifactNodeName" Value="$(PlatformGenerateSODBNodeName) Publish (Cloud)" />
 				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(PlatformStageNodeName)" />
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName)" />
@@ -741,6 +743,8 @@
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName)" If="!$(SkipPublish) And $(PublishBuilds)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName) Server" If="!$(SkipPublish) And $(PublishBuilds) And $(DedicatedServer)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformGenerateSODBNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformSetupCompileJobsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformCompilePSDBsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(CloudPlatformSODBArtifactNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64' And $(PublishCloudArtifacts)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName) Server" If="$(DedicatedServer)"/>
@@ -871,6 +875,8 @@
 					<Property Name="ASDShaderCodeDir" Value="$(RootDir)/$(ProjectPath)/Saved/Cooked/Windows/$(ProjectName)/Metadata/ShaderLibrarySource" />
 					<Property Name="ASDSODBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB" />
 					<Property Name="ASDExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
+					<Property Name="ASDPluginDir" Value="$(RootDir)/Engine/Binaries/ThirdParty/D3D12CompilerPlugins" />
+					<Property Name="ASDProfileFile" Value="$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json" />
 
 					<Do If="'$(TargetPlatform)' == 'Win64'">
 						<Node Name="$(PlatformGenerateSODBNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)">
@@ -878,6 +884,16 @@
 							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean" />
 							<!-- Tag the SODB so the standalone SODB cloud artifact can pick it up. -->
 							<Tag Files="$(ASDSODBDir)/..." With="#$(PlatformGenerateSODBNodeName)" />
+						</Node>
+						<!-- Setup ASD Compile Jobs: discover IHV plugins + adapter families, apply the compile profile, and produce a job list JSON. -->
+						<Node Name="$(PlatformSetupCompileJobsNodeName)" Requires="$(PlatformGenerateSODBNodeName)">
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDSODBDir)/PSDB&quot; -PluginDir=&quot;$(ASDPluginDir)&quot; -CompileProfileFile=&quot;$(ASDProfileFile)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
+							<Tag Files="$(ASDSODBDir)/PSDB/compile_jobs.json" With="#$(PlatformSetupCompileJobsNodeName)" />
+						</Node>
+						<!-- Compile ASD PSDBs: dispatch one UBA task per job entry, merge shards, compress. -UBA enables distributed dispatch; -DDCCache to be added in a follow-up. -->
+						<Node Name="$(PlatformCompilePSDBsNodeName)" Requires="$(PlatformSetupCompileJobsNodeName)">
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDSODBDir)/PSDB/compile_jobs.json&quot; -UBA" />
+							<Tag Files="$(ASDSODBDir)/PSDB/..." With="#$(PlatformCompilePSDBsNodeName)" />
 						</Node>
 					</Do>
 
