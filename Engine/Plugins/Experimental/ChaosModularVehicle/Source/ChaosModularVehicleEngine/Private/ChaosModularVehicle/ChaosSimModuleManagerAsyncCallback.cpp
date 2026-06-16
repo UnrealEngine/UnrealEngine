@@ -33,6 +33,8 @@ namespace ChaosModularVehicleCVars
 	FAutoConsoleVariableRef EnableInputReducedBandwidth(TEXT("p.ModularVehicle.EnableInputReducedBandwidth"), bEnableInputReducedBandwidth, TEXT("Enable/Disable NetTokens and DeltaSerialization path for Input of Modular Vehicles. Default: false"));
 	bool bEnableStateNetSerializeDebugPrinting = false;
 	FAutoConsoleVariableRef EnableStateNetSerializeDebugPrinting(TEXT("p.ModularVehicle.EnableStateNetSerializeDebugPrinting"), bEnableStateNetSerializeDebugPrinting, TEXT("Enable/Disable debug logging during NetSerialization. Default: false"));
+	int32 ResimOutputMode = 0;
+	FAutoConsoleVariableRef CVarResimOutputMode(TEXT("p.ModularVehicle.ResimOutputMode"), ResimOutputMode, TEXT("Processing mode for sim outputs during resim. 0 = none (default), 1 = last resim frame only, 2 = all frames."));
 };
 
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(ModuleInputNetTokenData)
@@ -323,10 +325,34 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 			Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
 			if (Solver && Solver->GetEvolution())
 			{
-				if (!Solver->GetEvolution()->IsResimming())
+				FModularVehicleAsyncOutput& OutputData = *Output.Get();
+				Chaos::FRewindData* RewindData = Solver->GetRewindData();
+				switch (ChaosModularVehicleCVars::ResimOutputMode)
 				{
-					FModularVehicleAsyncOutput& OutputData = *Output.Get();
-					Sim->FillOutputState(OutputData);
+					case 0:
+					{
+						if (!Solver->GetEvolution()->IsResimming())
+						{
+							Sim->FillOutputState(OutputData);
+						}
+						break;
+					}
+					case 1:
+					{
+						if (!Solver->GetEvolution()->IsResimming() || (RewindData && RewindData->IsFinalResim()))
+						{
+							Sim->FillOutputState(OutputData);
+						}
+						break;
+					}
+
+					case 2:
+					{
+						Sim->FillOutputState(OutputData);
+						break;
+					}
+					default:
+						break;
 				}
 			}
 			else
