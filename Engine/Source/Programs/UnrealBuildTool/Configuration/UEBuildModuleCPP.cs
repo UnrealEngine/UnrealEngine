@@ -248,7 +248,6 @@ namespace UnrealBuildTool
 			new("LocalizationDashboard", "TranslationEditor"),
 			new("MovieSceneTools", "Sequencer"),
 			new("NavigationSystem", "UnrealEd"),
-			new("PacketHandler", "ReliabilityHandlerComponent"),
 			new("PixelInspectorModule", "UnrealEd"),
 			new("Sequencer", "MovieSceneTools"),
 			new("Sequencer", "UniversalObjectLocatorEditor"),

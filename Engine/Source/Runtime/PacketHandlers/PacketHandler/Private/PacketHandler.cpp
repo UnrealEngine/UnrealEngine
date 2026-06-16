@@ -12,7 +12,6 @@
 
 #include "Net/Core/Misc/DDoSDetection.h"
 #include "HandlerComponentFactory.h"
-#include "ReliabilityHandlerComponent.h"
 #include "PacketHandlerProfileConfig.h"
 
 #include "SocketSubsystem.h"
@@ -153,7 +152,6 @@ PacketHandler::PacketHandler(FDDoSDetection* InDDoS/*=nullptr*/)
 	, QueuedHandlerPackets()
 	, BufferedConnectionlessPackets()
 	, QueuedConnectionlessPackets()
-	, ReliabilityComponent(nullptr)
 	, Provider()
 	, Aggregator()
 {
@@ -260,20 +258,6 @@ void PacketHandler::Initialize(UE::Handler::Mode InMode, uint32 InMaxPacketBits,
 		}
 	}
 
-	bool bEnableReliability = false;
-
-	GConfig->GetBool(TEXT("PacketHandlerComponents"), TEXT("bEnableReliability"), bEnableReliability, GEngineIni);
-
-	if (bEnableReliability && !ReliabilityComponent.IsValid())
-	{
-		UE_LOGF(PacketHandlerLog, Warning, "bEnableReliability for PacketHandlerComponents is deprecated. For fully-reliable data, use reliable RPCs or a separate connection with a reliable protocol.");
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TSharedPtr<HandlerComponent> NewComponent = MakeShareable(new ReliabilityHandlerComponent);
-		ReliabilityComponent = StaticCastSharedPtr<ReliabilityHandlerComponent>(NewComponent);
-		AddHandler(NewComponent, true);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 }
 
 void PacketHandler::InitializeDelegates(FPacketHandlerLowLevelSendTraits InLowLevelSendDel,
@@ -855,13 +839,6 @@ const ProcessedPacket PacketHandler::Outgoing_Internal(uint8* Packet, int32 Coun
 				OutgoingPacket.WriteBit(1);
 			}
 
-			if (!bConnectionless && ReliabilityComponent.IsValid() && OutgoingPacket.GetNumBits() > 0)
-			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				// Let the reliability handler know about all processed packets, so it can record them for resending if needed
-				ReliabilityComponent->QueuePacketForResending(OutgoingPacket.GetData(), IntCastLog<int32, int64>(OutgoingPacket.GetNumBits()), Traits);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
 		}
 		// Buffer any packets being sent from game code until processors are initialized
 		else if (State == UE::Handler::State::InitializingComponents && CountBits > 0)
@@ -1051,14 +1028,6 @@ void PacketHandler::SendHandlerPacket(HandlerComponent* InComponent, FBitWriter&
 			// Add a termination bit, the same as the UNetConnection code does, if appropriate
 			Writer.WriteBit(1);
 
-			if (ReliabilityComponent.IsValid())
-			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				// Let the reliability handler know about all processed packets, so it can record them for resending if needed
-				ReliabilityComponent->QueueHandlerPacketForResending(InComponent, Writer.GetData(), IntCastLog<int32, int64>(Writer.GetNumBits()), Traits);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-
 			// Now finish off with a raw send (as we don't want to go through the PacketHandler chain again)
 			bool bOldRawSend = bRawSend;
 
@@ -1104,26 +1073,6 @@ void PacketHandler::UpdateInitialState()
 
 void PacketHandler::HandlerInitialized()
 {
-	// Quickly verify that, if reliability is required, that it is enabled
-	if (!ReliabilityComponent.IsValid())
-	{
-		for(const TSharedPtr<HandlerComponent>& Component : HandlerComponents)
-		{
-			if (Component.IsValid() && Component->RequiresReliability())
-			{
-				// Don't allow this to be missed in shipping - but allow it during development,
-				// as this is valid when developing new HandlerComponent's
-#if UE_BUILD_SHIPPING
-				UE_LOGF(PacketHandlerLog, Fatal, "Some HandlerComponents require bEnableReliability!!!");
-#else
-				UE_LOGF(PacketHandlerLog, Warning, "Some HandlerComponents require bEnableReliability!!!");
-#endif
-
-				break;
-			}
-		}
-	}
-
 	// If any buffered packets, add to queue
 	for (int32 i=0; i<BufferedPackets.Num(); ++i)
 	{
@@ -1297,7 +1246,6 @@ HandlerComponent::HandlerComponent()
 	, State(UE::Handler::Component::State::UnInitialized)
 	, MaxOutgoingBits(0)
 	, bRequiresHandshake(false)
-	, bRequiresReliability(false)
 	, bActive(false)
 	, bInitialized(false)
 {
@@ -1308,7 +1256,6 @@ HandlerComponent::HandlerComponent(FName InName)
 	, State(UE::Handler::Component::State::UnInitialized)
 	, MaxOutgoingBits(0)
 	, bRequiresHandshake(false)
-	, bRequiresReliability(false)
 	, bActive(false)
 	, bInitialized(false)
 	, Name(InName)

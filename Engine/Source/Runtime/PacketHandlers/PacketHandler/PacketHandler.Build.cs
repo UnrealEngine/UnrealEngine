@@ -14,12 +14,9 @@ public class PacketHandler : ModuleRules
 				"Core",
 				"CoreUObject",
 				"NetCore",
-				"ReliabilityHandlerComponent",
 				"Sockets",
 			}
         );
-
-        CircularlyReferencedDependentModules.Add("ReliabilityHandlerComponent");
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

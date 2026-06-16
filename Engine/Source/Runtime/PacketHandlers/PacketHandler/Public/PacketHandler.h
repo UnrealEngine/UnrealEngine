@@ -33,7 +33,6 @@ class FNetAnalyticsAggregator;
 class HandlerComponent;
 class IAnalyticsProvider;
 class PacketHandler;
-class ReliabilityHandlerComponent;
 
 namespace UE
 {
@@ -723,9 +722,6 @@ private:
 	/** Packets that are queued to be sent when handler is ticked */
 	TQueue<BufferedPacket*> QueuedConnectionlessPackets;
 
-	/** Reliability Handler Component */
-	TSharedPtr<ReliabilityHandlerComponent> ReliabilityComponent;
-
 	/** The analytics provider */
 	TSharedPtr<IAnalyticsProvider> Provider;
 
@@ -779,14 +775,6 @@ public:
 		return bRequiresHandshake;
 	}
 
-	/**
-	* Returns whether this handler perform a network handshake during initialization
-	*/
-	bool RequiresReliability() const
-	{
-		return bRequiresReliability;
-	}
-	
 	// Delay deprecation for initial checkin
 	//UE_DEPRECATED(5.0, "Use the version of 'HandlerComponent::Incoming' which takes 'FIncomingPacketRef' instead")
 	virtual void Incoming(FBitReader& Packet)
@@ -940,9 +928,6 @@ protected:
 
 	/** Whether this handler has to perform a network handshake during initialization (requires waiting on other HandlerComponent's) */
 	bool bRequiresHandshake;
-
-	/** Whether this handler depends upon the ReliabilityHandlerComponent being enabled */
-	bool bRequiresReliability;
 
 private:
 	/** Whether this handler is active, which dictates whether it will receive incoming and outgoing packets. */
