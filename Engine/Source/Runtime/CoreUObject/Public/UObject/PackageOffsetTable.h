@@ -16,10 +16,10 @@ public:
 	struct FFourCc;
 	struct FSpan;
 
-					FPackageOffsetTable();
-					~FPackageOffsetTable();
+	UE_API			FPackageOffsetTable();
+	UE_API			~FPackageOffsetTable();
 	UE_API FSpan	Find(FFourCc FourCc) const;
-	bool			Read(FArchive& Archive);
+	UE_API bool		Read(FArchive& Archive);
 
 protected:
 	struct FEntry;
