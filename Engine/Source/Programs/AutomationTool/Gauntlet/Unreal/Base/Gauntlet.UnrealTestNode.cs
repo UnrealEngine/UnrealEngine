@@ -2298,14 +2298,36 @@ namespace Gauntlet
 			return new UnrealRoleResult(ProcessResult, ExitCode, ExitReason, LogSummary, InRoleArtifacts, EventList);
 		}
 
-		/// <summary>
-		/// Returns a log summary from the provided artifacts. 
-		/// </summary>
-		/// <param name="InArtifacts"></param>
-		/// <returns></returns>
+		/// <summary>Returns the log summary for the given role's artifacts. Runs the mobile symbolicator for Android / iOS.</summary>
 		protected virtual UnrealLog CreateLogSummaryFromArtifact(UnrealRoleArtifacts InArtifacts)
 		{
-			return new UnrealLogParser(InArtifacts.AppInstance.GetLogReader()).GetSummary();
+			UnrealLog LogSummary = new UnrealLogParser(InArtifacts.AppInstance.GetLogReader()).GetSummary();
+
+			UnrealTargetPlatform? Platform = InArtifacts.SessionRole.Platform;
+			bool bIsMobilePlatform = Platform == UnrealTargetPlatform.Android || Platform == UnrealTargetPlatform.IOS;
+			bool bHasCrashOrEnsure = LogSummary.FatalError is not null || (LogSummary.Ensures?.Any() == true);
+			if (bIsMobilePlatform && bHasCrashOrEnsure && Context?.BuildInfo is not null)
+			{
+				Log.Info("MobileSymbolicator: crash/ensure detected on {Platform} — running symbolicator.", Platform);
+				string RawContent = InArtifacts.AppInstance.GetLogReader().GetContent();
+				string SymbolicatedContent = MobileSymbolicator.SymbolicateLogContent(
+					RawContent, Platform, InArtifacts.SessionRole.Configuration, Context.BuildInfo, GetMobileSymbolFilePath);
+				if (!ReferenceEquals(RawContent, SymbolicatedContent))
+				{
+					LogSummary.Dispose();
+					LogSummary = new UnrealLogParser(new DynamicStringReader(() => SymbolicatedContent)).GetSummary();
+					MobileSymbolicator.PersistArtifactLog(InArtifacts, SymbolicatedContent);
+				}
+				MobileSymbolicator.LogSymbolicatedCallstacks(LogSummary);
+			}
+
+			return LogSummary;
+		}
+
+		/// <summary>Project hook: return the symbol-file path for a module, or <see cref="string.Empty"/> to skip it.</summary>
+		protected virtual string GetMobileSymbolFilePath(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealBuildSource Build, string ModuleName)
+		{
+			return string.Empty;
 		}
 
 		/// <summary>
