@@ -1563,6 +1563,9 @@ public:
 	*
 	*/
 	virtual void GetShaderTypes(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, TArray<FDebugShaderTypeInfo>& OutShaderInfo) {};
+
+	/** @return All FMaterialResources created during the cooking process. */
+	TArray<const FMaterialResource*, TInlineAllocator<4>> GetCookedCacheMaterialResources() const;
 #endif // WITH_EDITOR
 
 	/** Filter out ShadingModels field to a shader platform settings */
@@ -1604,9 +1607,6 @@ protected:
 	/* returns whether valid compilation output exists. Outputs all default textures used by the material, based on the compilation output. */
 	virtual bool TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) PURE_VIRTUAL(UMaterialInterface::TryGetUsedTexturesInCookCache, return false;);
 	
-	/** @return All FMaterialResources created during the cooking process. */
-	TArray<const FMaterialResource*, TInlineAllocator<4>> GetCookedCacheMaterialResources() const;
-
 	/** Removes all unused default textures based on the Cook Shader Compilation output. */
 	void StripUnusedDefaultTextures(const bool bInKeepProjectPrivateTextures);
 #endif

@@ -81,6 +81,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstance)
 
+#if WITH_EDITOR
+static bool GShouldStripUnusedParameters = true;
+static FAutoConsoleVariableRef CVarStripUnusedParameters(
+	TEXT("r.Material.StripUnusedParameters"),
+	GShouldStripUnusedParameters,
+	TEXT("If enabled, unused parameters will be discarded at cook time.\n"),
+	ECVF_ReadOnly);
+#endif
+
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyMatInstParams"), STAT_MaterialInstance_CopyMatInstParams, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance Serialize"), STAT_MaterialInstance_Serialize, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyUniformParamsInternal"), STAT_MaterialInstance_CopyUniformParamsInternal, STATGROUP_Shaders);
@@ -1274,6 +1283,8 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 	return bResult;
 }
 
+static FName NAME_RefractionDepthBias("RefractionDepthBias");
+static FName NAME_RefractionBias("RefractionBias");
 bool UMaterialInstance::GetRefractionSettings(float& OutBiasValue) const
 {
 	bool bFoundAValue = false;
@@ -1281,12 +1292,10 @@ bool UMaterialInstance::GetRefractionSettings(float& OutBiasValue) const
 	FMaterialParameterInfo ParamInfo;
 	if( GetLinkerUEVersion() >= VER_UE4_REFRACTION_BIAS_TO_REFRACTION_DEPTH_BIAS )
 	{
-		static FName NAME_RefractionDepthBias("RefractionDepthBias");
 		ParamInfo.Name = NAME_RefractionDepthBias;
 	}
 	else
 	{
-		static FName NAME_RefractionBias("RefractionBias");
 		ParamInfo.Name = NAME_RefractionBias;
 	}
 
@@ -2942,6 +2951,16 @@ void UMaterialInstance::BeginCacheShadersForResources(EShaderPlatform ShaderPlat
 
 #endif
 
+#if WITH_EDITOR
+void UMaterialInstance::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	const uint8 Byte = GShouldStripUnusedParameters ? 1 : 0;
+	Context.Update(&Byte, sizeof(Byte));
+}
+#endif
+
 void UMaterialInstance::CacheShaders(EMaterialShaderPrecompileMode CompileMode)
 {
 	InitStaticPermutation(CompileMode);
@@ -3301,6 +3320,11 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		{
 			// All textures will be kept in Base materials
 			ReferencedDefaultTextures.Empty();
+		}
+
+		if (GShouldStripUnusedParameters && !Ar.IsObjectReferenceCollector())
+		{
+			CleanUpUnusedParameters();
 		}
 	}
 	// Do not serialize the overrides
@@ -3880,6 +3904,118 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 	}
 }
 
+struct FMaterialParameterInfoAndType
+{
+	FMaterialParameterInfo ParamInfo;
+	EMaterialParameterType Type = EMaterialParameterType::None;
+
+	bool operator==(const FMaterialParameterInfoAndType& Other) const
+	{
+		return Other.ParamInfo == this->ParamInfo && Other.Type == this->Type;
+	}
+
+	friend inline uint32 GetTypeHash(const FMaterialParameterInfoAndType& Value)
+	{
+		return HashCombine(GetTypeHash(Value.ParamInfo), GetTypeHash(Value.Type));
+	}
+};
+
+template <typename ParameterType>
+void CleanUpUnusedParameterInfos(TArray<ParameterType>& Parameters, const TSet<FMaterialParameterInfoAndType>& CompilationOutputParameters, const EMaterialParameterType CurrentType)
+{
+	Parameters.RemoveAll([&](const ParameterType& Parameter) {
+		FMaterialParameterInfoAndType InfoAndType{ Parameter.ParameterInfo, CurrentType };
+		return !Parameter.IsOverride() || !CompilationOutputParameters.Contains(InfoAndType);
+		});
+}
+
+template<typename T>
+TSet<FMaterialParameterInfoAndType> GetParametersInfos(const TMemoryImageArray<T>& InArray, EMaterialParameterType ParamType)
+{
+	TSet<FMaterialParameterInfoAndType> Results;
+
+	for (const T& Current : InArray)
+	{
+		const FMaterialParameterInfo ParamInfo = FMaterialParameterInfo(Current.ParameterInfo);
+		Results.Add({ ParamInfo, ParamType });
+	}
+
+	return Results;
+}
+
+void UMaterialInstance::CleanUpUnusedParameters()
+{
+	TArray<const FMaterialResource*, TInlineAllocator<4>> MaterialResources;
+
+	const UMaterial* BaseMaterial = GetMaterial();
+	const UMaterialInstance* MaterialInstanceToUse = this;
+
+	if (BaseMaterial && !BaseMaterial->IsDefaultMaterial())
+	{
+		// Walk up the material instance chain to the first parent that has static parameters, or the base Material
+		while (MaterialInstanceToUse && !MaterialInstanceToUse->bHasStaticPermutationResource)
+		{
+			MaterialInstanceToUse = Cast<const UMaterialInstance>(MaterialInstanceToUse->Parent);
+		}
+
+		MaterialResources = MaterialInstanceToUse ? MaterialInstanceToUse->GetCookedCacheMaterialResources() : BaseMaterial->GetCookedCacheMaterialResources();
+	}
+
+	TSet<FMaterialParameterInfoAndType> UsedParams;
+
+	// Make a union of all parameters used across all platforms. Conservative, but allows MultiPlatform cook to work
+	for (const FMaterialResource* CurrResource : MaterialResources)
+	{
+		if (CurrResource)
+		{
+			const FUniformExpressionSet& CurrentSet = CurrResource->GetUniformExpressions();
+
+			// UniformNumericParameters
+			for (int32 Idx = 0; Idx < CurrentSet.UniformNumericParameters.Num(); ++Idx)
+			{
+				const FMaterialNumericParameterInfo& NumericParam = CurrentSet.UniformNumericParameters[Idx];
+				const FMaterialParameterInfo ParamInfo = FMaterialParameterInfo(NumericParam.ParameterInfo);
+				const EMaterialParameterType ParamType = NumericParam.ParameterType;
+				UsedParams.Add({ ParamInfo, ParamType });
+			}
+
+			// UniformTextureParameters
+			for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+			{
+				UsedParams.Append(GetParametersInfos(CurrentSet.UniformTextureParameters[TypeIndex], EMaterialParameterType::Texture));
+			}
+
+			// Texture Collection Parameters
+			UsedParams.Append(GetParametersInfos(CurrentSet.UniformTextureCollectionParameters, EMaterialParameterType::TextureCollection));
+
+			// External Texture Parameters
+			for (const FMaterialExternalTextureParameterInfo& ExtParam : CurrentSet.UniformExternalTextureParameters)
+			{
+				FName Name = ScriptNameToName(ExtParam.ParameterName);
+				if (!Name.IsNone())
+				{
+					FMaterialParameterInfo ParamInfo(Name);
+					UsedParams.Add({ ParamInfo, EMaterialParameterType::Texture });
+				}
+			}
+		}
+	}
+
+	// Add hardcoded Refraction Bias params
+	FMaterialParameterInfo RefractionDepthBiasInfo(NAME_RefractionDepthBias);
+	FMaterialParameterInfo RefractionBiasInfo(NAME_RefractionBias);
+	UsedParams.Add({ RefractionDepthBiasInfo, EMaterialParameterType::Scalar });
+	UsedParams.Add({ RefractionBiasInfo, EMaterialParameterType::Scalar });
+
+	CleanUpUnusedParameterInfos(ScalarParameterValues, UsedParams, EMaterialParameterType::Scalar);
+	CleanUpUnusedParameterInfos(VectorParameterValues, UsedParams, EMaterialParameterType::Vector);
+	CleanUpUnusedParameterInfos(DoubleVectorParameterValues, UsedParams, EMaterialParameterType::DoubleVector);
+	CleanUpUnusedParameterInfos(TextureCollectionParameterValues, UsedParams, EMaterialParameterType::TextureCollection);
+	CleanUpUnusedParameterInfos(TextureParameterValues, UsedParams, EMaterialParameterType::Texture);
+	// Ideally, these would use the specific type but UniformTextureParameters doesn't contain information about texture type so we consider them as Texture
+	CleanUpUnusedParameterInfos(RuntimeVirtualTextureParameterValues, UsedParams, EMaterialParameterType::Texture);
+	CleanUpUnusedParameterInfos(SparseVolumeTextureParameterValues, UsedParams, EMaterialParameterType::Texture);
+}
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
