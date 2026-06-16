@@ -228,6 +228,7 @@ APPLICATIONCORE_API
 @property (assign) int RequestedResY;
 @property (assign) bool bUpdateAvailable;
 @property (retain) NSString* PendingActivationProtocol;
+@property (retain) NSString* PendingActivationActionIdentifier;
 /**
  * @return the single app delegate object
  */
@@ -253,6 +254,8 @@ APPLICATIONCORE_API
 -(float)GetBackgroundingMainThreadBlockTime;
 -(void)OverrideBackgroundingMainThreadBlockTime:(float)BlockTime;
 -(NSString*)GetPendingActivationProtocol;
+-(NSString*)GetPendingActivationActionIdentifier;
+-(void)SetPendingActivationActionIdentifier:(NSString *)NewActionIdentifier;
 -(void)SetPendingActivationProtocol:(NSString *)NewProtocol;
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS && !defined(SWIFT_IMPORT)

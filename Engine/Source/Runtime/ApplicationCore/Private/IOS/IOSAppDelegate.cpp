@@ -1081,6 +1081,16 @@ static IOSAppDelegate* CachedDelegate = nil;
 	return self.PendingActivationProtocol;
 }
 
+-(NSString*)GetPendingActivationActionIdentifier
+{
+	return self.PendingActivationActionIdentifier;
+}
+
+-(void)SetPendingActivationActionIdentifier:(NSString *)NewActionIdentifier
+{
+	self.PendingActivationActionIdentifier = NewActionIdentifier;
+}
+
 -(void)SetPendingActivationProtocol:(NSString *)NewProtocol
 {
 	static FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
@@ -2265,6 +2275,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 		{
 			NSString* ActivationProtocol = ActivationProtocolId;
 			[self SetPendingActivationProtocol:ActivationProtocol];
+			[self SetPendingActivationActionIdentifier:response.actionIdentifier];
 		}
 	}
 	
