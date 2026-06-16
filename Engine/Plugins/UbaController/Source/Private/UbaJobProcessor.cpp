@@ -258,17 +258,19 @@ void FUbaJobProcessor::CalculateKnownInputs()
 	}
 
 	// Get the compiler dependencies for all platforms)
-	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager();
-	for (ITargetPlatform* TargetPlatform : GetTargetPlatformManager()->GetTargetPlatforms())
+	if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
 	{
-		KnownFileNames.Empty();
-		TargetPlatform->GetShaderCompilerDependencies(KnownFileNames);
-
-		for (const FString& ExtraFilePartialPath : KnownFileNames)
+		for (ITargetPlatform* TargetPlatform : TargetPlatformManager->GetTargetPlatforms())
 		{
-			if (!ExtraFilePartialPath.Contains(TEXT("*"))) // Seems like there are some *.x paths in there.. TODO: Do a find files
+			KnownFileNames.Empty();
+			TargetPlatform->GetShaderCompilerDependencies(KnownFileNames);
+
+			for (const FString& ExtraFilePartialPath : KnownFileNames)
 			{
-				AddKnownInput(UbaJobProcessorOptions::ReplaceEnvironmentVariablesInPath(ExtraFilePartialPath));
+				if (!ExtraFilePartialPath.Contains(TEXT("*"))) // Seems like there are some *.x paths in there.. TODO: Do a find files
+				{
+					AddKnownInput(UbaJobProcessorOptions::ReplaceEnvironmentVariablesInPath(ExtraFilePartialPath));
+				}
 			}
 		}
 	}

@@ -172,7 +172,6 @@ class ITargetPlatformManagerModule* GetTargetPlatformManager(bool bFailOnInitErr
 		static bool bInitialized = false;
 		if (!bInitialized)
 		{
-			check(IsInGameThread());
 			bInitialized = true;
 			SingletonInterface = ITargetPlatformManagerModule::Get();
 
