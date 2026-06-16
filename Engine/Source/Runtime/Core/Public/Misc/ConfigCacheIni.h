@@ -315,8 +315,6 @@ public:
 	bool operator==(const FConfigValue& Other) const { return SavedValueHash == Other.SavedValueHash; }
 	bool operator!=(const FConfigValue& Other) const { return !(FConfigValue::operator==(Other)); }
 
-	uint32 GetValueHash() const { return SavedValueHash; }
-
 	friend FArchive& operator<<(FArchive& Ar, FConfigValue& ConfigValue)
 	{
 		FStructuredArchiveFromArchive(Ar).GetSlot() << ConfigValue;
@@ -410,8 +408,6 @@ private:
 
 typedef TMultiMap<FName,FConfigValue> FConfigSectionMap;
 
-struct FConfigSectionAddUniqueAccelerator;
-
 // One section in a config file.
 class FConfigSection : public FConfigSectionMap
 {
@@ -443,11 +439,6 @@ public:
 	void CORE_API HandleAddCommand(FName ValueName, FString&& Value, bool bAppendValueIfNotArrayOfStructsKeyUsed);
 
 	bool HandleArrayOfKeyedStructsCommand(FName Key, FString&& Value);
-
-	void CORE_API GetValueHashesForKey(FName Key, TSet<uint32>& OutHashes) const;
-
-	// Non-null only while this section is the target of an ini-layer combine.
-	FConfigSectionAddUniqueAccelerator* AddUniqueAccel = nullptr;
 
 	template<typename Allocator> 
 	void MultiFind(const FName Key, TArray<FConfigValue, Allocator>& OutValues, const bool bMaintainOrder = false) const
