@@ -575,6 +575,18 @@ namespace UE::NNE::RuntimeBasic
 			const TConstArrayView<float> Scales,
 			const float Epsilon = 1e-5f);
 
+		/**
+		 * Makes a new RMS Norm layer.
+		 *
+		 * @param InputOutputSize	Input and Output Vector Size
+		 * @param Scales			Initial Scales
+		 * @param Epsilon			Root Mean Square Epsilon
+		 */
+		UE_API FModelBuilderElement MakeRMSNorm(
+			const uint32 InputOutputSize,
+			const TConstArrayView<float> Scales,
+			const float Epsilon = 1e-5f);
+
 		/** Makes a Tile Layer */
 		UE_API FModelBuilderElement MakeTile(const uint32 InputSize, const uint32 Repeats);
 

@@ -511,6 +511,8 @@ export void NNERuntimeBasicCPUOperatorAggregateDotProductAttention(
 	uniform const int AttentionEncodingSize,
 	uniform const int AttentionHeadNum)
 {
+	uniform float Rescale = rsqrt((uniform float)AttentionEncodingSize);
+
 	for (uniform int ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 	{
 		for (uniform int HeadIdx = 0; HeadIdx < AttentionHeadNum; HeadIdx++)
@@ -524,7 +526,7 @@ export void NNERuntimeBasicCPUOperatorAggregateDotProductAttention(
 					Queries[ElementIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
 			}
 
-			Attention[ElementIdx * AttentionHeadNum + HeadIdx] = reduce_add(AttentionAccum) / sqrt((uniform float)AttentionEncodingSize);
+			Attention[ElementIdx * AttentionHeadNum + HeadIdx] = reduce_add(AttentionAccum) * Rescale;
 		}
 	}
 }
@@ -539,6 +541,8 @@ export void NNERuntimeBasicCPUOperatorAggregateCrossDotProductAttention(
 	uniform const int AttentionEncodingSize,
 	uniform const int AttentionHeadNum)
 {
+	uniform float Rescale = rsqrt((uniform float)AttentionEncodingSize);
+
 	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 	{
 		uniform const uint32 ElementNum = ElementNums[BatchIdx];
@@ -557,7 +561,7 @@ export void NNERuntimeBasicCPUOperatorAggregateCrossDotProductAttention(
 						Queries[BatchIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
 				}
 
-				Attention[ElementIdx * AttentionHeadNum + HeadIdx] = reduce_add(AttentionAccum) / sqrt((uniform float)AttentionEncodingSize);
+				Attention[ElementIdx * AttentionHeadNum + HeadIdx] = reduce_add(AttentionAccum) * Rescale;
 			}
 		}
 	}
@@ -735,25 +739,55 @@ export void NNERuntimeBasicCPUOperatorLayerNorm(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
+	uniform float InvInputOutputNum = 1.0f / InputOutputNum;
+
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
 		float MeanAccum = 0.0f;
 		foreach (Idx = 0 ... InputOutputNum)
 		{
-			MeanAccum += Input[BatchIdx * InputStride + Idx] / InputOutputNum;
+			MeanAccum += Input[BatchIdx * InputStride + Idx];
 		}
-		uniform float Mean = reduce_add(MeanAccum);
+		uniform float Mean = reduce_add(MeanAccum) * InvInputOutputNum;
 
-		float StdAccum = 0.0f;
+		float VarAccum = 0.0f;
 		foreach (Idx = 0 ... InputOutputNum)
 		{
-			StdAccum += NNERuntimeBasicCPUSquare(Input[BatchIdx * InputStride + Idx] - Mean) / InputOutputNum;
+			VarAccum += NNERuntimeBasicCPUSquare(Input[BatchIdx * InputStride + Idx] - Mean);
 		}
-		uniform float Std = sqrt(reduce_add(StdAccum) + Epsilon);
+		uniform float InvStd = rsqrt(reduce_add(VarAccum) * InvInputOutputNum + Epsilon);
 
 		foreach (Idx = 0 ... InputOutputNum)
 		{
-			Output[BatchIdx * OutputStride + Idx] = ((Input[BatchIdx * InputStride + Idx] - Mean) / Std) * Scale[Idx] + Offset[Idx];
+			Output[BatchIdx * OutputStride + Idx] = ((Input[BatchIdx * InputStride + Idx] - Mean) * InvStd) * Scale[Idx] + Offset[Idx];
+		}
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorRMSNorm(
+	uniform float Output[],
+	uniform const float Input[],
+	uniform const float Scale[],
+	uniform const float Epsilon,
+	uniform const int BatchNum,
+	uniform const int InputOutputNum,
+	uniform const int OutputStride,
+	uniform const int InputStride)
+{
+	uniform float InvInputOutputNum = 1.0f / InputOutputNum;
+
+	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
+	{
+		float RMSAccum = 0.0f;
+		foreach (Idx = 0 ... InputOutputNum)
+		{
+			RMSAccum += NNERuntimeBasicCPUSquare(Input[BatchIdx * InputStride + Idx]);
+		}
+		uniform float InvRMS = rsqrt(reduce_add(RMSAccum) * InvInputOutputNum + Epsilon);
+
+		foreach (Idx = 0 ... InputOutputNum)
+		{
+			Output[BatchIdx * OutputStride + Idx] = (Input[BatchIdx * InputStride + Idx] * InvRMS) * Scale[Idx];
 		}
 	}
 }

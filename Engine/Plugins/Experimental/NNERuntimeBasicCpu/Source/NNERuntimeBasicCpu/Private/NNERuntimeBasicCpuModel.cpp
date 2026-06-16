@@ -1364,6 +1364,8 @@ namespace UE::NNE::RuntimeBasic
 				AttentionEncodingSize,
 				AttentionHeadNum);
 #else
+			const float Rescale = 1.0f / FMath::Sqrt((float)AttentionEncodingSize);
+
 			for (uint32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
 				for (uint32 HeadIdx = 0; HeadIdx < AttentionHeadNum; HeadIdx++)
@@ -1377,7 +1379,7 @@ namespace UE::NNE::RuntimeBasic
 							Queries[ElementIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
 					}
 
-					Attention[ElementIdx * AttentionHeadNum + HeadIdx] /= FMath::Sqrt((float)AttentionEncodingSize);
+					Attention[ElementIdx * AttentionHeadNum + HeadIdx] *= Rescale;
 				}
 			}
 #endif
@@ -1409,6 +1411,8 @@ namespace UE::NNE::RuntimeBasic
 				AttentionEncodingSize,
 				AttentionHeadNum);
 #else
+			const float Rescale = 1.0f / FMath::Sqrt((float)AttentionEncodingSize);
+
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
 				const uint32 ElementNum = ElementNums[BatchIdx];
@@ -1427,7 +1431,7 @@ namespace UE::NNE::RuntimeBasic
 								Queries[BatchIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
 						}
 
-						Attention[ElementIdx * AttentionHeadNum + HeadIdx] /= FMath::Sqrt((float)AttentionEncodingSize);
+						Attention[ElementIdx * AttentionHeadNum + HeadIdx] *= Rescale;
 					}
 				}
 			}
@@ -1837,24 +1841,71 @@ namespace UE::NNE::RuntimeBasic
 				OutputStride,
 				InputStride);
 #else
+			const float InvInputOutputSize = 1.0f / InputOutputSize;
+
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
 				float Mean = 0.0f;
 				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
 				{
-					Mean += Input[BatchIdx * InputStride + Idx] / InputOutputSize;
+					Mean += Input[BatchIdx * InputStride + Idx];
 				}
+				Mean *= InvInputOutputSize;
 
-				float Std = 0.0f;
+				float Var = 0.0f;
 				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
 				{
-					Std += FMath::Square(Input[BatchIdx * InputStride + Idx] - Mean) / InputOutputSize;
+					Var += FMath::Square(Input[BatchIdx * InputStride + Idx] - Mean);
 				}
-				Std = FMath::Sqrt(Std + Epsilon);
+				const float InvStd = 1.0f / FMath::Sqrt(Var * InvInputOutputSize + Epsilon);
 
 				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
 				{
-					Output[BatchIdx * OutputStride + Idx] = ((Input[BatchIdx * InputStride + Idx] - Mean) / Std) * Scale[Idx] + Offset[Idx];
+					Output[BatchIdx * OutputStride + Idx] = ((Input[BatchIdx * InputStride + Idx] - Mean) * InvStd) * Scale[Idx] + Offset[Idx];
+				}
+			}
+#endif
+		}
+
+		static inline void OperatorRMSNorm(
+			float* RESTRICT Output,
+			const float* RESTRICT Input,
+			const float* RESTRICT Scale,
+			const float Epsilon,
+			const uint32 BatchSize,
+			const uint32 InputOutputSize,
+			const uint32 OutputStride,
+			const uint32 InputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorRMSNorm);
+
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZE(Output, Input, InputOutputSize);
+
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorRMSNorm(
+				Output,
+				Input,
+				Scale,
+				Epsilon,
+				BatchSize,
+				InputOutputSize,
+				OutputStride,
+				InputStride);
+#else
+			const float InvInputOutputSize = 1.0f / InputOutputSize;
+
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				float RMS = 0.0f;
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					RMS += FMath::Square(Input[BatchIdx * InputStride + Idx]);
+				}
+				const float InvRMS = 1.0f / FMath::Sqrt(RMS * InvInputOutputSize + Epsilon);
+
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Output[BatchIdx * OutputStride + Idx] = (Input[BatchIdx * InputStride + Idx] * InvRMS) * Scale[Idx];
 				}
 			}
 #endif
@@ -1935,6 +1986,7 @@ namespace UE::NNE::RuntimeBasic
 			Softmax = 31,
 			AggregateSetCrossAttention = 32,
 			AggregateOrInclusiveCrossAttention = 33,
+			RMSNorm = 34,
 		};
 
 		//--------------------------------------------------------------------------
@@ -5186,6 +5238,69 @@ namespace UE::NNE::RuntimeBasic
 
 		//--------------------------------------------------------------------------
 
+		struct FRMSNormLayer : public ILayer
+		{
+			virtual ELayerType GetLayerType() const override final { return ELayerType::RMSNorm; }
+			virtual uint32 GetInputSize() const override final { return InputOutputSize; }
+			virtual uint32 GetOutputSize() const override final { return InputOutputSize; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, InputOutputSize);
+				Serialization::Size(InOutOffset, Scale);
+				Serialization::Size(InOutOffset, Epsilon);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, InputOutputSize, Data);
+				Serialization::Load(InOutOffset, Scale, Data, InputOutputSize);
+				Serialization::Load(InOutOffset, Epsilon, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, InputOutputSize, Data);
+				Serialization::Save(InOutOffset, Scale, Data);
+				Serialization::Save(InOutOffset, Epsilon, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FRMSNormLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance == nullptr);
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				OperatorRMSNorm(
+					OutputBuffer,
+					InputBuffer,
+					Scale.GetData(),
+					Epsilon,
+					BatchSize,
+					InputOutputSize,
+					OutputBufferStride,
+					InputBufferStride);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 InputOutputSize = 0;
+			TConstArrayView<float> Scale;
+			float Epsilon = 1e-5f;
+		};
+
+		//--------------------------------------------------------------------------
+
 		struct FLipschiztLinearLayer : public ILayer
 		{
 			virtual ELayerType GetLayerType() const override final { return ELayerType::LipschiztLinear; }
@@ -6310,6 +6425,7 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::Softmax: OutLayer = MakeShared<FSoftmaxLayer>(); break;
 					case ELayerType::AggregateSetCrossAttention: OutLayer = MakeShared<FAggregateSetCrossAttentionLayer>(); break;
 					case ELayerType::AggregateOrInclusiveCrossAttention: OutLayer = MakeShared<FAggregateOrInclusiveCrossAttentionLayer>(); break;
+					case ELayerType::RMSNorm: OutLayer = MakeShared<FRMSNormLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -7549,6 +7665,21 @@ namespace UE::NNE::RuntimeBasic
 		LayerNormLayer->Epsilon = Epsilon;
 
 		return StaticCastSharedPtr<Private::ILayer>(LayerNormLayer);
+	}
+
+	FModelBuilderElement FModelBuilder::MakeRMSNorm(
+		const uint32 InputOutputSize,
+		const TConstArrayView<float> Scales,
+		const float Epsilon)
+	{
+		check(Scales.Num() == InputOutputSize);
+
+		const TSharedPtr<Private::FRMSNormLayer> RMSNormLayer = MakeShared<Private::FRMSNormLayer>();
+		RMSNormLayer->InputOutputSize = InputOutputSize;
+		RMSNormLayer->Scale = Scales;
+		RMSNormLayer->Epsilon = Epsilon;
+
+		return StaticCastSharedPtr<Private::ILayer>(RMSNormLayer);
 	}
 
 	FModelBuilderElement FModelBuilder::MakeTile(const uint32 InputSize, const uint32 Repeats)
