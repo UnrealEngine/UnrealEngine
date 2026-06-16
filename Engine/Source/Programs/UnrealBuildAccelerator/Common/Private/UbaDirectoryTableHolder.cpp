@@ -778,7 +778,7 @@ namespace uba
 		// a non-root entry with prev_offset=dir.latestOffset==0 aliases onto the parser's
 		// root-entry grammar in PopulateDirectoryRecursive and corrupts the journal.
 		if (dir.populatedOffset != 1)
-			return m_logger.Error(TC("Refusing to register create-for-write '%.*s': dir not populated. dir='%.*s' dirKey=%s populatedOffset=%u latestOffset=%u shouldWriteToDisk=%u attributes=0x%x fileSize=%llu lastWriteTime=%llu dirFilesCached=%zu"), filePath.count, filePath.data, dirName.count, dirName.data, KeyToString(dirKey).data, dir.populatedOffset, dir.latestOffset, u32(shouldWriteToDisk), attributes, fileSize, lastWriteTime, dir.files.size());
+			return m_logger.Warning(TC("Refusing to register create-for-write '%.*s': dir not populated. dir='%.*s' dirKey=%s populatedOffset=%u latestOffset=%u shouldWriteToDisk=%u attributes=0x%x fileSize=%llu lastWriteTime=%llu dirFilesCached=%zu"), filePath.count, filePath.data, dirName.count, dirName.data, KeyToString(dirKey).data, dir.populatedOffset, dir.latestOffset, u32(shouldWriteToDisk), attributes, fileSize, lastWriteTime, dir.files.size());
 
 		if (filePathKey == StringKeyZero)
 		{
