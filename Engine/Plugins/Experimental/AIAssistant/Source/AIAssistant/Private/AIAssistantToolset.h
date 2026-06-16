@@ -8,6 +8,7 @@
 
 #include "AIAssistantToolset.generated.h"
 
+class SWindow;
 class UEdGraph;
 class UEdGraphNode;
 
@@ -90,4 +91,10 @@ public:
 	/// is closed or not docked to an asset editor, this information will be empty.
 	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
+
+	/// Resolves the docked context for a given host window: the asset editor (or level editor) that
+	/// owns the window, plus its current selection. GetDockedContext() forwards the window the
+	/// assistant browser is shown in. Exposed (not AICallable) so tests can drive it with a
+	/// constructed window instead of the live browser singleton.
+	static FAIAssistantDockContext GetDockedContextForWindow(const TSharedRef<SWindow>& HostWindow);
 };
