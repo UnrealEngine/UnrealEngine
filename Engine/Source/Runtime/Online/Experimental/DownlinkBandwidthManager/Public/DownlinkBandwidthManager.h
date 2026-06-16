@@ -41,20 +41,23 @@ namespace UE::BandwidthManager
 	struct FManagedServiceConfigurableData
 	{
 		FManagedServiceConfigurableData()
-			: ComparisonValue(nullptr),
-			InGameplayPriority(EBandwidthPriority::WhenAvailable),
+			: InGameplayPriority(EBandwidthPriority::WhenAvailable),
 			IdleGameplayPriority(EBandwidthPriority::WhenAvailable) {
 		};
 
 		FManagedServiceConfigurableData(const FManagedServiceConfigurableData& Copyable)
-			: ComparisonValue(Copyable.ComparisonValue),
+			: BandwidthThrottleLimitInKbps(Copyable.BandwidthThrottleLimitInKbps),
+			CappedAvailableBandwidthInKbps(Copyable.CappedAvailableBandwidthInKbps),
 			InGameplayPriority(Copyable.InGameplayPriority),
 			IdleGameplayPriority(Copyable.IdleGameplayPriority) {
 		};
 
-		// Shared Pointer for a preferred bandwidth cap, distribution will 
-		// prefer the minimum between this and the calculated bandwidth.
-		TSharedPtr<int32> ComparisonValue;
+		// The manager will prefer the minimum between this and the distributed bandwidth, 
+		// and is intended for usage with items such as write protection.
+		int32 BandwidthThrottleLimitInKbps = 0;
+		// This will be preferred over the distributed bandwidth, if the distribution 
+		// is too low and if the bandwidth is available. Can lead to starvation.
+		int32 CappedAvailableBandwidthInKbps = 0;
 		// The priority to use when the client is considered in active gameplay
 		EBandwidthPriority InGameplayPriority;
 		// The priority to use when the client is considered in less active gameplay
@@ -161,6 +164,12 @@ public:
 
 	// Determines if service should be considered for distribution
 	UE_API void SetActivationForService(const UE::BandwidthManager::FServiceHandleID& ServiceID, bool ActiveState);
+
+	// Updates Service's Configurable CappedAvailableBandwidthInKbps
+	UE_API void UpdateServiceCappedAvailableBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewCap);
+
+	// Updates Service's Configurable BandwidthThrottleLimitInKbps
+	UE_API void UpdateServiceBandwidthThrottleLimit(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewThrottle);
 
 	// Changes the associated Services Priority according to the priority state
 	UE_API void ChangeServicePriority(const UE::BandwidthManager::FServiceHandleID& ServiceID, UE::BandwidthManager::EBandwidthPriority NewPriority, UE::BandwidthManager::EBandwidthDistributionPriorityState PriorityState);

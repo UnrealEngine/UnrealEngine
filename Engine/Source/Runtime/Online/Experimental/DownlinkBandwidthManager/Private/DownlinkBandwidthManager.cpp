@@ -75,7 +75,7 @@ namespace DLBW
 	static FAutoConsoleVariableRef CVarDLBWBandwidthOverride(
 		TEXT("net.DLBW.CapOverrideKbps"),
 		GBandwidthOverrideAmountKbps,
-		TEXT("For testing purposes, when set this will apply the bandwidth amount for services to recieve allocation from."),
+		TEXT("For testing purposes, when set this will apply the bandwidth amount for services to receive allocation from."),
 		ECVF_Default);
 
 	static bool GEnableBandwidthChangeLogPrinting = false;
@@ -271,6 +271,44 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::GetServiceHand
 	return UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 }
 
+void FDownlinkBandwidthManager::UpdateServiceCappedAvailableBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewCap)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (ServiceID == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+	{
+		return;
+	}
+
+	if (FManagedService* Service = TrackedServices.Find(ServiceID))
+	{
+		if (Service->ConfigData.CappedAvailableBandwidthInKbps != NewCap)
+		{
+			Service->ConfigData.CappedAvailableBandwidthInKbps = NewCap;
+			GeneratePriorityBucketMap();
+		}
+	}
+}
+
+void FDownlinkBandwidthManager::UpdateServiceBandwidthThrottleLimit(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewThrottle)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (ServiceID == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+	{
+		return;
+	}
+
+	if (FManagedService* Service = TrackedServices.Find(ServiceID))
+	{
+		if (Service->ConfigData.BandwidthThrottleLimitInKbps != NewThrottle)
+		{
+			Service->ConfigData.BandwidthThrottleLimitInKbps = NewThrottle;
+			GeneratePriorityBucketMap();
+		}
+	}
+}
+
 UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonitoredService(
 	const FString& ServiceName,
 	UE::BandwidthManager::FManagedServiceConfigurableData& ServiceConfigData,
@@ -285,13 +323,11 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 		return CheckForExistingService;
 	}
 
-	FManagedService NewService(MoveTemp(Callback));
+	NextServiceId++;
+	FManagedService& NewService = TrackedServices.Emplace(NextServiceId, FManagedService(MoveTemp(Callback)));
 	NewService.DebugName = ServiceName;
 	NewService.ConfigData = ServiceConfigData;
 	NewService.bActiveConnection = StartActive;
-
-	NextServiceId++;
-	TrackedServices.Emplace(NextServiceId, MoveTemp(NewService));
 
 	TrackedServices.ValueSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB) 
 		{
@@ -598,11 +634,29 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 
 			// If reducing BandwidthBudgetBytes by CurrentServiceAbsoluteBandwidth would yield less than 0 (rollover) then use the smallest
 			int32 BandwidthToUse = FMath::Min(BandwidthBudgetBytes,CurrentServiceAbsoluteBandwidth) / UE::BandwidthManager::KilobitsToBytesConversionValue; //bytes to Kb
-			if (ServiceRef.ConfigData.ComparisonValue.IsValid())
+
+			if (ServiceRef.ConfigData.CappedAvailableBandwidthInKbps > 0 && ServiceRef.ConfigData.CappedAvailableBandwidthInKbps > BandwidthToUse)
 			{
-				// Then take the minimum bandwidth between the "need" and available
-				int32 ComparisonBandwidth = FMath::Max(0, *ServiceRef.ConfigData.ComparisonValue.Get());
-				ServiceRef.AllotedBandwidthKbps = FMath::Min(BandwidthToUse, ComparisonBandwidth);
+				const bool IsOverrideAvailable = BandwidthBudgetBytes >= (ServiceRef.ConfigData.CappedAvailableBandwidthInKbps * UE::BandwidthManager::KilobitsToBytesConversionValue);
+
+				if (IsOverrideAvailable)
+				{
+					UE_LOGF(LogDownlinkBandwidthManager, Log, "Override for bandwidth applied for service %ls: \nCalculated Bandwidth: %d  Override Bandwidth: %d",
+						*ServiceRef.DebugName, BandwidthToUse, ServiceRef.ConfigData.CappedAvailableBandwidthInKbps);
+					BandwidthToUse = ServiceRef.ConfigData.CappedAvailableBandwidthInKbps;
+				}
+				else
+				{
+					// not enough bandwidth for override
+					UE_LOGF(LogDownlinkBandwidthManager, Warning, "Service %ls did not have enough available override to apply! \nAvailable: %d Override: %d Applied: %d",
+						*ServiceRef.DebugName, BandwidthBudgetBytes, ServiceRef.ConfigData.CappedAvailableBandwidthInKbps, BandwidthToUse);
+				}
+			}
+
+			if (ServiceRef.ConfigData.BandwidthThrottleLimitInKbps > 0)
+			{
+				// Prevents any accidental zero-ing of bandwidth allocations
+				ServiceRef.AllotedBandwidthKbps = FMath::Min(BandwidthToUse, ServiceRef.ConfigData.BandwidthThrottleLimitInKbps);
 			}
 			else
 			{
@@ -718,10 +772,17 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 		PrintMsg = FString::Printf(TEXT("Is Service Currently Active: %ls"), (ServiceData.Value.bActiveConnection) ? TEXT("True") : TEXT("False"));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-		PrintMsg = TEXT("Service Comparison Value: Null");
-		if (ServiceData.Value.ConfigData.ComparisonValue.IsValid())
+		PrintMsg = TEXT("Service Bandwidth Throttle Limit: Null");
+		if (ServiceData.Value.ConfigData.BandwidthThrottleLimitInKbps > 0)
 		{
-			PrintMsg = FString::Printf(TEXT("Service Comparison Value: %i"), static_cast<int>(*ServiceData.Value.ConfigData.ComparisonValue.Get()));
+			PrintMsg = FString::Printf(TEXT("Service Bandwidth Throttle Limit in Kbps: %i"), static_cast<int>(ServiceData.Value.ConfigData.BandwidthThrottleLimitInKbps));
+		}
+		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+
+		PrintMsg = TEXT("Service Capped Available Bandwidth: Null");
+		if (ServiceData.Value.ConfigData.CappedAvailableBandwidthInKbps > 0)
+		{
+			PrintMsg = FString::Printf(TEXT("Service Capped Available Bandwidth in Kbps: %i"), static_cast<int>(ServiceData.Value.ConfigData.CappedAvailableBandwidthInKbps));
 		}
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 

@@ -377,6 +377,12 @@ static FAutoConsoleVariableRef CVar_UseDLBWManager(
 	TEXT("Toggle state for whether or not the HttpDispatcher will use the Downlink Bandwidth Manager.")
 );
 
+static TAutoConsoleVariable<int32> CVar_DLBWBandwidthOverride(
+	TEXT("iax.DLBWBandwidthOverride"),
+	0,
+	TEXT("Value to set and apply an override for bandwidth allocation from the Downlink Bandwidth Manager. This is designed as a testing and safety value for IAX release and is not something to be supported by the end product.")
+);
+
 bool GLegacyBatchSorting = false;
 static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 	TEXT("iax.LegacyBatchSorting"),
@@ -1861,6 +1867,21 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 
 	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
+	// When this value is non-zero it is a whole sale replacement for the measured bandwidth. This is being 
+	// added for testing purposes so we can have some safety for IAS needs, and should be revisited after a necessarry value is determined.
+	BandwidthConfig.CappedAvailableBandwidthInKbps = CVar_DLBWBandwidthOverride->GetInt();
+	CVar_DLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
+		[this](IConsoleVariable* ConsoleVariable)
+		{
+			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+
+			int32 NewMin;
+			ConsoleVariable->GetValue(NewMin);
+			NewMin = FMath::Max(NewMin, 0);
+			DBManager.UpdateServiceCappedAvailableBandwidth(BandwidthManagerServiceHandle, NewMin);
+		}));
+
+	// TODO: BandwidthConfig.BandwidthThrottleLimitInKbps will need to be setup for write protection when that data is available
 
 	constexpr bool bStartActive = true;
 	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
@@ -1955,6 +1976,9 @@ void FHttpDispatcher::Exit()
 {
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
+
+	FConsoleVariableDelegate NullCallback;
+	CVar_DLBWBandwidthOverride->SetOnChangedCallback(NullCallback);
 }
 
 void FHttpDispatcher::Tick()
