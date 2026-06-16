@@ -31,6 +31,7 @@ namespace UE::DerivedData::Tool
 
 FCommand MakeCopyCommand();
 FCommand MakeWorkerCommand();
+FCommand MakeConvertLegacyCacheKeyCommand();
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -198,6 +199,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		.AddCommand(MakeCreateCacheCommand())
 		.AddCommand(MakeCopyCommand())
 		.AddCommand(MakeWorkerCommand())
+		.AddCommand(MakeConvertLegacyCacheKeyCommand())
 	;
 	return RootCommand.Execute(Command);
 }
