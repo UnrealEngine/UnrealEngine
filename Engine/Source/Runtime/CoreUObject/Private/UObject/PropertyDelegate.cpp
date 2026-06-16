@@ -138,7 +138,7 @@ FString FDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint3
 
 void FDelegateProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
-	auto ExportDelegateAsText = [&ValueStr](FScriptDelegate* ScriptDelegate)
+	auto ExportDelegateAsText = [&ValueStr](const FScriptDelegate* ScriptDelegate)
 	{
 		check(ScriptDelegate != NULL);
 		bool bDelegateHasValue = ScriptDelegate->GetFunctionName() != NAME_None;
