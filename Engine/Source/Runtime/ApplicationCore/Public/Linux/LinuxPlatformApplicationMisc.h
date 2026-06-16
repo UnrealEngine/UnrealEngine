@@ -36,7 +36,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	/** Mark a window for destruction once all RHI surface refs are released. The actual
 	 *  SDL_DestroyWindow runs on the game thread in PumpMessages once the refcount reaches
 	 *  zero (or a wall-clock backstop elapses). Replaces the old fixed-frame defer. */
-	static APPLICATIONCORE_API void RequestDestroyWindow(struct SDL_Window* Window);
+	static APPLICATIONCORE_API void DeferDestroyWindow(struct SDL_Window* Window);
 
 	/** Register that an RHI surface now backs this window. Called from the RHI right after a
 	 *  Vulkan surface is created for the window. Thread-safe (RHI thread). Returns the SDL window

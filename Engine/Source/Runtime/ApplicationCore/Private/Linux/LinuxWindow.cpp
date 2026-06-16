@@ -707,7 +707,7 @@ void FLinuxWindow::Destroy()
 		// it before the FLinuxWindow goes away.
 		SDL_SetWindowHitTest(HWnd, nullptr, nullptr);
 
-		FLinuxPlatformApplicationMisc::RequestDestroyWindow(HWnd);
+		FLinuxPlatformApplicationMisc::DeferDestroyWindow(HWnd);
 		HWnd = nullptr;
 	}
 }

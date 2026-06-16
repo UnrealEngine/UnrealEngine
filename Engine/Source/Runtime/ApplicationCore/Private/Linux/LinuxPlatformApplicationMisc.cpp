@@ -680,7 +680,7 @@ void FLinuxPlatformApplicationMisc::ReleaseWindowForRHI(uint32 WindowId)
 	// Do NOT destroy here -- SDL_DestroyWindow must run on the game thread in PumpMessages.
 }
 
-void FLinuxPlatformApplicationMisc::RequestDestroyWindow(SDL_Window* Window)
+void FLinuxPlatformApplicationMisc::DeferDestroyWindow(SDL_Window* Window)
 {
 	if (!Window)
 	{
