@@ -234,8 +234,6 @@ class FScreenProbeGenerateRaysCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FScreenProbeGenerateRaysCS, "/Engine/Private/Lumen/LumenScreenProbeImportanceSampling.usf", "ScreenProbeGenerateRaysCS", SF_Compute);
 
-extern int32 GLumenScreenProbeGatherReferenceMode;
-
 namespace LumenScreenProbeGather
 {
 	int32 IsProbeTracingResolutionSupportedForImportanceSampling(int32 TracingResolution)
@@ -245,7 +243,7 @@ namespace LumenScreenProbeGather
 
 	bool UseImportanceSampling(const FViewInfo& View)
 	{
-		if (GLumenScreenProbeGatherReferenceMode)
+		if (UseReferenceMode())
 		{
 			return false;
 		}

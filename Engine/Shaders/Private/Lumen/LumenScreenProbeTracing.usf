@@ -83,6 +83,7 @@ void ScreenProbeTraceScreenTexturesCS(
 			float3 RayWorldDirection = 0;
 			float TraceDistance = MaxTraceDistance;
 			float ConeHalfAngle = 0;
+			float Unused;
 
 			GetScreenProbeTexelRay(
 				TraceBufferCoord,
@@ -91,7 +92,8 @@ void ScreenProbeTraceScreenTexturesCS(
 				TranslatedWorldPosition,
 				RayWorldDirection,
 				TraceDistance,
-				ConeHalfAngle);
+				ConeHalfAngle,
+				Unused);
 
 			bool bBackfaceRay;
 			float3 ScreenProbeNormal = GetScreenProbeNormalForBiasing(ScreenProbeAtlasCoord, RayWorldDirection, bBackfaceRay);
@@ -572,6 +574,7 @@ void TraceMeshSDFs(
 			float3 RayWorldDirection = 0;
 			float TraceDistance = MaxTraceDistance;
 			float ConeHalfAngle = 0;
+			float Unused;
 
 			GetScreenProbeTexelRay(
 				TraceBufferCoord,
@@ -580,7 +583,8 @@ void TraceMeshSDFs(
 				TranslatedWorldPosition,
 				RayWorldDirection,
 				TraceDistance,
-				ConeHalfAngle);
+				ConeHalfAngle,
+				Unused);
 
 			float3 TranslatedSamplePosition = TranslatedWorldPosition + SurfaceBias * RayWorldDirection;
 			TranslatedSamplePosition += SurfaceBias * GetScreenProbeNormalForBiasing(ScreenProbeAtlasCoord, RayWorldDirection);
@@ -736,6 +740,7 @@ void TraceVoxels(
 			float3 RayWorldDirection = 0;
 			float TraceDistance = MaxTraceDistance;
 			float ConeHalfAngle = 0;
+			float ProbeTraceResolution;
 
 			GetScreenProbeTexelRay(
 				TraceBufferCoord,
@@ -744,7 +749,8 @@ void TraceVoxels(
 				TranslatedWorldPosition,
 				RayWorldDirection,
 				TraceDistance,
-				ConeHalfAngle);
+				ConeHalfAngle,
+				ProbeTraceResolution);
 
 			float3 TranslatedSamplePosition = TranslatedWorldPosition + SurfaceBias * RayWorldDirection;
 			TranslatedSamplePosition += SurfaceBias * GetScreenProbeNormalForBiasing(ScreenProbeAtlasCoord, RayWorldDirection);
@@ -843,7 +849,7 @@ void TraceVoxels(
 					TraceHitDistance = TraceHitDistanceForSpatialFiltering = MaxTraceDistance;
 				}
 
-				ApplySkylightToTraceResult(RayWorldDirection, TraceResult);
+				ApplySkylightToTraceResult(RayWorldDirection, ProbeTraceResolution, TraceResult);
 			}
 
 			TraceResult.Lighting += GetSkylightLeaking(RayWorldDirection, TraceHitDistance);
@@ -1032,7 +1038,8 @@ void ScreenProbeSetupVisualizeTraces(
 		{
 			float2 ProbeUV;
 			float ConeHalfAngle;
-			GetProbeTracingUV(TraceBufferCoord, TraceTexelCoord, GetProbeTexelCenter(ScreenTileCoord), 1, ProbeUV, ConeHalfAngle);
+			float Unused;
+			GetProbeTracingUV(TraceBufferCoord, TraceTexelCoord, GetProbeTexelCenter(ScreenTileCoord), 1, ProbeUV, ConeHalfAngle, Unused);
 
 			RayWorldDirection = EquiAreaSphericalMapping(ProbeUV);
 

@@ -471,7 +471,7 @@ void FilterScreenProbes(
 		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 		PassParameters->View = View.ViewUniformBuffer;
 		// This is used to quantize to uint during compositing, prevent poor precision
-		PassParameters->MaxRayIntensity = FMath::Min(GLumenScreenProbeGatherMaxRayIntensity, 100000.0f);
+		PassParameters->MaxRayIntensity = FMath::Min(LumenScreenProbeGather::UseReferenceMode() ? 100000.0f : GLumenScreenProbeGatherMaxRayIntensity, 100000.0f);
 
 		FScreenProbeCompositeTracesWithScatterCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set< FScreenProbeCompositeTracesWithScatterCS::FThreadGroupSize >(CompositeScatterThreadGroupSize);

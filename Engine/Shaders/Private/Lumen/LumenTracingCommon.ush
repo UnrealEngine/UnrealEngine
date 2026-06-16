@@ -38,6 +38,7 @@ float3 EvaluateSkyRadiance(float3 Direction, float PrefilterCubemapResolution)
 #if ENABLE_DYNAMIC_SKY_LIGHT
 	if (ReflectionStruct.SkyLightParameters.y > 0)
 	{
+		// Note - ignoring Octahedron to Cubemap resolution conversion, this is roughly included in SkylightPrefilterMipBias
 		float PrefilterLevelFrom1x1 = log2(max(PrefilterCubemapResolution, 0.00001f));
 		float CubemapMaxMip = ReflectionStruct.SkyLightParameters.x;
 		float MipLevel = clamp(CubemapMaxMip - SkylightPrefilterMipBias - PrefilterLevelFrom1x1, 0.0f, CubemapMaxMip);
