@@ -12,6 +12,7 @@ class SWindow;
 class UMoviePipelineExecutorJob;
 class UMoviePipelineExecutorShot;
 class IDetailsView;
+class UObject;
 struct FAssetData;
 
 /**
@@ -22,10 +23,19 @@ struct FAssetData;
 class SMoviePipelineQueuePanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel) {}
+	DECLARE_DELEGATE_OneParam(FOnQueueSelectionChanged, const TArray<UObject*>&)
+
+	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel)
+		: _bUseSharedDetailsPanel(false)
+	{}
+		SLATE_ARGUMENT(bool, bUseSharedDetailsPanel)
+		SLATE_EVENT(FOnQueueSelectionChanged, OnQueueSelectionChanged)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	
+	/** Clears all queue selection. */
+	void ClearSelection();
 
 private:
 	/** Kicks off a local (in-process) render of the queue. */
@@ -111,6 +121,12 @@ private:
 
 	/** The config-editor child window, if one is currently open. */
 	TWeakPtr<SWindow> WeakEditorWindow;
+
+	/** Selection callback used in embedded/shared-details mode. */
+	FOnQueueSelectionChanged OnQueueSelectionChanged;
+
+	/** If true, this panel will not create/show its own details panel and emits selection changes to the host. */
+	bool bUseSharedDetailsPanel = false;
 
 	/** Cached count of selected jobs, used to drive the details-view widget switcher. */
 	int32 NumSelectedJobs = 0;

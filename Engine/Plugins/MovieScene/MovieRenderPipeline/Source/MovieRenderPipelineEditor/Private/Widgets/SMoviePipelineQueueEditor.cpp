@@ -1919,6 +1919,22 @@ TSharedRef<SWidget> SMoviePipelineQueueEditor::OnGenerateNewJobFromAssetMenu()
 	return MenuBuilder.MakeWidget();
 }
 
+void SMoviePipelineQueueEditor::SetSelectedJobs(const TArray<UMoviePipelineExecutorJob*>& InJobs)
+{
+	// Defer when RootNodes is empty: the tree hasn't been reconstructed yet (deferred to Tick),
+	// so SetSelectedJobs_Impl would find nothing and PendingJobsToSelect.Reset() would prevent
+	// Tick from retrying after reconstruction.
+	if (TreeView.IsValid() && !RootNodes.IsEmpty())
+	{
+		SetSelectedJobs_Impl(InJobs);
+		PendingJobsToSelect.Reset();
+	}
+	else
+	{
+		PendingJobsToSelect = InJobs;
+	}
+}
+
 void SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob)
 {
 	UMoviePipelineEditorBlueprintLibrary::AssignDefaultGraphPresetToJob(InJob);
