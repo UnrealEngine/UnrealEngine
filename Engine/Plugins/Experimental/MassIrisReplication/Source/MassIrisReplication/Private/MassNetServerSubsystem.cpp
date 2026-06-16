@@ -146,7 +146,10 @@ int32 UMassNetServerSubsystem::AllocateProxy(TSharedPtr<const FMassNetReplicatio
 	int32 Index;
 	if (ProxyFreeList.Num() > 0)
 	{
-		Index = ProxyFreeList.Pop(EAllowShrinking::No);
+		// Grab any free slot and remove it (TSet has no Pop). RemoveCurrent is amortized O(1).
+		TSet<int32>::TIterator It = ProxyFreeList.CreateIterator();
+		Index = *It;
+		It.RemoveCurrent();
 		check(ProxyPool.IsValidIndex(Index));
 	}
 	else
@@ -171,6 +174,16 @@ void UMassNetServerSubsystem::FreeProxy(int32 PoolIndex)
 {
 	if (ProxyPool.IsValidIndex(PoolIndex))
 	{
+		// Idempotency guard: a double-free would otherwise push the same index onto the free list
+		// twice, so two later AllocateProxy calls would hand the same proxy to two entities and
+		// cross-contaminate their replicated state. Bail if this slot is already free.
+		if (ProxyFreeList.Contains(PoolIndex))
+		{
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[ServerSubsystem] FreeProxy: Index=%d already free - ignoring double-free."), PoolIndex);
+			return;
+		}
+
 		UMassNetGenericProxy* Proxy = ProxyPool[PoolIndex];
 		if (Proxy)
 		{

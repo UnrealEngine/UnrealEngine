@@ -114,8 +114,13 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 							FMassNetProfileBuilder::BuildFromComposition(Composition);
 						if (!NewProfile.IsValid() || NewProfile->IsEmpty())
 						{
+							// BuildFromComposition returns null for several distinct reasons (no fragment
+							// types, no replicated properties, or an over-cap initial-only blob) and logs
+							// the specific cause itself. Don't assert a single cause here - defer to that
+							// preceding [ProfileBuilder] log.
 							UE_LOG(LogMassIrisReplication, Warning
-								, TEXT("[RegProc] No replicated properties found for archetype. Skipping chunk of %d entities.")
+								, TEXT("[RegProc] No usable replication profile for archetype (see preceding "
+									 "[ProfileBuilder] log for the reason). Skipping chunk of %d entities.")
 								, NumEntities);
 							return;
 						}
@@ -134,18 +139,25 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 				}
 				else if (!ChunkProfile.IsValid())
 				{
-					ChunkSchemaId = RepFragment.SchemaId;
-					ChunkProfile = NetSubsystem->GetProfile(ChunkSchemaId);
-					if (!ChunkProfile.IsValid())
+					if (TSharedPtr<const FMassNetReplicationProfile> Resolved = NetSubsystem->GetProfile(RepFragment.SchemaId))
 					{
-						// Surface the silent-skip path. RepFragment.SchemaId is set but the registry
-						// has no matching profile (proxy freed and re-issued, or a registry flush).
-						// The proxy-allocation branch below silently skips; without this log the
-						// entity stays tagged-as-replicated forever with no proxy.
+						ChunkSchemaId = RepFragment.SchemaId;
+						ChunkProfile = Resolved;
+					}
+					else
+					{
+						// RepFragment.SchemaId is set but the registry has no matching profile (proxy
+						// freed and re-issued, or a registry flush). Clear it so this entity rebuilds
+						// from its archetype on a later tick instead of staying tagged-as-replicated
+						// forever with no proxy. Critically, do NOT cache this dead id as ChunkSchemaId:
+						// leaving the chunk cache invalid lets a fresh (InvalidMassNetSchemaId) entity
+						// later in this same chunk trigger a real rebuild rather than inheriting the
+						// dead id via the stamp in the branch above.
 						UE_LOG(LogMassIrisReplication, Warning
 							, TEXT("[RegProc] Execute: SchemaId=0x%08X on entity %s has no matching profile "
-								 "in the registry. Proxy allocation will be skipped this tick.")
-							, ChunkSchemaId, *Context.GetEntity(i).DebugGetDescription());
+								 "in the registry; clearing it to force a rebuild on a later tick.")
+							, RepFragment.SchemaId, *Context.GetEntity(i).DebugGetDescription());
+						RepFragment.SchemaId = InvalidMassNetSchemaId;
 					}
 				}
 				else if (ChunkSchemaId != InvalidMassNetSchemaId)
@@ -292,13 +304,24 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 			}
 		});
 
-	if (TotalEntitiesProcessed > 0 || TotalProxiesAllocated > 0)
+	// Only surface the summary at Log when something actually changed this tick. At steady state the
+	// processor still scans every replicated entity (a near-no-op), so logging unconditionally at Log
+	// spammed one line per frame for the life of the session; idle ticks drop to Verbose.
+	const bool bAnyActivity = TotalProfilesBuilt > 0 || TotalProxiesAllocated > 0
+		|| TotalIrisRegistered > 0 || TotalIrisFailed > 0;
+	if (bAnyActivity)
 	{
 		UE_LOG(LogMassIrisReplication, Log
 			, TEXT("[RegProc] Execute summary: Entities=%d, ProfilesBuilt=%d, ProxiesAllocated=%d, IrisRegistered=%d, IrisFailed=%d, Bridge=%s")
 			, TotalEntitiesProcessed, TotalProfilesBuilt, TotalProxiesAllocated
 			, TotalIrisRegistered, TotalIrisFailed
 			, Bridge ? TEXT("VALID") : TEXT("NULL"));
+	}
+	else if (TotalEntitiesProcessed > 0)
+	{
+		UE_LOG(LogMassIrisReplication, Verbose
+			, TEXT("[RegProc] Execute summary: Entities=%d (steady state, no changes), Bridge=%s")
+			, TotalEntitiesProcessed, Bridge ? TEXT("VALID") : TEXT("NULL"));
 	}
 }
 

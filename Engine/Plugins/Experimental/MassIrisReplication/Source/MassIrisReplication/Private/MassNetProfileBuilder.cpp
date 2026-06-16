@@ -161,6 +161,18 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 			continue;
 		}
 
+		// Editor-only properties exist in editor/PIE builds but are stripped from cooked builds.
+		// Including them would make a PIE server and a cooked client scan different field sets and
+		// compute different SchemaIds, hard-rejecting each other. Skip them so the schema is identical
+		// across build configurations.
+		if (Property->IsEditorOnlyProperty())
+		{
+			UE_LOG(LogMassIrisReplication, Verbose
+				, TEXT("[ProfileBuilder]     Property '%s::%s' is editor-only - excluded")
+				, *FragmentType->GetName(), *Property->GetName());
+			continue;
+		}
+
 		// Per-property NotReplicated (INI): additive to CPF_RepSkip, reaches engine fragments the
 		// licensee cannot annotate. Load-bearing on the client: both sides run the same scan with the
 		// same exclusions snapshot, so dropping the same property keeps the SchemaId in agreement.
@@ -228,6 +240,33 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 	return Desc;
 }
 
+namespace UE::Mass::Net::Private
+{
+	// Total order over fragment descriptors, shared by ComputeSchemaId (hash order) and
+	// BuildSlotLayout (slot byte order). The two MUST agree: ComputeSchemaId is the server<->client
+	// handshake key and BuildSlotLayout defines the packed-buffer traversal, so any drift between the
+	// orders is a silent wire-format break with no test to catch it. A single comparator makes drift
+	// impossible by construction.
+	//
+	// Primary key is the FName; two distinct fragment types from different modules can share a short
+	// FName, and FName::LexicalLess alone would be an unstable tie whose order could differ between
+	// server and client (changing the SchemaId and hard-rejecting otherwise-identical builds). Break
+	// the tie on the module-qualified GetPathName() - the same key the hash folds in - for a total
+	// order. A null FragmentType sorts first deterministically.
+	static bool FragmentDescLexicalLess(const FMassNetFragmentFieldDesc& A, const FMassNetFragmentFieldDesc& B)
+	{
+		const FName NameA = A.FragmentType ? A.FragmentType->GetFName() : NAME_None;
+		const FName NameB = B.FragmentType ? B.FragmentType->GetFName() : NAME_None;
+		if (NameA != NameB)
+		{
+			return NameA.LexicalLess(NameB);
+		}
+		const FString PathA = A.FragmentType ? A.FragmentType->GetPathName() : FString();
+		const FString PathB = B.FragmentType ? B.FragmentType->GetPathName() : FString();
+		return PathA < PathB;
+	}
+}
+
 FMassNetSchemaId FMassNetProfileBuilder::ComputeSchemaId(const TArray<FMassNetFragmentFieldDesc>& Fragments)
 {
 	if (Fragments.IsEmpty())
@@ -242,20 +281,10 @@ FMassNetSchemaId FMassNetProfileBuilder::ComputeSchemaId(const TArray<FMassNetFr
 		SortedIndices.Add(Idx);
 	}
 
+	// Shared comparator with BuildSlotLayout - see UE::Mass::Net::Private::FragmentDescLexicalLess.
 	SortedIndices.Sort([&Fragments](const int32 IdxA, const int32 IdxB)
 	{
-		// Primary key is the FName, but two distinct fragment types from different modules can share
-		// a short FName. FName::LexicalLess alone would then be an unstable tie - the relative order
-		// of the colliding pair could differ between server and client, changing the SchemaId and
-		// producing a hard connection reject between otherwise-identical builds. Break the tie on the
-		// module-qualified path name (the same key the hash below folds in) for a total order.
-		const FName NameA = Fragments[IdxA].FragmentType->GetFName();
-		const FName NameB = Fragments[IdxB].FragmentType->GetFName();
-		if (NameA != NameB)
-		{
-			return NameA.LexicalLess(NameB);
-		}
-		return Fragments[IdxA].FragmentType->GetPathName() < Fragments[IdxB].FragmentType->GetPathName();
+		return UE::Mass::Net::Private::FragmentDescLexicalLess(Fragments[IdxA], Fragments[IdxB]);
 	});
 
 	uint32 Hash = 0;
@@ -420,19 +449,12 @@ void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile
 	// processors would depend on an implicit contract "server and client both happen to
 	// produce Fragments in the same order". Sorting here makes layout deterministic by
 	// construction regardless of either side mutating Fragments post-construction.
+	// Shared comparator with ComputeSchemaId - see UE::Mass::Net::Private::FragmentDescLexicalLess.
+	// Using the same function on both sides is what guarantees the slot byte order matches the hashed
+	// order exactly; they cannot drift.
 	Profile.Fragments.Sort([](const FMassNetFragmentFieldDesc& FragA, const FMassNetFragmentFieldDesc& FragB)
 	{
-		const FName NameA = FragA.FragmentType ? FragA.FragmentType->GetFName() : NAME_None;
-		const FName NameB = FragB.FragmentType ? FragB.FragmentType->GetFName() : NAME_None;
-		if (NameA != NameB)
-		{
-			return NameA.LexicalLess(NameB);
-		}
-		// Same FName-collision tiebreaker as ComputeSchemaId, so the layout order matches the hashed
-		// order exactly. Guard the path-name access: a null FragmentType maps to an empty string.
-		const FString PathA = FragA.FragmentType ? FragA.FragmentType->GetPathName() : FString();
-		const FString PathB = FragB.FragmentType ? FragB.FragmentType->GetPathName() : FString();
-		return PathA < PathB;
+		return UE::Mass::Net::Private::FragmentDescLexicalLess(FragA, FragB);
 	});
 
 	Profile.SlotFieldOffsets.Reset();

@@ -113,7 +113,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMassNetGenericProxy>> ProxyPool;
 
-	TArray<int32> ProxyFreeList;
+	// Free pool slots. A TSet (not a TArray) so FreeProxy's already-free guard is an O(1) Contains:
+	// FreeProxy runs per-entity from the deregistration observer, so a bulk teardown of K crowd
+	// entities sharing an archetype would be O(K^2) with a linear-scan guard.
+	TSet<int32> ProxyFreeList;
 
 	UE::Net::FNetObjectFactoryId MassNetFactoryId = MAX_uint8;
 	bool bWarnedMissingFactoryId = false;

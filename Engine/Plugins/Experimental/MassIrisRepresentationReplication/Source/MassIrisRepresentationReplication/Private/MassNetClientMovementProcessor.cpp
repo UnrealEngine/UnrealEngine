@@ -9,6 +9,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetClientMovementProcessor)
 
+namespace UE::Mass::Net::ClientMovement
+{
+	// Upper bound on the dead-reckoning integration step (seconds). Caps a single hitch; see the
+	// clamp site in Execute for the cumulative-drift caveat.
+	static constexpr float MaxExtrapolationStepSeconds = 1.0f / 15.0f;
+}
+
 UMassNetClientMovementProcessor::UMassNetClientMovementProcessor()
 	: EntityQuery(*this)
 {
@@ -20,17 +27,14 @@ UMassNetClientMovementProcessor::UMassNetClientMovementProcessor()
 	// reads the interpolated position.
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Movement;
 
-	// Off-GT-capable: this processor writes FTransformFragment, but does so through the
-	// query/dependency solver (ConfigureQueries declares FTransformFragment ReadWrite), so
-	// the solver can serialize it against other query-visible transform writers. CAUTION:
-	// the MassIrisReplication core client apply path also writes these same transforms via a
-	// queryless memcpy the dependency solver cannot see. Today the two are kept apart by
-	// intra-phase ordering: UMassNetClientApplyProcessor (no group, early in PrePhysics) runs
-	// before the Movement group (also PrePhysics); if this processor is ever scheduled off-GT in
-	// parallel with that apply path, the unsolvable overlap on FTransformFragment becomes a
-	// data race. Keep the ordering separation (or surface the core write to the solver) before
-	// relaxing this.
-	bRequiresGameThreadExecution = false;
+	// Game-thread-bound on purpose. This processor writes FTransformFragment, and the
+	// MassIrisReplication core client apply path (UMassNetClientApplyProcessor) writes those same
+	// transforms via a queryless memcpy the dependency solver cannot see. If this were scheduled
+	// off-GT it could run in parallel with that apply path, and the unsolvable overlap on
+	// FTransformFragment would be a data race. Pinning to the game thread serializes the two against
+	// the core apply path's GT execution. Revisit (off-GT + an explicit ExecuteAfter, or surfacing
+	// the core write to the solver) only as a measured optimization, not by default.
+	bRequiresGameThreadExecution = true;
 }
 
 void UMassNetClientMovementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -49,7 +53,11 @@ void UMassNetClientMovementProcessor::Execute(FMassEntityManager& EntityManager,
 {
 	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& ExecutionContext)
 	{
-		const float DeltaTime = ExecutionContext.GetDeltaTimeSeconds();
+		// Clamp the per-tick extrapolation step so a frame hitch (or a long pause between server
+		// updates) can't integrate one giant displacement and teleport a crowd entity across the map.
+		// This bounds a single step only; a full "stop extrapolating after N seconds without a server
+		// update" budget needs a per-entity last-update timestamp and is deferred.
+		const float DeltaTime = FMath::Min(ExecutionContext.GetDeltaTimeSeconds(), UE::Mass::Net::ClientMovement::MaxExtrapolationStepSeconds);
 		const TArrayView<FTransformFragment> TransformList = ExecutionContext.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = ExecutionContext.GetFragmentView<FMassVelocityFragment>();
 		const TConstArrayView<FMassRepresentationFragment> CurrentRepresentations = ExecutionContext.GetFragmentView<FMassRepresentationFragment>();

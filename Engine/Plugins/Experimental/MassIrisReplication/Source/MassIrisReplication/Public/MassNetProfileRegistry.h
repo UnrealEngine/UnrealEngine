@@ -29,10 +29,31 @@ struct FMassNetProfileRegistry
 
 	void RegisterProfile(TSharedPtr<FMassNetReplicationProfile> Profile)
 	{
-		if (Profile.IsValid() && Profile->SchemaId != InvalidMassNetSchemaId)
+		if (!Profile.IsValid() || Profile->SchemaId == InvalidMassNetSchemaId)
 		{
-			Profiles.Add(Profile->SchemaId, Profile);
+			return;
 		}
+
+		if (const TSharedPtr<FMassNetReplicationProfile>* Existing = Profiles.Find(Profile->SchemaId))
+		{
+			// Callers only register a profile after GetProfile() misses, so reaching here with an
+			// existing entry is unexpected. SchemaId is a deterministic hash of the field set, so a
+			// re-register should carry an identical layout; a differing layout under the same id is a
+			// genuine 32-bit SchemaId collision between two distinct field sets - the one case the
+			// server/client handshake cannot detect. Keep the first profile rather than silently
+			// overwriting it (which would corrupt every entity already using it), and surface the
+			// collision loudly.
+			const bool bLayoutMatches = (*Existing)->SlotSize == Profile->SlotSize
+				&& (*Existing)->Fragments.Num() == Profile->Fragments.Num();
+			UE_CLOG(!bLayoutMatches, LogMassIrisReplication, Error
+				, TEXT("[ProfileRegistry] SchemaId 0x%08X collision: existing layout (SlotSize=%u, Fragments=%d) "
+					 "differs from the new profile (SlotSize=%u, Fragments=%d). Keeping the existing profile.")
+				, Profile->SchemaId, (*Existing)->SlotSize, (*Existing)->Fragments.Num()
+				, Profile->SlotSize, Profile->Fragments.Num());
+			return;
+		}
+
+		Profiles.Add(Profile->SchemaId, Profile);
 	}
 
 	int32 Num() const

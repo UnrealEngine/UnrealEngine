@@ -209,14 +209,25 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 		UScriptStruct* FragmentType = FindObject<UScriptStruct>(nullptr, *Path);
 		if (!FragmentType)
 		{
-			// FindObject missed: the package isn't already loaded, so LoadObject is a synchronous
-			// disk load on the GT net-receive path. If the package isn't resident this stalls the
-			// frame. Log it loudly so the hitch is attributable.
+#if UE_BUILD_SHIPPING
+			// Shipping clients must not perform a server-path-driven synchronous LoadObject: a hostile
+			// or compromised server could otherwise force arbitrary package loads on the GT net-receive
+			// path. Fragment UScriptStructs are native and always resident, so a miss here means a bad
+			// or hostile header - leave FragmentType null and let the rejection below handle it.
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[ClientSubsystem] BuildClientProfile: Fragment type '%s' not resident; LoadObject "
+					 "fallback is disabled on shipping clients - rejecting profile for SchemaId=0x%08X.")
+				, *Path, SchemaId);
+#else
+			// Non-shipping: the package isn't already loaded, so LoadObject is a synchronous disk load
+			// on the GT net-receive path. If the package isn't resident this stalls the frame. Log it
+			// loudly so the hitch is attributable. Kept for dev/content-iteration convenience only.
 			UE_LOG(LogMassIrisReplication, Warning
 				, TEXT("[ClientSubsystem] BuildClientProfile: Fragment type '%s' not resident; falling back to "
 					 "synchronous LoadObject on the net-receive path (may stall the frame).")
 				, *Path);
 			FragmentType = LoadObject<UScriptStruct>(nullptr, *Path);
+#endif
 		}
 		if (!FragmentType)
 		{
@@ -337,7 +348,7 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 
 	for (const UScriptStruct* FragType : FragmentTypes)
 	{
-		UE_LOG(LogMassIrisReplication, Log
+		UE_LOG(LogMassIrisReplication, Verbose
 			, TEXT("[ClientSubsystem] SpawnClientEntity: Archetype fragment type: %s")
 			, *FragType->GetName());
 	}
