@@ -50,7 +50,7 @@ void Debugger::ForEachStackFrame(
 		VUniqueString& FilePath = *Frame->Procedure->FilePath;
 		if (FilePath.Num() == 0)
 		{
-			return;
+			return false;
 		}
 		FRegisters Registers;
 		VValue SelfValue = Frame->Registers[FRegisterIndex::SELF].Get(Context);
@@ -82,6 +82,7 @@ void Debugger::ForEachStackFrame(
 		Callback(
 			Frame->Procedure->GetLocation(*CurrentOp),
 			FFrame{Context, *Frame->Procedure->Name, FilePath, ::MoveTemp(Registers)});
+		return false;
 	};
 
 	auto OnNativeFrame = [Context, Callback](const FNativeFrame* NF) {
@@ -89,6 +90,7 @@ void Debugger::ForEachStackFrame(
 		{
 			Callback(nullptr, FFrame{Context, *Callee->Name});
 		}
+		return false;
 	};
 
 	NativeFrame->WalkCallstackFrames(InPC, InFrame, InTask, OnVFrame, OnNativeFrame);

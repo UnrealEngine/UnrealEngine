@@ -27,6 +27,7 @@
 #include "VerseProfilingLibrary.h" // for event delegates
 #include "VerseRuntimeType.h"
 #include "VerseStm.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -5495,6 +5496,11 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
     return GState.NumErrors != 0;
 }
 
+namespace verse::Verse
+{
+	VERSE_API TIfNoRuntimeError<bool> CanCallerAccessEpicInternal(verse::FExecutionContext Context);
+}
+
 namespace verse {
 namespace VerseTestScriptCmd {
 
@@ -5549,6 +5555,13 @@ EVerseFalse DebugUnreachable()
 }
 
 bool IsDebuggerEnabled() { return ISolarisModule::Get().IsDebuggingAllowed(); }
+
+bool TestCanCallerAccessEpicInternalFromNative()
+{
+	// Invoke through the <native_callable> stub so the call dispatches through the VM (pushing the shim
+	// frame), matching the stack shape of a Verse caller.
+	return verse::Verse::CanCallerAccessEpicInternal(verse::FExecutionContext::GetActiveContext()).GetValue();
+}
 
 FVerseResult NextTick(TVerseCall<void> Call)
 {

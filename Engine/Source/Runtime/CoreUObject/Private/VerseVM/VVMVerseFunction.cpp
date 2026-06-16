@@ -6,12 +6,52 @@
 #include "VerseVM/VVMVerseClass.h"
 
 #if WITH_VERSE_BPVM
+#include "UObject/Stack.h"
 #include "VerseVM/VVMPackageName.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseFunction)
 
 const FTopLevelAssetPath UVerseFunction::VerseFunctionTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseFunction"));
+
+#if WITH_VERSE_BPVM
+// Walks the thread-local tracking chain (which, unlike PreviousFrame, crosses C++<->VM boundaries during `ProcessEvent()`)
+AUTORTFM_DISABLE UVerseFunction* FFrame::ResolveVerseCaller(int32 CallerDepth, bool& bOutIsNativeCaller)
+{
+	check(CallerDepth >= 1);
+
+	bOutIsNativeCaller = false;
+	int32 Depth = 0;
+	for (const FFrame* Frame = FFrame::GetThreadLocalTopStackFrame(); Frame; Frame = Frame->PreviousTrackingFrame)
+	{
+		// Surface a separate native entry only when CurrentNativeFunction is a native other than the frame's own function; if they're equal it's already the Node entry below.
+		if (Frame->CurrentNativeFunction && Frame->CurrentNativeFunction != Frame->Node)
+		{
+			if (Depth == CallerDepth)
+			{
+				// stack-walk boundary (e.g. Signal resuming a task). BPVM cannot continue past it to a Verse caller so there is no caller to resolve
+				return nullptr;
+			}
+			++Depth;
+		}
+
+		if (Depth == CallerDepth)
+		{
+			if (UVerseFunction* VerseFunction = Cast<UVerseFunction>(Frame->Node))
+			{
+				return VerseFunction;
+			}
+			if (Frame->Node)
+			{
+				bOutIsNativeCaller = true;
+			}
+			return nullptr;
+		}
+		++Depth;
+	}
+	return nullptr;
+}
+#endif
 
 UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

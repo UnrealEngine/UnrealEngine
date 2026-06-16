@@ -16,6 +16,18 @@
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMFloatPrinting.h"
 
+#if WITH_VERSE_VM
+#include "VerseVM/Inline/VVMContextImplInline.h"
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMProcedure.h"
+#endif
+
+#if WITH_VERSE_BPVM
+#include "UObject/Stack.h"
+#include "VerseVM/VVMVerseFunction.h"
+#endif
+
 #include "Verse.Verse.gen.h"
 
 #include "Verse.Verse.gen.ipp"
@@ -236,6 +248,26 @@ namespace verse
 		return TransactionTimeSinceEpoch.ToUnixTimestampDecimal();
 	}
 
+	bool CanCallerAccessEpicInternal_Impl()
+	{
+		// 0=CanCallerAccessEpicInternal_Impl<native>, 1=CanCallerAccessEpicInternal<native_callable>, 2=API caller, 3=Caller's caller (what we want to check)
+		constexpr int32 CallerDepth = 3;
+
+		bool bCanAccess = false;
+		UE_AUTORTFM_OPEN
+		{
+			bool bIsNativeCaller = false;
+#if WITH_VERSE_VM
+			const ::Verse::FNativeFrame* NativeFrame = ::Verse::FContext::NativeFrame();
+			const ::Verse::VProcedure* Caller = NativeFrame ? NativeFrame->ResolveCaller(CallerDepth, bIsNativeCaller) : nullptr;
+#else
+			const UVerseFunction* Caller = FFrame::ResolveVerseCaller(CallerDepth, bIsNativeCaller);
+#endif
+			bCanAccess = bIsNativeCaller || (Caller && Caller->CanAccessEpicInternal());
+		};
+		return bCanAccess;
+	}
+
 	bool ImplementsInterfaceDirectly(const UVerseClass* VerseType, const UClass* InterfaceClassType)
 	{
 		check(InterfaceClassType && InterfaceClassType->HasAnyClassFlags(CLASS_Interface))
@@ -306,7 +338,7 @@ namespace verse
 				break;
 			}
 
-			// Walk up the heirarchy
+			// Walk up the hierarchy
 			SubClass = ParentClass;
 		}
 

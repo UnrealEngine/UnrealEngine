@@ -1050,6 +1050,7 @@ bool FSolarisRuntime::GetVVMDebugCallstack(
 
 	auto OnVFrame = [Context, &EmitFrame](const Verse::FOp* CurrentOp, Verse::VFrame* Frame) {
 		EmitFrame(Frame->Procedure->Name.Get(), Frame->Procedure->FilePath.Get(), Frame->Procedure->GetLocation(*CurrentOp));
+		return false;
 	};
 
 	auto OnNativeFrame = [Context, &EmitFrame](const Verse::FNativeFrame* NativeFrame) {
@@ -1057,6 +1058,7 @@ bool FSolarisRuntime::GetVVMDebugCallstack(
 		{
 			EmitFrame(Callee->Name.Get(), /*FilePath*/nullptr, /*Location*/nullptr);
 		}
+		return false;
 	};
 
 	TopNativeFrame.WalkCallstackFrames(/*PC*/nullptr, /*Frame*/nullptr, /*Task*/nullptr, OnVFrame, OnNativeFrame);

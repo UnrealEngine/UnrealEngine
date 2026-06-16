@@ -183,6 +183,7 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(Name, TEXT("Name"));
 	Visitor.Visit(NumRegisters, TEXT("NumRegisters"));
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
+	Visitor.Visit(bCanAccessEpicInternal, TEXT("bCanAccessEpicInternal"));
 	Visitor.Visit(GetNamedParamsBegin(), GetNamedParamsEnd(), TEXT("NamedParameters"));
 	Visitor.Visit(GetConstantsBegin(), GetConstantsEnd(), TEXT("Constants"));
 
@@ -209,7 +210,7 @@ TArray<uint8> VProcedure::SanitizeOpCodes()
 {
 	TArray<uint8> SanitizedOpCodes(BitCast<uint8*>(GetOpsBegin()), NumOpBytes);
 
-	// Scan the opcodes looking for any operands that will need to be written out seperately.
+	// Scan the opcodes looking for any operands that will need to be written out separately.
 	// Blank them out in the sanitized op codes to make the output more deterministic.
 	int32 NumValues = 0;
 	ForEachOpCode([this, &SanitizedOpCodes, &NumValues](auto& Op) {
