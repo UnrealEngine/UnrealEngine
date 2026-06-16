@@ -82,7 +82,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstance)
 
 #if WITH_EDITOR
-static bool GShouldStripUnusedParameters = true;
+static bool GShouldStripUnusedParameters = false;
 static FAutoConsoleVariableRef CVarStripUnusedParameters(
 	TEXT("r.Material.StripUnusedParameters"),
 	GShouldStripUnusedParameters,
