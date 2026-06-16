@@ -195,7 +195,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNaniteCurveClusterParameters, )
 	SHADER_PARAMETER(FIntVector4, PageConstants)
 	SHADER_PARAMETER(uint32, RenderFlags)
 	SHADER_PARAMETER(uint32, MaxVisibleClusters)
-	SHADER_PARAMETER(uint32, MinSupportedWaveSize)
 	SHADER_PARAMETER(uint32, MaxVisiblePatches)
 	SHADER_PARAMETER(uint32, MaxClusterIndirections)
 	SHADER_PARAMETER(uint32, CurveSubdivisionMaxSegments)
@@ -430,7 +429,6 @@ void FRenderer::SetCurveClusterParameters(
 	Out.PageConstants 				= PageConstants;
 	Out.RenderFlags					= RenderFlags;
 	Out.MaxVisibleClusters 			= Nanite::FGlobalResources::GetMaxVisibleClusters();
-	Out.MinSupportedWaveSize		= GRHIMinimumWaveSize;
 	Out.MaxClusterIndirections		= GetMaxClusterIndirections();
 	Out.CurveSubdivisionThreshold	= Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
 	Out.CurveSubdivisionMaxSegments = Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();

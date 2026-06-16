@@ -35,7 +35,6 @@
 #endif
 
 uint MeshPassIndex;
-uint MinSupportedWaveSize;
 uint MaxVisiblePatches;
 uint MaxClusterIndirections;
 
@@ -411,12 +410,6 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 	}
 
 	// TODO: Consider resolving RasterGroup in here
-
-	if (MinSupportedWaveSize < 32 && MaterialFlags.bPixelProgrammable)
-	{
-		// SW pixel programmable path requires wave size >= 32. Fall back to HW raster when that is not guaranteed.
-		bSoftware = false;
-	}
 
 	if (!MaterialFlags.bNoDerivativeOps)
 	{
