@@ -20,6 +20,8 @@ namespace UE::Audio::Insights
 
 		virtual void ClearActiveAudioDeviceEntries() override;
 
+		void SetBookmarkTriggerEventNames(const TSet<FString>& InEventNames) { BookmarkTriggerEventNames = InEventNames; }
+
 	protected:
 		virtual bool IsMessageProcessingPaused() const override;
 		virtual void OnTraceChannelsEnabled() override { /* Do Nothing */ }
@@ -32,6 +34,10 @@ namespace UE::Audio::Insights
 
 		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 		double GetAboutToBeDeletedFromCacheTimeThreshold() const;
+
+		void TraceBookmarkForEventIfTriggered(const FAudioEventLogMessage& InMessage) const;
+
+		TSet<FString> BookmarkTriggerEventNames;
 
 		FAudioEventLogMessages TraceMessages;
 

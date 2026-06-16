@@ -89,6 +89,10 @@ struct FAudioEventLogSettings
 	UPROPERTY(config, meta = (HideInDetailPanel))
 	TSet<FString> DisabledEventFilters;
 
+	/** Event Log event names that automatically create an Audio Insights bookmark when they occur - hidden in the Editor Preferences */
+	UPROPERTY(config, meta = (HideInDetailPanel))
+	TSet<FString> BookmarkTriggerEventNames;
+
 	/** 
 	* Categories for custom events being sent to the Audio Insights Event Log.
 	* These categories and events will appear in the event filter menu.

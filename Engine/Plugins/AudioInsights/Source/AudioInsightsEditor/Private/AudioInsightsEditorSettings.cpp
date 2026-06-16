@@ -3,6 +3,7 @@
 #include "AudioInsightsEditorSettings.h"
 
 #include "AudioInsightsLog.h"
+#include "AudioMixerTrace.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Views/AudioEventLogDashboardViewFactory.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -35,6 +36,8 @@ namespace AudioInsightsEditorSettingsPrivate
 UAudioInsightsEditorSettings::UAudioInsightsEditorSettings()
 	: InBuiltAudioLogEventTypes(UE::Audio::Insights::FAudioEventLogDashboardViewFactory::GetInitEventTypeFilters())
 {
+	// PIE session transitions create bookmarks by default
+	EventLogSettings.BookmarkTriggerEventNames = { Audio::Trace::EventLog::ID::PIEStarted, Audio::Trace::EventLog::ID::PIEStopped };
 }
 
 FName UAudioInsightsEditorSettings::GetCategoryName() const
@@ -66,6 +69,10 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 			UpdateSinglePropertyInConfigFile(Property, GetDefaultConfigFilename());
 		}
 	});
+
+	// Publish the loaded settings to listeners that registered before this object existed
+	// (e.g. the Event Log provider's bookmark trigger set must be seeded without waiting for its tab widget)
+	FAudioEventLogSettings::OnReadSettings.Broadcast(EventLogSettings);
 
 	OnRequestReadSoundDashboardSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this](){ FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
 	OnRequestWriteSoundDashboardSettingsHandle = FSoundDashboardSettings::OnRequestWriteSettings.AddLambda([this]()

@@ -111,6 +111,12 @@ namespace UE::Audio::Insights
 
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
 
+		void BuildBookmarkTriggersMenuContent(FMenuBuilder& MenuBuilder);
+		void ToggleBookmarkTriggerEvent(const FString& InEventName);
+		void ClearBookmarkTriggerEvents();
+		void CommitBookmarkTriggerEventNames();
+		void PushBookmarkTriggerEventNamesToProvider();
+
 #if WITH_EDITOR
 		void OnReadEditorSettings(const FAudioEventLogSettings& InSettings);
 		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
@@ -153,6 +159,8 @@ namespace UE::Audio::Insights
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
 		TMap<FString, TSet<FString>> ExternalEventTypeFilters;
 		TMap<FString, FText> ExternalDisplayNames;
+
+		TSet<FString> BookmarkTriggerEventNames;
 
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;

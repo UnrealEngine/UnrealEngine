@@ -9,6 +9,7 @@
 #include "Features/IModularFeatures.h"
 #include "Messages/AudioEventLogTraceMessages.h"
 #include "Providers/AudioEventLogTraceProvider.h"
+#include "Styling/CoreStyle.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -253,6 +254,10 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnReadSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnReadEditorSettings);
 		FAudioEventLogSettings::OnWriteSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnWriteEditorSettings);
+
+		// Seed the bookmark trigger set immediately: the provider must trigger configured bookmarks
+		// (e.g. the default PIE events) even if the Event Log tab widget is never created
+		FAudioEventLogSettings::OnRequestReadSettings.Broadcast();
 #endif // WITH_EDITOR
 	}
 
@@ -871,6 +876,14 @@ namespace UE::Audio::Insights
 				EUserInterfaceActionType::CollapsedButton
 			);
 
+			// Bookmark triggers
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("AudioEventLog_Settings_BookmarkTriggers", "Bookmark Triggers"),
+				LOCTEXT("AudioEventLog_Settings_BookmarkTriggersTooltip", "Select which Event Log events automatically create a bookmark."),
+				FNewMenuDelegate::CreateRaw(this, &FAudioEventLogDashboardViewFactory::BuildBookmarkTriggersMenuContent)
+			);
+
 			// Visible columns
 			MenuBuilder.AddSubMenu
 			(
@@ -1147,6 +1160,127 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FAudioEventLogDashboardViewFactory::BuildBookmarkTriggersMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		using namespace AudioEventLogPrivate;
+
+		// Clear all button
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AudioEventLog_Settings_BookmarkTriggersClearAll", "Clear All"),
+			LOCTEXT("AudioEventLog_Settings_BookmarkTriggersClearAllTooltip", "Uncheck all bookmark trigger events"),
+			FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "Icons.Delete"),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FAudioEventLogDashboardViewFactory::ClearBookmarkTriggerEvents),
+				FCanExecuteAction::CreateLambda([this]() { return !BookmarkTriggerEventNames.IsEmpty(); })
+			)
+		);
+
+		MenuBuilder.AddSeparator();
+
+		// Mirror the event filter's content
+		TMap<FString, TSet<FString>> CategoriesToEvents = InitEventTypeFilters;
+
+		for (const auto& [Category, EventTypes] : ExternalEventTypeFilters)
+		{
+			CategoriesToEvents.FindOrAdd(Category).Append(EventTypes);
+		}
+
+		for (const auto& [Category, CustomEvents] : CachedCustomEventSettings)
+		{
+			CategoriesToEvents.FindOrAdd(Category).Append(CustomEvents.EventNames);
+		}
+
+		// Plus any runtime-discovered events the filter placed under the Custom category
+		TSet<FString> CategorizedEvents;
+		for (const auto& [Category, EventTypes] : CategoriesToEvents)
+		{
+			CategorizedEvents.Append(EventTypes);
+		}
+
+		for (const auto& [EventName, FilterID] : EventFilterTypes)
+		{
+			if (!CategorizedEvents.Contains(EventName))
+			{
+				CategoriesToEvents.FindOrAdd(CategoryCustom).Add(EventName);
+			}
+		}
+
+		for (const auto& [Category, EventTypes] : CategoriesToEvents)
+		{
+			// The filter hides categories with no events (e.g. an empty Custom)
+			if (EventTypes.IsEmpty())
+			{
+				continue;
+			}
+
+			MenuBuilder.AddSubMenu
+			(
+				GetLocalizedCategoryName(Category, ExternalDisplayNames),
+				FText::GetEmpty(),
+				FNewMenuDelegate::CreateLambda([this, CategoryEvents = EventTypes](FMenuBuilder& SubMenuBuilder)
+				{
+					for (const FString& EventName : CategoryEvents)
+					{
+						SubMenuBuilder.AddMenuEntry(
+							GetLocalizedEventTypeName(EventName, ExternalDisplayNames),
+							FText::GetEmpty(),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateLambda([this, EventName]() { ToggleBookmarkTriggerEvent(EventName); }),
+								FCanExecuteAction(),
+								FGetActionCheckState::CreateLambda([this, EventName]()
+								{
+									return BookmarkTriggerEventNames.Contains(EventName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								})
+							),
+							NAME_None,
+							EUserInterfaceActionType::ToggleButton
+						);
+					}
+				})
+			);
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::ToggleBookmarkTriggerEvent(const FString& InEventName)
+	{
+		if (BookmarkTriggerEventNames.Contains(InEventName))
+		{
+			BookmarkTriggerEventNames.Remove(InEventName);
+		}
+		else
+		{
+			BookmarkTriggerEventNames.Add(InEventName);
+		}
+
+		CommitBookmarkTriggerEventNames();
+	}
+
+	void FAudioEventLogDashboardViewFactory::ClearBookmarkTriggerEvents()
+	{
+		BookmarkTriggerEventNames.Empty();
+
+		CommitBookmarkTriggerEventNames();
+	}
+
+	void FAudioEventLogDashboardViewFactory::CommitBookmarkTriggerEventNames()
+	{
+		PushBookmarkTriggerEventNamesToProvider();
+
+#if WITH_EDITOR
+		// Persist the selection (standalone keeps it in-memory only)
+		FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+	}
+
+	void FAudioEventLogDashboardViewFactory::PushBookmarkTriggerEventNamesToProvider()
+	{
+		if (AudioEventLogTraceProvider.IsValid())
+		{
+			AudioEventLogTraceProvider->SetBookmarkTriggerEventNames(BookmarkTriggerEventNames);
+		}
+	}
+
 	void FAudioEventLogDashboardViewFactory::RegisterExternalEventTypes(const TMap<FString, TSet<FString>>& InCategoriesToEvents)
 	{
 		using namespace AudioEventLogPrivate;
@@ -1207,6 +1341,10 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 	void FAudioEventLogDashboardViewFactory::OnReadEditorSettings(const FAudioEventLogSettings& InSettings)
 	{
+		BookmarkTriggerEventNames = InSettings.BookmarkTriggerEventNames;
+
+		PushBookmarkTriggerEventNamesToProvider();
+
 		if (FilterBar.IsValid())
 		{
 			RemoveDeletedCustomEvents(InSettings.CustomCategoriesToEvents);
@@ -1251,6 +1389,8 @@ namespace UE::Audio::Insights
 		}
 
 		OutSettings.NameJustification = NameJustification == ETextJustify::Right ? EAudioEventLogNameJustification::Right : EAudioEventLogNameJustification::Left;
+
+		OutSettings.BookmarkTriggerEventNames = BookmarkTriggerEventNames;
 	}
 
 	void FAudioEventLogDashboardViewFactory::RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings)

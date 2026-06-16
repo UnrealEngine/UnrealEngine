@@ -2,13 +2,15 @@
 #include "Providers/AudioEventLogTraceProvider.h"
 
 #include "AudioInsightsTimingViewExtender.h"
+#include "Messages/BookmarkTraceMessages.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/ModuleService.h"
+#include "UObject/SoftObjectPath.h"
 
 #if WITH_EDITOR
 #include "AudioInsightsLog.h"
-#endif 
+#endif
 
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
@@ -127,11 +129,14 @@ namespace UE::Audio::Insights
 		auto AddEntryFunc = [this](const FAudioEventLogMessage& Msg)
 		{
 			TSharedPtr<FAudioEventLogDashboardEntry>* ToReturn = nullptr;
-			UpdateDeviceEntry(Msg.DeviceId, Msg.MessageID, [&ToReturn, &Msg, this](TSharedPtr<FAudioEventLogDashboardEntry>& Entry)
+			bool bIsNewEntry = false;
+
+			UpdateDeviceEntry(Msg.DeviceId, Msg.MessageID, [&ToReturn, &bIsNewEntry, &Msg, this](TSharedPtr<FAudioEventLogDashboardEntry>& Entry)
 			{
 				if (!Entry.IsValid())
 				{
 					Entry = CreateNewEntry(Msg);
+					bIsNewEntry = true;
 				}
 				else
 				{
@@ -143,6 +148,12 @@ namespace UE::Audio::Insights
 
 				ToReturn = &Entry;
 			});
+
+			// Duplicate messages update the existing entry and must not emit a second bookmark
+			if (bIsNewEntry)
+			{
+				TraceBookmarkForEventIfTriggered(Msg);
+			}
 
 			return ToReturn;
 		};
@@ -322,6 +333,22 @@ namespace UE::Audio::Insights
 		}
 
 		Super::ClearActiveAudioDeviceEntries();
+	}
+
+	void FAudioEventLogTraceProvider::TraceBookmarkForEventIfTriggered(const FAudioEventLogMessage& InMessage) const
+	{
+		// Only emit during a live session, offline traces already contain any bookmarks created at record time
+		if (BookmarkTriggerEventNames.Contains(InMessage.EventName) && IAudioInsightsModule::IsLiveSession())
+		{
+			FString BookmarkMessage = InMessage.EventName;
+
+			if (!InMessage.AssetPath.IsEmpty())
+			{
+				BookmarkMessage += TEXT(": ") + FSoftObjectPath(InMessage.AssetPath).GetAssetName();
+			}
+
+			TraceAudioInsightsBookmark(BookmarkMessage);
+		}
 	}
 } // namespace UE::Audio::Insights
 
