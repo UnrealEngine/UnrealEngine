@@ -3,27 +3,29 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
+using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.Serialization;
 
 namespace UnrealBuildTool
 {
+	internal record struct ActionHistoryLayerData(ConcurrentDictionary<FileReference, IoHash> OutputToAttributeHash);
+
 	/// <summary>
 	/// Caches include dependency information to speed up preprocessing on subsequent runs.
 	/// </summary>
 	[DebuggerDisplay("{Location}")]
-	class ActionHistoryLayer
+	internal class ActionHistoryLayer
 	{
-		/// <summary>
-		/// Version number to check
-		/// </summary>
-		const int CurrentVersion = 3;
+		public const string LayerFilename = "ActionHistory.json";
 
 		/// <summary>
 		/// Path to store the cache data to.
@@ -33,176 +35,129 @@ namespace UnrealBuildTool
 			get;
 		}
 
-		/// <summary>
-		/// The Attributes used to produce files, keyed by the absolute file paths.
-		/// </summary>
-		ConcurrentDictionary<FileItem, IoHash> OutputItemToAttributeHash = new ConcurrentDictionary<FileItem, IoHash>();
+		private ConcurrentDictionary<FileReference, IoHash> OutputToAttributeHash = [];
 
 		/// <summary>
 		/// Whether the dependency cache is dirty and needs to be saved.
 		/// </summary>
-		bool bModified;
+		bool Modified;
 
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Location">File to store this history in</param>
-		/// <param name="Logger">Logger for output</param>
-		public ActionHistoryLayer(FileReference Location, ILogger Logger)
+		public ActionHistoryLayer(FileReference location, ILogger logger)
 		{
-			this.Location = Location;
-
-			if (FileReference.Exists(Location))
+			Location = location;
+			if (FileReference.Exists(location))
 			{
-				Load(Logger);
+				Load(logger);
 			}
 		}
 
 		/// <summary>
 		/// Attempts to load this action history from disk
 		/// </summary>
-		void Load(ILogger Logger)
+		private void Load(ILogger logger)
 		{
 			try
 			{
-				using (BinaryArchiveReader Reader = new BinaryArchiveReader(Location))
-				{
-					int Version = Reader.ReadInt();
-					if (Version != CurrentVersion)
-					{
-						Logger.LogDebug("Unable to read action history from {Location}; version {Version} vs current {CurrentVersion}", Location, Version, CurrentVersion);
-						return;
-					}
-
-					OutputItemToAttributeHash = new ConcurrentDictionary<FileItem, IoHash>(Reader.ReadDictionary(() => Reader.ReadFileItem()!, () => Reader.ReadIoHash() ?? IoHash.Zero)!);
-				}
+				using FileStream fs = FileReference.Open(Location, FileMode.Open, FileAccess.Read, FileShare.Read);
+				ActionHistoryLayerData data = JsonSerializer.Deserialize(fs, UnrealBuildToolJsonSerializerContext.Default.ActionHistoryLayerData);
+				OutputToAttributeHash = data.OutputToAttributeHash;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning("Unable to read {Location}. See log for additional information.", Location);
-				Logger.LogDebug("{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				logger.LogWarning("Unable to read {Location}. See log for additional information.", Location);
+				logger.LogDebug("{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 			}
 		}
 
 		/// <summary>
 		/// Saves this action history to disk
 		/// </summary>
-		public void Save()
+		public async ValueTask SaveAsync(CancellationToken cancellationToken = default)
 		{
-			if (bModified)
+			if (Modified)
 			{
 				DirectoryReference.CreateDirectory(Location.Directory);
-				using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Location))
-				{
-					Writer.WriteInt(CurrentVersion);
-					Writer.WriteDictionary(OutputItemToAttributeHash, Key => Writer.WriteFileItem(Key), Value => Writer.WriteIoHash(Value));
-				}
-				bModified = false;
+				using FileStream fs = FileReference.Open(Location, FileMode.Create, FileAccess.Write, FileShare.Read);
+				await JsonSerializer.SerializeAsync(fs, new(OutputToAttributeHash), UnrealBuildToolJsonSerializerContext.Default.ActionHistoryLayerData, cancellationToken);
+				Modified = false;
 			}
 		}
 
 		/// <summary>
-		/// Computes the case-invariant IoHash for a string
+		/// Updates the producing attributes for the given file
 		/// </summary>
-		/// <param name="Text">The text to hash</param>
-		/// <returns>IoHash of the string</returns>
-		static IoHash ComputeHash(string Text) => IoHash.Compute(Encoding.Unicode.GetBytes(Text.ToUpperInvariant()));
-
-		/// <summary>
-		/// Gets the producing attributes for the given file
-		/// </summary>
-		/// <param name="File">The output file to look for</param>
-		/// <param name="Attributes">Receives the Attributes  used to produce this file</param>
-		/// <returns>True if Attributes have changed and is updated, false otherwise</returns>
-		public bool UpdateProducingCommandLine(FileItem File, string Attributes)
+		/// <param name="file">The output file to look for</param>
+		/// <param name="attributes">Receives the attributes used to produce this file</param>
+		/// <returns>True if attributes have changed and is updated, false otherwise</returns>
+		public bool UpdateProducingCommandLine(FileReference file, string attributes)
 		{
-			IoHash NewHash = ComputeHash(Attributes);
+			IoHash newHash = IoHash.Compute(attributes.AsSpan());
 
-			for (; ; )
+			// Nothing should be updating the same key at the same time - we only need to be thread-safe for different keys getting updated.
+			if (OutputToAttributeHash.TryGetValue(file, out IoHash oldHash) && oldHash == newHash)
 			{
-				if (OutputItemToAttributeHash.TryAdd(File, NewHash))
-				{
-					// If this is a new entry we're done
-					bModified = true;
-					return true;
-				}
-				else
-				{
-					if (OutputItemToAttributeHash.TryGetValue(File, out IoHash OldHash))
-					{
-						if (NewHash == OldHash)
-						{
-							// hashes are the same, no update needed
-							return false;
-						}
-						else
-						{
-							// Try to update with the new value
-							if (OutputItemToAttributeHash.TryUpdate(File, NewHash, OldHash))
-							{
-								bModified = true;
-								return true;
-							}
-						}
-					}
-				}
+				return false;
 			}
+
+			Modified = true;
+			OutputToAttributeHash[file] = newHash;
+			return true;
 		}
 
 		/// <summary>
 		/// Gets the location for the engine action history
 		/// </summary>
-		/// <param name="TargetName">Target name being built</param>
-		/// <param name="Platform">The platform being built</param>
-		/// <param name="TargetType">Type of the target being built</param>
-		/// <param name="Architectures">The target architecture(s)</param>
+		/// <param name="targetName">Target name being built</param>
+		/// <param name="platform">The platform being built</param>
+		/// <param name="targetType">Type of the target being built</param>
+		/// <param name="architectures">The target architecture(s)</param>
 		/// <returns>Path to the engine action history for this target</returns>
-		public static FileReference GetEngineLocation(string TargetName, UnrealTargetPlatform Platform, TargetType TargetType, UnrealArchitectures Architectures)
+		private static FileReference GetEngineLocation(string targetName, UnrealTargetPlatform platform, TargetType targetType, UnrealArchitectures architectures)
 		{
 			string AppName;
-			if (TargetType == TargetType.Program)
+			if (targetType == TargetType.Program)
 			{
-				AppName = TargetName;
+				AppName = targetName;
 			}
 			else
 			{
-				AppName = UEBuildTarget.GetAppNameForTargetType(TargetType);
+				AppName = UEBuildTarget.GetAppNameForTargetType(targetType);
 			}
 
-			return FileReference.Combine(Unreal.EngineDirectory, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), AppName, "ActionHistory.bin");
+			return FileReference.Combine(Unreal.EngineDirectory, UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, false), AppName, LayerFilename);
 		}
 
 		/// <summary>
 		/// Gets the location of the project action history
 		/// </summary>
-		/// <param name="ProjectFile">Path to the project file</param>
-		/// <param name="Platform">Platform being built</param>
-		/// <param name="TargetName">Name of the target being built</param>
-		/// <param name="Architectures">The target architecture(s)</param>
+		/// <param name="projectFile">Path to the project file</param>
+		/// <param name="platform">Platform being built</param>
+		/// <param name="targetName">Name of the target being built</param>
+		/// <param name="architectures">The target architecture(s)</param>
 		/// <returns>Path to the project action history</returns>
-		public static FileReference GetProjectLocation(FileReference ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealArchitectures Architectures)
+		public static FileReference GetProjectLocation(FileReference projectFile, string targetName, UnrealTargetPlatform platform, UnrealArchitectures architectures)
 		{
-			return FileReference.Combine(ProjectFile.Directory, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), TargetName, "ActionHistory.dat");
+			return FileReference.Combine(projectFile.Directory, UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, false), targetName, LayerFilename);
 		}
 
 		/// <summary>
 		/// Enumerates all the locations of action history files for the given target
 		/// </summary>
-		/// <param name="ProjectFile">Project file for the target being built</param>
-		/// <param name="TargetName">Name of the target</param>
-		/// <param name="Platform">Platform being built</param>
-		/// <param name="TargetType">The target type</param>
-		/// <param name="Architectures">The target architecture(s)</param>
+		/// <param name="projectFile">Project file for the target being built</param>
+		/// <param name="targetName">Name of the target</param>
+		/// <param name="platform">Platform being built</param>
+		/// <param name="targetType">The target type</param>
+		/// <param name="architectures">The target architecture(s)</param>
 		/// <returns>Dependency cache hierarchy for the given project</returns>
-		public static IEnumerable<FileReference> GetFilesToClean(FileReference ProjectFile, string TargetName, UnrealTargetPlatform Platform, TargetType TargetType, UnrealArchitectures Architectures)
+		public static IEnumerable<FileReference> GetFilesToClean(FileReference projectFile, string targetName, UnrealTargetPlatform platform, TargetType targetType, UnrealArchitectures architectures)
 		{
-			if (ProjectFile == null || !Unreal.IsEngineInstalled())
+			if (projectFile == null || !Unreal.IsEngineInstalled())
 			{
-				yield return GetEngineLocation(TargetName, Platform, TargetType, Architectures);
+				yield return GetEngineLocation(targetName, platform, targetType, architectures);
 			}
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				yield return GetProjectLocation(ProjectFile, TargetName, Platform, Architectures);
+				yield return GetProjectLocation(projectFile, targetName, platform, architectures);
 			}
 		}
 	}
@@ -211,7 +166,7 @@ namespace UnrealBuildTool
 	/// Information about actions producing artifacts under a particular directory
 	/// </summary>
 	[DebuggerDisplay("{BaseDir}")]
-	class ActionHistoryPartition
+	internal class ActionHistoryPartition
 	{
 		/// <summary>
 		/// The base directory for this partition
@@ -221,212 +176,165 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to ensure exclusive access to the layers list
 		/// </summary>
-		readonly Lock LockObject = new();
+		private readonly Lock _lockObject = new();
 
 		/// <summary>
 		/// Map of filename to layer
 		/// </summary>
-		IReadOnlyList<ActionHistoryLayer> Layers = new List<ActionHistoryLayer>();
+		private ImmutableArray<ActionHistoryLayer> _layers = [];
 
 		/// <summary>
 		/// Construct a new partition
 		/// </summary>
-		/// <param name="BaseDir">The base directory for this partition</param>
-		public ActionHistoryPartition(DirectoryReference BaseDir)
+		/// <param name="baseDir">The base directory for this partition</param>
+		public ActionHistoryPartition(DirectoryReference baseDir)
 		{
-			this.BaseDir = BaseDir;
+			BaseDir = baseDir;
 		}
 
 		/// <summary>
 		/// Attempt to update the producing command line for the given file
 		/// </summary>
-		/// <param name="File">The file to update</param>
-		/// <param name="Attributes">The new attributes</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="file">The file to update</param>
+		/// <param name="attributes">The new attributes</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the attributes were updated, false otherwise</returns>
-		public bool UpdateProducingAttributes(FileItem File, string Attributes, ILogger Logger)
+		public bool UpdateProducingAttributes(FileReference file, string attributes, ILogger logger)
 		{
-			FileReference LayerLocation = GetLayerLocationForFile(File.Location);
+			FileReference layerLocation = GetLayerLocationForFile(file);
 
-			ActionHistoryLayer? Layer = Layers.FirstOrDefault(x => x.Location == LayerLocation);
-			if (Layer == null)
+			ActionHistoryLayer? layer = _layers.FirstOrDefault(x => x.Location == layerLocation);
+			if (layer == null)
 			{
-				lock (LockObject)
+				lock (_lockObject)
 				{
-					Layer = Layers.FirstOrDefault(x => x.Location == LayerLocation);
-					if (Layer == null)
+					layer = _layers.FirstOrDefault(x => x.Location == layerLocation);
+					if (layer == null)
 					{
-						Layer = new ActionHistoryLayer(LayerLocation, Logger);
-
-						List<ActionHistoryLayer> NewLayers = new List<ActionHistoryLayer>(Layers);
-						NewLayers.Add(Layer);
-						Layers = NewLayers;
+						layer = new ActionHistoryLayer(layerLocation, logger);
+						_layers = _layers.Add(layer);
 					}
 				}
 			}
-			return Layer.UpdateProducingCommandLine(File, Attributes);
+			return layer.UpdateProducingCommandLine(file, attributes);
 		}
 
 		/// <summary>
 		/// Get the path to the action history layer to use for the given file
 		/// </summary>
-		/// <param name="Location">Path to the file to use</param>
+		/// <param name="location">Path to the file to use</param>
 		/// <returns>Path to the file</returns>
-		public FileReference GetLayerLocationForFile(FileReference Location)
+		private FileReference GetLayerLocationForFile(FileReference location)
 		{
-			int Offset = BaseDir.FullName.Length;
-			for (; ; )
+			string relativePath = location.MakeRelativeTo(BaseDir);
+			// We care about a max of six directories down, have one final segment for accumulating stuff we don't care about.
+			Span<Range> relativePathSegments = stackalloc Range[7];
+			int segmentCount = relativePath.SplitAny(relativePathSegments, "\\/");
+
+			ReadOnlySpan<char> firstSegment = relativePath.AsSpan()[relativePathSegments[0]];
+
+			// Try to find Binaries/<Platform>
+			if (segmentCount > 2 && firstSegment.Equals("Binaries", FileSystemReference.Comparison))
 			{
-				int NameOffset = Offset + 1;
+				string platform = relativePath[relativePathSegments[1]];
+				return FileReference.Combine(BaseDir, "Intermediate", "Build", platform, ActionHistoryLayer.LayerFilename);
+			}
 
-				// Get the next directory separator
-				Offset = Location.FullName.IndexOf(Path.DirectorySeparatorChar, NameOffset + 1);
-				if (Offset == -1)
+			// Try to find /Intermediate/Build/<Platform>/<Arch>/<Target>/<Configuration>
+			if (segmentCount > 6 && firstSegment.Equals("Intermediate", FileSystemReference.Comparison))
+			{
+				ReadOnlySpan<char> buildSegment = relativePath.AsSpan()[relativePathSegments[1]];
+				if (buildSegment.Equals("Build", FileSystemReference.Comparison))
 				{
-					break;
-				}
-
-				// Get the length of the name
-				int NameLength = Offset - NameOffset;
-
-				// Try to find Binaries/<Platform>/ in the path
-				if (MatchPathFragment(Location, NameOffset, NameLength, "Binaries"))
-				{
-					int PlatformOffset = Offset + 1;
-					int PlatformEndOffset = Location.FullName.IndexOf(Path.DirectorySeparatorChar, PlatformOffset);
-					if (PlatformEndOffset != -1)
-					{
-						string PlatformName = Location.FullName.Substring(PlatformOffset, PlatformEndOffset - PlatformOffset);
-						return FileReference.Combine(BaseDir, "Intermediate", "Build", PlatformName, "ActionHistory.bin");
-					}
-				}
-
-				// Try to find /Intermediate/Build/<Platform>/<Target>/<Configuration> in the path
-				if (MatchPathFragment(Location, NameOffset, NameLength, "Intermediate"))
-				{
-					int BuildOffset = Offset + 1;
-					int BuildEndOffset = Location.FullName.IndexOf(Path.DirectorySeparatorChar, BuildOffset);
-					if (BuildEndOffset != -1 && MatchPathFragment(Location, BuildOffset, BuildEndOffset - BuildOffset, "Build"))
-					{
-						// Skip the platform, target/app name, and configuration
-						int EndOffset = BuildEndOffset;
-						for (int Idx = 0; ; Idx++)
-						{
-							EndOffset = Location.FullName.IndexOf(Path.DirectorySeparatorChar, EndOffset + 1);
-							if (EndOffset == -1)
-							{
-								break;
-							}
-							if (Idx == 2)
-							{
-								return FileReference.Combine(BaseDir, Location.FullName.Substring(NameOffset, EndOffset - NameOffset), "ActionHistory.bin");
-							}
-						}
-					}
+					string relativeLayerPath = relativePath[0..relativePathSegments[5].End];
+					return FileReference.Combine(BaseDir, relativeLayerPath, ActionHistoryLayer.LayerFilename);
 				}
 			}
-			return FileReference.Combine(BaseDir, "Intermediate", "Build", "ActionHistory.bin");
+
+			return FileReference.Combine(BaseDir, "Intermediate", "Build", ActionHistoryLayer.LayerFilename);
 		}
 
 		/// <summary>
 		/// Attempts to match a substring of a path with the given fragment
 		/// </summary>
-		/// <param name="Location">Path to match against</param>
-		/// <param name="Offset">Offset of the substring to match</param>
-		/// <param name="Length">Length of the substring to match</param>
-		/// <param name="Fragment">The path fragment</param>
+		/// <param name="location">Path to match against</param>
+		/// <param name="offset">Offset of the substring to match</param>
+		/// <param name="length">Length of the substring to match</param>
+		/// <param name="fragment">The path fragment</param>
 		/// <returns>True if the substring matches</returns>
-		static bool MatchPathFragment(FileReference Location, int Offset, int Length, string Fragment)
+		static bool MatchPathFragment(FileReference location, int offset, int length, string fragment)
 		{
-			return Length == Fragment.Length && String.Compare(Location.FullName, Offset, Fragment, 0, Fragment.Length, FileReference.Comparison) == 0;
+			return length == fragment.Length && String.Compare(location.FullName, offset, fragment, 0, fragment.Length, FileReference.Comparison) == 0;
 		}
 
 		/// <summary>
 		/// Saves the modified layers
 		/// </summary>
-		public void Save()
+		public async Task SaveAsync(CancellationToken cancellationToken = default)
 		{
-			foreach (ActionHistoryLayer Layer in Layers)
+			await Parallel.ForEachAsync(_layers, cancellationToken, async (layer, cancellationToken) =>
 			{
-				Layer.Save();
-			}
+				await layer.SaveAsync(cancellationToken);
+			});
 		}
 	}
 
 	/// <summary>
 	/// A collection of ActionHistory layers
 	/// </summary>
-	class ActionHistory
+	internal class ActionHistory
 	{
-		/// <summary>
-		/// The lock object for this history
-		/// </summary>
-		readonly Lock LockObject = new();
+		private ImmutableArray<ActionHistoryPartition> _partitions;
 
-		/// <summary>
-		/// List of partitions
-		/// </summary>
-		readonly List<ActionHistoryPartition> Partitions = new List<ActionHistoryPartition>();
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
 		public ActionHistory()
 		{
-			Partitions.Add(new ActionHistoryPartition(Unreal.EngineDirectory));
+			_partitions = [new ActionHistoryPartition(Unreal.EngineDirectory)];
 		}
 
 		/// <summary>
 		/// Reads a cache from the given location, or creates it with the given settings
 		/// </summary>
-		/// <param name="BaseDir">Base directory for files that this cache should store data for</param>
-		/// <returns>Reference to a dependency cache with the given settings</returns>
-		public void Mount(DirectoryReference BaseDir)
+		/// <param name="baseDir">Base directory for files that this cache should store data for</param>
+		public void Mount(DirectoryReference baseDir)
 		{
-			lock (LockObject)
+			ActionHistoryPartition? partition = _partitions.FirstOrDefault(x => x.BaseDir == baseDir);
+			if (partition is null)
 			{
-				ActionHistoryPartition? Partition = Partitions.FirstOrDefault(x => x.BaseDir == BaseDir);
-				if (Partition == null)
-				{
-					Partition = new ActionHistoryPartition(BaseDir);
-					Partitions.Add(Partition);
-				}
+				partition = new ActionHistoryPartition(baseDir);
+				_partitions = _partitions.Add(partition);
 			}
 		}
 
 		/// <summary>
 		/// Gets the producing command line for the given file
 		/// </summary>
-		/// <param name="File">The output file to look for</param>
-		/// <param name="Attributes">Receives the Attributes used to produce this file</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="file">The output file to look for</param>
+		/// <param name="attributes">Receives the Attributes used to produce this file</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the output item exists</returns>
-		public bool UpdateProducingAttributes(FileItem File, string Attributes, ILogger Logger)
+		public bool UpdateProducingAttributes(FileReference file, string attributes, ILogger logger)
 		{
-			foreach (ActionHistoryPartition Partition in Partitions)
+			foreach (ActionHistoryPartition partition in _partitions)
 			{
-				if (File.Location.IsUnderDirectory(Partition.BaseDir))
+				if (file.IsUnderDirectory(partition.BaseDir))
 				{
-					return Partition.UpdateProducingAttributes(File, Attributes, Logger);
+					return partition.UpdateProducingAttributes(file, attributes, logger);
 				}
 			}
 
-			Logger.LogWarning("File {FileLocation} is not under any action history root directory", File.Location);
+			logger.LogWarning("File {File} is not under any action history root directory", file);
 			return false;
 		}
 
 		/// <summary>
 		/// Saves all layers of this action history
 		/// </summary>
-		public void Save()
+		public Task SaveAsync(CancellationToken cancellationToken = default)
 		{
-			lock (LockObject)
+			return Parallel.ForEachAsync([.. _partitions], cancellationToken, async (partition, cancellationToken) =>
 			{
-				foreach (ActionHistoryPartition Partition in Partitions)
-				{
-					Partition.Save();
-				}
-			}
+				await partition.SaveAsync(cancellationToken);
+			});
 		}
 	}
 }

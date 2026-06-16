@@ -739,7 +739,7 @@ namespace UnrealBuildTool
 				// items created during the build don't have the wrong command line.
 				using (UbtTracer.StartActiveSpan($"SaveActionHistory"))
 				{
-					History.Save();
+					await History.SaveAsync();
 				}
 
 				// Create directories for the outdated produced items.

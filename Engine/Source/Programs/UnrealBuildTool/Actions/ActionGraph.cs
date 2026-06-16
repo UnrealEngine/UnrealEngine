@@ -716,7 +716,7 @@ namespace UnrealBuildTool
 				}
 
 				// Check if the command-line of the action previously used to produce the item is outdated.
-				if (ActionHistory.UpdateProducingAttributes(ProducedItem, NewProducingAttributes, Logger) && RootAction.bUseActionHistory)
+				if (ActionHistory.UpdateProducingAttributes(ProducedItem.Location, NewProducingAttributes, Logger) && RootAction.bUseActionHistory)
 				{
 					if (ProducedItem.Exists)
 					{
