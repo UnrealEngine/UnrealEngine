@@ -97,6 +97,8 @@ namespace GeometryCollection::Facades
 		CHAOS_API bool AddIntAttribute(const FName InAttribute, const TArray<int32>& InValues);
 		CHAOS_API bool AddVector2Attribute(const FName InAttribute, const TArray<FVector2f>& InValues);
 		CHAOS_API bool AddVector3Attribute(const FName InAttribute, const TArray<FVector3f>& InValues);
+		CHAOS_API bool AddColorAttribute(const FName InAttribute, const TArray<FLinearColor>& InValues);
+		CHAOS_API bool AddColorAttribute(const FName InAttribute, const TArray<FVector>& InValues);
 
 		/**
 		* Check if attribute exist
@@ -114,6 +116,13 @@ namespace GeometryCollection::Facades
 		CHAOS_API void FilterByFloatAttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, FManagedArrayCollection& OutCollection) const;
 		CHAOS_API void FilterByFloatAttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<FVector>& OutPoints) const;
 		CHAOS_API void FilterByFloatAttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<int32>& OutPointSelection) const;
+
+		/**
+		* Filter points by a vector attribute vector length value
+		*/
+		CHAOS_API void FilterByVector3AttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, FManagedArrayCollection& OutCollection) const;
+		CHAOS_API void FilterByVector3AttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<FVector>& OutPoints) const;
+		CHAOS_API void FilterByVector3AttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, float InValue2, TArray<int32>& OutPointSelection) const;
 
 		/**
 		* Get the points as a TArray<FVector> (it returns the point positions, all attributes will be lost)
@@ -152,7 +161,7 @@ namespace GeometryCollection::Facades
 		/**
 		* Generate points in an AABB on a plane
 		*/
-		CHAOS_API bool GeneratePointsOnPlane(const FBox& InBox, const int32 InPlaneOrientation, float InPointSeparation, float InOffset);
+		CHAOS_API bool GeneratePointsOnPlane(const FBox& InBox, const uint8 InPlaneOrientation, float InPointSeparation, float InOffset);
 
 		/**
 		* Computes the smallest AABB for the points
