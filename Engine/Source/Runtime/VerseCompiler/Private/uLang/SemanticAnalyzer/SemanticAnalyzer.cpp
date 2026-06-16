@@ -11408,8 +11408,16 @@ private:
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
         {
             const CDefinition& DefinitionAccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
-            const bool bIsDeprecated = DefinitionAccessibilityRoot.IsDeprecated();
-            const bool bIsExperimental = DefinitionAccessibilityRoot.IsExperimental();
+            // A definition is deprecated/experimental if it carries the attribute directly or if it lives
+            // (transitively) inside any enclosing definition that does - GetDeprecatedSource/GetExperimentalSource
+            // walk every enclosing CScope with a definition (module, class, struct, interface, enum) to find
+            // that source. This is what makes references into, and `using`/`import` of, an @experimental/
+            // @deprecated container - module, class, struct, interface, or enum - behave like any other use
+            // of such a definition.
+            const CDefinition* DeprecatedSource = DefinitionAccessibilityRoot.GetDeprecatedSource();
+            const CDefinition* ExperimentalSource = DefinitionAccessibilityRoot.GetExperimentalSource();
+            const bool bIsDeprecated = DeprecatedSource != nullptr;
+            const bool bIsExperimental = ExperimentalSource != nullptr;
             if (bIsDeprecated || bIsExperimental)
             {
                 bool bAllowDeprecated = false;
@@ -11419,21 +11427,23 @@ private:
                     const CDefinition& UsingDefinitionAccessibilityRoot = UsingDefinition->GetDefinitionAccessibilityRoot();
                     if (&UsingDefinitionAccessibilityRoot != &DefinitionAccessibilityRoot || UsingDefinition == &Definition)
                     {
-                        bAllowExperimental = bAllowExperimental || UsingDefinitionAccessibilityRoot.IsExperimental();
-                        bAllowDeprecated = bAllowDeprecated || UsingDefinitionAccessibilityRoot.IsDeprecated();
+                        bAllowExperimental = bAllowExperimental || UsingDefinitionAccessibilityRoot.GetExperimentalSource() != nullptr;
+                        bAllowDeprecated = bAllowDeprecated || UsingDefinitionAccessibilityRoot.GetDeprecatedSource() != nullptr;
                     }
                 }
                 // When validating an override, the overriding definition shares its accessibility root
                 // with the base definition, so the loop above skips it. Check it explicitly here.
                 if (OverridingDefinition)
                 {
-                    bAllowDeprecated = bAllowDeprecated || OverridingDefinition->IsDeprecated();
+                    bAllowDeprecated = bAllowDeprecated || OverridingDefinition->GetDeprecatedSource() != nullptr;
                 }
 
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
-                    TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DefinitionAccessibilityRoot.GetAttributes());
-                    TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DefinitionAccessibilityRoot.GetAttributes(), *_Program);
+                    // Read the attribute payload from the definition that actually carries @deprecated (the
+                    // definition itself or the enclosing module it was inherited from), not the leaf reference.
+                    TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DeprecatedSource->GetAttributes());
+                    TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), *_Program);
                     const uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
                     // When DiscontinuedAtFNVersion is set and the project's pinned version is at or past
                     // the cutoff, escalate the deprecation warning to a hard compile error - which then

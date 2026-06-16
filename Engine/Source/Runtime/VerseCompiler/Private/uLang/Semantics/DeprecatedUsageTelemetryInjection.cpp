@@ -18,12 +18,14 @@ void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 	const CDefinition& Definition,
 	CDiagnostics& Diagnostics) const
 {
-	// Attributes live on the prototype, not on instantiated/overriding definitions - mirrors
-	// SemanticAnalyzer.cpp's inline check (~11933) which routes IsDeprecated through the
-	// accessibility root. Calling IsDeprecated/GetAttributes directly on `Definition` trips
-	// the GetAttributes ensure when the visitor surfaces a parametric instantiation.
+	// Mirror the analyzer's ValidateDefinitionUseOrOverride: walk to the accessibility
+	// root (so parametric instantiations don't trip the GetAttributes ensure), then use
+	// GetDeprecatedSource so uses of definitions that live inside a @deprecated container
+	// are recorded the same way the analyzer warns about them. Reading IsDeprecated
+	// directly would miss propagation cases (member of a @deprecated module/class/etc.).
 	const CDefinition& AttrRoot = Definition.GetDefinitionAccessibilityRoot();
-	if (!AttrRoot.IsDeprecated())
+	const CDefinition* DeprecatedSource = AttrRoot.GetDeprecatedSource();
+	if (!DeprecatedSource)
 	{
 		return;
 	}
@@ -33,9 +35,11 @@ void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 		Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
 		Definition.AsNameCString());
 
-	// Above the cutoff -> tracked as discontinued (matches analyzer's 3695); below or unset
-	// -> deprecated.
-	const TOptional<uint64_t> CutoffVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(AttrRoot.GetAttributes(), Program);
+	// Payload (DiscontinuedAtFNVersion, Message) lives on whichever definition actually
+	// carries the @deprecated attribute - that's the leaf when it's directly marked, the
+	// enclosing container otherwise. Same source the analyzer reads when constructing the
+	// warning text, so the telemetry routing matches the warning routing.
+	const TOptional<uint64_t> CutoffVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), Program);
 	const bool bIsAtOrAboveCutoff = CutoffVersion.IsSet()
 		&& static_cast<uint64_t>(Package._UploadedAtFNVersion) >= CutoffVersion.GetValue();
 	if (bIsAtOrAboveCutoff)

@@ -273,11 +273,28 @@ public:
     // Returns whether this is a member of some instantiated type like a class or interface.
     UE_API bool IsInstanceMember() const;
 
-    // Returns whether this definition has the deprecated attribute.
+    // Returns whether `@deprecated` is on this definition directly (no propagation from enclosing
+    // containers). Use for declaration-site checks; for use-site checks call GetDeprecatedSource()
+    // instead, which walks enclosing scopes.
     UE_API bool IsDeprecated() const;
 
-    // Returns whether this definition has the experimental attribute.
+    // Returns whether `@experimental` is on this definition directly (no propagation from enclosing
+    // containers). Use for declaration-site checks; for use-site checks call GetExperimentalSource()
+    // instead, which walks enclosing scopes.
     UE_API bool IsExperimental() const;
+
+    // Returns the definition that makes this one deprecated: this definition itself if it carries
+    // `@deprecated` directly, otherwise the nearest enclosing definition that does (modules, classes,
+    // structs, interfaces, and enums all propagate), or nullptr if neither. Tests `this` directly -
+    // resolve through the accessibility root first if you want use-site semantics. Read payload
+    // (Message, DiscontinuedAtFNVersion) off the returned source, not the leaf.
+    UE_API const CDefinition* GetDeprecatedSource() const;
+
+    // Returns the definition that makes this one experimental: this definition itself if it carries
+    // `@experimental` directly, otherwise the nearest enclosing definition that does (modules,
+    // classes, structs, interfaces, and enums all propagate), or nullptr if neither. Tests `this`
+    // directly - resolve through the accessibility root first if you want use-site semantics.
+    UE_API const CDefinition* GetExperimentalSource() const;
 
     // Returns whether this is a final field of an inheritable type like a class or interface.
     UE_API bool IsFinal(uint32_t UploadedAtFNVersion) const;
