@@ -68,7 +68,6 @@ public class Sequencer : ModuleRules
 
 		CircularlyReferencedDependentModules.AddRange(
 			new string[] {
-				"ViewportInteraction",
 				"UniversalObjectLocatorEditor",
 				}
 			);
