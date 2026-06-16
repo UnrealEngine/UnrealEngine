@@ -80,14 +80,6 @@ static bool MobileDeferredEnableAmbientOcclusion(const FStaticShaderPlatform Pla
 	return MobileUsesFullDepthPrepass(Platform) || !MobileAllowFramebufferFetch(Platform);
 }
 
-int32 GMobileUseLightStencilCulling = 0;
-static FAutoConsoleVariableRef CVarMobileUseLightStencilCulling(
-	TEXT("r.Mobile.UseLightStencilCulling"),
-	GMobileUseLightStencilCulling,
-	TEXT("Whether to use stencil to cull local lights. 0 is off (default), 1 is on"),
-	ECVF_RenderThreadSafe
-);
-
 int32 GMobileIgnoreDeferredShadingSkyLightChannels = 0;
 static FAutoConsoleVariableRef CVarMobileIgnoreDeferredShadingSkyLightChannels(
 	TEXT("r.Mobile.IgnoreDeferredShadingSkyLightChannels"),
@@ -883,141 +875,90 @@ static int RenderDirectionalLights(
 	return NumLights;
 }
 
-template<uint32 LightingChannel, bool bEnableShadingModelSupport>
+template<uint32 LightingChannel>
 static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry)
 {
-	if (GMobileUseLightStencilCulling != 0)
+	if (bCameraInsideLightGeometry)
 	{
-		// Render backfaces with depth and stencil tests
-		// and clear stencil to zero for next light mask
+		// Render backfaces with depth tests disabled since the camera is inside (or close to inside) the light geometry
 		GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
-			false, CF_LessEqual,
-			false, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
-			true, CF_Equal, SO_Zero, SO_Keep, SO_Zero,
-			GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel) | STENCIL_SANDBOX_MASK,
-			STENCIL_SANDBOX_MASK
-		>::GetRHI();
+			false, CF_Always,
+			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
 	}
 	else
 	{
-		if (bCameraInsideLightGeometry)
-		{
-			// Render backfaces with depth tests disabled since the camera is inside (or close to inside) the light geometry
-			GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
-				false, CF_Always,
-				true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
-				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-				GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
-		}
-		else
-		{
-			// Render frontfaces with depth tests on to get the speedup from HiZ since the camera is outside the light geometry
-			GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
-				false, CF_DepthNearOrEqual,
-				true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
-				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-				GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
-		}
+		// Render frontfaces with depth tests on to get the speedup from HiZ since the camera is outside the light geometry
+		GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
+			false, CF_DepthNearOrEqual,
+			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
 	}
 }
 
-template <bool bEnableShadingModelSupport>
 static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, uint32 LightingChannel)
 {
 	// TODO: support multi-channel lights?
 	switch (LightingChannel)
 	{
 	default:
-		SetLocalLightRasterizerAndDepthState<0, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
+		SetLocalLightRasterizerAndDepthState<0>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
 		break;
 	case 1:
-		SetLocalLightRasterizerAndDepthState<1, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
+		SetLocalLightRasterizerAndDepthState<1>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
 		break;
 	case 2:
-		SetLocalLightRasterizerAndDepthState<2, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
+		SetLocalLightRasterizerAndDepthState<2>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
 		break;
 	}
 }
 
-static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, uint32 LightingChannel, bool bEnableShadingModelSupport)
-{
-	if (bEnableShadingModelSupport)
-	{
-		SetLocalLightRasterizerAndDepthState<true>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
-	}
-	else
-	{
-		SetLocalLightRasterizerAndDepthState<false>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
-	}
-}
-
-static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, const FViewInfo& View, const FSphere& LightBounds, uint32 LightingChannel, bool bEnableShadingModelSupport)
+static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, const FViewInfo& View, const FSphere& LightBounds, uint32 LightingChannel)
 {
 	const bool bCameraInsideLightGeometry =
-		(GMobileUseLightStencilCulling == 0) &&
-		(((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f)
+		((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f)
 			// Always draw backfaces in ortho
 			//@todo - accurate ortho camera / light intersection
-			|| !View.IsPerspectiveProjection());
+			|| !View.IsPerspectiveProjection();
 
-	if (bEnableShadingModelSupport)
-	{
-		SetLocalLightRasterizerAndDepthState<true>(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
-	}
-	else
-	{
-		SetLocalLightRasterizerAndDepthState<false>(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
-	}
+	SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
 }
 
-static void RenderLocalLight_StencilMask(FRHICommandList& RHICmdList, const FScene& Scene, const FViewInfo& View, const FLightSceneInfo& LightSceneInfo)
+// Cached draw data for a single (local light, lighting channel)
+// The pass-invariant fields are computed once during collection, the two shading-model passes (default-lit, all-shading-models) reuse them
+struct FMobileLocalLightDrawCommand
 {
-	const uint8 LightType = LightSceneInfo.Proxy->GetLightType();
+	const FLightSceneInfo* LightSceneInfo; // for GPU draw-event naming only
+	FDeferredLightVS::FParameters ParametersVS;
+	FMobileRadialLightFunctionPS::FParameters PassParameters;
+	// [0] = default-lit (cheap) shader, [1] = all-shading-models (expensive) shader
+	TShaderRef<FMobileRadialLightFunctionPS> PixelShader[2];
+	const FMaterialRenderProxy* MaterialProxy[2];
+	const FMaterial* Material[2];
+	FRHIRasterizerState* RasterizerState;
+	FRHIDepthStencilState* DepthStencilState;
+	uint8 LightingChannelStencilValue;
+	bool bDrawSphere; // point/rect lights draw a sphere, spot lights draw a cone
+};
 
-	FGraphicsPipelineStateInitializer GraphicsPSOInit;
-	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-	GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
-	GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
-	// set stencil to 1 where depth test fails
-	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
-		false, CF_DepthNearOrEqual,
-		true, CF_Always, SO_Keep, SO_Replace, SO_Keep,		
-		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-		0x00, STENCIL_SANDBOX_MASK>::GetRHI();
-
-	FDeferredLightVS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FDeferredLightVS::FRadialLight>(true);
-	TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVector);
-	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
-	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = nullptr;
-
-	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 1);
-
-	FDeferredLightVS::FParameters ParametersVS = FDeferredLightVS::GetParameters(View, &LightSceneInfo);
-	SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
-
-	if (LightType == LightType_Point || LightType == LightType_Rect)
-	{
-		StencilingGeometry::DrawSphere(RHICmdList);
-	}
-	else // LightType_Spot
-	{
-		StencilingGeometry::DrawCone(RHICmdList);
-	}
+static int32 GetLocalLightNumPasses(const FViewInfo& View, const FScene& Scene)
+{
+	// Two passes (default-lit, then all other shading models) are only needed when the view contains non-default shading models
+	const bool bOnlyDefaultLitInView = IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView);
+	return (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform())) ? 2 : 1;
 }
 
-static void RenderLocalLight(
-	FRHICommandList& RHICmdList, 
-	const FScene& Scene, 
-	const FViewInfo& View, 
-	const FLightSceneInfo& LightSceneInfo, 
+static void CollectLocalLightDrawCommands(
+	const FViewInfo& View,
+	const FLightSceneInfo& LightSceneInfo,
 	const FCachedLightMaterial& DefaultLightMaterial,
-	const FVisibleLightInfoArray& VisibleLightInfos)
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	int32 NumPasses,
+	TArray<FMobileLocalLightDrawCommand>& OutCommands)
 {
 	if (!LightSceneInfo.ShouldRenderLight(View) || LightSceneInfo.Proxy->GetLightingChannelMask() == 0)
 	{
@@ -1033,35 +974,18 @@ static void RenderLocalLight(
 		return;
 	}
 
-	FString LightNameWithLevel;
-	FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo.Proxy, LightNameWithLevel);
-	SCOPED_DRAW_EVENTF(RHICmdList, LocalLight, TEXT("%s"), LightNameWithLevel);
 	check(LightSceneInfo.Proxy->IsLocalLight());
-	
-	if (GMobileUseLightStencilCulling != 0)
-	{
-		RenderLocalLight_StencilMask(RHICmdList, Scene, View, LightSceneInfo);
-	}
 
 	const bool bUseIESTexture = View.Family->EngineShowFlags.TexturedLightProfiles && LightSceneInfo.Proxy->GetIESTextureResource();
-
-	FGraphicsPipelineStateInitializer GraphicsPSOInit;
-	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-	GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 	const FSphere LightBounds = LightSceneInfo.Proxy->GetBoundingSphere();
 
-	FDeferredLightVS::FPermutationDomain PermutationVectorVS;
-	PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
-	TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVectorVS);
-	FDeferredLightVS::FParameters ParametersVS = FDeferredLightVS::GetParameters(View, &LightSceneInfo);
-		
 	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
 	if (View.Family->EngineShowFlags.LightFunctions)
 	{
 		LightFunctionMaterialProxy = LightSceneInfo.Proxy->GetLightFunctionMaterial();
 	}
 
+	// The pixel-shader parameters are independent of both the shading-model pass and the lighting channel, so compute them once per light
 	FMobileRadialLightFunctionPS::FParameters PassParameters;
 	bool bShouldCastLocalLightShadow = LightSceneInfo.SetupMobileMovableLocalSpotLightShadowParameters(View, VisibleLightInfos, PassParameters.MobileMovableLocalLightShadow);
 	bShouldCastLocalLightShadow |= LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, View.GetShaderPlatform());
@@ -1078,48 +1002,111 @@ static void RenderLocalLight(
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, LightSceneInfo);
 
 	const bool bCapsuleLight = CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
-								(PassParameters.Light.SourceRadius != 0	|| PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);
-	
-	// Do two passes, first masking DefautLit, second masking all other shading models
-	const bool bOnlyDefaultLitInView = IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView);
-	int32 NumPasses = !bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()) ? 2 : 1;
+								(PassParameters.Light.SourceRadius != 0 || PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);
 
-	for (int32 PassIndex = 0; PassIndex < NumPasses; PassIndex++)
+	const FDeferredLightVS::FParameters ParametersVS = FDeferredLightVS::GetParameters(View, &LightSceneInfo);
+
+	// Resolve the pixel shader (and its material) for each shading-model pass once per light and reuse it across this light's lighting channels
+	TShaderRef<FMobileRadialLightFunctionPS> PixelShader[2];
+	const FMaterialRenderProxy* MaterialProxy[2] = {};
+	const FMaterial* Material[2] = {};
+	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
 	{
-		// Clamp mask to 3 channels
-		uint8 LightingChannelMask = (LightSceneInfo.Proxy->GetLightingChannelMask() & 0x7);
-		while (LightingChannelMask != 0)
+		const bool bEnableShadingModelSupport = (PassIndex > 0);
+		FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FEnableShadingModelSupport>(bEnableShadingModelSupport);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FSupportRadialLightShadowDim>(bShouldCastLocalLightShadow);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
+
+		FCachedLightMaterial LightMaterial;
+		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader[PassIndex]);
+		MaterialProxy[PassIndex] = LightMaterial.MaterialProxy;
+		Material[PassIndex] = LightMaterial.Material;
+	}
+
+	const bool bDrawSphere = (LightType == LightType_Point || LightType == LightType_Rect);
+
+	// One draw command per enabled lighting channel, the depth-stencil state and stencil ref vary by channel
+	uint8 LightingChannelMask = (LightSceneInfo.Proxy->GetLightingChannelMask() & 0x7); // Clamp mask to 3 channels
+	while (LightingChannelMask != 0)
+	{
+		const uint32 LightingChannel = GetLightingChannel(LightingChannelMask);
+		LightingChannelMask &= ~(1u << LightingChannel);
+
+		// SetLocalLightRasterizerAndDepthState fills only the rasterizer and depth-stencil state extract those for the command 
+		// they depend on the channel and the camera-inside test
+		FGraphicsPipelineStateInitializer DepthStencilPSOInit;
+		SetLocalLightRasterizerAndDepthState(DepthStencilPSOInit, View, LightBounds, LightingChannel);
+
+		FMobileLocalLightDrawCommand& Command = OutCommands.AddDefaulted_GetRef();
+		Command.LightSceneInfo = &LightSceneInfo;
+		Command.ParametersVS = ParametersVS;
+		Command.PassParameters = PassParameters;
+		Command.PixelShader[0] = PixelShader[0];
+		Command.PixelShader[1] = PixelShader[1];
+		Command.MaterialProxy[0] = MaterialProxy[0];
+		Command.MaterialProxy[1] = MaterialProxy[1];
+		Command.Material[0] = Material[0];
+		Command.Material[1] = Material[1];
+		Command.RasterizerState = DepthStencilPSOInit.RasterizerState;
+		Command.DepthStencilState = DepthStencilPSOInit.DepthStencilState;
+		Command.LightingChannelStencilValue = GetLightingChannelStencilValue(LightingChannel);
+		Command.bDrawSphere = bDrawSphere;
+	}
+}
+
+static void RenderLocalLightCommands(
+	FRHICommandList& RHICmdList,
+	const FViewInfo& View,
+	TConstArrayView<FMobileLocalLightDrawCommand> Commands,
+	int32 NumPasses)
+{
+	if (Commands.Num() == 0)
+	{
+		return;
+	}
+
+	FDeferredLightVS::FPermutationDomain PermutationVectorVS;
+	PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
+	TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVectorVS);
+
+	FGraphicsPipelineStateInitializer BasePSOInit;
+	RHICmdList.ApplyCachedRenderTargets(BasePSOInit);
+	BasePSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+	BasePSOInit.PrimitiveType = PT_TriangleList;
+	BasePSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
+	BasePSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+
+	// First pass masks DefaultLit and shades it with the cheap shader 
+	// the second pass masks all other shading models and shades them with the expensive shader 
+	// Both pixel sets are disjoint via stencil, so the order across lights does not affect the additively blended result
+	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
+	{
+		const bool bEnableShadingModelSupport = (PassIndex > 0);
+		const uint8 ShadingModelStencilRef = PassShadingModelStencilValue(bEnableShadingModelSupport);
+		SCOPED_DRAW_EVENTF(RHICmdList, LocalLights, TEXT("LocalLights (%s)"), RHI_BREADCRUMB_FORCE_STRING_LITERAL(bEnableShadingModelSupport ? TEXT("Generic") : TEXT("DefaultLit")));
+
+		for (const FMobileLocalLightDrawCommand& Command : Commands)
 		{
-			const uint32 LightingChannel = GetLightingChannel(LightingChannelMask);
-			const uint8 LightingChannelStencilValue = GetLightingChannelStencilValue(LightingChannel);
-			LightingChannelMask &= ~(1u << LightingChannel);
+			FString LightNameWithLevel;
+			FSceneRenderer::GetLightNameForDrawEvent(Command.LightSceneInfo->Proxy, LightNameWithLevel);
+			SCOPED_DRAW_EVENTF(RHICmdList, LocalLight, TEXT("%s"), LightNameWithLevel);
 
-			const bool bEnableShadingModelSupport = (PassIndex > 0);
-			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View, LightBounds, LightingChannel, bEnableShadingModelSupport);
+			FGraphicsPipelineStateInitializer GraphicsPSOInit = BasePSOInit;
+			GraphicsPSOInit.RasterizerState = Command.RasterizerState;
+			GraphicsPSOInit.DepthStencilState = Command.DepthStencilState;
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = Command.PixelShader[PassIndex].GetPixelShader();
 
-			FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FMobileRadialLightFunctionPS::FEnableShadingModelSupport>(bEnableShadingModelSupport);
-			PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
-			PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
-			PermutationVector.Set<FMobileRadialLightFunctionPS::FSupportRadialLightShadowDim>(bShouldCastLocalLightShadow);
-			PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
-			FCachedLightMaterial LightMaterial;
-			TShaderRef<FMobileRadialLightFunctionPS> PixelShader;
-			GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader);
-
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-
-			const uint8 StencilRef = PassShadingModelStencilValue(bEnableShadingModelSupport) | STENCIL_LIGHTING_CHANNELS_MASK(LightingChannelStencilValue);
+			const uint8 StencilRef = ShadingModelStencilRef | STENCIL_LIGHTING_CHANNELS_MASK(Command.LightingChannelStencilValue);
 
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), Command.ParametersVS);
+			SetShaderParametersMixedPS(RHICmdList, Command.PixelShader[PassIndex], Command.PassParameters, View, Command.MaterialProxy[PassIndex], *Command.Material[PassIndex]);
 
-			SetShaderParametersMixedPS(RHICmdList, PixelShader, PassParameters, View, LightMaterial.MaterialProxy, *LightMaterial.Material);
-
-			if (LightType == LightType_Point || LightType == LightType_Rect)
+			if (Command.bDrawSphere)
 			{
 				StencilingGeometry::DrawSphere(RHICmdList);
 			}
@@ -1217,7 +1204,11 @@ void MobileDeferredRenderLocalLight(
 	check(DefaultMaterial.Material);
 	
 	RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-	RenderLocalLight(RHICmdList, Scene, View, LightSceneInfo, DefaultMaterial, VisibleLightInfos);
+
+	const int32 NumPasses = GetLocalLightNumPasses(View, Scene);
+	TArray<FMobileLocalLightDrawCommand> Commands;
+	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, Commands);
+	RenderLocalLightCommands(RHICmdList, View, Commands, NumPasses);
 }
 
 void MobileDeferredShadingPass(
@@ -1260,15 +1251,20 @@ void MobileDeferredShadingPass(
 		StandardDeferredStart = SortedLightSet.ClusteredSupportedEnd;
 	}
 
+	// Collect all non-clustered local lights first, then  shade them grouped by shading-model pass 
+    // so a single pixel-shader permutation stays bound across the whole batch
+	const int32 NumLocalLightPasses = GetLocalLightNumPasses(View, Scene);
+	TArray<FMobileLocalLightDrawCommand> LocalLightCommands;
+	LocalLightCommands.Reserve(NumLights - StandardDeferredStart);
+
 	// Draw non-shadowed non-light function lights
 	for (int32 LightIdx = StandardDeferredStart; LightIdx < UnbatchedLightStart; ++LightIdx)
 	{
 		const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[LightIdx];
 		const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
-		RenderLocalLight(RHICmdList, Scene, View, LightSceneInfo, DefaultMaterial, VisibleLightInfos);
+		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, LocalLightCommands);
 	}
 
-	// Draw shadowed and light function lights
 	for (int32 LightIdx = UnbatchedLightStart; LightIdx < NumLights; ++LightIdx)
 	{
 		const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[LightIdx];
@@ -1281,8 +1277,10 @@ void MobileDeferredShadingPass(
 			continue;
 		}
 
-		RenderLocalLight(RHICmdList, Scene, View, LightSceneInfo, DefaultMaterial, VisibleLightInfos);
+		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, LocalLightCommands);
 	}
+
+	RenderLocalLightCommands(RHICmdList, View, LocalLightCommands, NumLocalLightPasses);
 }
 
 class FDeferredMobileLightMaterialPSOCollector : public IPSOCollector
@@ -1564,7 +1562,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 			GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel, bEnableShadingModelSupport);
+			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RHIVertexShader;
