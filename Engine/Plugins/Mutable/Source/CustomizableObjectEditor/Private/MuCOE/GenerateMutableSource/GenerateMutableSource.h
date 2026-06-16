@@ -1014,6 +1014,9 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 // Max texture size of the texture with per platform MaxTextureSize and LODBias applied.
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings);
 
+// Compute the size Texture will have in-game on the TargetPlatform (cooked) using Source data only.
+void GetCookedTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UTexture2D* Texture, uint32& OutTextureSizeX, uint32& OutTextureSizeY, bool bSkipCinematicMips);
+
 // Get the BlockSize in pixels in-game for an image with ReferenceTexture and NumBlocksX and NumBlocksY blocks. 
 void GetLayoutBlockSizeInPixels(const FMutableGraphGenerationContext& GenerationContext, const UTexture2D* ReferenceTexture, const int32 NumBlocksX, const int32 NumBlocksY, uint16& BlockSizeX, uint16& BlockSizeY);
 

@@ -1361,6 +1361,8 @@ enum class ECustomizableObjectVersions : int32
 
 	FixAddedSKMMakeNodesInReshapeOps,
 
+	IM_CONFORM,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1620,7 +1622,7 @@ public:
 	/** Editor Log list to print all the messages related to this CO. */
 	TSharedPtr<class IMutableEditorLogger> CompilationLogger;
 	
-	static constexpr int32 DerivedDataVersion = 0x2850e5a1;
+	static constexpr int32 DerivedDataVersion = 0xb5406d7e;
 };
 
 #if WITH_EDITOR

@@ -599,9 +599,14 @@ namespace UE::Mutable::Private
 		}
 
 		bool bMustHaveSameFormat = !(Args.flags & (FOperation::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA | FOperation::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA));
-		if (Blended && InitialFormat != Blended->GetFormat() && bMustHaveSameFormat)
+
+		const EImageFormat TargetBlendFormat = bMustHaveSameFormat
+				? Base->GetFormat()
+				: GetUncompressedFormat(Blended->GetFormat());
+
+		if (TargetBlendFormat != Blended->GetFormat())
 		{
-			TManagedPtr<FImage> Formatted = Runner->CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
+			TManagedPtr<FImage> Formatted = Runner->CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), TargetBlendFormat, EInitializationType::NotInitialized);
 			bool bSuccess = false;
 			ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Blended.Get());
 			check(bSuccess); // Decompression cannot fail
