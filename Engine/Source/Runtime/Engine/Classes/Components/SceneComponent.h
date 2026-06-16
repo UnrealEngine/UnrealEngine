@@ -700,6 +700,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Transformation")
 	USceneComponent* GetAttachParent() const;
 
+	/** Returns the attach-parent pointer without resolving it */
+	const TObjectPtr<USceneComponent>& GetAttachParentPtr() const { return AttachParent; }
+
 	/** Get the socket we are attached to. */
 	UFUNCTION(BlueprintCallable, Category="Transformation")
 	FName GetAttachSocketName() const;

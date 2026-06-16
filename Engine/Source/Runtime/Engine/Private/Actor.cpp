@@ -1478,12 +1478,42 @@ bool AActor::IsMigrationRoot() const
 
 FRemoteServerId AActor::GetPreferredRemoteServer() const
 {
+	const EResidence RootComponentResidence = RootComponent.GetResidence();
+	const bool bSafeToMigrate = AutoRTFM::IsClosed();
+	
+	if (RootComponentResidence == EResidence::Local || bSafeToMigrate)
+	{
+		if (const USceneComponent* Root = RootComponent.Get())
+		{
+			// An attached actor must reside on the same server as its attach-parent; otherwise the two become owned by
+			// different servers and continually borrow one another. Follow the parent (as AController follows its Pawn),
+			// reading it without resolving, since the parent may currently be a remote object.
+			const TObjectPtr<USceneComponent>& AttachParentPtr = Root->GetAttachParentPtr();
+			if (AttachParentPtr)
+			{
+				if (!bSafeToMigrate || AttachParentPtr.GetResidence() != EResidence::Local)
+				{
+					// Outside a transaction and the parent already lives elsewhere; assume that is our server too.
+					return UE::RemoteObject::Handle::GetOwnerServerId(AttachParentPtr.GetRemoteId());
+				}
+				else if (const USceneComponent* AttachParentComp = AttachParentPtr.Get())
+				{
+					// Parent is local, this is technically the most correct (follow where the Actor wants to be)
+					if (const AActor* AttachParentActor = AttachParentComp->GetOwner())
+					{
+						return AttachParentActor->GetPreferredRemoteServer();
+					}
+				}
+			}
+		}
+	}
+
 	if (GetPreferredServerDelegate.IsBound())
 	{
 		// Only use spatial lookup if the actor has a local, valid, movable root component.
 		// Access RootComponent TObjectPtr without dereferencing — GetResidence() and
 		// nullptr checks are non-dereferencing. Only call .Get() once confirmed Local.
-		if (RootComponent.GetResidence() == EResidence::Local)
+		if (RootComponentResidence == EResidence::Local || bSafeToMigrate)
 		{
 			// Using a BP-generated default scene root.  This happens when a C++ class in inherited in Blueprint
 			// and no other components are added.  So we want to treat these actors as having no root component
