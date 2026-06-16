@@ -184,9 +184,15 @@ namespace UnrealBuildTool
 		V8,
 
 		/// <summary>
+		/// New defaults for 5.9+:
+		/// * TODO: list changed defaults here
+		/// </summary>
+		V9,
+
+		/// <summary>
 		/// Always use the defaults for the current engine version. Note that this may cause compatibility issues when upgrading.
 		/// </summary>
-		Latest = V8,
+		Latest = V9,
 	}
 
 	/// <summary>
@@ -3845,6 +3851,11 @@ namespace UnrealBuildTool
 				if (BuildSettingsVersion.V8 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V8)
 				{
 					modifiedSettings.Add(Tuple.Create($"{nameof(IncludeTestsFolder)} = false", "Folders named \"Tests\" at the root of a module or target are no longer included for compilation by default. (Previously: Tests folders included in compilation for all cases)"));
+				}
+
+				if (BuildSettingsVersion.V9 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V9)
+				{
+					// TODO: New defaults for 5.9+ - add modifiedSettings entries for each changed property here.
 				}
 
 				if (modifiedSettings.Count > 0)
