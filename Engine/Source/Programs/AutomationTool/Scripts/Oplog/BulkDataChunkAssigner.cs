@@ -82,7 +82,7 @@ namespace AutomationScripts.Oplog
 							highOffset,
 							-1,
 							bulkMetaData.Size,
-							BulkDataFlags.PayloadInSeparateFile,
+							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
 							2));
 
 						highResFile.BulkDataSegments.Add(new BulkDataSegments(
@@ -100,7 +100,7 @@ namespace AutomationScripts.Oplog
 							midOffset,
 							-1,
 							bulkMetaData.Size,
-							BulkDataFlags.PayloadInSeparateFile,
+							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
 							1));
 
 						midResFile.BulkDataSegments.Add(new BulkDataSegments(
