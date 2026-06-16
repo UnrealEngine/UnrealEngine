@@ -7,7 +7,7 @@
 #include "MassReplicationTypes.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
-#include "MassNetEntityProvider.h"
+#include "MassNetworkEntityProvider.h"
 #include "MassReplicationSubsystem.generated.h"
 
 #define UE_API MASSREPLICATION_API

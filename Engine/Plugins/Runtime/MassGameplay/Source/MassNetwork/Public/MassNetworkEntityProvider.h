@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UObject/Interface.h"
-#include "MassNetEntityProvider.generated.h"
+#include "MassNetworkEntityProvider.generated.h"
 
 struct FMassNetworkID;
 struct FMassEntityHandle;

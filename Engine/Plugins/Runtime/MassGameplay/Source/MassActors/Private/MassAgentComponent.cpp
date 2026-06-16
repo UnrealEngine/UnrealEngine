@@ -12,7 +12,7 @@
 #include "MassSpawner.h"
 #include "Net/UnrealNetwork.h"
 #include "MassNetworkFragments.h"
-#include "MassNetTypes.h"
+#include "MassNetworkTypes.h"
 #include "MassMovementFragments.h"
 #include "GameFramework/CharacterMovementComponent.h"
 

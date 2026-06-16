@@ -10,6 +10,7 @@
  */
 
 #ifndef UE_REPLICATION_COMPILE_SERVER_CODE
+	#include "Misc/Build.h"
 	#if WITH_SERVER_CODE
 		#define UE_REPLICATION_COMPILE_SERVER_CODE 1
 	#else

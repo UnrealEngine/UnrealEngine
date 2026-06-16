@@ -7,7 +7,7 @@
 #include "MassEntityTemplate.h"
 #include "MassLODLogic.h"
 #include "HierarchicalHashGrid2D.h"
-#include "MassNetTypes.h"
+#include "MassNetworkTypes.h"
 #include "MassReplicationTypes.generated.h"
 
 

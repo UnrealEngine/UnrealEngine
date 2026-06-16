@@ -13,7 +13,7 @@
 #include "VisualLogger/VisualLogger.h"
 #include "MassEntityView.h"
 #include "MassNetworkSubsystem.h"
-#include "MassNetTypes.h"
+#include "MassNetworkTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentSubsystem)
 

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassNetworkSubsystem.h"
-#include "MassNetEntityProvider.h"
+#include "MassNetworkEntityProvider.h"
 #include "Engine/World.h"
 #include "Misc/MTAccessDetector.h"
 
