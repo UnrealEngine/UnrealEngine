@@ -1417,6 +1417,8 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 
 	// The instance may be null even if the object was still replicating. This mostly happens when the local destroy paths call StopReplication early before waiting on the server to do it.
 	UObject* RootObjectInstance = GetObjectFromReferenceHandle(RootObjectHandle);
+	FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(DetachedInternalIndex);
+
 
 	const UNetObjectFactory::FSubObjectDetachContext SubObjectDetachContext
 	{
@@ -1434,6 +1436,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 
 		SubObjectData.bTearOff = DetachReason == EDetachReason::TornOff;
 		SubObjectData.bPendingEndReplication = 1U;
+		SubObjectData.InternalDetachReason = RootObjectData.InternalDetachReason;
 
 		const FNetRefHandle SubObjectHandle = SubObjectData.RefHandle;
 
