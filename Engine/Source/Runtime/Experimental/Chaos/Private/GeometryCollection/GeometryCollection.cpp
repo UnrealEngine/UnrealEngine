@@ -61,6 +61,7 @@ const FName FGeometryCollection::VertexNormalAttribute("Normal");
 const FName FGeometryCollection::VertexTangentUAttribute("TangentU");
 const FName FGeometryCollection::VertexTangentVAttribute("TangentV");
 const FName FGeometryCollection::VertexBoneMapAttribute("BoneMap");
+const FName FGeometryCollection::PathAttribute("Path");
 
 bool FGeometryCollection::AreCollisionParticlesEnabled()
 {
@@ -122,6 +123,8 @@ void FGeometryCollection::DefineGeometrySchema(FManagedArrayCollection& InCollec
 
 	// Material Group
 	InCollection.AddAttribute<FGeometryCollectionSection>("Sections", FGeometryCollection::MaterialGroup, FacesDependency);
+	const FManagedArrayCollection::FConstructionParameters PathParams(/*GroupDependency*/ NAME_None, /*bSaved*/false);
+	InCollection.AddAttribute<FSoftObjectPath>(FGeometryCollection::PathAttribute, FGeometryCollection::MaterialGroup, PathParams);
 }
 
 void FGeometryCollection::Construct()
@@ -167,6 +170,9 @@ void FGeometryCollection::Construct()
 
 	// Material Group
 	AddExternalAttribute<FGeometryCollectionSection>("Sections", FGeometryCollection::MaterialGroup, Sections, FacesDependency);
+	// Material path attribute is a transient attribute, use for construction only
+	const FManagedArrayCollection::FConstructionParameters PathParams(/*GroupDependency*/ NAME_None, /*bSaved*/false);
+	AddAttribute<FSoftObjectPath>(FGeometryCollection::PathAttribute, FGeometryCollection::MaterialGroup, PathParams);
 
 	InitializeInterfaces();
 }
@@ -200,19 +206,32 @@ void FGeometryCollection::SetDefaults(FName Group, uint32 StartSize, uint32 NumE
 
 void FGeometryCollection::Append(const FManagedArrayCollection& InCollection)
 {	
-	/* InCollection data is appended to the front*/
+	/* InCollection data is appended to the front */
 	Super::Append(InCollection);
 	if (const FGeometryCollection* InTypedCollection = InCollection.Cast<FGeometryCollection>())
 	{
 		const int32 Offset = InTypedCollection->NumElements(GeometryGroup);
-		const int32 OtherSize = InTypedCollection->NumElements(TransformGroup);
 		const int32 Size = NumElements(TransformGroup);
+		const int32 OtherSize = InTypedCollection->NumElements(TransformGroup);
+
 		/*TransformToGeometryIndex does not have GeometryGroup dependency, update manually*/
 		for (int32 Idx = OtherSize; Idx < Size; ++Idx)
 		{
 			if (TransformToGeometryIndex[Idx] != INDEX_NONE)
 			{
 				TransformToGeometryIndex[Idx] += Offset;
+			}
+		}
+
+		const int32 NumFacesOther = InTypedCollection->NumElements(FGeometryCollection::FacesGroup);
+		const int32 NumMaterialsOther = InTypedCollection->NumElements(FGeometryCollection::MaterialGroup);
+		const int32 NumFacesTotal = NumElements(FGeometryCollection::FacesGroup);
+
+		for (int32 Idx = NumFacesOther; Idx < NumFacesTotal; ++Idx)
+		{
+			if (MaterialID[Idx] != INDEX_NONE)
+			{
+				MaterialID[Idx] += NumMaterialsOther;
 			}
 		}
 	}
@@ -593,6 +612,29 @@ void FGeometryCollection::ReindexMaterials(FManagedArrayCollection& InCollection
 	if (DelSections.Num())
 	{
 		InCollection.RemoveElements(FGeometryCollection::MaterialGroup, DelSections, ProcessingParams);
+	}
+}
+
+void FGeometryCollection::SetMaterialPath(const TArray<FSoftObjectPath>& MaterialPath)
+{
+	FGeometryCollection::SetMaterialPath(*this, MaterialPath);
+}
+
+void FGeometryCollection::SetMaterialPath(FManagedArrayCollection& InCollection, const TArray<FSoftObjectPath>& MaterialPath)
+{
+	if (!InCollection.HasAttribute(FGeometryCollection::PathAttribute, FGeometryCollection::MaterialGroup))
+	{
+		return;
+	}
+
+	if (InCollection.NumElements(FGeometryCollection::MaterialGroup) == MaterialPath.Num())
+	{
+		TManagedArray<FSoftObjectPath>& Path = InCollection.ModifyAttribute<FSoftObjectPath>(FGeometryCollection::PathAttribute, FGeometryCollection::MaterialGroup);
+
+		for (int32 Idx = 0; Idx < MaterialPath.Num(); ++Idx)
+		{
+			Path[Idx] = MaterialPath[Idx];
+		}
 	}
 }
 
@@ -1783,12 +1825,12 @@ void FGeometryCollection::Init(FGeometryCollection* Collection, const TArray<flo
 	}
 }
 
-void FGeometryCollection::WriteDataToHeaderFile(const FString &Name, const FString &Path)
+void FGeometryCollection::WriteDataToHeaderFile(const FString &Name, const FString &InPath)
 {
 	using namespace std;
 
 	static const FString DataFilePath = "D:";
-	FString FullPath = (Path.IsEmpty() || Path.Equals(TEXT("None"))) ? DataFilePath : Path;
+	FString FullPath = (InPath.IsEmpty() || InPath.Equals(TEXT("None"))) ? DataFilePath : InPath;
 	FullPath.RemoveFromEnd("\\");
 	FullPath += "\\" + Name + ".h";
 
@@ -1884,7 +1926,7 @@ void FGeometryCollection::WriteDataToHeaderFile(const FString &Name, const FStri
 	DataFile.close();
 }
 
-void FGeometryCollection::WriteDataToOBJFile(const FString &Name, const FString &Path, const bool WriteTopology, const bool WriteAuxStructures)
+void FGeometryCollection::WriteDataToOBJFile(const FString &Name, const FString &InPath, const bool WriteTopology, const bool WriteAuxStructures)
 {
 	using namespace std;
 
@@ -1910,7 +1952,7 @@ void FGeometryCollection::WriteDataToOBJFile(const FString &Name, const FString 
 	ofstream DataFile;
 	if (WriteTopology)
 	{
-		FString FullPath = (Path.IsEmpty() || Path.Equals(TEXT("None"))) ? DataFilePath : Path;
+		FString FullPath = (InPath.IsEmpty() || InPath.Equals(TEXT("None"))) ? DataFilePath : InPath;
 		FullPath.RemoveFromEnd("\\");
 		FullPath += "\\" + Name + ".obj";
 
@@ -1941,7 +1983,7 @@ void FGeometryCollection::WriteDataToOBJFile(const FString &Name, const FString 
 	}
 	if(WriteAuxStructures && HasAttribute("VertexVisibility", FGeometryCollection::VerticesGroup))
 	{
-		FString FullPath = (Path.IsEmpty() || Path.Equals(TEXT("None"))) ? DataFilePath : Path;
+		FString FullPath = (InPath.IsEmpty() || InPath.Equals(TEXT("None"))) ? DataFilePath : InPath;
 		FullPath.RemoveFromEnd("\\");
 		FullPath += "\\" + Name + "_VertexVisibility.obj";
 

@@ -20,7 +20,8 @@ namespace UnrealBuildTool.Rules
 					"MeshConversion",
 					"MeshDescription",
 					"SkeletalMeshDescription",
-					"GeometryCore"
+					"GeometryCore",
+					"DynamicMesh"
 				}
 			);
 

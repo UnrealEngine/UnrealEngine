@@ -92,6 +92,7 @@ public:
 		*		Default Attributes	:
 		*
 		*			FGeometryCollectionSection	Sections = GetAttribute<FGeometryCollectionSection>("Sections", MaterialGroup)
+		*			FSoftObjectPath	Path = GetAttribute<FSoftObjectPath>("Path", MaterialGroup)
 		*
 		*		 The set of triangles which are rendered with the same material
 		*/
@@ -126,6 +127,7 @@ public:
 	static CHAOS_API const FName VertexTangentUAttribute;
 	static CHAOS_API const FName VertexTangentVAttribute;
 	static CHAOS_API const FName VertexBoneMapAttribute;
+	static CHAOS_API const FName PathAttribute;
 
 	enum ESimulationTypes : uint8
 	{
@@ -240,6 +242,12 @@ public:
 	*/
 	CHAOS_API void ReindexMaterials();
 	static CHAOS_API void ReindexMaterials(FManagedArrayCollection&);
+
+	/**
+	* Set Path attribute in the Material group
+	*/
+	CHAOS_API void SetMaterialPath(const TArray<FSoftObjectPath>& MaterialPath);
+	static CHAOS_API void SetMaterialPath(FManagedArrayCollection&, const TArray<FSoftObjectPath>& MaterialPath);
 
 	/**
 	* Builds mesh sections for a given index buffer that could be a subset.
@@ -358,7 +366,7 @@ public:
 
 	// Material Group
 	TManagedArray<FGeometryCollectionSection> Sections;
-	
+
 protected:
 
 	/**
