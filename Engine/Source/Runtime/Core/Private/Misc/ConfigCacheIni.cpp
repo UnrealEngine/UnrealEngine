@@ -111,7 +111,7 @@ static int GForcePluginConfigOperations = 0;
 static FAutoConsoleVariableRef CVarForcePluginConfigOperations(
 	TEXT("ini.ForcePluginConfigOperations"),
 	GForcePluginConfigOperations,
-	TEXT("If true, then ."));
+	TEXT("If true, then DoesRegisteredPluginHaveConfigs will return true, so any optimizations for missing plugin configs will not happen (escape hatch)."));
 
 
 #if WITH_EDITOR
