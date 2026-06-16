@@ -706,11 +706,13 @@ namespace Gauntlet
 		/// <summary>
 		/// Number of attempts when trying to reserve devices
 		/// </summary>
+		[AutoParam(5)]
 		public int DeviceReservationAttempts { get; set; }
 
 		/// <summary>
 		/// Number of seconds to wait between failed device reservation attempts
 		/// </summary>
+		[AutoParam(120)]
 		public int DeviceReservationRetryTime { get; set; }
 
 		/// <summary>
@@ -746,8 +748,6 @@ namespace Gauntlet
 			RolesToInstalls = new Dictionary<UnrealSessionRole, IAppInstall>();
 
 			LaunchSessionAttempts = 3;
-			DeviceReservationAttempts = 5;
-			DeviceReservationRetryTime = 120;
 
 			if (SessionRoles.Length == 0)
 			{
@@ -814,39 +814,32 @@ namespace Gauntlet
 			Dictionary<UnrealDeviceTargetConstraint, int> RequiredDeviceTypes = new Dictionary<UnrealDeviceTargetConstraint, int>();
 			IEnumerable<UnrealSessionRole> RolesThatRequireDevice = SessionRoles
 				.Where(Role => !Role.IsNullRole())
-				.Where(RoleNeedsDevice);
+				.Where(RoleNeedsDevice).ToList();
 
 			// Get a count of the number of devices required for each platform
 			foreach (UnrealSessionRole Role in RolesThatRequireDevice)
 			{
-				if (RequiredDeviceTypes.ContainsKey(Role.Constraint))
+				if (!RequiredDeviceTypes.TryAdd(Role.Constraint, 1))
 				{
 					++RequiredDeviceTypes[Role.Constraint];
-				}
-				else
-				{
-					RequiredDeviceTypes.Add(Role.Constraint, 1);
 				}
 			}
 
 			try
 			{
+				Log.Info("Trying to reserve device. Timeout is set to {Timeout} seconds across {DeviceReservationAttempts} attempts.", DeviceReservationRetryTime * DeviceReservationAttempts, DeviceReservationAttempts);
 				return UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, RolesThatRequireDevice.Count(), true);
 			}
 			catch (Exception ex)
 			{
-				if (ex.InnerException != null && ex.InnerException is WebException
-					&& (ex.InnerException as WebException).Response != null
-					&& ((ex.InnerException as WebException).Response is HttpWebResponse WebResponse)
-					&& WebResponse.StatusCode == HttpStatusCode.Conflict)
+				if ((ex.InnerException as WebException)?.Response is not HttpWebResponse { StatusCode: HttpStatusCode.Conflict })
 				{
+					throw;
+				}
 					// Reservation failed, usually for lack of devices
 					// Return false to let attempt loop to kick in
 					Log.Info(ex.Message);
 					return false;
-				}
-
-				throw;
 			}
 		}
 
@@ -864,10 +857,9 @@ namespace Gauntlet
 				{
 					return true;
 				}
-				else
-				{
+
+				Log.Info($"Reservation attempt, waiting for {DeviceReservationRetryTime}. Remaining attempts {RemainingAttempts}");
 					Thread.Sleep(1000 * DeviceReservationRetryTime);
-				}
 			}
 
 			Log.Error("Failed to reserve devices after {Attempts} attempts", Attempts);
