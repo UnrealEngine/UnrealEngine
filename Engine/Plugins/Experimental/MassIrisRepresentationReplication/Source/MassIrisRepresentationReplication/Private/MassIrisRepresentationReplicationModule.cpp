@@ -4,6 +4,7 @@
 #include "MassNetClientSubsystem.h"
 #include "MassNetObjectFactory.h"
 #include "MassNetProxy.h"
+#include "MassNetExampleTransformSerializer.h"
 #include "MassNetTypes.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
@@ -47,6 +48,10 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		// Drop our example serializer from the core registry before this module's code is unloaded,
+		// so the process-wide registry never holds a pointer into freed module memory.
+		FMassNetExampleTransformSerializer::UnregisterIfActive();
+
 		FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitHandle);
 		FWorldDelegates::OnWorldBeginTearDown.Remove(WorldTearDownHandle);
 

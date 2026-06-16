@@ -18,6 +18,12 @@ namespace
 	int16 QuantizePositionAxis(double Value)
 	{
 		const double Bound = FMassNetExampleTransformSerializer::WorldBoundCm;
+		// Map non-finite input to the origin. Without this, FMath::Clamp would fold NaN/Inf to the
+		// world bound - a well-defined but wrong position - rather than reject it.
+		if (!FMath::IsFinite(Value))
+		{
+			return 0;
+		}
 		const double Clamped = FMath::Clamp(Value, -Bound, Bound);
 		return static_cast<int16>(FMath::RoundToInt(Clamped / Bound * 32767.0));
 	}
@@ -174,15 +180,31 @@ void FMassNetExampleTransformSerializer::Unpack(const void* SlotBytes, void* Fra
 
 FName FMassNetExampleTransformSerializer::GetVersionTag() const
 {
-	// Only WorldBoundCm is folded in automatically. The "v1" literal is the manual layout version:
-	// any change to the slot layout (int16 position width, the 2+10+10+10 quaternion packing, byte
-	// order, or SlotSize) that leaves WorldBoundCm untouched must hand-bump "v1" here, otherwise the
-	// SchemaId will not change and a mismatched server/client would silently mis-deserialize.
-	return FName(*FString::Printf(TEXT("ExampleXform.v1.b%lld"),
-		(int64)FMath::RoundToInt(FMassNetExampleTransformSerializer::WorldBoundCm)));
+	// SlotSize and WorldBoundCm are folded into the tag, so changing either auto-rebuilds the SchemaId
+	// on both ends with no manual step. The "v1" literal covers the same-size layout changes the folded
+	// values miss - the quaternion bit packing, the position/quaternion quantization mapping, or byte
+	// order - which must hand-bump "v1", or the SchemaId stays the same and a mismatched peer silently
+	// mis-deserializes. Built once from compile-time constants.
+	static const FName VersionTag(*FString::Printf(TEXT("ExampleXform.v1.s%u.b%lld"),
+		SlotSize, static_cast<int64>(FMath::RoundToInt(WorldBoundCm))));
+	return VersionTag;
 }
 
 static FMassNetExampleTransformSerializer GExampleTransformSerializer;
+
+void FMassNetExampleTransformSerializer::UnregisterIfActive()
+{
+	// On module unload, drop our pointer from the process-wide registry so it can't dangle. The Find==
+	// guard is not crash-safety (Unregister already no-ops for an absent type) - it ensures we remove
+	// only this module's serializer, never one another module registered over us (last writer wins).
+	// Safe as a plain check-then-act because registry mutation is game-thread-only (module lifecycle
+	// and the EndOfEngineInit registration).
+	FMassNetFragmentSerializerRegistry& Registry = FMassNetFragmentSerializerRegistry::Get();
+	if (Registry.Find(FTransformFragment::StaticStruct()) == &GExampleTransformSerializer)
+	{
+		Registry.Unregister(FTransformFragment::StaticStruct());
+	}
+}
 
 static FDelayedAutoRegisterHelper GExampleTransformSerializerReg(
 	EDelayedRegisterRunPhase::EndOfEngineInit,

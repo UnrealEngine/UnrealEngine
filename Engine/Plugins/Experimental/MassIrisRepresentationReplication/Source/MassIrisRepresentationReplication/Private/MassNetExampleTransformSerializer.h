@@ -23,10 +23,20 @@ public:
 	virtual void   Unpack(const void* SlotBytes, void* Fragment) const override;
 	virtual FName  GetVersionTag() const override;
 
+	/**
+	 * Removes this serializer from the process-wide registry if (and only if) it is still the
+	 * registered serializer for FTransformFragment. Called on module shutdown so an unload/reload
+	 * never leaves the registry holding a pointer into this module. No-op if registration was off
+	 * or another serializer has since replaced it.
+	 */
+	static void UnregisterIfActive();
+
 	static constexpr uint32 SlotSize = 10;          // 6 position + 4 rotation
 
-	// Positions are quantized within +/-WorldBoundCm; anything past it saturates (clamps, does not
-	// wrap) and loses precision. A copier targeting a larger world must raise this - and because the
-	// bound is folded into GetVersionTag(), doing so forces a SchemaId rebuild on both ends.
+	/**
+	 * Positions are quantized within +/-WorldBoundCm; anything past it saturates (clamps, does not
+	 * wrap) and loses precision. A copier targeting a larger world must raise this - and because the
+	 * bound is folded into GetVersionTag(), doing so forces a SchemaId rebuild on both ends.
+	 */
 	static constexpr double WorldBoundCm = 50000.0; // +/-500 m  => int16 step ~1.5 cm
 };
