@@ -1017,18 +1017,100 @@ static void ExtractPropertyValue(const FString& FullStructValue, const FString& 
 	}
 }
 
+// Transient per-section helper that makes AddUnique O(1) while combining ini layers. FConfigValue equality is
+// purely its SavedValueHash (see FConfigValue::operator==), so the set of hashes present per key is an exact
+// substitute for the linear FindPair scan AddUnique would otherwise do.
+struct FConfigSectionAddUniqueAccelerator
+{
+	TMap<FName, TSet<uint32>> SeenHashesByKey;
+	TSet<FName> SeededKeys;
+
+	TSet<uint32>& GetSeen(const FConfigSection& Section, FName Key)
+	{
+		TSet<uint32>& Set = SeenHashesByKey.FindOrAdd(Key);
+		bool bAlreadySeeded = false;
+		SeededKeys.Add(Key, &bAlreadySeeded);
+		if (!bAlreadySeeded)
+		{
+			Section.GetValueHashesForKey(Key, Set);
+		}
+		return Set;
+	}
+
+	bool TryAddUnique(const FConfigSection& Section, FName Key, uint32 ValueHash)
+	{
+		bool bAlready = false;
+		GetSeen(Section, Key).Add(ValueHash, &bAlready);
+		return !bAlready;
+	}
+
+	void NoteAdded(const FConfigSection& Section, FName Key, uint32 ValueHash)
+	{
+		GetSeen(Section, Key).Add(ValueHash);
+	}
+
+	void Invalidate(FName Key)
+	{
+		SeenHashesByKey.Remove(Key);
+		SeededKeys.Remove(Key);
+	}
+
+	void ResetAll()
+	{
+		SeenHashesByKey.Reset();
+		SeededKeys.Reset();
+	}
+};
+
+// No-op for command streams, which record raw commands without an AddUnique dedup.
+FORCEINLINE void BindAddUniqueAccel(FConfigSection* Section, FConfigSectionAddUniqueAccelerator* Accel)
+{
+	if (Section)
+	{
+		Section->AddUniqueAccel = Accel;
+	}
+}
+FORCEINLINE void BindAddUniqueAccel(FConfigCommandStreamSection*, FConfigSectionAddUniqueAccelerator*)
+{
+}
+
+void FConfigSection::GetValueHashesForKey(FName Key, TSet<uint32>& OutHashes) const
+{
+	for (FConfigSectionMap::TConstKeyIterator It = CreateConstKeyIterator(Key); It; ++It)
+	{
+		OutHashes.Add(It.Value().GetValueHash());
+	}
+}
+
 void FConfigSection::HandleAddCommand(FName ValueName, FString&& Value, bool bAppendValueIfNotArrayOfStructsKeyUsed)
 {
 	if (!HandleArrayOfKeyedStructsCommand(ValueName, Forward<FString&&>(Value)))
 	{
+		FConfigValue NewValue(this, ValueName, MoveTemp(Value), FConfigValue::EValueType::ArrayCombined);
 		if (bAppendValueIfNotArrayOfStructsKeyUsed)
 		{
-			Add(ValueName, FConfigValue(this, ValueName, MoveTemp(Value), FConfigValue::EValueType::ArrayCombined));
+			if (AddUniqueAccel)
+			{
+				AddUniqueAccel->NoteAdded(*this, ValueName, NewValue.GetValueHash());
+			}
+			Add(ValueName, MoveTemp(NewValue));
+		}
+		else if (AddUniqueAccel)
+		{
+			if (AddUniqueAccel->TryAddUnique(*this, ValueName, NewValue.GetValueHash()))
+			{
+				Add(ValueName, MoveTemp(NewValue));
+			}
 		}
 		else
 		{
-			AddUnique(ValueName, FConfigValue(this, ValueName, MoveTemp(Value), FConfigValue::EValueType::ArrayCombined));
+			AddUnique(ValueName, MoveTemp(NewValue));
 		}
+	}
+	else if (AddUniqueAccel)
+	{
+		// In-place replace changed an entry's hash, so the cached set is stale.
+		AddUniqueAccel->Invalidate(ValueName);
 	}
 }
 
@@ -1865,6 +1947,11 @@ bool FConfigFile::ApplyFile(const FConfigCommandStream* File)
 		// make sure the CurrentSection has any of the special ArrayOfStructKeys added
 		FixupArrayOfStructKeysForSection(TargetSection, SourceSectionIt.Key, PerObjectConfigArrayOfStructKeys);
 
+		TargetSection->Reserve(TargetSection->Num() + SourceSection->Num());
+
+		FConfigSectionAddUniqueAccelerator AddUniqueAccel;
+		TargetSection->AddUniqueAccel = &AddUniqueAccel;
+
 		for (const TPair<FName, FConfigValue>& SourceValue : *SourceSection)
 		{
 			FName Key = SourceValue.Key;
@@ -1878,13 +1965,16 @@ bool FConfigFile::ApplyFile(const FConfigCommandStream* File)
 			{
 				TargetSection->Remove(Key);
 				RemovedKeys.Add(Key);
+				AddUniqueAccel.Invalidate(Key);
 			}
-			
+
 			//// the value will be Combined once applied to the file
 			//Value.ValueType = FConfigValue::EValueType::Combined;
 
 			ProcessCommand(TargetSection, SourceSectionIt.Key, ValueType, Key, MoveTemp(Value));
 		}
+
+		TargetSection->AddUniqueAccel = nullptr;
 	}
 
 	return true;
@@ -1909,6 +1999,10 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 					*ConfigValue = MoveTemp(Value);
 				}
 			}
+			if (Section->AddUniqueAccel)
+			{
+				Section->AddUniqueAccel->Invalidate(Key);
+			}
 			break;
 		case FConfigValue::EValueType::ArrayAddUnique:
 			// Add if not already present.
@@ -1921,20 +2015,32 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 		case FConfigValue::EValueType::Remove:
 			// Remove if present.
 			Section->RemoveSingleStable(Key, Value);
+			if (Section->AddUniqueAccel)
+			{
+				Section->AddUniqueAccel->Invalidate(Key);
+			}
 			break;
 		case FConfigValue::EValueType::Clear:
 			// Remove if present.
 			Section->RemoveStable(Key);
-			
+
 			// clear any empty initialization that may have been set, which is a way to later remove the InitToEmpty
 			Section->EmptyInitializedKeys.Remove(Key);
+			if (Section->AddUniqueAccel)
+			{
+				Section->AddUniqueAccel->Invalidate(Key);
+			}
 			break;
 		case FConfigValue::EValueType::InitializeToEmpty:
 			// track a key to clear the array to empty (overriding class default array, forcing it to empty)
 			Section->EmptyInitializedKeys.Add(Key);
-			
+
 			// also clear any existing entries
 			Section->RemoveStable(Key);
+			if (Section->AddUniqueAccel)
+			{
+				Section->AddUniqueAccel->Invalidate(Key);
+			}
 			break;
 		case FConfigValue::EValueType::ArrayOfStructKey:
 			// track a key to show uniqueness for arrays of structs
@@ -1986,10 +2092,12 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 #endif
 
 	const TCHAR* Ptr = Buffer.GetData();
-	
+
+	FConfigSectionAddUniqueAccelerator AddUniqueAccel;
+
 	using SectionType = typename FileType::SectionType;
 	SectionType* CurrentSection = nullptr;
-	
+
 	FString CurrentSectionName;
 	FName CurrentKeyName;
 	TMap<FString, FString>* CurrentKeyRemap = nullptr;
@@ -2080,6 +2188,9 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 				CurrentSection->Shrink();
 			}
 			CurrentSection = File->FindOrAddSectionInternal(CurrentSectionName);
+
+			// Keys are scoped per section, so reset the accelerator when the section changes.
+			AddUniqueAccel.ResetAll();
 
 			// look to see if there is a set of key remaps for this section
 			CurrentKeyRemap = KeyRemap.Find(CurrentSectionName);
@@ -2225,8 +2336,19 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 					ProcessedValue = Value;
 				}
 
+				// Bind the accelerator only across this call (ProcessCommand never reallocates the section map, so the
+				// pointer stays valid) and only when the line was not redirected to another section by a key remap.
+				const bool bUseAccel = (CurrentSection == OriginalCurrentSection);
+				if (bUseAccel)
+				{
+					BindAddUniqueAccel(CurrentSection, &AddUniqueAccel);
+				}
 				File->ProcessCommand(CurrentSection, FStringView(CurrentSectionName), Command, CurrentKeyName, MoveTemp(ProcessedValue));
-				
+				if (bUseAccel)
+				{
+					BindAddUniqueAccel(CurrentSection, nullptr);
+				}
+
 				// restore the current section, in case it was overridden
 				CurrentSection = OriginalCurrentSection;
 
