@@ -10,6 +10,30 @@
 namespace UE::MassNetExclusions::Private
 {
 	/**
+	 * Strip a single leading UE type prefix (U/A/F/S/I) when followed by an uppercase letter, returning
+	 * the prefix-less form; a name with no such prefix is returned unchanged ("FFoo" -> "Foo", "Foo" ->
+	 * "Foo", "IKFragment" -> "KFragment"). Shared by FragmentNameCandidates (to build keys) and the
+	 * conflict diagnostic (to canonicalize a key so an authored conflict warns once, not once per
+	 * candidate key).
+	 */
+	static FName StripSingleTypePrefix(const FName Name)
+	{
+		const FString NameString = Name.ToString();
+		if (NameString.Len() >= 2)
+		{
+			const TCHAR First = NameString[0];
+			const TCHAR Second = NameString[1];
+			const bool bIsTypePrefix = (First == TEXT('F') || First == TEXT('U') || First == TEXT('A')
+				|| First == TEXT('S') || First == TEXT('I'));
+			if (bIsTypePrefix && FChar::IsUpper(Second))
+			{
+				return FName(*NameString.RightChop(1));
+			}
+		}
+		return Name;
+	}
+
+	/**
 	 * Produce the candidate reflection-name keys for an authored fragment name. Authors may write
 	 * either the C++ name with a leading type prefix ("FTransformFragment") or the prefix-less
 	 * reflection name UScriptStruct::GetName() returns ("TransformFragment"). We cannot know at parse
@@ -36,18 +60,12 @@ namespace UE::MassNetExclusions::Private
 	 */
 	static void FragmentNameCandidates(const FString& AuthoredFragment, TArray<FName>& OutKeys)
 	{
-		const FString Trimmed = AuthoredFragment.TrimStartAndEnd();
-		OutKeys.Add(FName(*Trimmed));
-		if (Trimmed.Len() >= 2)
+		const FName Verbatim(*AuthoredFragment.TrimStartAndEnd());
+		OutKeys.Add(Verbatim);
+		const FName Stripped = StripSingleTypePrefix(Verbatim);
+		if (Stripped != Verbatim)
 		{
-			const TCHAR First = Trimmed[0];
-			const TCHAR Second = Trimmed[1];
-			const bool bIsTypePrefix = (First == TEXT('F') || First == TEXT('U') || First == TEXT('A')
-				|| First == TEXT('S') || First == TEXT('I'));
-			if (bIsTypePrefix && FChar::IsUpper(Second))
-			{
-				OutKeys.AddUnique(FName(*Trimmed.RightChop(1)));
-			}
+			OutKeys.AddUnique(Stripped);
 		}
 	}
 
@@ -117,7 +135,15 @@ namespace UE::MassNetExclusions::Private
 
 bool FMassNetReplicationExclusions::IsFragmentExcluded(const UScriptStruct* FragmentType) const
 {
-	return FragmentType != nullptr && ExcludedFragments.Contains(FragmentType->GetFName());
+	// Keyed by the module-qualified path name (not the short FName). ExcludedFragments is type-picked
+	// (the settings hand us the exact UScriptStruct), so we key by path to avoid excluding a
+	// same-short-named fragment from a different module. This keys on the same path identity
+	// ComputeSchemaId uses, but folded through FName (case-insensitive, NAME_SIZE-capped) rather than a
+	// raw StrCrc32 of the string - self-consistent here (store and lookup both use FName(path)) and
+	// fine for ASCII /Script/... paths, just not byte-identical to ComputeSchemaId's hashing.
+	// The per-property maps below stay short-name-keyed: they are parsed from INI strings where the
+	// path cannot be known.
+	return FragmentType != nullptr && ExcludedFragments.Contains(FName(*FragmentType->GetPathName()));
 }
 
 bool FMassNetReplicationExclusions::IsPropertyExcluded(const UScriptStruct* FragmentType, const FProperty* Property) const
@@ -155,11 +181,19 @@ FMassNetReplicationExclusions FMassNetReplicationExclusions::Parse(const UMassIr
 
 	for (const FInstancedStruct& Entry : Settings.ExcludedFragments)
 	{
-		// Type-picked, so we key directly off the chosen UScriptStruct's reflection name - no string
-		// normalization needed. Unset entries (a blank dropdown row) are skipped.
+		// Type-picked, so we key off the chosen UScriptStruct's module-qualified PATH name (see
+		// IsFragmentExcluded for why path, not short name). No string normalization needed.
 		if (const UScriptStruct* FragmentType = Entry.GetScriptStruct())
 		{
-			Result.ExcludedFragments.Add(FragmentType->GetFName());
+			Result.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
+		}
+		else
+		{
+			// A blank/unset picker row resolves to no struct. Warn instead of silently dropping it so
+			// the author notices a row they left empty (or one whose type failed to load at config import).
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[Exclusions] An ExcludedFragments entry is unset (no fragment type chosen) - ignored. "
+					 "Remove the blank row or pick a fragment type."));
 		}
 	}
 
@@ -200,6 +234,42 @@ FMassNetReplicationExclusions FMassNetReplicationExclusions::Parse(const UMassIr
 		for (const FName Key : Keys)
 		{
 			Result.ReplicateOnceByFragment.FindOrAdd(Key).Add(Prop);
+		}
+	}
+
+	// Conflict diagnostic: a property listed in BOTH ExcludedProperties and ReplicateOnceProperties is
+	// dropped entirely - ScanFragment tests exclusion before ReplicateOnce - so the ReplicateOnce entry
+	// is dead. Warn so the author learns their ReplicateOnce designation has no effect.
+	//
+	// De-dup on the prefix-stripped (fragment, property) pair: an authored conflict in the prefixed
+	// form expands to both candidate keys ({FFoo, Foo}) in both maps, which would otherwise warn twice
+	// for the one authored conflict. Canonicalizing on the stripped name collapses those to one warning
+	// (and prints the prefix-less name, so the message is stable across authoring forms).
+	TSet<TPair<FName, FName>> WarnedConflicts;
+	for (const TPair<FName, TSet<FName>>& RepOncePair : Result.ReplicateOnceByFragment)
+	{
+		const TSet<FName>* ExcludedProps = Result.ExcludedPropsByFragment.Find(RepOncePair.Key);
+		if (ExcludedProps == nullptr)
+		{
+			continue;
+		}
+		const FName CanonicalFragment = StripSingleTypePrefix(RepOncePair.Key);
+		for (const FName PropName : RepOncePair.Value)
+		{
+			if (!ExcludedProps->Contains(PropName))
+			{
+				continue;
+			}
+			const TPair<FName, FName> ConflictKey = MakeTuple(CanonicalFragment, PropName);
+			if (WarnedConflicts.Contains(ConflictKey))
+			{
+				continue;
+			}
+			WarnedConflicts.Add(ConflictKey);
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[Exclusions] '%s::%s' is in BOTH ExcludedProperties and ReplicateOnceProperties; "
+					 "exclusion wins, so the ReplicateOnce entry is ignored.")
+				, *CanonicalFragment.ToString(), *PropName.ToString());
 		}
 	}
 

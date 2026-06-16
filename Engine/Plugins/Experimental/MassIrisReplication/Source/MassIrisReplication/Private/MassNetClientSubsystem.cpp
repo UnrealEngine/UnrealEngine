@@ -9,6 +9,7 @@
 #include "MassEntitySubsystem.h"
 #include "MassEntityManager.h"
 #include "MassEntityView.h"
+#include "Mass/EntityElementTypes.h"   // FMassFragment (base-class guard in BuildClientProfile)
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetClientSubsystem)
@@ -223,6 +224,24 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 				, TEXT("[ClientSubsystem] BuildClientProfile: Failed to resolve fragment type '%s'")
 				, *Path);
 			continue;
+		}
+
+		// Defense-in-depth: fragment type paths arrive over the wire. A well-behaved server only ever
+		// sends FMassFragment-derived types (its profile is built from FMassFragmentBitSet), so a
+		// non-fragment here means a corrupt or hostile header. Reject the whole profile rather than feed
+		// an arbitrary UScriptStruct - and a synchronously loaded one - to CreateArchetype.
+		//
+		// Reject-all (return nullptr), not skip-one (continue): unlike the resolve-failure path above -
+		// which continues so it can log EVERY unresolved type before the eventual SchemaId-mismatch
+		// reject - a non-fragment path is a corruption/hostile signal, and a profile missing any
+		// fragment could never match the server's SchemaId anyway, so there is nothing to salvage.
+		if (!FragmentType->IsChildOf(FMassFragment::StaticStruct()))
+		{
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[ClientSubsystem] BuildClientProfile: resolved type '%s' is not a FMassFragment - "
+					 "rejecting profile for SchemaId=0x%08X.")
+				, *Path, SchemaId);
+			return nullptr;
 		}
 
 		// Scan fragment payload the same way the server does (POD UPROPERTYs minus CPF_RepSkip,

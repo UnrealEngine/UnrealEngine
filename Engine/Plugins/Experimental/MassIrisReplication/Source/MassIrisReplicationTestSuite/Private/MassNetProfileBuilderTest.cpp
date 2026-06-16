@@ -9,6 +9,7 @@
 #include "MassNetReplicatedOnceTestTypes.h"
 #include "MassNetTypes.h"
 #include "MassIrisReplicationSettings.h"
+#include "StructUtils/InstancedStruct.h"
 
 #define LOCTEXT_NAMESPACE "MassIrisReplicationTest"
 
@@ -344,7 +345,8 @@ namespace ExclusionHelpers
 	FMassNetReplicationExclusions MakeExcludedFragment(const UScriptStruct* FragmentType)
 	{
 		FMassNetReplicationExclusions Exclusions;
-		Exclusions.ExcludedFragments.Add(FragmentType->GetFName());
+		// Keyed by path name to match IsFragmentExcluded / Parse (see MassNetReplicationExclusions.cpp).
+		Exclusions.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
 		return Exclusions;
 	}
 }
@@ -599,6 +601,11 @@ struct FReplicatedOnce_ParseResolvesPrefixedName : FAITestBase
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
 
 		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		// NewObject inherits the CDO's config-loaded lists (the live project INI); clear them so this
+		// test is hermetic and cannot false-pass on a pre-existing project entry.
+		Settings->ExcludedFragments.Empty();
+		Settings->ExcludedProperties.Empty();
+		Settings->ReplicateOnceProperties.Empty();
 		// Author the C++ prefixed form on purpose - the reflection name is prefix-less.
 		Settings->ReplicateOnceProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::Cosmetic"));
 		Settings->ExcludedProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::PerFrame"));
@@ -632,6 +639,10 @@ struct FReplicatedOnce_ParseResolvesPrefixlessName : FAITestBase
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
 
 		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		// Clear CDO-inherited (live INI) lists so the test is hermetic - see the prefixed-name test.
+		Settings->ExcludedFragments.Empty();
+		Settings->ExcludedProperties.Empty();
+		Settings->ReplicateOnceProperties.Empty();
 		Settings->ReplicateOnceProperties.Add(TEXT("ReplicatedOnceTestFragment_Mixed::Cosmetic"));
 
 		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
@@ -644,6 +655,108 @@ struct FReplicatedOnce_ParseResolvesPrefixlessName : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseResolvesPrefixlessName, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseResolvesPrefixlessName");
+
+
+// Drive ExcludedFragments through the real FInstancedStruct -> Parse path (the production wiring the
+// other exclusion tests bypass via the hand-built helper). Proves the type-picked entry is keyed by
+// PATH name (not short FName), and that a blank/unset picker row warns and is ignored without crashing.
+struct FReplicatedOnce_ParseExcludedFragmentPicker : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		// The blank row below must produce exactly one "unset entry" warning.
+		GetTestRunner().AddExpectedErrorPlain(TEXT("ExcludedFragments entry is unset"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+
+		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		Settings->ExcludedFragments.Empty();
+		Settings->ExcludedProperties.Empty();
+		Settings->ReplicateOnceProperties.Empty();
+
+		FInstancedStruct Picked;
+		Picked.InitializeAs(Type);
+		Settings->ExcludedFragments.Add(Picked);
+		// A blank/unset row must be tolerated (warned + ignored) without affecting the picked entry.
+		Settings->ExcludedFragments.Add(FInstancedStruct());
+
+		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+
+		AITEST_TRUE("FInstancedStruct-picked fragment is expected to be excluded after Parse"
+			, Parsed.IsFragmentExcluded(Type));
+		// Pin path-keying specifically: the stored key must be the module-qualified path name, NOT the
+		// short FName. This would fail under the old short-name keying, so it guards the C4 fix itself.
+		AITEST_TRUE("ExcludedFragments is expected to be keyed by GetPathName()"
+			, Parsed.ExcludedFragments.Contains(FName(*Type->GetPathName())));
+		AITEST_FALSE("ExcludedFragments must NOT be keyed by the short FName"
+			, Parsed.ExcludedFragments.Contains(Type->GetFName()));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseExcludedFragmentPicker, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseExcludedFragmentPicker");
+
+
+// A property listed in BOTH ExcludedProperties and ReplicateOnceProperties: exclusion wins, and Parse
+// emits one conflict warning. Authored in the prefix-less form so FragmentNameCandidates yields a single
+// key (one warning, deterministic count).
+struct FReplicatedOnce_ParseConflictWarns : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("BOTH ExcludedProperties and ReplicateOnceProperties"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+
+		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		Settings->ExcludedFragments.Empty();
+		Settings->ExcludedProperties.Empty();
+		Settings->ReplicateOnceProperties.Empty();
+		Settings->ExcludedProperties.Add(TEXT("ReplicatedOnceTestFragment_Mixed::Cosmetic"));
+		Settings->ReplicateOnceProperties.Add(TEXT("ReplicatedOnceTestFragment_Mixed::Cosmetic"));
+
+		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+
+		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
+		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
+		AITEST_TRUE("A conflicting property is expected to be EXCLUDED (exclusion wins)"
+			, Parsed.IsPropertyExcluded(Type, CosmeticProp));
+		AITEST_TRUE("The conflicting property is also recorded ReplicateOnce, but exclusion takes effect at scan time"
+			, Parsed.IsPropertyReplicateOnce(Type, CosmeticProp));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseConflictWarns, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseConflictWarns");
+
+
+// Same conflict, authored in the PREFIXED form ("FReplicatedOnceTestFragment_Mixed::Cosmetic").
+// FragmentNameCandidates expands it to two keys ({FReplicatedOnceTestFragment_Mixed,
+// ReplicatedOnceTestFragment_Mixed}) in both maps; the conflict diagnostic must still warn exactly
+// ONCE (de-duplicated on the prefix-stripped name), not twice. count==1 pins the dedup.
+struct FReplicatedOnce_ParseConflictWarnsPrefixedDedup : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("BOTH ExcludedProperties and ReplicateOnceProperties"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+
+		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		Settings->ExcludedFragments.Empty();
+		Settings->ExcludedProperties.Empty();
+		Settings->ReplicateOnceProperties.Empty();
+		Settings->ExcludedProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::Cosmetic"));
+		Settings->ReplicateOnceProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::Cosmetic"));
+
+		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+
+		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
+		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
+		AITEST_TRUE("A conflicting property is expected to be EXCLUDED (exclusion wins)"
+			, Parsed.IsPropertyExcluded(Type, CosmeticProp));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseConflictWarnsPrefixedDedup, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseConflictWarnsPrefixedDedup");
 
 } // FMassNetProfileBuilderTest
 

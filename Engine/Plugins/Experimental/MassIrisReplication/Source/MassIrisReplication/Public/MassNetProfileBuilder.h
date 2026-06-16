@@ -17,11 +17,14 @@ class UMassIrisReplicationSettings;
  * builder to classify each fragment / property into one of three buckets: excluded (dropped),
  * ReplicateOnce (initial-only creation-header blob), or per-frame (default).
  *
- * Looked up by reflection name: fragment by UScriptStruct::GetName() (which is prefix-LESS, e.g.
- * "TransformFragment"), property by FProperty::GetName(). To accept both authored forms without a
- * load-order dependency, the parser registers BOTH the prefixed and prefix-less keys for each
- * fragment name (so this map may hold "FTransformFragment" AND "TransformFragment"); the real
- * fragment's GetName() selects the matching key at scan time. See FragmentNameCandidates.
+ * Two keying schemes, by necessity:
+ *  - Whole-fragment exclusion (ExcludedFragments) is type-picked, so it is keyed by the
+ *    module-qualified UScriptStruct::GetPathName() - no short-name collisions, matching ComputeSchemaId.
+ *  - The per-property maps are parsed from INI strings where the path cannot be known, so they are
+ *    keyed by the prefix-less FProperty/UScriptStruct GetName(). To accept both authored forms without
+ *    a load-order dependency, the parser registers BOTH the prefixed and prefix-less keys for each
+ *    fragment name (a map may hold "FTransformFragment" AND "TransformFragment"); the real fragment's
+ *    GetName() selects the matching key at scan time. See FragmentNameCandidates.
  *
  * Build once and reuse: BuildFromComposition runs lazily once per unique archetype and caches the
  * result by SchemaId, so GetProjectDefault() is consulted O(unique-archetypes) per session, never
@@ -30,7 +33,8 @@ class UMassIrisReplicationSettings;
  */
 struct FMassNetReplicationExclusions
 {
-	/** Fragment type names to drop entirely (type-picked, keyed by GetName()). */
+	/** Fragment types to drop entirely (type-picked), keyed by module-qualified GetPathName() to avoid
+	 *  short-name collisions across modules - matching ComputeSchemaId. */
 	TSet<FName> ExcludedFragments;
 
 	/** FragmentName -> {PropertyName} to drop (additive to CPF_RepSkip). */
@@ -44,7 +48,7 @@ struct FMassNetReplicationExclusions
 		return ExcludedFragments.IsEmpty() && ExcludedPropsByFragment.IsEmpty() && ReplicateOnceByFragment.IsEmpty();
 	}
 
-	/** True if the whole fragment (by GetName()) is excluded. */
+	/** True if the whole fragment (by GetPathName()) is excluded. */
 	UE_API bool IsFragmentExcluded(const UScriptStruct* FragmentType) const;
 
 	/** True if Fragment::Property is in the per-property exclusion list. */
