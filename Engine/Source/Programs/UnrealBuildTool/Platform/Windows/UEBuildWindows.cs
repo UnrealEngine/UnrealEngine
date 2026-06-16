@@ -685,7 +685,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[XmlConfigFile(Category = "WindowsPlatform")]
-		public int? StructMemberAlignment { get; set; } = 8;
+		public int? StructMemberAlignment
+		{
+			get => bStructMemberAlignmentPrivateSet ? StructMemberAlignmentPrivate : ((Target.DefaultBuildSettings < BuildSettingsVersion.V9) ? 8 : null);
+			set
+			{
+				StructMemberAlignmentPrivate = value;
+				bStructMemberAlignmentPrivateSet = true;
+			}
+		}
+		private int? StructMemberAlignmentPrivate;
+		private bool bStructMemberAlignmentPrivateSet;
 
 		/// <summary>
 		/// Whether to request the linker create a stripped pdb file as part of the build.

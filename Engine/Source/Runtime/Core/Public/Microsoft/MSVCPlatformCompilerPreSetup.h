@@ -5,21 +5,21 @@
 // HEADER_UNIT_SKIP - Cause cirular dependencies for header units
 
 #if defined(__clang__)
-	// UE4 uses a struct packing of 4 for Win32 and 8 for Win64, 
-	// and the default packing is 8 for Win32 and 16 for Win64
-	#ifdef _WIN64
+	#if defined(_M_AMD64)
 		#ifndef PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 			#define PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING \
 				_Pragma("pack(push)") \
 				_Pragma("pack(16)")
 		#endif // PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
-	#else // _WIN64
+	#elif defined(_M_ARM64)
 		#ifndef PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 			#define PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING \
 				_Pragma("pack(push)") \
 				_Pragma("pack(8)")
 		#endif // PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
-	#endif // _WIN64
+	#else
+		#error Unsupported platform
+	#endif
 	
 	#ifndef PRAGMA_POP_PLATFORM_DEFAULT_PACKING
 		#define PRAGMA_POP_PLATFORM_DEFAULT_PACKING \
@@ -237,19 +237,19 @@
 			__pragma(warning(pop))
 	#endif // PRAGMA_POP
 
-	// UE4 uses a struct packing of 4 for Win32 and 8 for Win64, 
-	// and the default packing is 8 for Win32 and 16 for Win64
-	#ifdef _WIN64
+	#if defined(_M_AMD64)
 		#ifndef PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 			#define PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING \
 				__pragma(pack(push, 16))
 		#endif // PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
-	#else // _WIN64
+	#elif defined(_M_ARM64)
 		#ifndef PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 			#define PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING \
 				__pragma(pack(push, 8))
 		#endif // PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
-	#endif // _WIN64
+	#else
+		#error Unsupported platform
+	#endif
 	
 	#ifndef PRAGMA_POP_PLATFORM_DEFAULT_PACKING
 		#define PRAGMA_POP_PLATFORM_DEFAULT_PACKING \

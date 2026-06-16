@@ -500,6 +500,7 @@ struct TInnermostType<RangeBinding, 1>
 template<typename RangeBinding, typename Ids, uint32 N>
 TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 {
+#pragma pack(push, 8)
 	struct FOnce
 	{
 		FOnce(FAnsiStringView RangeBindName)
@@ -509,6 +510,7 @@ TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 		RangeBinding Instance;
 		FRangeBinding Binding;
 	};
+#pragma pack(pop)
 
 	if constexpr (N == 1)
 	{

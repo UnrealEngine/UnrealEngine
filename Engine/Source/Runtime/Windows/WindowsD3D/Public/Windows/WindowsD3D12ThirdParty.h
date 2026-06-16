@@ -6,7 +6,8 @@
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 
-#pragma pack(push,16)
+PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
+
 #define INITGUID
 THIRD_PARTY_INCLUDES_START
 	#include <d3d12.h>
@@ -17,6 +18,6 @@ THIRD_PARTY_INCLUDES_END
 
 #undef DrawText
 
-#pragma pack(pop)
+PRAGMA_POP_PLATFORM_DEFAULT_PACKING
 
 #include "Microsoft/HideMicrosoftPlatformTypes.h"

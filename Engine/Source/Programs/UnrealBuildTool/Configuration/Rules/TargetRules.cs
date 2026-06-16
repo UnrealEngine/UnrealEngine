@@ -185,7 +185,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// New defaults for 5.9+:
-		/// * TODO: list changed defaults here
+		/// * TargetRules.WindowsPlatform.StructMemberAlignment = null
 		/// </summary>
 		V9,
 
@@ -3855,7 +3855,7 @@ namespace UnrealBuildTool
 
 				if (BuildSettingsVersion.V9 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V9)
 				{
-					// TODO: New defaults for 5.9+ - add modifiedSettings entries for each changed property here.
+					modifiedSettings.Add(Tuple.Create($"{nameof(WindowsPlatform)}.{nameof(WindowsPlatform.StructMemberAlignment)} = null", "Updates MSVC struct member alignment default to null, which is effectively 16 for x64/ARM64EC and 8 for ARM64 (Previously: 8)."));
 				}
 
 				if (modifiedSettings.Count > 0)
