@@ -203,6 +203,7 @@ namespace UE::UAF
 		 * @param OrientAndScaleRetargetingPairs Pairs for OrientAndScale pass.
 		 * @param SourceReferencePoseTransforms  Source reference pose transforms.
 		 * @param OutPose						Target pose to work on in-place.
+		 * @param bIsBakedAdditive				Treat the pose as a baked additive (Skeleton-mode bones use a zero translation delta instead of the ref pose).
 		 */
 		static UAF_API void RetargetPose(
 			const FReferencePose& TargetReferencePose,
@@ -212,6 +213,7 @@ namespace UE::UAF
 			BoneTrackArray& AnimRelativeRetargetingPairs,
 			BoneTrackArray& OrientAndScaleRetargetingPairs,
 			const TArray<FTransform>& SourceReferencePoseTransforms,
-			FLODPose& OutPose);
+			FLODPose& OutPose,
+			const bool bIsBakedAdditive);
 	};
 } // end namespace UE::UAF

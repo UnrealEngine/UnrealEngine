@@ -97,5 +97,6 @@ FRigUnit_AnimNextRetargetPose_Execute()
 		SkeletonRemapping,
 		RetargetPoseData.SkeletonPairs, RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs,
 		SourceSkeleton->GetRefLocalPoses(),
-		TargetPose);
+		TargetPose,
+		SourcePose.IsAdditive());
 }
