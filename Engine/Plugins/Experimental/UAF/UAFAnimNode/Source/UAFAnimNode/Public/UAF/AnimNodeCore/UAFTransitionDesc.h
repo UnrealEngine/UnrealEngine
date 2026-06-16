@@ -16,7 +16,7 @@ namespace UE::UAF
 	 *
 	 * Base structure for blend transition shared data
 	 */
-	USTRUCT(meta = (Hidden))
+	USTRUCT(meta=(Hidden, ShowTooltip=true))
 	struct FUAFTransitionDesc
 	{
 		GENERATED_BODY()
