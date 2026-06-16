@@ -233,7 +233,7 @@ async function findOriginalTargetCl(
 				continue
 			}
 			const cl = Number(r.change)
-			if (cl <= xOrig || cl >= xBack) {
+			if (cl <= xOrig || cl === xBack) {
 				continue
 			}
 			const startFromRev = parseInt(String(r.startFromRev).replace(/^#/, ''), 10)
