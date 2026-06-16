@@ -224,11 +224,56 @@ int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
 	return INDEX_NONE;
 }
 
+FGraphEventArray RequestPreloadShaders(const FPSOPrecacheDataArray& PSOPrecacheDataArray)
+{
+	TArray<TShaderRef<FShader>> UniqueShaderRequests;
+	TMap<int32, TArray<int32>> UniqueShaderLibraryMap;
+
+	// Gather unique shader requests (deduplicated by shader group within each library).
+	for (const FPSOPrecacheData& PrecacheData : PSOPrecacheDataArray)
+	{
+		for (const TShaderRef<FShader>& Shader : PrecacheData.ShaderPreloadData.Shaders)
+		{
+			TArray<int32>& ShaderLibraryIndexes = UniqueShaderLibraryMap.FindOrAdd(Shader.GetResource()->GetLibraryId());
+			const int32 ShaderGroupIndex = Shader.GetResource()->GetLibraryShaderIndex(Shader->GetResourceIndex());
+
+			if (ShaderLibraryIndexes.Find(ShaderGroupIndex) == INDEX_NONE)
+			{
+				ShaderLibraryIndexes.Add(ShaderGroupIndex);
+				UniqueShaderRequests.Add(Shader);
+			}
+		}
+	}
+
+	FGraphEventArray OutCompletionEvents;
+	for (TShaderRef<FShader>& Shader : UniqueShaderRequests)
+	{
+		// Preload shaders. This will issue IO requests if they haven't been preloaded yet.
+		Shader.GetResource()->PreloadShader(Shader->GetResourceIndex(), OutCompletionEvents);
+	}
+
+	return OutCompletionEvents;
+}
+
+
 /**
  * Start the actual PSO precache tasks for all the initializers provided and return the request result array containing the graph event on which to wait for the PSOs to finish compiling (doesn't add not required PSOs to the graph event list)
  */
 FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheType, const FPSOPrecacheDataArray& PSOInitializers)
 {
+	if (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader)
+	{
+		FGraphEventArray RequestPreloadShaderEvents = RequestPreloadShaders(PSOInitializers);
+
+		FPSOPrecacheRequestResultArray OutPSOPrecacheRequestResultArray;
+		OutPSOPrecacheRequestResultArray.Reserve(RequestPreloadShaderEvents.Num());
+		for (const FGraphEventRef& GraphEventRef : RequestPreloadShaderEvents)
+		{
+			OutPSOPrecacheRequestResultArray.Add( FPSOPrecacheRequestResult{ .RequestID= FPSOPrecacheRequestID(), .AsyncCompileEvent = GraphEventRef});
+		}
+		return OutPSOPrecacheRequestResultArray;
+	}
+
 	FPSOPrecacheRequestResultArray Results;
 	for (const FPSOPrecacheData& PrecacheData : PSOInitializers)
 	{

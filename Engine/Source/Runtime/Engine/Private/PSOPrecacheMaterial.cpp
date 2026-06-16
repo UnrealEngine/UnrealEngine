@@ -990,40 +990,13 @@ void FShaderPreloadCollectionTask::DoTask(ENamedThreads::Type CurrentThread, con
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
 
-	TArray<TShaderRef<FShader>> UniqueShaderRequests;
-	TMap<int32, TArray<int32>> UniqueShaderLibraryMap;
-
 	FPSOPrecacheDataArray PSOPrecacheDataArray;
 	if (PrecacheParams.Material->GetGameThreadShaderMap())
 	{
 		PSOPrecacheDataArray = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
 	}
 
-	for (const FPSOPrecacheData& PrecacheData : PSOPrecacheDataArray)
-	{
-		// Gather unique shader requests
-		for (const TShaderRef<FShader>& Shader : PrecacheData.ShaderPreloadData.Shaders)
-		{
-			TArray<int32>& ShaderLibraryIndexes = UniqueShaderLibraryMap.FindOrAdd(Shader.GetResource()->GetLibraryId());
-			const int32 ShaderGroupIndex = Shader.GetResource()->GetLibraryShaderIndex(Shader->GetResourceIndex());
-
-			if (ShaderLibraryIndexes.Find(ShaderGroupIndex) == INDEX_NONE)
-			{
-				ShaderLibraryIndexes.Add(ShaderGroupIndex);
-				UniqueShaderRequests.Add(Shader);
-			}
-		}
-	}
-
-	for (TShaderRef<FShader>& Shader : UniqueShaderRequests)
-	{
-		// Preload shaders. This will issue IO requests if they haven't been
-		// preloaded yet.
-		FGraphEventArray OutCompletionEvents;
-		Shader.GetResource()->PreloadShader(Shader->GetResourceIndex(), OutCompletionEvents);
-		ShaderPreloadEvents->AddPrerequisites(OutCompletionEvents);
-	}
-
+	ShaderPreloadEvents->AddPrerequisites(RequestPreloadShaders(PSOPrecacheDataArray));
 	ShaderPreloadEvents->Unlock();
 }
 

@@ -417,6 +417,11 @@ extern ENGINE_API bool PrecachePSO(const FGraphicsPipelineStateInitializer& Grap
 extern ENGINE_API bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO);
 
 /**
- * Start the actual async PSO precache request from the given list of initializers
+ * Start the actual async PSO precache request from the given list of initializers - may call RequestPreloadShaders internally
  */
 extern ENGINE_API FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheType, const FPSOPrecacheDataArray& PSOInitializers);
+
+/**
+ * Start the actual async shader loading request from the given list of initializers
+ */
+extern ENGINE_API FGraphEventArray RequestPreloadShaders(const FPSOPrecacheDataArray& PSOInitializers);
