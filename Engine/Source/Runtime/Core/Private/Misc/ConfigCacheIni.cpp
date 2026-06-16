@@ -107,12 +107,6 @@ static FAutoConsoleVariableRef CVarSkipSaveIfPreSaveSucceeded(
 	GSkipSaveIfPreSaveSucceeded,
 	TEXT("If true, then the standard config file save will be skipped if the PreSave delegate indicates someone saved."));
 
-static int GForcePluginConfigOperations = 0;
-static FAutoConsoleVariableRef CVarForcePluginConfigOperations(
-	TEXT("ini.ForcePluginConfigOperations"),
-	GForcePluginConfigOperations,
-	TEXT("If true, then DoesRegisteredPluginHaveConfigs will return true, so any optimizations for missing plugin configs will not happen (escape hatch)."));
-
 
 #if WITH_EDITOR
 // editor wants full replay - and we can't put this in a cvar since we need way too early for cvar processing!
@@ -4341,30 +4335,6 @@ void FConfigCacheIni::Tick(float DeltaSeconds)
 
 
 
-// Identifies the branch currently being filled in by an async-load worker on this thread. FindBranch can
-// be called in FConfigContext while loading, so this avoids a deadlock on blocking for the branch to load
-static thread_local FConfigBranch* GCurrentlyLoadingBranch = nullptr;
-
-FConfigBranch::FLoadGuard::FLoadGuard(FConfigBranch* InBranch)
-	: Previous(GCurrentlyLoadingBranch)
-{
-	GCurrentlyLoadingBranch = InBranch;
-}
-
-FConfigBranch::FLoadGuard::~FLoadGuard()
-{
-	GCurrentlyLoadingBranch = Previous;
-}
-
-void FConfigBranch::WaitForLoadCompleteSlow()
-{
-	if (LoadFuture.IsValid() && GCurrentlyLoadingBranch != this)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FConfigBranch::WaitForLoadCompleteSlow);
-		LoadFuture.Wait();
-	}
-}
-
 FConfigBranch* FConfigCacheIni::FindBranchWithNoReload(FName BaseIniName, const FString& Filename)
 {
 	// look for a known file, if there's no ini extension
@@ -4399,9 +4369,6 @@ FConfigBranch* FConfigCacheIni::FindBranchWithNoReload(FName BaseIniName, const 
 
 	if (Branch)
 	{
-		// make sure Async task completed
-		Branch->WaitForLoadComplete();
-
 		// track that this branch is being used, so re-set the time
 		Branch->UpdateInactiveTimer();
 	}
@@ -4431,12 +4398,17 @@ FConfigBranch* FConfigCacheIni::FindBranch(FName BaseIniName, const FString& Fil
 {
 	FConfigLogContextScope LogScope(TEXT("FindBranch"), nullptr, nullptr);
 
-	// FindBranchWithNoReload already waits on any in-flight async Load and updates the inactive timer.
 	FConfigBranch* Branch = FindBranchWithNoReload(BaseIniName, Filename);
 
-	if (Branch && Branch->bIsSafeUnloaded)
+	if (Branch)
 	{
-		Branch->SafeReload();
+		if (Branch->bIsSafeUnloaded)
+		{
+			Branch->SafeReload();
+		}
+
+		// track that this branch is being used, so re-set the time
+		Branch->UpdateInactiveTimer();
 	}
 
 	return Branch;
@@ -4494,8 +4466,6 @@ FConfigFile* FConfigCacheIni::FindConfigFile( const FString& Filename )
 
 	if (Result)
 	{
-		Result->WaitForLoadComplete();
-
 		if (Result->bIsSafeUnloaded)
 		{
 			Result->SafeReload();
@@ -4584,8 +4554,6 @@ FConfigFile* FConfigCacheIni::FindConfigFileWithBaseName(FName BaseName)
 
 	if (Result)
 	{
-		Result->WaitForLoadComplete();
-
 		if (Result->bIsSafeUnloaded)
 	{
 			Result->SafeReload();
@@ -4697,12 +4665,10 @@ bool FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename)
 				// flush all files
 				for (TPair<FString, FConfigBranch*>& Pair : OtherFiles)
 				{
-					Pair.Value->WaitForLoadComplete();
 					bSuccess = SaveBranch(*Pair.Value) && bSuccess;
 				}
 				for (FConfigBranch& Branch : KnownFiles.Branches)
 				{
-					Branch.WaitForLoadComplete();
 					bSuccess = SaveBranch(Branch) && bSuccess;
 				}
 			}
@@ -4725,8 +4691,6 @@ bool FConfigCacheIni::Flush(bool bRemoveFromCache, const FString& Filename)
 			UE::TScopeLock Lock(OtherFilesLock);
 			for (TPair<FString, FConfigBranch*>& It : OtherFiles)
 			{
-				// don't free an in-flight branch out from under its worker
-				It.Value->WaitForLoadComplete();
 				delete It.Value;
 			}
 			OtherFiles.Empty();
@@ -5409,11 +5373,10 @@ static void DumpBranch(FOutputDevice& Ar, const FConfigBranch& Branch)
 
 void FConfigCacheIni::Dump(FOutputDevice& Ar, const TCHAR* BaseIniName)
 {
-	for (FConfigBranch& Branch : KnownFiles.Branches)
+	for (const FConfigBranch& Branch : KnownFiles.Branches)
 	{
 		if (BaseIniName == nullptr || Branch.IniName == BaseIniName)
 		{
-			Branch.WaitForLoadComplete();
 			DumpBranch(Ar, Branch);
 		}
 	}
@@ -5428,9 +5391,7 @@ void FConfigCacheIni::Dump(FOutputDevice& Ar, const TCHAR* BaseIniName)
 	{
 		if (BaseIniName == nullptr || FPaths::GetBaseFilename(Key) == BaseIniName)
 		{
-			FConfigBranch* Branch = OtherFiles[Key];
-			Branch->WaitForLoadComplete();
-			DumpBranch(Ar, Branch->InMemoryFile);
+			DumpBranch(Ar, OtherFiles[Key]->InMemoryFile);
 		}
 	}
 }
@@ -6276,7 +6237,6 @@ void FConfigCacheIni::ShowMemoryUsage( FOutputDevice& Ar )
 	{
 		FString Filename = Pair.Key;
 		FConfigBranch& ConfigBranch = *Pair.Value;
-		ConfigBranch.WaitForLoadComplete();
 
 		FArchiveCountConfigMem MemAr;
 
@@ -6285,7 +6245,7 @@ void FConfigCacheIni::ShowMemoryUsage( FOutputDevice& Ar )
 
 		// count the bytes used for storing the array of SectionName->Section pairs
 		MemAr << ConfigBranch;
-
+		
 		ConfigCacheMemoryData.AddConfigFile(Filename, MemAr);
 	}
 	{
@@ -6348,7 +6308,6 @@ SIZE_T FConfigCacheIni::GetMaxMemoryUsage()
 
 	for (TPair<FString, FConfigBranch*>& Pair : OtherFiles)
 	{
-		Pair.Value->WaitForLoadComplete();
 		FString Filename = Pair.Key;
 		FConfigFile& ConfigFile = Pair.Value->InMemoryFile;
 
@@ -6462,7 +6421,6 @@ void FConfigCacheIni::Serialize(FArchive& Ar)
 		Ar << Num;
 		for (TPair<FString, FConfigBranch*>& It : OtherFiles)
 		{
-			It.Value->WaitForLoadComplete();
 			Ar << It.Key;
 			Ar << *It.Value;
 		}
@@ -6513,69 +6471,55 @@ void FConfigCacheIni::SerializeStateForBootstrap_Impl(FArchive& Ar)
 }
 
 
-bool FConfigCacheIni::InitializeKnownConfigFiles(const FConfigContext& TemplateContext)
+bool FConfigCacheIni::InitializeKnownConfigFiles(FConfigContext& Context)
 {
-	SCOPED_BOOT_TIMING("FConfigCacheIni::InitializeKnownConfigFiles");
-
-	FConfigCacheIni* ConfigSystem = TemplateContext.ConfigSystem;
-
 	// check for scalability platform override.
-	FString ScalabilityPlatformOverrideCommandLine;
+	FConfigContext* ScalabilityPlatformOverrideContext = nullptr;
 #if WITH_EDITOR || IS_PROGRAM
-	FParse::Value(FCommandLine::Get(), TEXT("ScalabilityIniPlatformOverride="), ScalabilityPlatformOverrideCommandLine);
+	{
+		FString ScalabilityPlatformOverrideCommandLine;
+		FParse::Value(FCommandLine::Get(), TEXT("ScalabilityIniPlatformOverride="), ScalabilityPlatformOverrideCommandLine);
+		if (!ScalabilityPlatformOverrideCommandLine.IsEmpty())
+		{
+			ScalabilityPlatformOverrideContext = new FConfigContext(FConfigContext::ReadIntoConfigSystem(Context.ConfigSystem, ScalabilityPlatformOverrideCommandLine));
+		}
+	}
 #endif
 
-	// make sure any path caches are set before going wide to avoid multiple threads writing at the same time
+	bool bEngineConfigCreated = false;
+	for (uint8 KnownIndex = 0; KnownIndex < (uint8)EKnownIniFile::NumKnownFiles; KnownIndex++)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::EnsureRequiredGlobalPaths);
-		FConfigContext::EnsureRequiredGlobalPathsHaveBeenInitialized();
-	}
-
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::KickoffKnownLoads);
-		for (uint8 KnownIndex = 0; KnownIndex < (uint8)EKnownIniFile::NumKnownFiles; KnownIndex++)
-		{
-			FConfigBranch& KnownBranch = ConfigSystem->KnownFiles.Branches[KnownIndex];
+		FConfigBranch& KnownBranch = Context.ConfigSystem->KnownFiles.Branches[KnownIndex];
 
 #if UE_WITH_CONFIG_TRACKING
-			// We cannot set KnownFiles' LoadType in the FConfigCacheIni constructor because we need to compare with GConfig,
-			// which is not set during GConfig's constructor. We have to set it before calling Load on the ConfigFile, since
-			// Load can read values and LoadType must be set before any values are read.
-			UE::ConfigAccessTracking::FFile* FileAccess = KnownBranch.InMemoryFile.GetFileAccess();
-			if (FileAccess)
-			{
-				FileAccess->SetAsLoadTypeConfigSystem(*ConfigSystem, KnownBranch.InMemoryFile);
-				FileAccess->OverrideFilenameToLoad = KnownBranch.IniName;
-			}
+		// We cannot set KnownFiles' LoadType in the FConfigCacheIni constructor because we need to compare with GConfig,
+		// which is not set during GConfig's constructor. We have to set it before calling Load on the ConfigFile, since
+		// Load can read values and LoadType must be set before any values are read.
+		UE::ConfigAccessTracking::FFile* FileAccess = KnownBranch.InMemoryFile.GetFileAccess();
+		if (FileAccess)
+		{
+			FileAccess->SetAsLoadTypeConfigSystem(*Context.ConfigSystem, KnownBranch.InMemoryFile);
+			FileAccess->OverrideFilenameToLoad = KnownBranch.IniName;
+		}
 #endif
 
-			// each worker starts from a copy of the TemplateContext that is passed in
-			FConfigContext WorkerContext = TemplateContext;
-			if (KnownIndex == (uint8)EKnownIniFile::Scalability && !ScalabilityPlatformOverrideCommandLine.IsEmpty())
-			{
-				// in the case of a scalability override, create a fresh context for the platform to pass to the worker
-				WorkerContext = FConfigContext::ReadIntoConfigSystem(ConfigSystem, ScalabilityPlatformOverrideCommandLine);
-			}
+		// allow for scalability to come from another platform (made above)
+		FConfigContext& ContextToUse = (KnownIndex == (uint8)EKnownIniFile::Scalability && ScalabilityPlatformOverrideContext) ? *ScalabilityPlatformOverrideContext : Context;
 
-			// kick off an async load of the branch
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("KickoffKnown::%s"), *KnownBranch.IniName.ToString()));
-			FConfigContext::LoadAsyncAndTakeOwnershipOfContext(MoveTemp(WorkerContext), *KnownBranch.IniName.ToString(), KnownBranch.IniPath);
+		// and load it, saving the dest path to IniPath
+		bool bConfigCreated = ContextToUse.Load(*KnownBranch.IniName.ToString(), KnownBranch.IniPath);
+		
+		// we want to return if the Engine config was successfully created (to not remove any functionality from old code)
+		if (KnownIndex == (uint8)EKnownIniFile::Engine)
+		{
+			bEngineConfigCreated = bConfigCreated;
 		}
 	}
 
-	// we will very soon look in Engine, so it's okay to block on it here, to get a success value that the caller
-	// of this function uses
-	FConfigBranch& EngineBranch = ConfigSystem->KnownFiles.Branches[(uint8)EKnownIniFile::Engine];
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::WaitForEngineKnownLoad);
-		EngineBranch.WaitForLoadComplete();
-	}
-	const bool bEngineConfigCreated = EngineBranch.bLoadSucceeded;
-
 	// GConfig set itself ready for use later on
-	if (ConfigSystem != GConfig)
+	if (Context.ConfigSystem != GConfig)
 	{
-		ConfigSystem->bIsReadyForUse = true;
+		Context.ConfigSystem->bIsReadyForUse = true;
 	}
 
 	return bEngineConfigCreated;
@@ -6632,7 +6576,6 @@ FArchive& operator<<(FArchive& Ar, FConfigCacheIni::FKnownConfigFiles& KnownFile
 {
 	for (FConfigBranch& Branch : KnownFiles.Branches)
 	{
-		Branch.WaitForLoadComplete();
 		Ar << Branch;
 	}
 
@@ -6757,56 +6700,35 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 
 #endif
 
-static void LoadRemainingConfigFiles(FConfigCacheIni* ConfigSystem)
+static void LoadRemainingConfigFiles(FConfigContext& Context)
 {
 	SCOPED_BOOT_TIMING("LoadRemainingConfigFiles");
 
-	FConfigContext::EnsureRequiredGlobalPathsHaveBeenInitialized();
-
-	TArray<TFuture<bool>> Futures;
-	// kick off an async read of a branch and record the Future to block on below
-	auto KickOffLoad = [ConfigSystem, &Futures](const TCHAR* IniName, FString* OutFilename)
-	{
-		FConfigContext WorkerContext = FConfigContext::ReadIntoConfigSystem(ConfigSystem, FString());
-
-		FString Discard;
-		Futures.Add(FConfigContext::LoadAsyncAndTakeOwnershipOfContext(MoveTemp(WorkerContext), IniName, OutFilename ? *OutFilename : Discard));
-	};
-
 #if PLATFORM_DESKTOP
 	// load some desktop only .ini files
-	KickOffLoad(TEXT("Compat"), &GCompatIni);
-	KickOffLoad(TEXT("Lightmass"), &GLightmassIni);
+	Context.Load(TEXT("Compat"), GCompatIni);
+	Context.Load(TEXT("Lightmass"), GLightmassIni);
 #endif
 
 #if WITH_EDITOR
 	// load some editor specific .ini files
 
-	KickOffLoad(TEXT("Editor"), &GEditorIni);
+	Context.Load(TEXT("Editor"), GEditorIni);
 
 	// early loading allows for plugins to append entries in material expressions
-	KickOffLoad(TEXT("MaterialExpressions"), nullptr);
+	Context.Load(TEXT("MaterialExpressions"));
 
-	// Upgrade editor user settings before loading the editor per project user
-	// settings. Runs on the calling thread concurrently with the workers above
-	// — it only touches a fixed EditorUserSettings.ini path, no overlap.
+	// Upgrade editor user settings before loading the editor per project user settings
 	FConfigManifest::MigrateEditorUserSettings();
-	KickOffLoad(TEXT("EditorPerProjectUserSettings"), &GEditorPerProjectIni);
+	Context.Load(TEXT("EditorPerProjectUserSettings"), GEditorPerProjectIni);
 
-	// Project agnostic editor ini files; PrepareForLoad routes these names to
-	// FPaths::EngineEditorSettingsDir() automatically.
-	KickOffLoad(TEXT("EditorSettings"), &GEditorSettingsIni);
-	KickOffLoad(TEXT("EditorKeyBindings"), &GEditorKeyBindingsIni);
-	KickOffLoad(TEXT("EditorLayout"), &GEditorLayoutIni);
+	// Project agnostic editor ini files, so save them to a shared location (Engine, not Project)
+	Context.GeneratedConfigDir = FPaths::EngineEditorSettingsDir();
+	Context.Load(TEXT("EditorSettings"), GEditorSettingsIni);
+	Context.Load(TEXT("EditorKeyBindings"), GEditorKeyBindingsIni);
+	Context.Load(TEXT("EditorLayout"), GEditorLayoutIni);
 
 #endif
-
-	// it turns out that since we are about to block on the Editor branch, we just block on everything here and it
-	// ends up being faster, although it's unclear exactly why 
-	for (TFuture<bool>& Future : Futures)
-	{
-		Future.Wait();
-	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("dumpconfig")))
 	{
@@ -6889,7 +6811,8 @@ void FConfigCacheIni::InitializeConfigSystem()
 	if (!bCommandLineRequestsTextConfig &&
 		FConfigCacheIni::CreateGConfigFromSaved(nullptr))
 	{
-		LoadRemainingConfigFiles(GConfig);
+		FConfigContext Context = FConfigContext::ReadIntoGConfig();
+		LoadRemainingConfigFiles(Context);
 	}
 	else
 #endif
@@ -6923,8 +6846,11 @@ void FConfigCacheIni::InitializeConfigSystem()
 		GConfig = new FConfigCacheIni(EConfigCacheType::DiskBacked, FPlatformProperties::IniPlatformName(), true /* bInGloballyRegistered */);
 
 	#if UE_ENABLE_CONFIG_SYSTEM
+		// create a context object that we will use for all of the main ini files
+		FConfigContext Context = FConfigContext::ReadIntoGConfig();
+
 		// load in the default ini files
-		bool bEngineConfigCreated = InitializeKnownConfigFiles(FConfigContext::ReadIntoGConfig());
+		bool bEngineConfigCreated = InitializeKnownConfigFiles(Context);
 
 		// verify if needed
 		const bool bIsGamelessExe = !FApp::HasProjectName();
@@ -6950,7 +6876,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 		}
 
 		// load editor, etc config files
-		LoadRemainingConfigFiles(GConfig);
+		LoadRemainingConfigFiles(Context);
 	#endif // UE_ENABLE_CONFIG_SYSTEM
 	}
 
@@ -7473,13 +7399,10 @@ void FConfigCacheIni::RemoveTagsFromBranches(const TArray<FName>& Tags, FConfigM
 {
 	for (uint8 KnownIndex = 0; KnownIndex < (uint8)EKnownIniFile::NumKnownFiles; KnownIndex++)
 	{
-		FConfigBranch& Branch = KnownFiles.Branches[KnownIndex];
-		Branch.WaitForLoadComplete();
-		Branch.RemoveTagsFromHierarchy(Tags, ModificationTracker);
+		KnownFiles.Branches[KnownIndex].RemoveTagsFromHierarchy(Tags, ModificationTracker);
 	}
 	for (auto& Pair : OtherFiles)
 	{
-		Pair.Value->WaitForLoadComplete();
 		Pair.Value->RemoveTagsFromHierarchy(Tags, ModificationTracker);
 	}
 }
@@ -7523,7 +7446,7 @@ void FConfigCacheIni::AsyncInitializeConfigForPlatforms()
 			FConfigCacheIni* NewConfig = ConfigForPlatform.FindChecked(PlatformName);
 			FConfigContext Context = FConfigContext::ReadIntoConfigSystem(NewConfig, PlatformName.ToString());
 			InitializeKnownConfigFiles(Context);
-
+	
 			UE_LOGF(LogConfig, Display, "Loading %ls ini files took %.2f seconds", *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
 		});
 	}
@@ -7664,51 +7587,8 @@ void FConfigCacheIni::RegisterPlugin(FName PluginName, const FString& PluginDir,
 	Info->Priority = Priority;
 	Info->bIncludePluginNameInBranchName = bIncludePluginNameInBranchName;
 
-	// Pre-compute whether any Config/ subdir exists as an optimization to know that there is no reason to crank up an FConfigContext 
-	// just to load nothing. Look in BinaryConfig's cache if it exists.
-	bool bAnyConfigDir;
-	const TSet<FString>* StagedCache = (GConfig != nullptr) ? GConfig->GetStagedPluginConfigCache(PluginName) : nullptr;
-	if (StagedCache != nullptr)
-	{
-		bAnyConfigDir = (StagedCache->Num() > 0);
-	}
-	else
-	{
-		bAnyConfigDir = FPaths::DirectoryExists(PluginDir / TEXT("Config"));
-		if (!bAnyConfigDir)
-		{
-			for (const FString& ChildDir : ChildPluginDirs)
-			{
-				if (FPaths::DirectoryExists(ChildDir / TEXT("Config")))
-				{
-					bAnyConfigDir = true;
-					break;
-				}
-			}
-		}
-	}
-	Info->bHasAnyConfigDir = bAnyConfigDir ? 1 : 0;
-
 	UE::TScopeLock Lock(RegisteredPluginsLock);
 	RegisteredPlugins.Add(PluginName, Info);
-}
-
-bool FConfigCacheIni::DoesRegisteredPluginHaveConfigs(FName PluginName)
-{
-	// if forcing operations, return true
-	if (GForcePluginConfigOperations)
-	{
-		return true;
-	}
-
-	// if the plugin was registered, then check the flag
-	UE::TScopeLock Lock(RegisteredPluginsLock);
-	if (const FPluginInfo* const* InfoPtr = RegisteredPlugins.Find(PluginName))
-	{
-		return (*InfoPtr)->bHasAnyConfigDir != 0;
-	}
-	// if not registered — return true to make caller perform operations
-	return true;
 }
 
 

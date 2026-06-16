@@ -220,18 +220,12 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 	{
 		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
 
-		const FName PluginFName(*PluginName);
-		FConfigCacheIni::RegisterPlugin(PluginFName, Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), DynamicLayerPriority::GameFeature, bIncludePluginNameInBranchName);
-
-		// do nothing if the plugin has no configs at all (needs to come after the above Register)
-		if (!FConfigCacheIni::DoesRegisteredPluginHaveConfigs(PluginFName))
-		{
-			return;
-		}
-
 		// attempt to load config branch named for the plugin
 
 		UE_LOGF(LogGameFeatures, Verbose, "Loading GameFeature base plugin hierarchy for %ls", *PluginName);
+
+		// register this plugin, so the ConfigContext.Load, and future loads, know about it
+		FConfigCacheIni::RegisterPlugin(*Plugin->GetName(), Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), DynamicLayerPriority::GameFeature, bIncludePluginNameInBranchName);
 
 		// load the plugin inis and track the modified sections
 		FConfigContext Context = FConfigContext::ReadIntoGConfig();
@@ -252,7 +246,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 
 		return;
 	}
-
+	
 	{
 		// Now use old method to load the plugin hierarchy without the registering plugin stuff above
 		FString PluginConfigFilename = GConfig->GetConfigFilename(*PluginName);
@@ -276,19 +270,10 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 
 void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& PluginInstalledFilename)
 {
-	const FString PluginNameString = FPaths::GetBaseFilename(PluginInstalledFilename);
-
 	static bool bUseNewDynamicLayers = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewDynamicLayers"))->GetInt() != 0;
 	if (bUseNewDynamicLayers)
 	{
-		const FName PluginName = *PluginNameString;
-
-		// do nothing if this plugin has no configs at all
-		if (!FConfigCacheIni::DoesRegisteredPluginHaveConfigs(PluginName))
-		{
-			return;
-		}
-
+		const FName PluginName = *FPaths::GetBaseFilename(PluginInstalledFilename);
 		//TSharedPtr<IPlugin> PluginSystemPlugin = IPluginManager::Get().FindPlugin(PluginName);
 		//	checkf(FPaths::GetPath(PluginInstalledStandardFilename) == PluginSystemPlugin->GetBaseDir(), TEXT("Expected plugin system to have matching BaseDir to GFD plugin"));
 
