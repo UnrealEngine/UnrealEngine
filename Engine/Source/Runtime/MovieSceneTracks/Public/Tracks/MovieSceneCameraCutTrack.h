@@ -43,6 +43,17 @@ public:
 	 */
 	MOVIESCENETRACKS_API UMovieSceneCameraCutSection* AddNewCameraCut(const FMovieSceneObjectBindingID& CameraBindingID, FFrameNumber Time);
 
+	/**
+	 * Ensure the given movie scene has a camera cut section bound to the given camera at the given time, creating the
+	 * camera cut track/section if necessary. Does nothing if the movie scene already has a cinematic shot track or an
+	 * existing camera cut section.
+	 *
+	 * @param OwnerMovieScene The movie scene to add the camera cut to.
+	 * @param CameraGuid The object binding guid of the camera to cut to.
+	 * @param FrameNumber The time at which to look for an existing section.
+	 */
+	static MOVIESCENETRACKS_API void CreateCameraCutSectionForCamera(UMovieScene* OwnerMovieScene, FGuid CameraGuid, FFrameNumber FrameNumber);
+
 public:
 
 	// UMovieSceneTrack interface

@@ -8,7 +8,10 @@
 #include "UObject/ObjectKey.h"
 #include "Curves/KeyHandle.h"
 #include "Misc/FrameNumber.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "UObject/WeakFieldPtr.h"
+
+struct FKeyDataOptimizationParams;
 
 #include "TrackInstancePropertyBindings.h"  // For backwards compatibility
 
@@ -306,5 +309,29 @@ public:
 	
 	/* Helper function for evaluating a condition in a movie scene, taking advantage of any cacheing that may apply. */
 	static MOVIESCENE_API bool EvaluateSequenceCondition(const FGuid& BindingID, const FMovieSceneSequenceID& SequenceID, const UMovieSceneCondition* Condition, UObject* ConditionOwnerObject, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState);
+
+	/** Trim sections at the given time. */
+	static MOVIESCENE_API void TrimSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bTrimLeft, bool bDeleteKeys);
+
+	/** Whether the given sections can be trimmed on the left at the given time. */
+	static MOVIESCENE_API bool CanTrimSectionLeft(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time);
+
+	/** Whether the given sections can be trimmed on the right at the given time. */
+	static MOVIESCENE_API bool CanTrimSectionRight(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time);
+
+	/** Trim or extend a track's sections (on an optional row) to the given time. */
+	static MOVIESCENE_API void TrimOrExtendSection(UMovieSceneTrack* Track, TOptional<int32> SpecifiedRowIndex, FQualifiedFrameTime Time, bool bTrimOrExtendLeft, bool bDeleteKeys);
+
+	/** Split sections at the given time. */
+	static MOVIESCENE_API void SplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bDeleteKeys);
+
+	/** Whether the given sections can be split at the given time. */
+	static MOVIESCENE_API bool CanSplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time);
+
+	/** Optimize the float/double channels of a section using the given parameters. */
+	static MOVIESCENE_API bool OptimizeSection(const FKeyDataOptimizationParams& InParams, UMovieSceneSection* InSection);
+
+	/** Calculate the tick-resolution frame numbers between Start and End (inclusive), stepping by FrameInc in display rate. */
+	static MOVIESCENE_API void CalculateFramesBetween(const UMovieScene* MovieScene, FFrameNumber StartFrame, FFrameNumber EndFrame, int32 FrameInc, TArray<FFrameNumber>& OutFrames);
 };
 

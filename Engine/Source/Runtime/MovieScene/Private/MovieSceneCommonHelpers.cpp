@@ -3,6 +3,8 @@
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneFloatChannel.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
@@ -1392,3 +1394,263 @@ MovieSceneHelpers::FMovieSceneScopedPackageDirtyGuard::~FMovieSceneScopedPackage
 	}
 }
 
+void MovieSceneHelpers::TrimSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bTrimLeft, bool bDeleteKeys)
+{
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (Section)
+		{
+			Section->TrimSection(Time, bTrimLeft, bDeleteKeys);
+		}
+	}
+}
+
+bool MovieSceneHelpers::CanTrimSectionLeft(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time)
+{
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (Section)
+		{
+			TRange<FFrameNumber> Range = Section->GetRange();
+			TArray<TRange<FFrameNumber> > Splits = Range.Split(Time.Time.FrameNumber);
+
+			if (Splits.Num() > 0)
+			{
+				if (Splits[0] == Range) // can't split
+				{
+					continue;
+				}
+				else
+				{
+					TRange<FFrameNumber> Head = Splits[0];
+
+					if (!Head.IsEmpty())
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool MovieSceneHelpers::CanTrimSectionRight(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time)
+{
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (Section)
+		{
+			TRange<FFrameNumber> Range = Section->GetRange();
+			TArray<TRange<FFrameNumber> > Splits = Range.Split(Time.Time.FrameNumber);
+
+			if (Splits.Num() > 0)
+			{
+				if (Splits[0] == Range) // can't split
+				{
+					continue;
+				}
+				else
+				{
+					TRange<FFrameNumber> Tail = Splits.Last();
+
+					if (!Tail.IsEmpty())
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void MovieSceneHelpers::TrimOrExtendSection(UMovieSceneTrack* Track, TOptional<int32> SpecifiedRowIndex, FQualifiedFrameTime Time, bool bTrimOrExtendLeft, bool bDeleteKeys)
+{
+	Track->Modify();
+
+	int32 StartRowIndex = SpecifiedRowIndex.IsSet() ? SpecifiedRowIndex.GetValue() : 0;
+	int32 EndRowIndex = SpecifiedRowIndex.IsSet() ? SpecifiedRowIndex.GetValue() : Track->GetMaxRowIndex();
+
+	for (int32 RowIndex = StartRowIndex; RowIndex <= EndRowIndex; ++RowIndex)
+	{
+		// First, trim all intersecting sections
+		bool bAnyIntersects = false;
+		for (UMovieSceneSection* Section : Track->GetAllSections())
+		{
+			if (Section->GetRowIndex() == RowIndex && Section->HasStartFrame() && Section->HasEndFrame() && Section->GetRange().Contains(Time.Time.GetFrame()))
+			{
+				Section->TrimSection(Time, bTrimOrExtendLeft, bDeleteKeys);
+				bAnyIntersects = true;
+			}
+		}
+
+		// If there aren't any intersects, extend the closest start/end
+		if (!bAnyIntersects)
+		{
+			UMovieSceneSection* ClosestSection = nullptr;
+			TOptional<FFrameNumber> MinDiff;
+
+			for (UMovieSceneSection* Section : Track->GetAllSections())
+			{
+				if (Section->GetRowIndex() == RowIndex)
+				{
+					if (bTrimOrExtendLeft)
+					{
+						if (Section->HasStartFrame())
+						{
+							FFrameNumber StartFrame = Section->GetInclusiveStartFrame();
+							if (StartFrame > Time.Time.GetFrame())
+							{
+								FFrameNumber Diff = StartFrame - Time.Time.GetFrame();
+								if (!MinDiff.IsSet() || Diff < MinDiff.GetValue())
+								{
+									ClosestSection = Section;
+									MinDiff = Diff;
+								}
+							}
+						}
+					}
+					else
+					{
+						if (Section->HasEndFrame())
+						{
+							FFrameNumber EndFrame = Section->GetExclusiveEndFrame();
+							if (EndFrame < Time.Time.GetFrame())
+							{
+								FFrameNumber Diff = Time.Time.GetFrame() - EndFrame;
+								if (!MinDiff.IsSet() || Diff < MinDiff.GetValue())
+								{
+									ClosestSection = Section;
+									MinDiff = Diff;
+								}
+							}
+						}
+					}
+				}
+			}
+
+			if (ClosestSection)
+			{
+				ClosestSection->Modify();
+				if (bTrimOrExtendLeft)
+				{
+					ClosestSection->SetStartFrame(Time.Time.GetFrame());
+				}
+				else
+				{
+					ClosestSection->SetEndFrame(Time.Time.GetFrame());
+				}
+			}
+		}
+	}
+}
+
+void MovieSceneHelpers::SplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bDeleteKeys)
+{
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (Section)
+		{
+			Section->SplitSection(Time, bDeleteKeys);
+		}
+	}
+}
+
+bool MovieSceneHelpers::CanSplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time)
+{
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (Section)
+		{
+			TRange<FFrameNumber> Range = Section->GetRange();
+			TArray<TRange<FFrameNumber> > Splits = Range.Split(Time.Time.FrameNumber);
+
+			if (Splits.Num() > 0)
+			{
+				if (Splits[0] == Range) // can't split
+				{
+					continue;
+				}
+				else if (Splits.Num() == 2)
+				{
+					TRange<FFrameNumber> Head = Splits[0];
+					TRange<FFrameNumber> Tail = Splits[1];
+
+					if (!Head.IsEmpty() && !Tail.IsEmpty())
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool MovieSceneHelpers::OptimizeSection(const FKeyDataOptimizationParams& InParams, UMovieSceneSection* InSection)
+{
+	TArrayView<FMovieSceneFloatChannel*> FloatChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	for (FMovieSceneFloatChannel* Channel : FloatChannels)
+	{
+		Channel->Optimize(InParams);
+	}
+	TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+	for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
+	{
+		Channel->Optimize(InParams);
+	}
+	return true;
+}
+
+void MovieSceneHelpers::CalculateFramesBetween(const UMovieScene* MovieScene, FFrameNumber StartFrame, FFrameNumber EndFrame, int32 FrameInc, TArray<FFrameNumber>& OutFrames)
+{
+	// Guard against a zero (or negative) increment, which would cause a modulo-by-zero below.
+	FrameInc = FMath::Max(FrameInc, 1);
+
+	const bool bReverse = StartFrame > EndFrame;
+	if (bReverse)
+	{
+		Swap(StartFrame, EndFrame);
+	}
+
+	//if the end frame is the last frame, we move it back one tick otherwise it's possible when evaluating it won't evaluate.
+	if (EndFrame == MovieScene->GetPlaybackRange().GetUpperBoundValue())
+	{
+		--EndFrame;
+	}
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	const FFrameRate DisplayResolution = MovieScene->GetDisplayRate();
+
+	const FFrameNumber StartTimeInDisplay = FFrameRate::TransformTime(FFrameTime(StartFrame), TickResolution, DisplayResolution).FloorToFrame();
+	const FFrameNumber EndTimeInDisplay = FFrameRate::TransformTime(FFrameTime(EndFrame), TickResolution, DisplayResolution).CeilToFrame();
+
+	OutFrames.Reserve(EndTimeInDisplay.Value - StartTimeInDisplay.Value + 1);
+
+	if (bReverse)
+	{
+		int32 FrameIndex = 0;
+		for (FFrameNumber DisplayFrameNumber = EndTimeInDisplay; DisplayFrameNumber >= StartTimeInDisplay; --DisplayFrameNumber)
+		{
+			if (FrameIndex % FrameInc == 0)
+			{
+				FFrameNumber TickFrameNumber = FFrameRate::TransformTime(FFrameTime(DisplayFrameNumber), DisplayResolution, TickResolution).FrameNumber;
+				OutFrames.Add(TickFrameNumber);
+			}
+			++FrameIndex;
+		}
+	}
+	else
+	{
+		int32 FrameIndex = 0;
+		for (FFrameNumber DisplayFrameNumber = StartTimeInDisplay; DisplayFrameNumber <= EndTimeInDisplay; ++DisplayFrameNumber)
+		{
+			if (FrameIndex % FrameInc == 0)
+			{
+				FFrameNumber TickFrameNumber = FFrameRate::TransformTime(FFrameTime(DisplayFrameNumber), DisplayResolution, TickResolution).FrameNumber;
+				OutFrames.Add(TickFrameNumber);
+			}
+			++FrameIndex;
+		}
+	}
+}

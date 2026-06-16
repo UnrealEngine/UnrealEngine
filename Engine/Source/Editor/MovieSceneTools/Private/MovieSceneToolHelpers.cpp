@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneToolHelpers.h"
+#include "MovieSceneCommonHelpers.h"
+#include "MovieSceneChannelEditingHelpers.h"
 #include "ActorForWorldTransforms.h"
 #include "Animation/AnimationSettings.h"
 #include "MovieSceneToolsModule.h"
@@ -141,197 +143,33 @@ void FSkelMeshRecorderState::FinishRecording()
 
 void MovieSceneToolHelpers::TrimSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bTrimLeft, bool bDeleteKeys)
 {
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (Section)
-		{
-			Section->TrimSection(Time, bTrimLeft, bDeleteKeys);
-		}
-	}
+	MovieSceneHelpers::TrimSection(Sections, Time, bTrimLeft, bDeleteKeys);
 }
 
 bool MovieSceneToolHelpers::CanTrimSectionLeft(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time)
 {
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (Section)
-		{
-			TRange<FFrameNumber> Range = Section->GetRange();
-			TArray<TRange<FFrameNumber> > Splits = Range.Split(Time.Time.FrameNumber);
-
-			if (Splits.Num() > 0)
-			{
-				if (Splits[0] == Range) // can't split
-				{
-					continue;
-				}
-				else
-				{
-					TRange<FFrameNumber> Head = Splits[0];
-
-					if (!Head.IsEmpty())
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
+	return MovieSceneHelpers::CanTrimSectionLeft(Sections, Time);
 }
 
 bool MovieSceneToolHelpers::CanTrimSectionRight(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time)
 {
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (Section)
-		{
-			TRange<FFrameNumber> Range = Section->GetRange();
-			TArray<TRange<FFrameNumber> > Splits = Range.Split(Time.Time.FrameNumber);
-
-			if (Splits.Num() > 0)
-			{
-				if (Splits[0] == Range) // can't split
-				{
-					continue;
-				}
-				else
-				{
-					TRange<FFrameNumber> Tail = Splits.Last();
-
-					if (!Tail.IsEmpty())
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
+	return MovieSceneHelpers::CanTrimSectionRight(Sections, Time);
 }
 
 void MovieSceneToolHelpers::TrimOrExtendSection(UMovieSceneTrack* Track, TOptional<int32> SpecifiedRowIndex, FQualifiedFrameTime Time, bool bTrimOrExtendLeft, bool bDeleteKeys)
 {
-	Track->Modify();
-
-	int32 StartRowIndex = SpecifiedRowIndex.IsSet() ? SpecifiedRowIndex.GetValue() : 0;
-	int32 EndRowIndex = SpecifiedRowIndex.IsSet() ? SpecifiedRowIndex.GetValue() : Track->GetMaxRowIndex();
-
-	for (int32 RowIndex = StartRowIndex; RowIndex <= EndRowIndex; ++RowIndex)
-	{
-		// First, trim all intersecting sections
-		bool bAnyIntersects = false;
-		for (UMovieSceneSection* Section : Track->GetAllSections())
-		{
-			if (Section->GetRowIndex() == RowIndex && Section->HasStartFrame() && Section->HasEndFrame() && Section->GetRange().Contains(Time.Time.GetFrame()))
-			{
-				Section->TrimSection(Time, bTrimOrExtendLeft, bDeleteKeys);
-				bAnyIntersects = true;
-			}
-		}
-
-		// If there aren't any intersects, extend the closest start/end
-		if (!bAnyIntersects)
-		{
-			UMovieSceneSection* ClosestSection = nullptr;
-			TOptional<FFrameNumber> MinDiff;
-
-			for (UMovieSceneSection* Section : Track->GetAllSections())
-			{
-				if (Section->GetRowIndex() == RowIndex)
-				{
-					if (bTrimOrExtendLeft)
-					{
-						if (Section->HasStartFrame())
-						{
-							FFrameNumber StartFrame = Section->GetInclusiveStartFrame();
-							if (StartFrame > Time.Time.GetFrame())
-							{
-								FFrameNumber Diff = StartFrame - Time.Time.GetFrame();
-								if (!MinDiff.IsSet() || Diff < MinDiff.GetValue())
-								{
-									ClosestSection = Section;
-									MinDiff = Diff;
-								}
-							}
-						}
-					}
-					else
-					{
-						if (Section->HasEndFrame())
-						{
-							FFrameNumber EndFrame = Section->GetExclusiveEndFrame();
-							if (EndFrame < Time.Time.GetFrame())
-							{
-								FFrameNumber Diff = Time.Time.GetFrame() - EndFrame;
-								if (!MinDiff.IsSet() || Diff < MinDiff.GetValue())
-								{
-									ClosestSection = Section;
-									MinDiff = Diff;
-								}
-							}
-						}
-					}
-				}
-			}
-
-			if (ClosestSection)
-			{
-				ClosestSection->Modify();
-				if (bTrimOrExtendLeft)
-				{
-					ClosestSection->SetStartFrame(Time.Time.GetFrame());
-				}
-				else
-				{
-					ClosestSection->SetEndFrame(Time.Time.GetFrame());
-				}
-			}
-		}
-	}
+	MovieSceneHelpers::TrimOrExtendSection(Track, SpecifiedRowIndex, Time, bTrimOrExtendLeft, bDeleteKeys);
 }
 
 
 void MovieSceneToolHelpers::SplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bDeleteKeys)
 {
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (Section)
-		{
-			Section->SplitSection(Time, bDeleteKeys);
-		}
-	}
+	MovieSceneHelpers::SplitSection(Sections, Time, bDeleteKeys);
 }
 
 bool MovieSceneToolHelpers::CanSplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time)
 {
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (Section)
-		{
-			TRange<FFrameNumber> Range = Section->GetRange();
-			TArray<TRange<FFrameNumber> > Splits = Range.Split(Time.Time.FrameNumber);
-
-			if (Splits.Num() > 0)
-			{
-				if (Splits[0] == Range) // can't split
-				{
-					continue;
-				}
-				else if (Splits.Num() == 2)
-				{
-					TRange<FFrameNumber> Head = Splits[0];
-					TRange<FFrameNumber> Tail = Splits[1];
-
-					if (!Head.IsEmpty() && !Tail.IsEmpty())
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
+	return MovieSceneHelpers::CanSplitSection(Sections, Time);
 }
 
 FTransform MovieSceneToolHelpers::GetTransformOriginForFocusedSequence(TSharedPtr<ISequencer> InSequencer)
@@ -1423,46 +1261,7 @@ void MovieSceneToolHelpers::LockCameraActorToViewport(const TSharedPtr<ISequence
 
 void MovieSceneToolHelpers::CreateCameraCutSectionForCamera(UMovieScene* OwnerMovieScene, FGuid CameraGuid, FFrameNumber FrameNumber)
 {
-	// If there's a cinematic shot track, no need to set this camera to a shot
-	UMovieSceneTrack* CinematicShotTrack = OwnerMovieScene->FindTrack(UMovieSceneCinematicShotTrack::StaticClass());
-	if (CinematicShotTrack)
-	{
-		return;
-	}
-
-	UMovieSceneTrack* CameraCutTrack = OwnerMovieScene->GetCameraCutTrack();
-
-	// If there's a camera cut track with at least one section, no need to change the section
-	if (CameraCutTrack && CameraCutTrack->GetAllSections().Num() > 0)
-	{
-		return;
-	}
-
-	if (!CameraCutTrack)
-	{
-		CameraCutTrack = OwnerMovieScene->AddCameraCutTrack(UMovieSceneCameraCutTrack::StaticClass());
-	}
-
-	if (CameraCutTrack)
-	{
-		UMovieSceneSection* Section = MovieSceneHelpers::FindSectionAtTime(CameraCutTrack->GetAllSections(), FrameNumber);
-		UMovieSceneCameraCutSection* CameraCutSection = Cast<UMovieSceneCameraCutSection>(Section);
-
-		if (CameraCutSection)
-		{
-			CameraCutSection->Modify();
-			CameraCutSection->SetCameraGuid(CameraGuid);
-		}
-		else
-		{
-			CameraCutTrack->Modify();
-
-			UMovieSceneCameraCutSection* NewSection = Cast<UMovieSceneCameraCutSection>(CameraCutTrack->CreateNewSection());
-			NewSection->SetRange(OwnerMovieScene->GetPlaybackRange());
-			NewSection->SetCameraGuid(CameraGuid);
-			CameraCutTrack->AddSection(*NewSection);
-		}
-	}
+	UMovieSceneCameraCutTrack::CreateCameraCutSectionForCamera(OwnerMovieScene, CameraGuid, FrameNumber);
 }
 
 template<typename ChannelType>
@@ -5426,190 +5225,36 @@ bool MovieSceneToolHelpers::IsValidAsset(UMovieSceneSequence* Sequence, const FA
 
 void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatValue>& ChannelData, FFrameNumber Time, float Value, const EMovieSceneKeyInterpolation Interpolation)
 {
-	int32 ExistingIndex = ChannelData.FindKey(Time);
-	if (ExistingIndex != INDEX_NONE)
-	{
-		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
-		FloatValue.Value = Value;
-	}
-	else
-	{
-		FMovieSceneFloatValue NewKey(Value);
-		ERichCurveTangentWeightMode WeightedMode = RCTWM_WeightedNone;
-		NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-		NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-		NewKey.Tangent.ArriveTangent = 0.0f;
-		NewKey.Tangent.LeaveTangent = 0.0f;
-		NewKey.Tangent.TangentWeightMode = WeightedMode;
-		NewKey.Tangent.ArriveTangentWeight = 0.0f;
-		NewKey.Tangent.LeaveTangentWeight = 0.0f;
-
-		switch (Interpolation)
-		{
-			case EMovieSceneKeyInterpolation::SmartAuto:    
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_SmartAuto;
-			}
-			break;
-			case EMovieSceneKeyInterpolation::Auto:  
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-			}
-			break;
-			case EMovieSceneKeyInterpolation::User: 
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_User;
-			}
-			break;
-			case EMovieSceneKeyInterpolation::Break:  
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-			}
-			break;
-
-			case EMovieSceneKeyInterpolation::Linear:
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Linear;
-			}
-			break;
-
-			case EMovieSceneKeyInterpolation::Constant:
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Constant;
-			}
-			break;
-
-		}
-		ChannelData.AddKey(Time, NewKey);
-	}
+	FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, Time, Value, Interpolation);
 }
 
 void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatValue>& ChannelData, FFrameNumber Time, const FMovieSceneFloatValue& Value)
 {
-	int32 ExistingIndex = ChannelData.FindKey(Time);
-	if (ExistingIndex != INDEX_NONE)
-	{
-		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
-		FloatValue.Value = Value.Value;
-	}
-	else
-	{
-		ChannelData.AddKey(Time, Value);
-	}
+	FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, Time, Value);
 }
 
-void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatValue>& ChannelData, FFrameNumber Time, float Value, 
-		float ArriveTangent, float LeaveTangent, ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode, 
+void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatValue>& ChannelData, FFrameNumber Time, float Value,
+		float ArriveTangent, float LeaveTangent, ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode,
 		FFrameRate FrameRate, ERichCurveTangentWeightMode WeightedMode, float ArriveTangentWeight, float LeaveTangentWeight)
 {
-	FMovieSceneFloatValue NewKey(Value);
-
-	NewKey.InterpMode = InterpMode;
-	NewKey.TangentMode = TangentMode;
-	NewKey.Tangent.ArriveTangent = ArriveTangent / FrameRate.AsDecimal();
-	NewKey.Tangent.LeaveTangent = LeaveTangent / FrameRate.AsDecimal();
-	NewKey.Tangent.TangentWeightMode = WeightedMode;
-	NewKey.Tangent.ArriveTangentWeight = ArriveTangentWeight;
-	NewKey.Tangent.LeaveTangentWeight = LeaveTangentWeight;
-	ChannelData.AddKey(Time, NewKey);
-	MovieSceneToolHelpers::SetOrAddKey(ChannelData, Time, NewKey);
+	FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, Time, Value, ArriveTangent, LeaveTangent, InterpMode, TangentMode, FrameRate, WeightedMode, ArriveTangentWeight, LeaveTangentWeight);
 }
 
-void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDoubleValue>& ChannelData, FFrameNumber Time, double Value, 
-		float ArriveTangent, float LeaveTangent, ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode, 
+void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDoubleValue>& ChannelData, FFrameNumber Time, double Value,
+		float ArriveTangent, float LeaveTangent, ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode,
 		FFrameRate FrameRate, ERichCurveTangentWeightMode WeightedMode, float ArriveTangentWeight, float LeaveTangentWeight)
 {
-	FMovieSceneDoubleValue NewKey(Value);
-	NewKey.InterpMode = InterpMode;
-	NewKey.TangentMode = TangentMode;
-	NewKey.Tangent.ArriveTangent = ArriveTangent / FrameRate.AsDecimal();
-	NewKey.Tangent.LeaveTangent = LeaveTangent / FrameRate.AsDecimal();
-	NewKey.Tangent.TangentWeightMode = WeightedMode;
-	NewKey.Tangent.ArriveTangentWeight = ArriveTangentWeight;
-	NewKey.Tangent.LeaveTangentWeight = LeaveTangentWeight;
-	MovieSceneToolHelpers::SetOrAddKey(ChannelData, Time, NewKey);
+	FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, Time, Value, ArriveTangent, LeaveTangent, InterpMode, TangentMode, FrameRate, WeightedMode, ArriveTangentWeight, LeaveTangentWeight);
 }
 
 void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDoubleValue>& ChannelData, FFrameNumber Time, FMovieSceneDoubleValue Value)
 {
-	int32 ExistingIndex = ChannelData.FindKey(Time);
-	if (ExistingIndex != INDEX_NONE)
-	{
-		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
-		DoubleValue.Value = Value.Value;
-	}
-	else
-	{
-		ChannelData.AddKey(Time, Value);
-	}
+	FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, Time, Value);
 }
 
 void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDoubleValue>& ChannelData, FFrameNumber Time, double Value, const EMovieSceneKeyInterpolation Interpolation)
 {
-	int32 ExistingIndex = ChannelData.FindKey(Time);
-	if (ExistingIndex != INDEX_NONE)
-	{
-		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
-		DoubleValue.Value = Value;
-	}
-	else
-	{
-		FMovieSceneDoubleValue NewKey(Value);
-		ERichCurveTangentWeightMode WeightedMode = RCTWM_WeightedNone;
-		NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-		NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-		NewKey.Tangent.ArriveTangent = 0.0f;
-		NewKey.Tangent.LeaveTangent = 0.0f;
-		NewKey.Tangent.TangentWeightMode = WeightedMode;
-		NewKey.Tangent.ArriveTangentWeight = 0.0f;
-		NewKey.Tangent.LeaveTangentWeight = 0.0f;
-
-		switch (Interpolation)
-		{
-			case EMovieSceneKeyInterpolation::SmartAuto:    
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_SmartAuto;
-			}
-			break;
-			case EMovieSceneKeyInterpolation::Auto:  
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-			}
-			break;
-			case EMovieSceneKeyInterpolation::User: 
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_User;
-			}
-			break;
-			case EMovieSceneKeyInterpolation::Break:  
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-				NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-			}
-			break;
-
-			case EMovieSceneKeyInterpolation::Linear:
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Linear;
-			}
-			break;
-
-			case EMovieSceneKeyInterpolation::Constant:
-			{
-				NewKey.InterpMode = ERichCurveInterpMode::RCIM_Constant;
-			}
-			break;
-
-		}
-		ChannelData.AddKey(Time, NewKey);
-	}
+	FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, Time, Value, Interpolation);
 }
 
 void MovieSceneToolHelpers::GetActorWorldTransforms(IMovieScenePlayer* Player, UMovieSceneSequence* InSequence, FMovieSceneSequenceIDRef Template, const FActorForWorldTransforms& ActorSelection, const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutWorldTransforms)
@@ -5800,66 +5445,12 @@ void MovieSceneToolHelpers::CalculateFramesBetween(
 	int32 FrameInc,
 	TArray<FFrameNumber>& OutFrames)
 {
-	const bool bReverse = StartFrame > EndFrame;
-	if (bReverse)
-	{
-		Swap(StartFrame, EndFrame);
-	}
-
-	//if the end frame is the last frame, we move it back one tick otherwise it's possible when evaluating it won't evaluate.
-	if (EndFrame == MovieScene->GetPlaybackRange().GetUpperBoundValue())
-	{
-		--EndFrame;
-	}
-	const FFrameRate TickResolution = MovieScene->GetTickResolution();
-	const FFrameRate DisplayResolution = MovieScene->GetDisplayRate();
-
-	const FFrameNumber StartTimeInDisplay = FFrameRate::TransformTime(FFrameTime(StartFrame), TickResolution, DisplayResolution).FloorToFrame();
-	const FFrameNumber EndTimeInDisplay = FFrameRate::TransformTime(FFrameTime(EndFrame), TickResolution, DisplayResolution).CeilToFrame();
-
-	OutFrames.Reserve(EndTimeInDisplay.Value - StartTimeInDisplay.Value + 1);
-
-	if (bReverse)
-	{
-		int32 FrameIndex = 0;
-		for (FFrameNumber DisplayFrameNumber = EndTimeInDisplay; DisplayFrameNumber >= StartTimeInDisplay; --DisplayFrameNumber)
-		{
-			if (FrameIndex % FrameInc == 0)
-			{
-				FFrameNumber TickFrameNumber = FFrameRate::TransformTime(FFrameTime(DisplayFrameNumber), DisplayResolution, TickResolution).FrameNumber;
-				OutFrames.Add(TickFrameNumber);
-			}
-			++FrameIndex;
-		}
-	}
-	else
-	{
-		int32 FrameIndex = 0;
-		for (FFrameNumber DisplayFrameNumber = StartTimeInDisplay; DisplayFrameNumber <= EndTimeInDisplay; ++DisplayFrameNumber)
-		{
-			if (FrameIndex % FrameInc == 0)
-			{
-				FFrameNumber TickFrameNumber = FFrameRate::TransformTime(FFrameTime(DisplayFrameNumber), DisplayResolution, TickResolution).FrameNumber;
-				OutFrames.Add(TickFrameNumber);
-			}
-			++FrameIndex;
-		}
-	}
+	MovieSceneHelpers::CalculateFramesBetween(MovieScene, StartFrame, EndFrame, FrameInc, OutFrames);
 }
 
 bool MovieSceneToolHelpers::OptimizeSection(const FKeyDataOptimizationParams& InParams, UMovieSceneSection* InSection)
 {
-	TArrayView<FMovieSceneFloatChannel*> FloatChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-	for (FMovieSceneFloatChannel* Channel : FloatChannels)
-	{
-		Channel->Optimize(InParams);
-	}
-	TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = InSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-	for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
-	{
-		Channel->Optimize(InParams);
-	}
-	return true;
+	return MovieSceneHelpers::OptimizeSection(InParams, InSection);
 }
 void MovieSceneToolHelpers::SplitSectionsByBlendType(EMovieSceneBlendType BlendType, const TArray<UMovieSceneSection*>& InSections, TArray<UMovieSceneSection*>& Sections, TArray<UMovieSceneSection*>& OutBlendSections)
 {
