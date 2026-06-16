@@ -43,7 +43,15 @@
 			"Enabled": true
 		},
 		{
+			"Name": "VerseColors",
+			"Enabled": true
+		},
+		{
 			"Name": "VerseRestricted",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseSpatialMath",
 			"Enabled": true
 		},
 		{
@@ -51,7 +59,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "VerseColors",
+			"Name": "EpicGamesTemporary",
 			"Enabled": true
 		},
 		{

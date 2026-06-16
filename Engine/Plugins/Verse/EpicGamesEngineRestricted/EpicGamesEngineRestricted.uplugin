@@ -43,14 +43,6 @@
 		{
 			"Name": "VerseGameplayDebug",
 			"Enabled": true
-		},
-		{
-			"Name": "UnrealEngineExperimental",
-			"Enabled": true
-		},
-		{
-			"Name": "EpicGamesTemporary",
-			"Enabled": true
 		}
 	]
 }

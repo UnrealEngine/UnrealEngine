@@ -60,8 +60,14 @@ bool CDataDefinition::IsNativeRepresentation() const
     }
 
     CSemanticProgram& Program = _EnclosingScope.GetProgram();
-    uLang::CClass* ReplicatedClass = Program._replicated.Get();
+    CClass* ReplicatedClass = Program._replicated.Get();
     if (ReplicatedClass && HasAttributeClass(ReplicatedClass, Program))
+    {
+        return true;
+    }
+    CClass* ReplicatableClass = Program._replicatable.Get();
+    CClass* EnclosingClass = _EnclosingScope.AsClass();
+    if (ReplicatableClass && EnclosingClass && EnclosingClass->HasAttributeClass(ReplicatableClass, Program))
     {
         return true;
     }

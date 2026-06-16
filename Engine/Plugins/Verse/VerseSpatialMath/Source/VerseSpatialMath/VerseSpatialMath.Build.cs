@@ -22,6 +22,7 @@ public class VerseSpatialMath : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"EpicGamesEngineRestricted",
 				"Solaris",
 				"uLangCore",
 				"Verse",

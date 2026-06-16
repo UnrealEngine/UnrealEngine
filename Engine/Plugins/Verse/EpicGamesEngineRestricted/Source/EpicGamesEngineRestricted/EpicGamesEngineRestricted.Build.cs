@@ -41,7 +41,6 @@ public class EpicGamesEngineRestricted : ModuleRules
 				"CoreUObject",
 				"Solaris",
 				"Verse",
-				"EpicGamesTemporary",
 				"uLangCore",
 				// ... add private dependencies that you statically link with here ...	
 			}

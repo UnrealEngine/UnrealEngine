@@ -25,6 +25,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "EpicGamesEngineRestricted",
+			"Enabled": true
+		},
+		{
 			"Name": "Solaris",
 			"Enabled": true
 		},

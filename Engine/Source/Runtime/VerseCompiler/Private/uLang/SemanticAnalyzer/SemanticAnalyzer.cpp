@@ -4021,9 +4021,10 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    // Check that a member/parameter of a native class, struct or function signature is native if it is a struct
+    // Check that a member/parameter of a native class, struct or function signature is representable in that context
+	// The context may be native for one of several reasons, from a direct <native> to attributes like @replicated
     // Note: This must run during the Deferred_ValidateAttributes phase or later
-    enum class EValidateTypeIsNativeContext { Parameter, Member, NativeMember };
+    enum class EValidateTypeIsNativeContext { Parameter, Member, NativeMember, Replicated };
     void ValidateTypeIsNative(const CTypeBase* Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
         const CTypeBase& Canonical = SemanticTypeUtils::Canonicalize(*Type);
@@ -4056,6 +4057,23 @@ private:
                     AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("`%s %s` contained in a native member must have a native representation.", ClassKindAsCString(DataClass->GetClassKind()), DataClass->AsNameCString()));
                 }
             }
+            else if (Context == EValidateTypeIsNativeContext::Replicated)
+            {
+                if (DataClass->IsStruct())
+                {
+                    if (!DataClass->HasAttributeClass(_Program->_replicatable.Get(), *_Program))
+                    {
+                        AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("`struct %s` contained in a @replicated member must be @replicatable.", DataClass->AsNameCString()));
+                    }
+                }
+                else
+                {
+                    if (!DataClass->IsNativeRepresentation())
+                    {
+                        AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("`%s %s` contained in a @replicated member must have a native representation.", ClassKindAsCString(DataClass->GetClassKind()), DataClass->AsNameCString()));
+                    }
+                }
+            }
         }
         else if (const CArrayType* ArrayType = Type.AsNullable<CArrayType>())
         {
@@ -4085,6 +4103,13 @@ private:
             for (const CTypeBase* ElemType : TupleType->GetElements())
             {
                 ValidateTypeIsNative(ElemType, Context, DefineeAst);
+            }
+        }
+        else if (const CFunctionType* FunctionType = Type.AsNullable<CFunctionType>())
+        {
+            if (Context == EValidateTypeIsNativeContext::Replicated)
+            {
+                AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("Functions cannot be replicated."));
             }
         }
     };
@@ -18922,22 +18947,13 @@ private:
 
             if (const CClass* ReplicatedAttrClass = _Program->_replicated.Get())
             {
-                const bool bHasReplicatedAttrClass = DataDefAst->_DataMember->HasAttributeClass(ReplicatedAttrClass, *_Program);
-
-                if (bHasReplicatedAttrClass)
+                if (DataDefAst->_DataMember->HasAttributeClass(ReplicatedAttrClass, *_Program))
                 {
                     if (_Context._Scope->GetKind() == CScope::EKind::Class)
                     {
                         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
                             {
-                                const CClass* ScopeAsClass = DataDefAst->_DataMember->_EnclosingScope.AsClass();
-
-                                if (!ScopeAsClass->IsNativeRepresentation())
-                                {
-                                    AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
-                                }
-
-                                ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
+                                ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::Replicated, *DataDefAst);
                             });
                     }
                 }
@@ -19025,12 +19041,20 @@ private:
                 }
             }
 
-            // If data definition is a nominal type, that type must be native if the containing scope requires all members to be native.
-            if (const CClass* ScopeClass = _Context._Scope->AsClass(); ScopeClass && ScopeClass->IsNative())
+            if (const CClass* ReplicatableClass = _Program->_replicatable.Get())
             {
-                const CTypeBase* DataMemberType = DataDefinition.GetType();
-                ULANG_ASSERTF(DataMemberType, "`DataMemberType` is `nullptr`");
-                ValidateTypeIsNative(DataMemberType, EValidateTypeIsNativeContext::Member, *DataDefAst);
+                const CClass* ScopeClass = _Context._Scope->AsClass();
+                if (ScopeClass && ScopeClass->HasAttributeClass(ReplicatableClass, *_Program))
+                {
+                    ValidateTypeIsNative(DataDefinition.GetType(), EValidateTypeIsNativeContext::Replicated, *DataDefAst);
+                }
+            }
+
+            // If data definition is a nominal type, that type must be native if the containing scope requires all members to be native.
+            const CClass* ScopeClass = _Context._Scope->AsClass();
+            if (ScopeClass && ScopeClass->IsNative())
+            {
+                ValidateTypeIsNative(DataDefinition.GetType(), EValidateTypeIsNativeContext::Member, *DataDefAst);
             }
 
             TSet<const CDefinition*> VisitedDependencies;

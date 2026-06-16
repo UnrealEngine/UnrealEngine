@@ -38,6 +38,7 @@ public class EpicGamesTemporary : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"EpicGamesEngineRestricted",
 				"uLangCore",
 				"CorePreciseFP",
 				"CoreUObject",

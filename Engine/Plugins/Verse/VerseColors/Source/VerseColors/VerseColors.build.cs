@@ -39,6 +39,7 @@ public class VerseColors : ModuleRules
 			{
                 "Core",
 				"CoreUObject",
+				"EpicGamesEngineRestricted",
 				"Solaris",
 				"uLangCore",
 				"VerseNative",
