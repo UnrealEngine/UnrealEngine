@@ -159,6 +159,11 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool ShouldWriteFilesBeforeWaitOnExit() const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesVcLink : public ApplicationRulesVC
