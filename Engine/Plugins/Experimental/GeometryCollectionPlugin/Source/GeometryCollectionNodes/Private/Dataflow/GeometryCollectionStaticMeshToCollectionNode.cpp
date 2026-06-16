@@ -11,6 +11,7 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
+#include "GeometryCollection/CollectionMaterialFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionStaticMeshToCollectionNode)
 
@@ -57,6 +58,14 @@ void FStaticMeshToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Co
 		RootProxyMesh.Mesh = StaticMeshVal;
 		RootProxyMesh.Transform = InMeshTransform;
 		OutRootProxyMeshes.Add(RootProxyMesh);
+
+		// Set Path in Material group
+		GeometryCollection::Facades::FCollectionMaterialFacade MaterialFacade(OutCollection);
+
+		for (int32 Idx = 0; Idx < OutMaterials.Num(); ++Idx)
+		{
+			MaterialFacade.ReplaceMaterialByIndex(Idx, OutMaterials[Idx]);
+		}
 	}
 
 	// Set Outputs
