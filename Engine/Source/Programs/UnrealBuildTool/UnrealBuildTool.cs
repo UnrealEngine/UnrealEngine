@@ -481,6 +481,10 @@ namespace UnrealBuildTool
 
 				// Execute the mode
 				MainScope.End();
+
+				// Write the command line
+				Logger.LogDebug("Command line: {EnvironmentCommandLine}", Environment.CommandLine);
+
 				//using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
 				int Result = Mode.ExecuteAsync(Arguments, Logger).GetAwaiter().GetResult();
 				ApplicationResult = (CompilationResult)Result;

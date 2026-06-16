@@ -110,9 +110,6 @@ namespace UnrealBuildTool
 		{
 			Arguments.ApplyTo(this);
 
-			// Write the command line
-			Logger.LogDebug("Command line: {EnvironmentCommandLine}", Environment.CommandLine);
-
 			// Grab the environment.
 			UnrealBuildTool.InitialEnvironment = Environment.GetEnvironmentVariables();
 			if (UnrealBuildTool.InitialEnvironment.Count < 1)
