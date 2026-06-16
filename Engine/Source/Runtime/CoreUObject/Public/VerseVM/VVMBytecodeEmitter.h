@@ -31,10 +31,9 @@ struct FOpEmitter
 		}
 	};
 
-	FOpEmitter(FAllocationContext Context, VUniqueString& FilePath, VUniqueString& ProcedureName, bool bCanAccessEpicInternal, uint32 NumPositionalParameters, uint32 NumNamedParameters)
+	FOpEmitter(FAllocationContext Context, VUniqueString& FilePath, VUniqueString& ProcedureName, uint32 NumPositionalParameters, uint32 NumNamedParameters)
 		: FilePath(Context, FilePath)
 		, ProcedureName(Context, ProcedureName)
-		, bCanAccessEpicInternal(bCanAccessEpicInternal)
 		, NumRegisters(FRegisterIndex::PARAMETER_START + NumPositionalParameters + NumNamedParameters)
 		, NumPositionalParameters(NumPositionalParameters)
 		, NumNamedParameters(NumNamedParameters)
@@ -51,11 +50,6 @@ struct FOpEmitter
 	VUniqueString& GetProcedureName()
 	{
 		return *ProcedureName;
-	}
-
-	bool CanAccessEpicInternal() const
-	{
-		return bCanAccessEpicInternal;
 	}
 
 	bool IsEmpty() const { return OpBytes.IsEmpty(); }
@@ -241,7 +235,6 @@ struct FOpEmitter
 private:
 	TWriteBarrier<VUniqueString> FilePath;
 	TWriteBarrier<VUniqueString> ProcedureName;
-	bool bCanAccessEpicInternal{false};
 	uint32 NumRegisters;
 	uint32 NumPositionalParameters;
 	uint32 NumNamedParameters;

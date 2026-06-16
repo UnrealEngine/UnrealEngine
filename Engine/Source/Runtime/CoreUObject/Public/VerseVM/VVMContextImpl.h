@@ -50,7 +50,6 @@ struct VFailureContext;
 struct VFrame;
 struct VNativeProcedure;
 struct VPackage;
-struct VProcedure;
 struct VTask;
 struct VTaskGroup;
 struct VWeakCellMap;
@@ -126,7 +125,6 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// a task-spawn pivot, or the native frame's CallerPC across a native boundary.
 	template <typename VFrameCallback, typename NativeFrameCallback>
 	AUTORTFM_INFER void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const;
-	AUTORTFM_DISABLE VProcedure* ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const;
 
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const

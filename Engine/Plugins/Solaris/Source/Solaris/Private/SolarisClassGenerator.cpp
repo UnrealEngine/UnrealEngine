@@ -2060,11 +2060,6 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionFromFunction(const uLang::C
 				UpdateFunction->ReturnValueOffset = MAX_uint16;
 				UpdateFunction->FirstPropertyToInit = nullptr;
 				UpdateFunction->FunctionFlags |= FUNC_Public | FUNC_HasOutParms;
-
-				if (SemanticFunction->_EnclosingScope.CanAccessEpicInternal())
-				{
-					UpdateFunction->VerseFunctionFlags |= EVerseFunctionFlags::CanAccessEpicInternal;
-				}
 #if WITH_EDITOR
 				UpdateFunction->SetMetaData(TEXT("ScriptNoExport"), TEXT("true"));  // Don't export to other scripting languages
 #endif
@@ -2159,11 +2154,6 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionFromFunction(const uLang::C
 	if (SemanticFunction->DerivedAccessLevel()._Kind == uLang::SAccessLevel::EKind::Public)
 	{
 		NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::AccessibleFromEngineGameplay;
-	}
-
-	if (SemanticFunction->_EnclosingScope.CanAccessEpicInternal())
-	{
-		NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::CanAccessEpicInternal;
 	}
 	
 	// If it's an async function, prepend parameters for the caller resume state.

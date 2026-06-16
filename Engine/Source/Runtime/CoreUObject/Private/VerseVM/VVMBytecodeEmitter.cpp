@@ -27,7 +27,6 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 
 	Procedure.FilePath.Set(Context, *FilePath);
 	Procedure.Name.Set(Context, *ProcedureName);
-	Procedure.bCanAccessEpicInternal = bCanAccessEpicInternal;
 
 	Procedure.NumRegisters = NumRegisters;
 	Procedure.NumPositionalParameters = NumPositionalParameters;

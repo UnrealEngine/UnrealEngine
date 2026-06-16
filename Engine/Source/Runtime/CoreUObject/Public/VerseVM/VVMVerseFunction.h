@@ -21,8 +21,7 @@ enum class EVerseFunctionFlags : uint32
 	None = 0x00000000u,
 	UHTNative = 0x00000001u,
 	UHTTaskUpdate = 0x00000002u,
-	AccessibleFromEngineGameplay = 0x00000004u,
-	CanAccessEpicInternal = 0x00000008u
+	AccessibleFromEngineGameplay = 0x00000004u
 };
 ENUM_CLASS_FLAGS(EVerseFunctionFlags)
 
@@ -76,11 +75,6 @@ public:
 	bool IsAccessibleFromEngineGameplay() const
 	{
 		return EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::AccessibleFromEngineGameplay);
-	}
-
-	bool CanAccessEpicInternal() const
-	{
-		return EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::CanAccessEpicInternal);
 	}
 
 	static bool IsVerseGeneratedFunction(UField* Field)

@@ -252,7 +252,6 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
 			{
 				Callstack.Add(Frame->Procedure->Name);
 			}
-			return false;
 		},
 		[&Callstack](const FNativeFrame* NativeFrame) {
 			if (const VNativeProcedure* Callee = NativeFrame->Callee;
@@ -260,7 +259,6 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
 			{
 				Callstack.Add(Callee->Name);
 			}
-			return false;
 		});
 
 	UE::TUniqueLock Lock(SampleMutex);

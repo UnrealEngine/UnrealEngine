@@ -59,10 +59,6 @@ struct VProcedure : VCell
 	// Used by the debugger when showing stack frames
 	TWriteBarrier<VUniqueString> Name;
 
-	// TODO: Replace this with 'VersePath' and implement 'can Verse path A access Verse path B'
-	bool bCanAccessEpicInternal = false;
-	bool CanAccessEpicInternal() const { return bCanAccessEpicInternal; }
-
 	uint32 NumRegisters;
 	uint32 NumPositionalParameters;
 

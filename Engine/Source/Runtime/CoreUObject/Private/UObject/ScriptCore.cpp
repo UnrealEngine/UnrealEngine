@@ -418,12 +418,10 @@ void PrintScriptCallStackImpl()
 				[&VerseVMBuilder] AUTORTFM_DISABLE (const Verse::FOp* PC, const Verse::VFrame* Frame)
 				{
 					Frame->GetStackDescription(VerseVMBuilder, PC);
-					return false;
 				},
 				[&VerseVMBuilder] AUTORTFM_DISABLE (const Verse::FNativeFrame* Frame)
 				{
 					Frame->GetStackDescription(VerseVMBuilder);
-					return false;
 				});
 		}
 

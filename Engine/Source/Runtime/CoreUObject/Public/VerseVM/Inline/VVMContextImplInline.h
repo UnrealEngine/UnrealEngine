@@ -14,7 +14,6 @@ namespace Verse
 
 COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
-// Each callback returns whether the walk should stop early (true) or continue (false)
 template <typename VFrameCallback, typename NativeFrameCallback>
 void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const
 {
@@ -24,10 +23,7 @@ void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* 
 		{
 			if (InPC != &StopInterpreterSentry)
 			{
-				if (FrameCallback(InPC, InFrame))
-				{
-					return;
-				}
+				FrameCallback(InPC, InFrame);
 			}
 
 			if (InTask && InFrame == InTask->RootFrame.Get())
@@ -44,47 +40,12 @@ void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* 
 			}
 		}
 
-		if (NativeCallback(NativeFrame))
-		{
-			return;
-		}
+		NativeCallback(NativeFrame);
 
 		InPC = NativeFrame->CallerPC;
 		InFrame = NativeFrame->CallerFrame;
 		InTask = NativeFrame->Task;
 	}
-}
-
-AUTORTFM_DISABLE inline VProcedure* FNativeFrame::ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const
-{
-	check(CallerDepth >= 1);
-
-	int32 FrameDepth = 0;
-	VProcedure* Caller = nullptr;
-	bOutIsNativeCaller = false;
-	WalkCallstackFrames(
-		/*PC*/ nullptr,
-		/*Frame*/ nullptr,
-		/*Task*/ nullptr,
-		[&Caller, &FrameDepth, CallerDepth](const FOp*, VFrame* Frame) {
-			if (FrameDepth == CallerDepth)
-			{
-				Caller = Frame->Procedure.Get();
-				return true;
-			}
-			++FrameDepth;
-			return false;
-		},
-		[&bOutIsNativeCaller, &FrameDepth, CallerDepth](const FNativeFrame*) {
-			if (FrameDepth == CallerDepth)
-			{
-				bOutIsNativeCaller = true;
-				return true;
-			}
-			++FrameDepth;
-			return false;
-		});
-	return Caller;
 }
 
 } // namespace Verse
