@@ -2755,7 +2755,6 @@ public:
 		// precache tasks may also attempt to lock PrecachePSOsRWLock (TPrecachePipelineCacheBase::PrecacheFinished).
 		// TODO: Replace all of this spin wait.
 		bool bTasksWaiting = true;
-		bool bFirstPass = true;
 		while(bTasksWaiting)
 		{
 			bTasksWaiting = false;
@@ -2767,21 +2766,13 @@ public:
 					if (PrecacheTask.PipelineState && !PrecacheTask.PipelineState->IsComplete())
 					{
 						bTasksWaiting = true;
-						if (bFirstPass)
+
+						// Boost priority to Highest for all incomplete tasks. The write lock is
+						// released between loop iterations, so new entries may have been added by
+						// concurrent precache requests -- always re-check and re-boost.
+						if (PrecacheTask.GetPrecachePriority() != EPSOPrecachePriority::Highest)
 						{
-							// boost the priority of anything we're waiting for to improve throughput.
-							// ensurecomplete is guaranteed to complete, but We're not explicitly waiting for precache tasks here.
-							// So lower pri tasks may never complete when r.PSOPrecaching.TaskPriorityThreshold is in use.
-							if (PrecacheTask.GetPrecachePriority() != EPSOPrecachePriority::Highest)
-							{
-								SetPrecachePriorityInternal(PrecacheTask, EPSOPrecachePriority::Highest);
-							}
-						}
-						else
-						{
-							// everything should be boosted on the second pass.
-							check(PrecacheTask.GetPrecachePriority() == EPSOPrecachePriority::Highest);
-							break; // release PrecachePSOsRWLock so as to avoid any further blocking of in-progress tasks.
+							SetPrecachePriorityInternal(PrecacheTask, EPSOPrecachePriority::Highest);
 						}
 					}
 					else if (PrecacheTask.PipelineState)
@@ -2791,7 +2782,6 @@ public:
 						PrecacheTask.PipelineState = nullptr;
 					}
 				}
-				bFirstPass = false;
 				if (!bTasksWaiting)
 				{
 					PrecachedPSOsToCleanup.Empty();
