@@ -130,7 +130,7 @@ public:
 	 * Returns the memory footprint for this object in Bytes, including sizeof(*this) and allocated memory.
 	 * All children should implement this so their memory layout is properly accounted for
 	 */
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const;
 	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const;
 
@@ -185,7 +185,7 @@ public:
 		return Value.IsEmpty();
 	}
 
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	virtual SIZE_T GetMemoryFootprint() const override;
 	virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
@@ -212,7 +212,7 @@ public:
 	JSON_API virtual bool TryGetString(FString& OutString) const override;
 	JSON_API virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
 
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
 	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
@@ -245,7 +245,7 @@ public:
 	inline virtual bool TryGetBool(bool& OutBool) const override;
 	inline virtual bool PreferStringRepresentation() const override;
 
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	inline virtual SIZE_T GetMemoryFootprint() const override;
 	inline virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
@@ -272,7 +272,7 @@ public:
 	JSON_API virtual bool TryGetString(FString& OutString) const override;
 	JSON_API virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
 
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
 	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
@@ -292,7 +292,7 @@ public:
 
 	JSON_API virtual bool TryGetArray(const TArray<TSharedPtr<FJsonValue>>*& OutArray) const override;
 	JSON_API virtual bool TryGetArray(TArray<TSharedPtr<FJsonValue>>*& OutArray) override;
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
 	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
@@ -317,7 +317,7 @@ public:
 	JSON_API virtual bool TryGetObject(const TSharedPtr<FJsonObject>*& OutObject) const override;
 	JSON_API virtual bool TryGetObject(TSharedPtr<FJsonObject>*& OutObject) override;
 
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
 	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
@@ -339,7 +339,7 @@ public:
 	JSON_API FJsonValueNull();
 	JSON_API virtual ~FJsonValueNull();
 
-	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
 	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
