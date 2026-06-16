@@ -127,6 +127,8 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 
 	SystemChangedDelegateHandle = System->OnSystemPostEditChange().AddSP(this, &FNiagaraSystemViewModel::SystemChanged);
 
+	OnSystemPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FNiagaraSystemViewModel::OnSystemPropertyChanged);
+
 	SelectionViewModel = NewObject<UNiagaraSystemSelectionViewModel>(GetTransientPackage());
 	SelectionViewModel->Initialize(this->AsShared());
 	SelectionViewModel->OnEmitterHandleIdSelectionChanged().AddSP(this, &FNiagaraSystemViewModel::SystemSelectionChanged);
@@ -274,6 +276,8 @@ void FNiagaraSystemViewModel::Cleanup()
 		}
 		System->OnSystemPostEditChange().Remove(SystemChangedDelegateHandle);
 	}
+
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnSystemPropertyChangedHandle);
 
 	UNiagaraEditorSettings::OnSettingsChanged().RemoveAll(this);
 	
@@ -3402,13 +3406,58 @@ void FNiagaraSystemViewModel::UpdateSystemFixedBounds()
 
 	if(SystemInstance != nullptr)
 	{
-		GetSystem().Modify();
-		
-		GetSystem().bFixedBounds = true;
-		GetSystem().SetFixedBounds(SystemInstance->GetLocalBounds());
+		// Compute from live particle data; the cached LocalBounds isn't refreshed while the preview is paused.
+		FBox SystemBounds = SystemInstance->CalculateDynamicBounds();
+		if (!SystemBounds.IsValid)
+		{
+			SystemBounds = SystemInstance->GetLocalBounds();
+		}
 
-		PreviewComponent->MarkRenderTransformDirty();
-		ResetSystem(ETimeResetMode::KeepCurrentTime, EMultiResetMode::ResetThisInstance, EReinitMode::ResetSystem);
+		GetSystem().Modify();
+
+		GetSystem().bFixedBounds = true;
+		GetSystem().SetFixedBounds(SystemBounds);
+
+		// Notify so the details panel and preview bounds refresh; bFixedBounds has SkipSystemResetOnChange so this won't resimulate.
+		FProperty* FixedBoundsProperty = FindFProperty<FProperty>(UNiagaraSystem::StaticClass(), GET_MEMBER_NAME_CHECKED(UNiagaraSystem, bFixedBounds));
+		FPropertyChangedEvent FixedBoundsChangedEvent(FixedBoundsProperty);
+		GetSystem().PostEditChangeProperty(FixedBoundsChangedEvent);
+	}
+}
+
+void FNiagaraSystemViewModel::RefreshPreviewLocalBounds()
+{
+	if (PreviewComponent == nullptr || SystemInstance == nullptr)
+	{
+		return;
+	}
+
+	FBox LocalBounds = GetSystem().bFixedBounds ? GetSystem().GetFixedBounds() : SystemInstance->CalculateDynamicBounds();
+	if (!LocalBounds.IsValid)
+	{
+		LocalBounds = SystemInstance->GetLocalBounds();
+	}
+
+	if (LocalBounds.IsValid)
+	{
+		PreviewComponent->SetPreviewLocalBounds(LocalBounds);
+	}
+}
+
+void FNiagaraSystemViewModel::OnSystemPropertyChanged(UObject* ChangedObject, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (ChangedObject != System)
+	{
+		return;
+	}
+
+	static const FName FixedBoundsName(TEXT("FixedBounds"));
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	const FName MemberName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+	const FName bFixedBoundsName = GET_MEMBER_NAME_CHECKED(UNiagaraSystem, bFixedBounds);
+	if (PropertyName == bFixedBoundsName || PropertyName == FixedBoundsName || MemberName == FixedBoundsName)
+	{
+		RefreshPreviewLocalBounds();
 	}
 }
 

@@ -458,6 +458,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Niagara)
 	NIAGARA_API void ClearEmitterFixedBounds(FName EmitterName);
 
+#if WITH_EDITOR
+	/** Editor preview only: override the cached local bounds and refresh the component transform without resimulating. */
+	NIAGARA_API void SetPreviewLocalBounds(const FBox& InLocalBounds);
+#endif
+
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Set Random Seed Offset"))
 	NIAGARA_API void SetRandomSeedOffset(int32 NewRandomSeedOffset);
 

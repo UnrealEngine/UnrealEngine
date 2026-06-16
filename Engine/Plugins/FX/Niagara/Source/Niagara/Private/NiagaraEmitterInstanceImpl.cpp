@@ -879,22 +879,26 @@ FBox FNiagaraEmitterInstanceImpl::InternalCalculateDynamicBounds(int32 ParticleC
 }
 
 #if WITH_EDITOR
-void FNiagaraEmitterInstanceImpl::CalculateFixedBounds(const FTransform& ToWorldSpace)
+FBox FNiagaraEmitterInstanceImpl::CalculateDynamicBounds(bool bReadGPUSimulation)
 {
-	check(VersionedEmitter.Emitter);
 	if (IsComplete())
 	{
-		return;
+		return FBox(ForceInit);
+	}
+
+	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
+	if (EmitterData == nullptr)
+	{
+		return FBox(ForceInit);
 	}
 
 	FScopedNiagaraDataSetGPUReadback ScopedGPUReadback;
 	int32 NumInstances = 0;
-	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
 	if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim)
 	{
-		if (GPUExecContext == nullptr)
+		if (GPUExecContext == nullptr || !bReadGPUSimulation)
 		{
-			return;
+			return FBox(ForceInit);
 		}
 
 		ScopedGPUReadback.ReadbackData(ComputeDispatchInterfacePtr.Get(), GPUExecContext->MainDataSet);
@@ -907,13 +911,21 @@ void FNiagaraEmitterInstanceImpl::CalculateFixedBounds(const FTransform& ToWorld
 
 	if (NumInstances == 0)
 	{
-		return;
+		return FBox(ForceInit);
 	}
 
-	FBox Bounds = InternalCalculateDynamicBounds(NumInstances);
+	return InternalCalculateDynamicBounds(NumInstances);
+}
+
+void FNiagaraEmitterInstanceImpl::CalculateFixedBounds(const FTransform& ToWorldSpace)
+{
+	check(VersionedEmitter.Emitter);
+
+	FBox Bounds = CalculateDynamicBounds();
 	if (!Bounds.IsValid)
 		return;
 
+	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
 	VersionedEmitter.Emitter->Modify();
 	EmitterData->CalculateBoundsMode = ENiagaraEmitterCalculateBoundMode::Fixed;
 	if (EmitterData->bLocalSpace)

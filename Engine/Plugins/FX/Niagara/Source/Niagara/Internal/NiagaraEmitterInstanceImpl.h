@@ -80,6 +80,9 @@ public:
 	uint32 CalculateEventSpawnCount(const FNiagaraEventScriptProperties &EventHandlerProps, TArray<int32, TInlineAllocator<16>>& EventSpawnCounts, FNiagaraDataSet *EventSet);
 
 #if WITH_EDITOR
+	/** Recompute bounds from the current particle data. Potentially reads back data from the GPU which will introduce a stall and should only be used for debug purposes. */
+	NIAGARA_API FBox CalculateDynamicBounds(bool bReadGPUSimulation = true);
+
 	/** Potentially reads back data from the GPU which will introduce a stall and should only be used for debug purposes. */
 	NIAGARA_API void CalculateFixedBounds(const FTransform& ToWorldSpace);
 #endif

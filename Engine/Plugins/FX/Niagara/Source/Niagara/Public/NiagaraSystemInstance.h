@@ -289,6 +289,11 @@ public:
 	NIAGARA_API void SetEmitterFixedBounds(FName EmitterName, const FBox& InLocalBounds);
 	NIAGARA_API FBox GetEmitterFixedBounds(FName EmitterName) const;
 
+#if WITH_EDITOR
+	/** Recompute the system-local bounds from the emitters' current particle data. May stall on a GPU readback; editor only. */
+	NIAGARA_API FBox CalculateDynamicBounds(bool bReadGPUSimulation = true);
+#endif
+
 	NIAGARA_API FNiagaraEmitterInstance* GetEmitterByID(FNiagaraEmitterID ID)const;
 
 	NIAGARA_API void SetForceSolo(bool bForceSolo);

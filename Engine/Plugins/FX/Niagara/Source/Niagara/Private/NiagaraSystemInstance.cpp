@@ -3068,6 +3068,39 @@ FBox FNiagaraSystemInstance::GetEmitterFixedBounds(FName EmitterName) const
 	return FBox(ForceInit);
 }
 
+#if WITH_EDITOR
+FBox FNiagaraSystemInstance::CalculateDynamicBounds(bool bReadGPUSimulation)
+{
+	FBox Bounds(ForceInit);
+
+	const FMatrix WorldToLocal(GetOwnerParameters().EngineWorldToLocal);
+	for (const FNiagaraEmitterInstanceRef& Emitter : Emitters)
+	{
+		FNiagaraEmitterInstanceImpl* EmitterImpl = Emitter->AsStateful();
+		if (EmitterImpl == nullptr)
+		{
+			continue;
+		}
+
+		FBox EmitterBounds = EmitterImpl->CalculateDynamicBounds(bReadGPUSimulation);
+		if (!EmitterBounds.IsValid)
+		{
+			continue;
+		}
+
+		// World-space emitters compute bounds in world space, so bring them into system-local space before merging.
+		const FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterHandle().GetEmitterData();
+		if (EmitterData != nullptr && !EmitterData->bLocalSpace)
+		{
+			EmitterBounds = EmitterBounds.TransformBy(WorldToLocal);
+		}
+		Bounds += EmitterBounds;
+	}
+
+	return Bounds;
+}
+#endif
+
 FNiagaraEmitterInstance* FNiagaraSystemInstance::GetEmitterByID(FNiagaraEmitterID InID)const
 {
 	//Currently the emitter ID is the direct index of the emitter in the Emitters array, though this may not always be the case.

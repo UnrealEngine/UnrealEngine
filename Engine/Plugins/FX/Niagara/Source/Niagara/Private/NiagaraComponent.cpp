@@ -823,6 +823,14 @@ void UNiagaraComponent::ClearEmitterFixedBounds(FName EmitterName)
 	}
 }
 
+#if WITH_EDITOR
+void UNiagaraComponent::SetPreviewLocalBounds(const FBox& InLocalBounds)
+{
+	CurrLocalBounds = InLocalBounds;
+	UpdateComponentToWorld();
+}
+#endif
+
 void UNiagaraComponent::ReleaseToPool()
 {
 	// A component may be marked pending kill before the owner has it's reference set to null.

@@ -641,6 +641,12 @@ private:
 	/** Called when a property on the System is changed. */
 	void SystemChanged(UNiagaraSystem* ChangedSystem);
 
+	/** Catches edits to the system's bounds properties (which skip the system reset) so the preview can refresh. */
+	void OnSystemPropertyChanged(UObject* ChangedObject, FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Pushes the system's current bounds (fixed or dynamic) into the preview component so the drawn bounds match while paused. */
+	void RefreshPreviewLocalBounds();
+
 	/** Called whenever one of the owned stack viewmodels structure changes. */
 	void StackViewModelStructureChanged(ENiagaraStructureChangedFlags Flags);
 
@@ -838,6 +844,8 @@ private:
 	TOptional<ENiagaraScriptCompileStatus> LatestCompileStatusCache;
 
 	FDelegateHandle SystemChangedDelegateHandle;
+
+	FDelegateHandle OnSystemPropertyChangedHandle;
 
 	/** ObjectKeys for object viewed by this view model that supply messages. Used to invalidate the messages of these objects on refresh.*/
 	TArray<FObjectKey> MessageSourceObjectKeys;
