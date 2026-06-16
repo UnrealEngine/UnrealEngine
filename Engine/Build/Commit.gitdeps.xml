@@ -40507,8 +40507,6 @@
     <File Name="Engine/Binaries/Win64/iostore_analysis.exe" Hash="73056ffb4ce16b69065271c663c2884a9ad9d7af" IsExecutable="true" />
     <File Name="Engine/Binaries/Win64/msdia140.dll" Hash="337eb967c4f6a5e0a83300b228acd1dcff5715c6" />
     <File Name="Engine/Binaries/Win64/radpatcher.exe" Hash="91da42d5dd81646d32ba49844042c39268241d9e" IsExecutable="true" />
-    <File Name="Engine/Binaries/Win64/tbb12.dll" Hash="67d19fe0996c5abcb305a56e46eb343ec5278e0d" />
-    <File Name="Engine/Binaries/Win64/tbbmalloc.dll" Hash="976465f3bf94c813a17cd04a5cb9572077d42b44" />
     <File Name="Engine/Binaries/Win64/zen.exe" Hash="6d80d835e3f23433775e8eab7935ced18c78cd9e" IsExecutable="true" />
     <File Name="Engine/Binaries/Win64/zenserver.exe" Hash="6bb1c110ee3785a2bc7558acb92337311e314ecf" IsExecutable="true" />
     <File Name="Engine/Build/Android/Java/JavaLibs/downloader_library/additions.gradle" Hash="7a191ecb07ccb5e78c095399351efafe4e95e603" />
