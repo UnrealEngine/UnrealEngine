@@ -161,5 +161,6 @@ public:
 
 		InternalData->CheckDone.store(true);
 		check(InternalData->TaskQueue.dequeue() == nullptr);
+		DoWork = nullptr;
 	}
 };
