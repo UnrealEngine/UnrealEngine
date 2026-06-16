@@ -38,31 +38,36 @@ void VertexGenInitialize(uint3 DispatchThreadId : SV_DispatchThreadID)
 		OutputAccumulationBuffer[RawParticleID] = (FRibbonAccumulationValues)0;
 
 		const int ParticleID = SortedIndices[RawParticleID];
+		const bool bThisParticleVisible = IsRibbonParticleVisible(ParticleID);
 #if HAS_RIBBON_ID
 		const FRibbonID RibbonID = GetRibbonID(ParticleID);
 #endif
 
-		bool bHasPrevParticle = RawParticleID > 0;
-		bool bHasNextParticle = (RawParticleID + 1) < TotalNumParticles;
+		// A culled particle produces no segments, so a segment only exists when both endpoints are visible.
+		// Combined with sorting hidden particles to the end this lets visible neighbours reconnect across culled ones.
+		bool bHasPrevParticle = bThisParticleVisible && RawParticleID > 0;
+		bool bHasNextParticle = bThisParticleVisible && (RawParticleID + 1) < TotalNumParticles;
 
 		int PrevParticleID = INDEX_NONE;
 		int NextParticleID = INDEX_NONE;
-		
+
 		if (bHasPrevParticle)
 		{
 			PrevParticleID = SortedIndices[RawParticleID - 1];
+			bHasPrevParticle = IsRibbonParticleVisible(PrevParticleID);
 #if HAS_RIBBON_ID
 			FRibbonID PrevRibbonID = GetRibbonID(PrevParticleID);
-			bHasPrevParticle = AreRibbonIDsEqual(RibbonID, PrevRibbonID);
+			bHasPrevParticle = bHasPrevParticle && AreRibbonIDsEqual(RibbonID, PrevRibbonID);
 #endif
 		}
 
 		if (bHasNextParticle)
 		{
 			NextParticleID = SortedIndices[RawParticleID + 1];
+			bHasNextParticle = IsRibbonParticleVisible(NextParticleID);
 #if HAS_RIBBON_ID
 			FRibbonID NextRibbonID = GetRibbonID(NextParticleID);
-			bHasNextParticle = AreRibbonIDsEqual(RibbonID, NextRibbonID);
+			bHasNextParticle = bHasNextParticle && AreRibbonIDsEqual(RibbonID, NextRibbonID);
 #endif
 		}
 		

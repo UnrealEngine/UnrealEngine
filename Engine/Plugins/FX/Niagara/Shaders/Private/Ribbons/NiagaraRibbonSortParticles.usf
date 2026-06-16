@@ -21,6 +21,7 @@ int MergeSortDestinationBlockSize;
 
 groupshared uint			SortParticleIDs[THREADGROUP_SIZE + 1];
 groupshared FRibbonLink		SortLinkIDs[THREADGROUP_SIZE + 1];
+groupshared int				SortVisibilities[THREADGROUP_SIZE + 1];
 #if HAS_RIBBON_ID
 groupshared FRibbonID		SortRibbonIDs[THREADGROUP_SIZE + 1];
 #endif
@@ -42,6 +43,7 @@ void InitialSortList(uint3 DispatchThreadId : SV_DispatchThreadID, uint InGroupI
 		const uint LocalParticleID			= min(GlobalIndexOffset, int(TotalNumParticles - 1));
 		SortParticleIDs[LocalIndexOffset]	= LocalParticleID;
 		SortLinkIDs[LocalIndexOffset]		= GetRibbonLinkID(LocalParticleID);
+		SortVisibilities[LocalIndexOffset]	= IsRibbonParticleVisible(LocalParticleID) ? 0 : 1;
 	#if HAS_RIBBON_ID
 		SortRibbonIDs[LocalIndexOffset]		= GetRibbonID(LocalParticleID);
 	#endif
@@ -53,12 +55,21 @@ void InitialSortList(uint3 DispatchThreadId : SV_DispatchThreadID, uint InGroupI
 		bool bShouldSwap = false;
 		if ( ((LocalIndexOffset & 1) == (SortGroup & 1)) && (LocalIndexOffset + 1 < TotalNumParticlesInSet) )
 		{
-		#if HAS_RIBBON_ID			
-			const int RibbonIDComparisonResult = CompareRibbonIDs(SortRibbonIDs[LocalIndexOffset + 0], SortRibbonIDs[LocalIndexOffset + 1]);
-			bShouldSwap = RibbonIDComparisonResult > 0 || (RibbonIDComparisonResult == 0 && CompareRibbonLink(SortLinkIDs[LocalIndexOffset + 0], SortLinkIDs[LocalIndexOffset + 1]));
-		#else
-			bShouldSwap = CompareRibbonLink(SortLinkIDs[LocalIndexOffset + 0], SortLinkIDs[LocalIndexOffset + 1]);
-		#endif
+			// Visibility is the primary key, hidden particles (key 1) sort after visible (key 0) so the visible set stays contiguous and reconnects across culled particles.
+			const int VisibilityDiff = SortVisibilities[LocalIndexOffset + 0] - SortVisibilities[LocalIndexOffset + 1];
+			if (VisibilityDiff != 0)
+			{
+				bShouldSwap = VisibilityDiff > 0;
+			}
+			else
+			{
+			#if HAS_RIBBON_ID
+				const int RibbonIDComparisonResult = CompareRibbonIDs(SortRibbonIDs[LocalIndexOffset + 0], SortRibbonIDs[LocalIndexOffset + 1]);
+				bShouldSwap = RibbonIDComparisonResult > 0 || (RibbonIDComparisonResult == 0 && CompareRibbonLink(SortLinkIDs[LocalIndexOffset + 0], SortLinkIDs[LocalIndexOffset + 1]));
+			#else
+				bShouldSwap = CompareRibbonLink(SortLinkIDs[LocalIndexOffset + 0], SortLinkIDs[LocalIndexOffset + 1]);
+			#endif
+			}
 		}
 
 		GroupMemoryBarrierWithGroupSync();
@@ -71,6 +82,10 @@ void InitialSortList(uint3 DispatchThreadId : SV_DispatchThreadID, uint InGroupI
 			FRibbonLink TempLinkID = SortLinkIDs[LocalIndexOffset + 0];
 			SortLinkIDs[LocalIndexOffset + 0] = SortLinkIDs[LocalIndexOffset + 1];
 			SortLinkIDs[LocalIndexOffset + 1] = TempLinkID;
+
+			int TempVisibility = SortVisibilities[LocalIndexOffset + 0];
+			SortVisibilities[LocalIndexOffset + 0] = SortVisibilities[LocalIndexOffset + 1];
+			SortVisibilities[LocalIndexOffset + 1] = TempVisibility;
 
 		#if HAS_RIBBON_ID
 			FRibbonID TempRibbonID = SortRibbonIDs[LocalIndexOffset + 0];
@@ -140,6 +155,7 @@ void MergeSort(uint3 DispatchThreadId : SV_DispatchThreadID)
 		
 		const uint ParticleID = SortedIndices[Index];
 		const FRibbonLink LinkID = GetRibbonLinkID(ParticleID);
+		const int Visibility = IsRibbonParticleVisible(ParticleID) ? 0 : 1;
 #if HAS_RIBBON_ID
 		const FRibbonID RibbonID = GetRibbonID(ParticleID);
 #endif
@@ -158,12 +174,23 @@ void MergeSort(uint3 DispatchThreadId : SV_DispatchThreadID)
 			const int SearchIndex = OtherSourceBlockStart + Mid;
 			const uint OtherParticleID = SortedIndices[SearchIndex];
 			const FRibbonLink OtherLinkID = GetRibbonLinkID(OtherParticleID);
+			const int OtherVisibility = IsRibbonParticleVisible(OtherParticleID) ? 0 : 1;
+
+			// Visibility is the primary key, hidden particles sort after visible ones.
+			int Result;
+			if (Visibility != OtherVisibility)
+			{
+				Result = Visibility < OtherVisibility ? -1 : 1;
+			}
+			else
+			{
 #if HAS_RIBBON_ID
-			const FRibbonID OtherRibbonID = GetRibbonID(OtherParticleID);
-			const int Result = MergeSortCompare(RibbonID, LinkID, OtherRibbonID, OtherLinkID);
+				const FRibbonID OtherRibbonID = GetRibbonID(OtherParticleID);
+				Result = MergeSortCompare(RibbonID, LinkID, OtherRibbonID, OtherLinkID);
 #else
-			const int Result = MergeSortCompare(LinkID, OtherLinkID);			
+				Result = MergeSortCompare(LinkID, OtherLinkID);
 #endif
+			}
 			
 			if (Result > 0 || (!bIsInPrimaryBlock && Result == 0))
 			{

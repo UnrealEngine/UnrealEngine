@@ -339,7 +339,11 @@ private:
 #endif
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")	
+	/** If a render visibility tag is present, particles whose tag matches this value will be visible in this renderer. */
+	UPROPERTY(EditAnywhere, Category = "Visibility")
+	int32 RendererVisibility = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	int32 MaxNumRibbons;
 	
 	/** Controls the order the ribbon segments will be rendered. */
@@ -546,6 +550,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding V1RangeOverrideBinding;
 
+	/** Visibility tag binding, when valid the returned value is compared with RendererVisibility to cull particles from the ribbon. */
+	UPROPERTY(EditAnywhere, Category = "Bindings")
+	FNiagaraVariableAttributeBinding RendererVisibilityTagBinding;
+
 	/** If this array has entries, we will create a MaterialInstanceDynamic per Emitter instance from Material and set the Material parameters using the Niagara simulation variables listed.*/
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraRendererMaterialParameters MaterialParameters;
@@ -591,6 +599,7 @@ public:
 
 	FNiagaraDataSetAccessor<int32>		RibbonIdDataSetAccessor;
 	FNiagaraDataSetAccessor<FNiagaraID>	RibbonFullIDDataSetAccessor;
+	FNiagaraDataSetAccessor<int32>		RendererVisibilityTagDataSetAccessor;
 	
 	bool								bGpuRibbonLinkIsFloat = false;
 	uint32								GpuRibbonLinkOrderOffset = INDEX_NONE;

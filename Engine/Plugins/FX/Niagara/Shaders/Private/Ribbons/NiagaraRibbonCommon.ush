@@ -87,6 +87,9 @@ int U1DistributionMode;
 int RibbonLinkOrderIsFloat;
 int RibbonLinkOrderDataOffset;
 
+int VisibilityTagDataOffset;
+int RendererVisibility;
+
 int RibbonTessellationMode;
 
 // Gets the num particles from the indirect buffer if available, or if not from the fallback direct input
@@ -231,6 +234,16 @@ float GetRibbonLinkID(int InstanceID)
 	{
 		return GetInt(RibbonLinkOrderDataOffset, InstanceID);
 	}
+}
+
+// Particles whose visibility tag does not match the renderer are culled, dropped from the ribbon entirely.
+bool IsRibbonParticleVisible(int InstanceID)
+{
+	if (VisibilityTagDataOffset == INDEX_NONE)
+	{
+		return true;
+	}
+	return GetInt(VisibilityTagDataOffset, InstanceID) == RendererVisibility;
 }
 
 bool RibbonHasTwist()

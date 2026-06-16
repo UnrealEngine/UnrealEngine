@@ -56,7 +56,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRibbonComputeUniformParameters, NIAGARASHADER_API
 	SHADER_PARAMETER(int, RibbonLinkOrderIsFloat)
 	SHADER_PARAMETER(int, RibbonLinkOrderDataOffset)
 
-	SHADER_PARAMETER(int, RibbonTessellationMode)	
+	SHADER_PARAMETER(int, VisibilityTagDataOffset)
+	SHADER_PARAMETER(int, RendererVisibility)
+
+	SHADER_PARAMETER(int, RibbonTessellationMode)
 END_SHADER_PARAMETER_STRUCT()
 
 

@@ -409,5 +409,8 @@ protected:
 	mutable FNiagaraRibbonTessellationSmoothingData TessellationSmoothingData;
 	int32 RibbonIDParamDataSetOffset;
 
+	int32 RibbonVisibilityTagParamDataSetOffset = INDEX_NONE;
+	int32 RendererVisibility = 0;
+
 	friend FNiagaraGpuRibbonsDataManager;
 };

@@ -377,8 +377,9 @@ struct FNiagaraRibbonRenderingFrameResources
 	int32 ParticleFloatDataStride = INDEX_NONE;
 	int32 ParticleHalfDataStride = INDEX_NONE;
 	int32 ParticleIntDataStride = INDEX_NONE;
-	
+
 	int32 RibbonIdParamOffset = INDEX_NONE;
+	int32 VisibilityTagParamOffset = INDEX_NONE;
 	
 	~FNiagaraRibbonRenderingFrameResources()
 	{
@@ -713,6 +714,9 @@ struct FNiagaraGenerationInputDataCPUAccessors
 		, AgeData(Properties->NormalizedAgeAccessor.GetReader(Data))
 		, SizeData(Properties->SizeDataSetAccessor.GetReader(Data))
 		, TwistData(Properties->TwistDataSetAccessor.GetReader(Data))
+		, VisibilityTagData(Properties->RendererVisibilityTagDataSetAccessor.GetReader(Data))
+		, RendererVisibility(Properties->RendererVisibility)
+		, bVisibilityCullingEnabled(VisibilityTagData.IsValid())
 	{
 	}
 
@@ -731,6 +735,11 @@ struct FNiagaraGenerationInputDataCPUAccessors
 
 	bool HasRibbonLinkOrder() const { return RibbonLinkOrderFloatData.IsValid() || RibbonLinkOrderInt32Data.IsValid(); }
 
+	bool IsParticleVisible(uint32 ParticleIndex) const
+	{
+		return !bVisibilityCullingEnabled || VisibilityTagData.GetSafe(ParticleIndex, RendererVisibility) == RendererVisibility;
+	}
+
 	const uint32 TotalNumParticles;
 
 	const FNiagaraDataSetReaderFloat<float>	RibbonLinkOrderFloatData;
@@ -743,6 +752,10 @@ struct FNiagaraGenerationInputDataCPUAccessors
 	const FNiagaraDataSetReaderFloat<float> AgeData;
 	const FNiagaraDataSetReaderFloat<float> SizeData;
 	const FNiagaraDataSetReaderFloat<float> TwistData;
+
+	const FNiagaraDataSetReaderInt32<int32> VisibilityTagData;
+	const int32 RendererVisibility;
+	const bool bVisibilityCullingEnabled;
 };
 
 FNiagaraRendererRibbons::FNiagaraRendererRibbons(ERHIFeatureLevel::Type FeatureLevel, const UNiagaraRendererProperties *InProps, const FNiagaraEmitterInstance* Emitter)
@@ -757,6 +770,14 @@ FNiagaraRendererRibbons::FNiagaraRendererRibbons(ERHIFeatureLevel::Type FeatureL
 
 	// Check we actually have ribbon id if we claim we do
 	check(!GenerationConfig.HasRibbonIDs() || RibbonIDParamDataSetOffset != INDEX_NONE);
+
+	// Cache the visibility tag int offset for GPU culling, only a particle binding drives per-particle culling.
+	RendererVisibility = Properties->RendererVisibility;
+	RibbonVisibilityTagParamDataSetOffset = INDEX_NONE;
+	if (Properties->RendererVisibilityTagBinding.IsParticleBinding())
+	{
+		Emitter->GetParticleData().GetVariableComponentOffsets(Properties->RendererVisibilityTagBinding.GetDataSetBindableVariable(), IgnoredFloatOffset, RibbonVisibilityTagParamDataSetOffset, IgnoredHalfOffset);
+	}
 	
 	UV0Settings = Properties->UV0Settings;
 	UV1Settings = Properties->UV1Settings;
@@ -1828,6 +1849,10 @@ void FNiagaraRendererRibbons::GenerateVertexBufferForMultiRibbonInternal(const F
 
 	for (uint32 i=0; i < CPUData.TotalNumParticles; ++i)
 	{
+		if (!CPUData.IsParticleVisible(i))
+		{
+			continue;
+		}
 		FIndexArray& Indices = MultiRibbonSortedIndices.FindOrAdd(IDReader[i]);
 		Indices.Add(i);
 	}
@@ -1900,6 +1925,10 @@ void FNiagaraRendererRibbons::GenerateVertexBufferCPU(const FNiagaraGenerationIn
 		SortedIndices.Reserve(CPUData.TotalNumParticles + 1);
 		for (uint32 i = 0; i < CPUData.TotalNumParticles; ++i)
 		{
+			if (!CPUData.IsParticleVisible(i))
+			{
+				continue;
+			}
 			SortedIndices.Add(i);
 		}
 		OutputData.RibbonInfoLookup.AddZeroed(1);
@@ -1910,20 +1939,24 @@ void FNiagaraRendererRibbons::GenerateVertexBufferCPU(const FNiagaraGenerationIn
 		OutputData.TangentAndDistances.Reserve(OutputData.TangentAndDistances.Num() + CPUData.TotalNumParticles + 1);
 		OutputData.SegmentData.Reserve(OutputData.SegmentData.Num() + CPUData.TotalNumParticles + 1);
 
-		if (GenerationConfig.WantsAutomaticTessellation())
+		// Every particle may have been culled by the visibility tag, leaving nothing to generate.
+		if (SortedIndices.Num() > 0)
 		{
-			if (GenerationConfig.HasTwist())
+			if (GenerationConfig.WantsAutomaticTessellation())
 			{
-				GenerateVertexBufferForRibbonPart<true, true, false>(CPUData, SortedIndices, 0/*RibbonIndex*/, OutputData);			
+				if (GenerationConfig.HasTwist())
+				{
+					GenerateVertexBufferForRibbonPart<true, true, false>(CPUData, SortedIndices, 0/*RibbonIndex*/, OutputData);
+				}
+				else
+				{
+					GenerateVertexBufferForRibbonPart<true, false, false>(CPUData, SortedIndices, 0/*RibbonIndex*/, OutputData);
+				}
 			}
 			else
 			{
-				GenerateVertexBufferForRibbonPart<true, false, false>(CPUData, SortedIndices, 0/*RibbonIndex*/, OutputData);			
+				GenerateVertexBufferForRibbonPart<false, false, false>(CPUData, SortedIndices, 0/*RibbonIndex*/, OutputData);
 			}
-		}
-		else
-		{
-			GenerateVertexBufferForRibbonPart<false, false, false>(CPUData, SortedIndices, 0/*RibbonIndex*/, OutputData);		
 		}
 	}
 	
@@ -2480,12 +2513,15 @@ void FNiagaraRendererRibbons::InitializeVertexBuffersResources(FRHICommandListBa
 		RenderingResources->ParticleFloatDataStride = SourceParticleData->GetFloatStride() / sizeof(float);
 		RenderingResources->ParticleHalfDataStride = SourceParticleData->GetHalfStride() / sizeof(FFloat16);
 		RenderingResources->ParticleIntDataStride = SourceParticleData->GetInt32Stride() / sizeof(int32);
-		
+
 		RenderingResources->RibbonIdParamOffset = RibbonIDParamDataSetOffset;
+
+		// GPU sims index the full particle int buffer directly, so the native data set offset is used.
+		RenderingResources->VisibilityTagParamOffset = RibbonVisibilityTagParamDataSetOffset;
 	}
-	else 
+	else
 	{
-		TArray<uint32, TInlineAllocator<2>> IntParamsToCopy;
+		TArray<uint32, TInlineAllocator<3>> IntParamsToCopy;
 		if (bShouldUseGPUInit && GenerationConfig.HasRibbonIDs())
 		{
 			RenderingResources->RibbonIdParamOffset = IntParamsToCopy.Add(RibbonIDParamDataSetOffset);
@@ -2494,9 +2530,15 @@ void FNiagaraRendererRibbons::InitializeVertexBuffersResources(FRHICommandListBa
 			if (GenerationConfig.HasFullRibbonIDs())
 			{
 				IntParamsToCopy.Add(RibbonIDParamDataSetOffset + 1);
-			}		
+			}
 		}
-		
+
+		// Only the listed int params are copied into the compute buffer, so the visibility tag is remapped to its packed index.
+		if (bShouldUseGPUInit && RibbonVisibilityTagParamDataSetOffset != INDEX_NONE)
+		{
+			RenderingResources->VisibilityTagParamOffset = IntParamsToCopy.Add(RibbonVisibilityTagParamDataSetOffset);
+		}
+
 		RenderingResources->ParticleData = TransferDataToGPU(RHICmdList, DynamicReadBuffer, RendererLayout, IntParamsToCopy, SourceParticleData);
 
 		RenderingResources->ParticleFloatSRV = GetSrvOrDefaultFloat(RenderingResources->ParticleData.FloatData);
@@ -2608,6 +2650,9 @@ FRibbonComputeUniformParameters FNiagaraRendererRibbons::SetupComputeVertexGenPa
 
 	CommonParams.RibbonLinkOrderIsFloat = bGpuRibbonLinkIsFloat;
 	CommonParams.RibbonLinkOrderDataOffset = GpuRibbonLinkOrderOffset;
+
+	CommonParams.VisibilityTagDataOffset = RenderingResources->VisibilityTagParamOffset;
+	CommonParams.RendererVisibility = RendererVisibility;
 
 	CommonParams.RibbonTessellationMode = GetGpuTessellationMode(GenerationConfig);
 
