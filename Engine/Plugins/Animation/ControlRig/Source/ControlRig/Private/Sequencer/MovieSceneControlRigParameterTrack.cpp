@@ -16,7 +16,9 @@
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Transform/TransformConstraint.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "ControlRigComponent.h"
 #include "ControlRigObjectBinding.h"
+#include "IControlRigObjectBinding.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -1501,6 +1503,33 @@ UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld*
 		return GameWorldControlRig->Get();
 	}
 	return nullptr;
+}
+
+UControlRig* UMovieSceneControlRigParameterTrack::FindEvaluatedGameWorldControlRig(UWorld* InWorld) const
+{
+	const TObjectPtr<UControlRig>* GameWorldControlRig = InWorld ? GameWorldControlRigs.Find(InWorld) : nullptr;
+	UControlRig* Rig = GameWorldControlRig ? GameWorldControlRig->Get() : nullptr;
+	if (!Rig || !IsValid(Rig))
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = Rig->GetObjectBinding();
+	UControlRigComponent* ControlRigComponent = ObjectBinding ? Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+	const UWorld* ComponentWorld = ControlRigComponent ? ControlRigComponent->GetWorld() : nullptr;
+	if (!ControlRigComponent || !ComponentWorld || !ComponentWorld->IsGameWorld())
+	{
+		return Rig;
+	}
+
+	UControlRig* ComponentRig = ControlRigComponent->GetControlRig();
+	if (!ComponentRig)
+	{
+		// The component has no rig of its own; fall back to the already-evaluated Sequencer rig.
+		return Rig;
+	}
+
+	return ComponentRig;
 }
 
 bool UMovieSceneControlRigParameterTrack::IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld) const

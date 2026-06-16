@@ -278,6 +278,10 @@ public:
 
 public:
 	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld, UObject* InBoundObject);
+	
+	/** Returns the already-evaluated game-world rig for InWorld, or nullptr if none exists. Does not create a new rig. */
+	CONTROLRIG_API UControlRig* FindEvaluatedGameWorldControlRig(UWorld* InWorld) const;
+	
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
 	
 	CONTROLRIG_API const TUniquePtr<FMovieSceneEvaluationTrack>& GetLegacyEvaluationTrack() const;
