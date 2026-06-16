@@ -660,7 +660,12 @@ namespace PV::Export::Internal
 				{
 					return;
 				}
- 
+
+				if (FMath::Abs(FoliageFacade.GetFoliageEntry(Index).Scale) <= UE_KINDA_SMALL_NUMBER)
+				{
+					return;
+				}
+
 				FGenerateDynamicMeshesResult& Result = GenerateDynamicMeshesResults[Index];
 				Result.DynamicMesh = ConvertFoliageToDynamicMeshResult.OutDynamicMesh;
 				Result.ConvertToDynamicMeshResultIndex = *PrevResultIndex;
@@ -1054,7 +1059,12 @@ namespace PV::Export::Internal
 			{
 				continue;
 			}
-				
+
+			if (FMath::Abs(FoliageFacade.GetFoliageEntry(Id).Scale) <= UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+
 			const FTransform Transform = FoliageFacade.GetFoliageTransform(Id);
 			const UE::Geometry::FTransformSRT3d GeoTransform(Transform);
  
