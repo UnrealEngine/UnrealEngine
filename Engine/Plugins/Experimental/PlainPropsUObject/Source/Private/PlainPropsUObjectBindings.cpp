@@ -1858,34 +1858,12 @@ struct TInnerLeafProperty
 	inline static bool				Identical(const void* A, const void* B) { return LeafPropertyIdentical(Cast(A), Cast(B)); }
 };
 
-// Inner range-bound property, e.g. FArrayProperty, FStringProperty, FSetProperty
-struct FInnerRangeProperty
-{
-	static constexpr EMemberKind	Kind = EMemberKind::Range;
-	static constexpr bool			bConstruct = false;
-	static constexpr bool			bDestruct = true;
-
-	FProperty*						Property;
-	uint32							Size;
-	bool							bHashable;
-
-	FInnerRangeProperty(FProperty* In)
-	: Property(In)
-	, Size(In->GetElementSize())
-	, bHashable(HasHash(In))
-	{
-		check(!HasConstructor(In));
-		check(HasDestructor(In));
-	}
-
-	inline void						InitItem(void* In) const				{ FMemory::Memzero(In, Size); }
-	inline void						DestroyItem(void* In) const				{ DestroyValue(Property, In); }
-};
-
 // Inner struct-bound property, e.g. FStructProperty, FNameProperty, FObjectProperty
-struct FInnerStructProperty
+// Inner range-bound property, e.g. FArrayProperty, FStringProperty, FSetProperty, FOptionalProperty
+template <EMemberKind InKind>
+struct TInnerStructuralProperty
 {
-	static constexpr EMemberKind	Kind = EMemberKind::Struct;
+	static constexpr EMemberKind	Kind = InKind;
 
 	FProperty*						Property;
 	uint32							Size;
@@ -1893,7 +1871,7 @@ struct FInnerStructProperty
 	bool							bDestruct;
 	bool							bHashable;
 
-	FInnerStructProperty(FProperty* In)
+	TInnerStructuralProperty(FProperty* In)
 	: Property(In)
 	, Size(In->GetElementSize())
 	, bConstruct(HasConstructor(In))
@@ -1923,8 +1901,8 @@ struct FInnerStructProperty
 };
 
 template<EPropertyKind Kind> struct TSelectInnerProperty		{ using Type = TInnerLeafProperty<EquivalentLeafType<Kind>>; };
-template<> struct TSelectInnerProperty<EPropertyKind::Range>	{ using Type = FInnerRangeProperty; };
-template<> struct TSelectInnerProperty<EPropertyKind::Struct>	{ using Type = FInnerStructProperty; };
+template<> struct TSelectInnerProperty<EPropertyKind::Range>	{ using Type = TInnerStructuralProperty<EMemberKind::Range>; };
+template<> struct TSelectInnerProperty<EPropertyKind::Struct>	{ using Type = TInnerStructuralProperty<EMemberKind::Struct>; };
 
 template<EPropertyKind Kind>
 using TInnerProperty = typename TSelectInnerProperty<Kind>::Type;
