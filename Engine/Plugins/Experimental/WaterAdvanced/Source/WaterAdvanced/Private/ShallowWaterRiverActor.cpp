@@ -1738,16 +1738,28 @@ void UShallowWaterRiverComponent::Bake()
 	}
 }
 
+// Material-canvas channels live on MaterialPaintRT (R=NormalMask, G=Foam, B=Custom); the rest live on the sim
+// canvas SimPaintRT (R=Acceleration, G=Drag, B=SplineMatch).
+static bool IsMaterialPaintChannel(EWaterInputPaintChannel Channel)
+{
+	return Channel == EWaterInputPaintChannel::NormalMask
+		|| Channel == EWaterInputPaintChannel::Foam
+		|| Channel == EWaterInputPaintChannel::Custom;
+}
+
 // RGBA selector for a channel (1 in its canvas component, 0 elsewhere). Used both to tint the additive
-// paint stamp and to build the channel-isolated modulate erase brush.
+// paint stamp and to build the channel-isolated modulate erase brush. The two packed canvases share the same
+// R/G/B layout (sim: accel/drag/spline-match; material: normal/foam/custom), so the component mask repeats.
 FLinearColor UShallowWaterRiverComponent::WaterInputPaintChannelMask(EWaterInputPaintChannel Channel)
 {
 	switch (Channel)
 	{
 	case EWaterInputPaintChannel::Acceleration: return FLinearColor(1, 0, 0, 0);
 	case EWaterInputPaintChannel::Drag:         return FLinearColor(0, 1, 0, 0);
-	case EWaterInputPaintChannel::Sink:         return FLinearColor(0, 0, 1, 0);
+	case EWaterInputPaintChannel::SplineMatch:  return FLinearColor(0, 0, 1, 0);
 	case EWaterInputPaintChannel::NormalMask:   return FLinearColor(1, 0, 0, 0);
+	case EWaterInputPaintChannel::Foam:         return FLinearColor(0, 1, 0, 0);
+	case EWaterInputPaintChannel::Custom:       return FLinearColor(0, 0, 1, 0);
 	default:                                    return FLinearColor(1, 0, 0, 0);
 	}
 }
@@ -1812,38 +1824,44 @@ bool UShallowWaterRiverComponent::EnsureInputPaintCanvases()
 
 	auto EnsureCanvas = [&](TObjectPtr<UTextureRenderTarget2D>& RT, EPixelFormat Format, UTexture2D* SeedTexture)
 	{
-		const bool bNew = (RT == nullptr);
-		if (bNew)
+		// (Re)build the canvas when there isn't one yet, or when the paint resolution changed
+		// (InputPaintResolutionScale edit). The resize case recreates the target rather than calling
+		// ResizeTarget(): ResizeTarget reallocates it empty, so routing through the create+seed path below
+		// restores prior strokes from the baked texture (resampled to the new size) instead of wiping them.
+		// Reaching here always follows a paint-mode exit, which bakes, so SeedTexture is current.
+		const bool bNeedsBuild = (RT == nullptr) || (RT->SizeX != SizeX) || (RT->SizeY != SizeY);
+		if (!bNeedsBuild)
 		{
-			RT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
-			// Clear fully to zero so every painted channel (R=accel, G=drag, B=sink) starts empty. Use
-			// (0,0,0,0) rather than FLinearColor::Black (0,0,0,1) to keep alpha at 0 too; alpha is unused
-			// (additive draws are CW_RGB) but a stray 1 there would be misleading.
-			RT->ClearColor = FLinearColor(0, 0, 0, 0);
-			RT->bAutoGenerateMips = false;
-			RT->InitCustomFormat(SizeX, SizeY, Format, /*bForceLinearGamma=*/true);
-			RT->UpdateResourceImmediate(true);
-			UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0, 0, 0, 0));
-
-			// Seed from the previously baked texture so re-entering paint after a bake restores prior strokes.
-			// A plain Canvas copy (BLEND_Opaque, stretched to the RT) suffices - no copy material needed. Callers
-			// pass a non-VT seed (a VT can't be Canvas-sampled; the material mask uses MaterialPaintSeedTexture).
-			if (SeedTexture)
-			{
-				UCanvas* Canvas = nullptr;
-				FVector2D CanvasSize(0, 0);
-				FDrawToRenderTargetContext Context;
-				UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, RT, Canvas, CanvasSize, Context);
-				if (Canvas)
-				{
-					Canvas->K2_DrawTexture(SeedTexture, FVector2D::ZeroVector, CanvasSize, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Opaque);
-				}
-				UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
-			}
+			return;
 		}
-		else if (RT->SizeX != SizeX || RT->SizeY != SizeY)
+
+		// Reassigning drops the prior canvas (if any) for GC; we rebuild from the baked seed below.
+		RT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+		// Clear fully to zero so every painted channel (R=accel, G=drag, B=spline match) starts empty. Use
+		// (0,0,0,0) rather than FLinearColor::Black (0,0,0,1) to keep alpha at 0 too; alpha is unused
+		// (additive draws are CW_RGB) but a stray 1 there would be misleading.
+		RT->ClearColor = FLinearColor(0, 0, 0, 0);
+		RT->bAutoGenerateMips = false;
+		RT->InitCustomFormat(SizeX, SizeY, Format, /*bForceLinearGamma=*/true);
+		RT->UpdateResourceImmediate(true);
+		UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0, 0, 0, 0));
+
+		// Seed from the previously baked texture so re-entering paint after a bake - or changing the paint
+		// resolution - restores prior strokes. A plain Canvas copy (BLEND_Opaque, stretched to the RT)
+		// suffices - no copy material needed; on a resolution change this resamples the baked strokes to the
+		// new size. Callers pass a non-VT seed (a VT can't be Canvas-sampled; the material mask uses
+		// MaterialPaintSeedTexture).
+		if (SeedTexture)
 		{
-			RT->ResizeTarget(SizeX, SizeY);
+			UCanvas* Canvas = nullptr;
+			FVector2D CanvasSize(0, 0);
+			FDrawToRenderTargetContext Context;
+			UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, RT, Canvas, CanvasSize, Context);
+			if (Canvas)
+			{
+				Canvas->K2_DrawTexture(SeedTexture, FVector2D::ZeroVector, CanvasSize, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Opaque);
+			}
+			UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
 		}
 	};
 
@@ -1851,23 +1869,45 @@ bool UShallowWaterRiverComponent::EnsureInputPaintCanvases()
 
 	// MaterialPaintTexture is a VT under bUseVirtualTextures and can't be Canvas-sampled; seed from the
 	// editor-only non-VT companion when it exists, else directly from the (non-VT) MaterialPaintTexture.
+	// RGBA so the three material channels pack into R=NormalMask, G=Foam, B=Custom (mirrors the sim canvas).
 	const TObjectPtr<UTexture2D> MaterialSeed = MaterialPaintSeedTexture ? MaterialPaintSeedTexture : MaterialPaintTexture;
-	EnsureCanvas(MaterialPaintRT, PF_R16F, MaterialSeed);
+	EnsureCanvas(MaterialPaintRT, PF_FloatRGBA, MaterialSeed);
 	return true;
 }
 
-// Lazily build a soft radial brush. A null canvas texture draws a hard square; this round, soft-edged
-// alpha falloff makes circular stamps. Cached in a strong pointer (GC-safe) and reused for every stamp.
-// Not reflected, so this remains a pure .cpp change (Live Coding friendly).
-static UTexture2D* GetRadialPaintBrushTexture()
+// Side length of the procedurally-built brush stamp textures (additive paint + modulate erase).
+static constexpr int32 InputPaintBrushTextureSize = 64;
+
+// Map a normalized distance from the brush centre (0 = centre, 1 = rim) to a [0,1] weight via a falloff
+// EXPONENT: weight = (1 - dist)^Exponent. This is a continuous, unbounded control (unlike a 0-1 ratio):
+//   Exponent = 1   -> linear cone
+//   Exponent > 1   -> softer, weight concentrated near the centre with a long taper (crank it for a sharp peak)
+//   Exponent -> 0  -> flat / hard-edged disc
+// 1 at the centre, 0 at the rim for any positive exponent.
+static double ComputeInputPaintBrushWeight(double NormalizedDist, float FalloffExponent)
+{
+	if (NormalizedDist >= 1.0)
+	{
+		return 0.0;
+	}
+	const double Base = 1.0 - NormalizedDist; // 1 at centre -> 0 at rim
+	return FMath::Pow(Base, FMath::Max(FalloffExponent, UE_KINDA_SMALL_NUMBER));
+}
+
+// Lazily build a soft radial brush whose edge profile is driven by the falloff exponent (see
+// ComputeInputPaintBrushWeight). Cached in a strong pointer (GC-safe) and rebuilt only when the exponent
+// changes (constant within a single drag stroke). Not reflected, so this remains a pure .cpp change
+// (Live Coding friendly).
+static UTexture2D* GetRadialPaintBrushTexture(float FalloffExponent)
 {
 	static TStrongObjectPtr<UTexture2D> BrushTexture;
-	if (BrushTexture.IsValid())
+	static float CachedFalloff = -1.0f;
+	if (BrushTexture.IsValid() && CachedFalloff == FalloffExponent)
 	{
 		return BrushTexture.Get();
 	}
 
-	constexpr int32 Size = 64;
+	constexpr int32 Size = InputPaintBrushTextureSize;
 	UTexture2D* Texture = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
 	if (!Texture)
 	{
@@ -1888,9 +1928,8 @@ static UTexture2D* GetRadialPaintBrushTexture()
 			const double Dx = (X - Center) / Center;
 			const double Dy = (Y - Center) / Center;
 			const double Dist = FMath::Sqrt(Dx * Dx + Dy * Dy);
-			// 1 at the centre, smoothly to 0 at the unit radius, 0 outside -> round soft brush.
-			double Falloff = FMath::Clamp(1.0 - Dist, 0.0, 1.0);
-			Falloff = Falloff * Falloff * (3.0 - 2.0 * Falloff); // smoothstep
+			// (1 - dist)^Exponent radial profile (see ComputeInputPaintBrushWeight).
+			const double Falloff = ComputeInputPaintBrushWeight(Dist, FalloffExponent);
 			const uint8 V = static_cast<uint8>(FMath::RoundToInt(Falloff * 255.0));
 			uint8* Pixel = Data + (Y * Size + X) * 4;
 			Pixel[0] = V; // B
@@ -1903,6 +1942,7 @@ static UTexture2D* GetRadialPaintBrushTexture()
 	Texture->UpdateResource();
 
 	BrushTexture.Reset(Texture);
+	CachedFalloff = FalloffExponent;
 	return BrushTexture.Get();
 }
 
@@ -1911,18 +1951,19 @@ static UTexture2D* GetRadialPaintBrushTexture()
 // active channel toward 0 while leaving the other packed channels untouched. Cached and rebuilt only when
 // the channel or strength changes (both are constant within a single drag stroke). Mirrors the additive
 // radial brush: procedural, not reflected, Live Coding friendly.
-static UTexture2D* GetInputPaintEraseBrushTexture(EWaterInputPaintChannel Channel, const FLinearColor& Mask, float Strength)
+static UTexture2D* GetInputPaintEraseBrushTexture(EWaterInputPaintChannel Channel, const FLinearColor& Mask, float Strength, float FalloffExponent)
 {
 	static TStrongObjectPtr<UTexture2D> EraseBrush;
 	static EWaterInputPaintChannel CachedChannel = EWaterInputPaintChannel::Acceleration;
 	static float CachedStrength = -1.0f;
+	static float CachedFalloff = -1.0f;
 
-	if (EraseBrush.IsValid() && CachedChannel == Channel && CachedStrength == Strength)
+	if (EraseBrush.IsValid() && CachedChannel == Channel && CachedStrength == Strength && CachedFalloff == FalloffExponent)
 	{
 		return EraseBrush.Get();
 	}
 
-	constexpr int32 Size = 64;
+	constexpr int32 Size = InputPaintBrushTextureSize;
 	UTexture2D* Texture = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
 	if (!Texture)
 	{
@@ -1933,8 +1974,8 @@ static UTexture2D* GetInputPaintEraseBrushTexture(EWaterInputPaintChannel Channe
 	Texture->AddressX = TA_Clamp;
 	Texture->AddressY = TA_Clamp;
 
-	// Mask is 1 in the active channel's BGRA component, 0 elsewhere (Acceleration->R, Drag->G, Sink->B,
-	// NormalMask->R; the material canvas is single-channel R, so R is correct there too).
+	// Mask is 1 in the active channel's BGRA component, 0 elsewhere (sim canvas Acceleration->R, Drag->G,
+	// SplineMatch->B; material canvas NormalMask->R, Foam->G, Custom->B).
 	const float ClampedStrength = FMath::Clamp(Strength, 0.0f, 1.0f);
 
 	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
@@ -1947,8 +1988,7 @@ static UTexture2D* GetInputPaintEraseBrushTexture(EWaterInputPaintChannel Channe
 			const double Dx = (X - Center) / Center;
 			const double Dy = (Y - Center) / Center;
 			const double Dist = FMath::Sqrt(Dx * Dx + Dy * Dy);
-			double Falloff = FMath::Clamp(1.0 - Dist, 0.0, 1.0);
-			Falloff = Falloff * Falloff * (3.0 - 2.0 * Falloff); // smoothstep, matches the paint brush
+			const double Falloff = ComputeInputPaintBrushWeight(Dist, FalloffExponent); // matches the additive paint brush
 
 			// Per-channel modulate factor: active channel scaled toward 0 by falloff*strength, others = 1.
 			auto FactorFor = [&](float ChannelMask) -> uint8
@@ -1970,12 +2010,13 @@ static UTexture2D* GetInputPaintEraseBrushTexture(EWaterInputPaintChannel Channe
 	EraseBrush.Reset(Texture);
 	CachedChannel = Channel;
 	CachedStrength = Strength;
+	CachedFalloff = FalloffExponent;
 	return EraseBrush.Get();
 }
 
-void UShallowWaterRiverComponent::StampInputPaint(EWaterInputPaintChannel Channel, const FVector2D& UV, const FVector2D& RadiusUV, float Strength, bool bErase)
+void UShallowWaterRiverComponent::StampInputPaint(EWaterInputPaintChannel Channel, const FVector2D& UV, const FVector2D& RadiusUV, float Strength, float FalloffExponent, bool bErase)
 {
-	UTextureRenderTarget2D* RT = (Channel == EWaterInputPaintChannel::NormalMask) ? MaterialPaintRT : SimPaintRT;
+	UTextureRenderTarget2D* RT = IsMaterialPaintChannel(Channel) ? MaterialPaintRT : SimPaintRT;
 	if (!RT)
 	{
 		return;
@@ -1991,7 +2032,8 @@ void UShallowWaterRiverComponent::StampInputPaint(EWaterInputPaintChannel Channe
 	UCanvas* Canvas = nullptr;
 	FVector2D CanvasSize(0, 0);
 	FDrawToRenderTargetContext Context;
-	// BeginDrawCanvasToRenderTarget does NOT clear, so successive stamps accumulate.
+	// BeginDrawCanvasToRenderTarget does NOT clear, so successive stamps build on the existing canvas
+	// (paint lerps each channel toward its target, erase toward 0 - both stay within [0,1]).
 	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, RT, Canvas, CanvasSize, Context);
 	if (Canvas)
 	{
@@ -2002,15 +2044,27 @@ void UShallowWaterRiverComponent::StampInputPaint(EWaterInputPaintChannel Channe
 			// channel and 1 in the others, so dest's active channel is driven toward 0 while the other packed
 			// channels are left untouched. Overlapping stamps compound (1-f*s)^n -> 0 over a drag. Modulate
 			// writes CW_RGB (alpha unwritten), which is fine - nothing reads the canvas alpha.
-			UTexture2D* EraseBrush = GetInputPaintEraseBrushTexture(Channel, Mask, Strength);
+			UTexture2D* EraseBrush = GetInputPaintEraseBrushTexture(Channel, Mask, Strength, FalloffExponent);
 			Canvas->K2_DrawTexture(EraseBrush, TopLeftPx, QuadPx, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Modulate);
 		}
 		else
 		{
-			// Soft radial brush (procedural) tinted by the channel mask * strength, accumulated additively.
-			// Its falloff makes a round, soft-edged stamp instead of the hard square a null texture would give.
+			// Paint = lerp the active channel TOWARD the target level (Strength) by the brush weight, so values
+			// build up to ~Strength and stay in [0,1] (the two 8-bit-quantized draws can settle ~1 LSB above
+			// Strength, never runs away) - far more useful for a control mask than unbounded additive.
+			// lerp(dest, Strength, w) = dest*(1-w) + w*Strength, done as two draws that touch
+			// only the active packed channel (leaving the others intact):
+			//   1) MODULATE by (1-w) on the active channel, 1 elsewhere -> dest.active *= (1-w)
+			//   2) ADDITIVE of w*Strength on the active channel, 0 elsewhere -> dest.active += w*Strength
+			// The attenuation brush is just the erase brush at full strength (its (1 - w*Strength) profile
+			// becomes (1-w) at Strength=1), so reusing it keeps the channel isolation with no extra brush.
+			UTexture2D* AttenuateBrush = GetInputPaintEraseBrushTexture(Channel, Mask, /*Strength=*/1.0f, FalloffExponent);
+			Canvas->K2_DrawTexture(AttenuateBrush, TopLeftPx, QuadPx, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Modulate);
+
+			// Soft radial brush (procedural) tinted by the channel mask * target, added on top of the attenuated
+			// channel to complete the lerp. Its falloff makes a round, soft-edged stamp.
 			const FLinearColor StampColor = Mask * Strength;
-			UTexture2D* BrushTexture = GetRadialPaintBrushTexture();
+			UTexture2D* BrushTexture = GetRadialPaintBrushTexture(FalloffExponent);
 			Canvas->K2_DrawTexture(BrushTexture, TopLeftPx, QuadPx, FVector2D::ZeroVector, FVector2D(1, 1), StampColor, BLEND_Additive);
 		}
 	}
@@ -2019,10 +2073,11 @@ void UShallowWaterRiverComponent::StampInputPaint(EWaterInputPaintChannel Channe
 
 void UShallowWaterRiverComponent::ClearInputPaintCanvas(EWaterInputPaintChannel Channel)
 {
-	UTextureRenderTarget2D* RT = (Channel == EWaterInputPaintChannel::NormalMask) ? MaterialPaintRT : SimPaintRT;
+	UTextureRenderTarget2D* RT = IsMaterialPaintChannel(Channel) ? MaterialPaintRT : SimPaintRT;
 	if (RT)
 	{
-		// Clear all channels to 0 (R=accel, G=drag, B=sink); alpha unused. (0,0,0,0), not Black's (0,0,0,1).
+		// Clears the whole canvas the channel lives on (sim R/G/B = accel/drag/spline-match, or material
+		// R/G/B = normal/foam/custom); alpha unused. (0,0,0,0), not Black's (0,0,0,1).
 		UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0, 0, 0, 0));
 	}
 }
@@ -2047,38 +2102,23 @@ void UShallowWaterRiverComponent::BakeInputPaintTextures()
 	if (MaterialPaintRT)
 	{
 		MaterialPaintTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintTexture"), TextureObjectFlags);
-		if (MaterialPaintTexture)
+
+		// The water material samples this at render time, so stream it as a virtual texture when the component
+		// is using VTs - exactly like the baked surface/foam/normal textures above: ConstructTexture2D, then
+		// InitializeVirtualTexture (which sets mip/power-of-two/streaming and rebuilds the resource). Texture
+		// format is derived from the RT by ConstructTexture2D, so no manual SRGB/compression/mip setup here.
+		if (MaterialPaintTexture && bUseVirtualTextures)
 		{
-			MaterialPaintTexture->SRGB = false;
-			MaterialPaintTexture->CompressionSettings = TC_HalfFloat;
-			MaterialPaintTexture->MipGenSettings = TMGS_NoMipmaps;
-			MaterialPaintTexture->UpdateResource();
-			MaterialPaintTexture->PostEditChange();
+			InitializeVirtualTexture(MaterialPaintTexture);
 
-			// The water material samples this at render time, so stream it as a virtual texture when the
-			// component is using VTs (matches the baked surface/foam/normal textures). InitializeVirtualTexture
-			// sets VirtualTextureStreaming + mip settings and rebuilds the resource.
-			if (bUseVirtualTextures)
-			{
-				InitializeVirtualTexture(MaterialPaintTexture);
-
-				// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
-				// when re-entering paint after a bake. (Not needed in the non-VT case - MaterialPaintTexture is
-				// itself Canvas-seedable then, see EnsureInputPaintCanvases.)
-				MaterialPaintSeedTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
-				if (MaterialPaintSeedTexture)
-				{
-					MaterialPaintSeedTexture->SRGB = false;
-					MaterialPaintSeedTexture->CompressionSettings = TC_HalfFloat;
-					MaterialPaintSeedTexture->MipGenSettings = TMGS_NoMipmaps;
-					MaterialPaintSeedTexture->UpdateResource();
-					MaterialPaintSeedTexture->PostEditChange();
-				}
-			}
-			else
-			{
-				MaterialPaintSeedTexture = nullptr; // non-VT: seed directly from MaterialPaintTexture
-			}
+			// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
+			// when re-entering paint after a bake. (Not needed in the non-VT case - MaterialPaintTexture is
+			// itself Canvas-seedable then, see EnsureInputPaintCanvases.)
+			MaterialPaintSeedTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
+		}
+		else
+		{
+			MaterialPaintSeedTexture = nullptr; // non-VT: seed directly from MaterialPaintTexture
 		}
 	}
 }
@@ -2177,9 +2217,9 @@ void UShallowWaterRiverComponent::SetInputPaintPreviewChannel(EWaterInputPaintCh
 void UShallowWaterRiverComponent::ApplyInputPaintPreview()
 {
 	// The preview material just samples its PaintRT texture parameter, so the same material previews either
-	// canvas - we feed whichever the active channel routes to. The normal-mask channel lives on the material
-	// canvas; accel/drag/source/sink on sim.
-	const bool bMaterialChannel = (InputPaintPreviewChannel == EWaterInputPaintChannel::NormalMask);
+	// canvas - we feed whichever the active channel routes to. NormalMask/Foam/Custom live on the material
+	// canvas; accel/drag/spline-match on sim.
+	const bool bMaterialChannel = IsMaterialPaintChannel(InputPaintPreviewChannel);
 
 	// Resolve the preview material: a user-assigned PaintPreviewMaterial wins; otherwise fall back to a
 	// lazily-loaded default. The default is cached in a Transient member rather than written back into the
@@ -2191,7 +2231,10 @@ void UShallowWaterRiverComponent::ApplyInputPaintPreview()
 
 	TObjectPtr<UMaterialInterface> PreviewMat = PaintPreviewMaterial ? PaintPreviewMaterial : DefaultPaintPreviewMaterial;
 	TObjectPtr<UTextureRenderTarget2D> PaintRT = bMaterialChannel ? MaterialPaintRT : SimPaintRT;
-	const int32 ChannelIndex = bMaterialChannel ? 0 : (int32)InputPaintPreviewChannel; // Accel=0,Drag=1,Sink=2 (B)
+	// Which RGBA component the channel occupies within its canvas (R=0, G=1, B=2), taken from the same mask the
+	// brush stamps with so there is one source of truth. Sim: accel/drag/spline-match; material: normal/foam/custom.
+	const FLinearColor PreviewMask = WaterInputPaintChannelMask(InputPaintPreviewChannel);
+	const int32 ChannelIndex = (PreviewMask.G > 0.f) ? 1 : ((PreviewMask.B > 0.f) ? 2 : 0);
 
 	if (!PreviewMat)
 	{

@@ -32,9 +32,15 @@ class UWaterInputPaintToolProperties : public UInteractiveToolPropertySet
 	GENERATED_BODY()
 
 public:
-	/** Which field the brush writes: sim canvas R=Acceleration / G=Drag / B=Sink, or the material canvas (NormalMask). */
+	/** Which field the brush writes: sim canvas R=Acceleration / G=Drag / B=SplineMatch, or the material canvas R=NormalMask / G=Foam / B=Custom. */
 	UPROPERTY(EditAnywhere, Category = "Channel")
 	EWaterInputPaintChannel Channel = EWaterInputPaintChannel::Acceleration;
+
+	/** Brush edge profile exponent: weight = (1 - dist/radius)^Exponent. 1 = linear cone; higher = softer,
+	 *  weight concentrated toward the centre with a long taper (type past the slider max for a sharp peak);
+	 *  lower (->0) = harder, flatter disc. Only soft-clamped for the slider - effectively unbounded above. */
+	UPROPERTY(EditAnywhere, Category = "Brush", meta = (UIMin = "0.1", UIMax = "8.0", ClampMin = "0.01"))
+	float FalloffExponent = 1.0f;
 
 	/** Clear the canvas that owns the active channel. */
 	UFUNCTION(CallInEditor, Category = "Actions")
@@ -92,6 +98,16 @@ protected:
 	/** Tracks the property-set channel so OnTick can push channel changes to the live preview. */
 	EWaterInputPaintChannel LastPreviewChannel = EWaterInputPaintChannel::Acceleration;
 
+	/** Distance-based stamp spacing, as a fraction of the brush radius. Stamping at a constant world-distance
+	 *  interval - rather than once per frame - keeps dab density independent of drag speed, so brush falloff
+	 *  reads consistently on a stroke instead of washing out when you drag slowly (a slow drag would otherwise
+	 *  pile many full-weight dabs on the same texels and saturate them to the target). */
+	static constexpr double BrushSpacingFraction = 0.25;
+
+	/** World position of the last dab placed this stroke, and whether one exists yet; drive OnUpdateDrag spacing. */
+	FVector LastStampWorldPoint = FVector::ZeroVector;
+	bool bHasLastStampPoint = false;
+
 	/** Object-channel line trace to the river's water surface. Returns the world hit point; no region check
 	 *  (that is ComputeCanvasUV's job). False if the ray misses this river's water collision. */
 	bool TraceToWater(const FRay& Ray, FVector& OutWorldPoint) const;
@@ -99,6 +115,7 @@ protected:
 	/** Map a world point to the canvas UV (region centre convention). False if outside the [0,1] sim region. */
 	bool ComputeCanvasUV(const FVector& WorldPoint, FVector2D& OutUV) const;
 
-	/** Trace + stamp at the ray using the inherited brush radius/strength and Shift = erase. */
-	void StampAlongRay(const FRay& Ray);
+	/** Stamp a single dab at a world point on the water surface, using the inherited brush radius/strength/
+	 *  falloff and Shift = erase. No-op outside the paintable sim region. */
+	void StampAtWorldPoint(const FVector& WorldPoint);
 };

@@ -41,8 +41,10 @@ enum class EWaterInputPaintChannel : uint8
 {
 	Acceleration,	// SimPaintRT.R - scales local flow magnitude
 	Drag,			// SimPaintRT.G - damps fast areas
-	Sink,			// SimPaintRT.B - drains water (B, not A: the canvas additive blend uses CW_RGB and cannot write alpha)
+	SplineMatch,    // SimPaintRT.B - spline-match weight (B, not A: the canvas additive blend uses CW_RGB and cannot write alpha)
 	NormalMask,		// MaterialPaintRT.R - render-time normal blend mask
+	Foam,			// MaterialPaintRT.G - render-time foam mask
+	Custom,			// MaterialPaintRT.B - render-time custom mask (project-defined)
 };
 
 
@@ -162,13 +164,13 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Input Painting")
 	TEnumAsByte<ECollisionChannel> InputPaintTraceChannel = ECC_WorldStatic;
 
-	/** Runtime-resident: single-channel material paint mask sampled by the water material at render time.
-	 *  Streamed as a virtual texture when bUseVirtualTextures is enabled. */
+	/** Runtime-resident: material paint masks sampled by the water material at render time
+	 *  (R=normal blend, G=foam, B=custom). Streamed as a virtual texture when bUseVirtualTextures is enabled. */
 	UPROPERTY()
 	TObjectPtr<UTexture2D> MaterialPaintTexture;
 
 #if WITH_EDITORONLY_DATA
-	/** Editor-only baked sim input texture (R=acceleration, G=drag, B=sink; alpha unused). Fed to the Niagara sim. */
+	/** Editor-only baked sim input texture (R=acceleration, G=drag, B=spline match; alpha unused). Fed to the Niagara sim. */
 	UPROPERTY()
 	TObjectPtr<UTexture2D> SimPaintTexture;
 
@@ -181,7 +183,7 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> SimPaintRT;
 
-	/** Editor-only working canvas for the material normal blend mask (R16F). Transient: rebuilt when painting. */
+	/** Editor-only working canvas for the material masks (RGBA16F: R=normal blend, G=foam, B=custom). Transient: rebuilt when painting. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> MaterialPaintRT;
 
@@ -306,8 +308,9 @@ public:
 	UE_API void EnsureInputPaintCollision();
 
 	/** Stamp the brush into the canvas/channel routed by Channel, at top-down UV with per-axis UV radius.
-	 *  When bErase is true, the active channel is driven toward 0 (modulate) instead of accumulated. */
-	UE_API void StampInputPaint(EWaterInputPaintChannel Channel, const FVector2D& UV, const FVector2D& RadiusUV, float Strength, bool bErase = false);
+	 *  FalloffExponent shapes the brush edge as weight = (1-dist)^Exponent: 1 = linear cone, higher = softer
+	 *  peak, ->0 = hard disc (unbounded above). When bErase is true, the active channel is driven toward 0. */
+	UE_API void StampInputPaint(EWaterInputPaintChannel Channel, const FVector2D& UV, const FVector2D& RadiusUV, float Strength, float FalloffExponent, bool bErase = false);
 
 	/** Clear the canvas that owns Channel (the whole RGBA sim canvas, or the material canvas). */
 	UE_API void ClearInputPaintCanvas(EWaterInputPaintChannel Channel);
@@ -438,8 +441,8 @@ private:
 	/** (Re)bind the preview material + params on the cached water bodies for the current preview channel. */
 	void ApplyInputPaintPreview();
 
-	/** RGBA selector for a paint channel (1 in the channel's canvas component, 0 elsewhere): Acceleration->R,
-	 *  Drag->G, Sink->B, NormalMask->R (the material canvas is single-channel R). */
+	/** RGBA selector for a paint channel (1 in the channel's canvas component, 0 elsewhere): sim Acceleration->R,
+	 *  Drag->G, SplineMatch->B; material NormalMask->R, Foam->G, Custom->B. */
 	static FLinearColor WaterInputPaintChannelMask(EWaterInputPaintChannel Channel);
 #endif // WITH_EDITOR
 	

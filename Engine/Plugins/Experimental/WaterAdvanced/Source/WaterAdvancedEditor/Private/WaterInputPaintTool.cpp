@@ -64,14 +64,18 @@ void UWaterInputPaintTool::Setup()
 	// behaviors, and (via UMeshSurfacePointTool) the click-drag + hover behaviors with Shift/Ctrl modifiers.
 	UBaseBrushTool::Setup();
 
-	// Paint in world units: the brush radius is a world-cm value projected per-axis into canvas UV, so use the
-	// explicit-radius mode rather than dimension-relative sizing. Falloff isn't wired into the stamp yet, so
-	// hide that slider to avoid a dead control.
+	// Brush radius/strength persist across paint sessions via the property-set cache (saved in Shutdown). Apply
+	// the first-run defaults, then RestoreProperties so a previously-saved radius/strength wins. Use a
+	// tool-specific cache id - UBrushBaseProperties is shared by other editor brush tools, so the default id
+	// would cross-pollute their settings with ours. Re-assert the structural flags AFTER restore so they always
+	// win: explicit world-cm radius mode (vs dimension-relative sizing), and hide the inherited 0-1 Falloff
+	// slider in favour of our own unbounded FalloffExponent (UWaterInputPaintToolProperties).
 	if (BrushProperties)
 	{
-		BrushProperties->bSpecifyRadius = true;
 		BrushProperties->BrushRadius = 200.0f;
 		BrushProperties->BrushStrength = 1.0f;
+		BrushProperties->RestoreProperties(this, TEXT("WaterInputPaint"));
+		BrushProperties->bSpecifyRadius = true;
 		BrushProperties->bShowFalloff = false;
 		RecalculateBrushRadius();
 	}
@@ -79,6 +83,7 @@ void UWaterInputPaintTool::Setup()
 	Properties = NewObject<UWaterInputPaintToolProperties>(this);
 	Properties->OwningTool = this;
 	AddToolPropertySource(Properties);
+	Properties->RestoreProperties(this, TEXT("WaterInputPaint")); // restore Channel + FalloffExponent
 
 	if (UShallowWaterRiverComponent* Comp = TargetComponent.Get())
 	{
@@ -125,6 +130,17 @@ void UWaterInputPaintTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		Comp->EndInputPaintPreview();
 		Comp->BakeInputPaintTextures();
+	}
+
+	// Persist brush radius/strength + channel/falloff so they carry across re-entering paint mode (same
+	// tool-specific cache id RestoreProperties reads in Setup).
+	if (BrushProperties)
+	{
+		BrushProperties->SaveProperties(this, TEXT("WaterInputPaint"));
+	}
+	if (Properties)
+	{
+		Properties->SaveProperties(this, TEXT("WaterInputPaint"));
 	}
 
 	// Base teardown destroys the brush-stamp indicator gizmo.
@@ -264,7 +280,7 @@ bool UWaterInputPaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
 	return true;
 }
 
-void UWaterInputPaintTool::StampAlongRay(const FRay& Ray)
+void UWaterInputPaintTool::StampAtWorldPoint(const FVector& WorldPoint)
 {
 	UShallowWaterRiverComponent* Comp = TargetComponent.Get();
 	if (!Comp || !Properties)
@@ -272,16 +288,10 @@ void UWaterInputPaintTool::StampAlongRay(const FRay& Ray)
 		return;
 	}
 
-	FVector WorldPoint;
-	if (!TraceToWater(Ray, WorldPoint))
-	{
-		return;
-	}
-
 	FVector2D UV;
 	if (!ComputeCanvasUV(WorldPoint, UV))
 	{
-		return;
+		return; // outside the paintable sim region
 	}
 
 	FVector Origin;
@@ -296,19 +306,71 @@ void UWaterInputPaintTool::StampAlongRay(const FRay& Ray)
 	const double Radius = GetCurrentBrushRadius();
 	const FVector2D RadiusUV(Radius / WorldSize.X, Radius / WorldSize.Y);
 	// Shift = erase (inherited GetShiftToggle, latched at stroke start by the base click-drag behavior).
-	Comp->StampInputPaint(Properties->Channel, UV, RadiusUV, BrushProperties->BrushStrength, GetShiftToggle());
+	Comp->StampInputPaint(Properties->Channel, UV, RadiusUV, BrushProperties->BrushStrength, Properties->FalloffExponent, GetShiftToggle());
 }
 
 void UWaterInputPaintTool::OnBeginDrag(const FRay& Ray)
 {
 	UBaseBrushTool::OnBeginDrag(Ray); // updates LastBrushStamp / indicator
-	StampAlongRay(Ray);
+
+	// Start a fresh stroke and seed the spacing tracker so OnUpdateDrag lays dabs at a constant world-distance
+	// interval (drag-speed independent) instead of one per frame.
+	bHasLastStampPoint = false;
+	FVector WorldPoint;
+	if (TraceToWater(Ray, WorldPoint))
+	{
+		StampAtWorldPoint(WorldPoint);
+		LastStampWorldPoint = WorldPoint;
+		bHasLastStampPoint = true;
+	}
 }
 
 void UWaterInputPaintTool::OnUpdateDrag(const FRay& Ray)
 {
 	UBaseBrushTool::OnUpdateDrag(Ray); // updates LastBrushStamp / indicator
-	StampAlongRay(Ray);
+
+	FVector WorldPoint;
+	if (!TraceToWater(Ray, WorldPoint))
+	{
+		// Off the water surface this frame. Forget the last dab so that when the cursor returns we re-seed
+		// with a single dab rather than interpolating a line across the lifted gap (which would also make the
+		// next stroke segment's distance - and thus the dab count below - unbounded).
+		bHasLastStampPoint = false;
+		return;
+	}
+
+	if (!bHasLastStampPoint)
+	{
+		// First valid hit of the stroke (e.g. drag began off-water): seed the tracker.
+		StampAtWorldPoint(WorldPoint);
+		LastStampWorldPoint = WorldPoint;
+		bHasLastStampPoint = true;
+		return;
+	}
+
+	// Walk from the last dab to the current hit in fixed world-distance steps, stamping at each. This makes a
+	// slow drag and a fast drag deposit the same dab density along the path (and fills the gaps a fast drag
+	// would otherwise leave between per-frame samples), so the brush falloff reads consistently.
+	const double Spacing = FMath::Max(UE_KINDA_SMALL_NUMBER, BrushSpacingFraction * GetCurrentBrushRadius());
+	const double Dist = FVector::Dist(LastStampWorldPoint, WorldPoint);
+	if (Dist < Spacing)
+	{
+		return; // not far enough yet; the sub-spacing remainder carries into the next update
+	}
+
+	const FVector Dir = (WorldPoint - LastStampWorldPoint).GetSafeNormal();
+
+	// Cap dabs per update: the brush radius clamps as low as 0.01cm (and tablet pressure scales it down
+	// further), so without a bound a tiny radius or a large jump would issue a runaway number of canvas
+	// draws in one frame and hang the editor. Excess distance beyond the cap is simply dropped.
+	constexpr int32 MaxDabsPerUpdate = 256;
+	const int32 NumDabs = FMath::Min(MaxDabsPerUpdate, FMath::FloorToInt32(Dist / Spacing));
+	for (int32 DabIndex = 1; DabIndex <= NumDabs; ++DabIndex)
+	{
+		StampAtWorldPoint(LastStampWorldPoint + Dir * (Spacing * DabIndex));
+	}
+	// Advance to the last dab actually placed; the sub-spacing leftover carries into the next update.
+	LastStampWorldPoint += Dir * (Spacing * NumDabs);
 }
 
 void UWaterInputPaintTool::ClearActiveChannel()
