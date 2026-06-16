@@ -36,7 +36,7 @@ namespace UE::AnimationEditMode
 {
 
 // Returns the current sequencer.
-TWeakPtr<ISequencer> GetSequencer();
+UE_API TWeakPtr<ISequencer> GetSequencer();
 	
 /**
  * FCustomMovieSceneRegistry contains custom UMovieSceneSequence that support constraints (among other things)

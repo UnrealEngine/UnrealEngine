@@ -23,10 +23,14 @@ public class SequencerAnimTools: ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AppFramework",
 				"CoreUObject",
 				"Constraints",
+				"DeveloperSettings",
+				"EditorSubsystem",
 				"Engine",
 				"InputCore",
+				"ToolMenus",
 				"UnrealEd",
 				"LevelEditor",
 				
@@ -34,10 +38,13 @@ public class SequencerAnimTools: ModuleRules
                 "EditorInteractiveToolsFramework",
                 "InteractiveToolsFramework",
 
+                "CurveEditor",
                 "MovieScene",
                 "MovieSceneTracks",
                 "MovieSceneTools",
                 "Sequencer",
+                "SequencerCore",
+                "SequencerWidgets",
 				"LevelSequence",
 				"LevelSequenceEditor",
 			}

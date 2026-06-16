@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Layout/Geometry.h"
+#include "Rendering/DrawElements.h"
+#include "Misc/FrameNumber.h"
+
+#include "TimePosingTypes.generated.h"
+
+/** Falloff curve used on each side of the central full-weight range. */
+UENUM(BlueprintType)
+enum class ETimePosingFalloff : uint8
+{
+	Linear   UMETA(DisplayName = "Linear"),
+	EaseIn   UMETA(DisplayName = "Ease In"),
+	EaseOut  UMETA(DisplayName = "Ease Out"),
+};
+
+namespace UE::AIE::TimePosing
+{
+	/** Identifies one of the four anchors. Order is left-to-right along the timeline. */
+	enum class EAnchor : uint8
+	{
+		FarLeft     = 0,
+		MiddleLeft  = 1,
+		MiddleRight = 2,
+		FarRight    = 3,
+	};
+
+	/**
+	 * View-agnostic paint context. Each host view (Curve Editor, SimpleView, SSequencer)
+	 * fills this and hands it to TimePosingRendering. FrameToLocalPixelX is what makes
+	 * the rendering portable: the host view encapsulates its own pixel/time mapping.
+	 */
+	struct FTimePosingPaintContext
+	{
+		/** The widget area we are painting into. */
+		FGeometry Geometry;
+
+		/** Element list to push draw commands onto. Owned by the caller. */
+		FSlateWindowElementList* DrawElements = nullptr;
+
+		/** Base draw layer; rendering may use this and a few above. */
+		int32 LayerId = 0;
+
+		ESlateDrawEffect DrawEffects = ESlateDrawEffect::None;
+
+		/** Converts a sequence frame to a local pixel X within Geometry. */
+		TFunction<double(FFrameNumber)> FrameToLocalPixelX;
+
+		/** Falloff color - applied to the two outer gradient bands and the anchor bars. Orange by default. */
+		FLinearColor BaseColor = FLinearColor(1.00f, 0.091f, 0.00f, 1.0f);
+
+		/** Middle full-weight band color - applied to the solid fill between MiddleLeft and MiddleRight. Yellow by default. */
+		FLinearColor MiddleColor = FLinearColor(1.00f, 0.85f, 0.00f, 1.0f);
+	};
+}
