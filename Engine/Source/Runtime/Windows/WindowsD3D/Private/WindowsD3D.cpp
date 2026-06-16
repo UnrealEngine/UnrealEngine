@@ -183,6 +183,19 @@ static HRESULT EnumAdapters(int32 AdapterIndex, DXGI_GPU_PREFERENCE GpuPreferenc
 	}
 }
 
+static HRESULT SafeD3D12CreateDevice(IUnknown* pAdapter, D3D_FEATURE_LEVEL MinimumFeatureLevel, ID3D12Device** ppDevice)
+{
+	__try
+	{
+		return D3D12CreateDevice(pAdapter, MinimumFeatureLevel, IID_PPV_ARGS(ppDevice));
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		UE_LOGF(LogD3D, Error, "D3D12CreateDevice threw an exception");
+		return E_FAIL;
+	}
+}
+
 /**
  * Attempts to create a D3D12 device for the adapter or find an existing one.
  * If creation is successful, true is returned.
@@ -198,10 +211,10 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 	if (!Device)
 	{
 		TRefCountPtr<ID3D12Device> DevicePtr;
-		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
+		const HRESULT D3D12CreateDeviceResult = SafeD3D12CreateDevice(Adapter, MinFeatureLevel, DevicePtr.GetInitReference());
 		if (FAILED(D3D12CreateDeviceResult))
 		{
-			UE_LOGF(LogD3D, Log, "D3D12CreateDevice failed with code 0x%08X", static_cast<int32>(D3D12CreateDeviceResult));
+			UE_LOGF(LogD3D, Warning, "D3D12CreateDevice failed with code 0x%08X", static_cast<int32>(D3D12CreateDeviceResult));
 			return false;
 		}
 
