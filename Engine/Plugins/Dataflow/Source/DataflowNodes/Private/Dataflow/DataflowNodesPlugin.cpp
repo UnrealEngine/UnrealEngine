@@ -30,6 +30,7 @@
 #include "Dataflow/DataflowMeshNodes.h"
 #include "Dataflow/DataflowMeshMakeNodes.h"
 #include "Dataflow/DataflowMeshSelectionNodes.h"
+#include "Dataflow/DataflowColorNodes.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -94,6 +95,7 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::DataflowMeshNodes();
 	UE::Dataflow::DataflowMeshMakeNodes();
 	UE::Dataflow::DataflowMeshSelectionNodes();
+	UE::Dataflow::DataflowColorNodes();
 
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);
