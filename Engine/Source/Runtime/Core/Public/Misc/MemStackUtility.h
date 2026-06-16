@@ -66,5 +66,13 @@ inline TArrayView<T> AllocateArrayView(FMemStackBase& Allocator, TArrayView<T> V
 	return MakeArrayView(Data, View.Num());
 }
 
+template <typename T>
+inline TArrayView<T> AllocateArrayView(FMemStackBase& Allocator, int32 Count, int32 Align = alignof(T))
+{
+	static_assert(TIsTrivial<T>::Value, "AllocateArrayView(...) returns uninitialized memory so T must be a trivial type.");
+
+	return MakeArrayView(New<T>(Allocator, Count, Align), Count);
+}
+
 } // namespace MemStack
 } // namespace UE
