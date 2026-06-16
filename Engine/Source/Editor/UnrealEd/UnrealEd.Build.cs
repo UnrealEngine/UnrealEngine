@@ -167,7 +167,6 @@ public class UnrealEd : ModuleRules
 				"MovieSceneTracks",
 				"ViewportInteraction",
 				"VREditor",
-				"ClothingSystemEditor",
 				"ClothingSystemRuntimeInterface",
 				"ClothingSystemRuntimeCommon",
 				"PakFileUtilities",
@@ -191,7 +190,6 @@ public class UnrealEd : ModuleRules
 				"SubobjectEditor",
 				"HeadMountedDisplay",
 				"FieldNotification",
-				"VirtualizationEditor",
 				"GeometryCore",
 				"UniversalObjectLocatorEditor",
 				"Renderer",
@@ -203,6 +201,8 @@ public class UnrealEd : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{
+				"VirtualizationEditor",
+				"ClothingSystemEditor",
 				"FontEditor",
 				"StaticMeshEditor",
 				"TextureEditor",
@@ -288,7 +288,6 @@ public class UnrealEd : ModuleRules
 				"MeshPaint",
 				"PropertyEditor",
 				"ToolMenusEditor",
-				"ClothingSystemEditor",
 				"MaterialShaderQualitySettings",
 				"EditorInteractiveToolsFramework",
 				"AddContentDialog",
@@ -305,7 +304,6 @@ public class UnrealEd : ModuleRules
 				"MaterialEditor",
 				"GameProjectGeneration",
 				"DataLayerEditor",
-				"VirtualizationEditor",
 				"EditorWidgets",
 				"WidgetRegistration",
 				"StatusBar",
