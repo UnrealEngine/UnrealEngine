@@ -8,6 +8,7 @@
 #include "Misc/App.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialExpressionCustomOutput.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
@@ -445,30 +446,22 @@ struct FExportMaterialCompiler : public FProxyMaterialCompiler
 	virtual EMaterialCompilerType GetCompilerType() const override { return EMaterialCompilerType::MaterialProxy; }
 };
 
-class FExportMaterialProxy : public FEditorMaterialResourceBase, public FMaterialRenderProxy
+class FExportMaterialProxy : public FMaterialResource, public FMaterialRenderProxy
 {
 public:
-	FExportMaterialProxy()
-		: FEditorMaterialResourceBase()
-		, FMaterialRenderProxy(TEXT("FExportMaterialProxy"))
-	{
-		SetQualityLevelProperties(GMaxRHIShaderPlatform);
-	}
-
-	FExportMaterialProxy(UMaterialInterface* InMaterialInterface, EMaterialProperty InPropertyToCompile)
-		: FEditorMaterialResourceBase()
+	FExportMaterialProxy(UMaterialInterface* InMaterialInterface, EMaterialProperty InPropertyToCompile, const FString& InCustomOutputToCompile = TEXT(""), bool bInSynchronousCompilation = true, bool bTangentSpaceNormal = false, EBlendMode ProxyBlendMode = BLEND_Opaque, bool bAllowPixelDepthOffset = true)
+		: FMaterialResource()
 		, FMaterialRenderProxy(GetPathNameSafe(InMaterialInterface->GetMaterial()))
-		, MaterialInterface(InMaterialInterface)
 		, PropertyToCompile(InPropertyToCompile)
+		, CustomOutputToCompile(InCustomOutputToCompile)
+		, bSynchronousCompilation(bInSynchronousCompilation)
+		, bTangentSpaceNormal(bTangentSpaceNormal)
+		, ProxyBlendMode(ProxyBlendMode)
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
-		Material = InMaterialInterface->GetMaterial();
-		ReferencedTextures = InMaterialInterface->GetDefaultTextures();
-		ReferencedTextureCollections = MaterialInterface->GetReferencedTextureCollections();
+		SetMaterial(InMaterialInterface->GetMaterial(), Cast<UMaterialInstance>(InMaterialInterface), GMaxRHIShaderPlatform);
 
-		FPlatformMisc::CreateGuid(Id);
-
-		FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
+		const FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
 
 		FMaterialShaderMapId ResourceId;
 		Resource->BuildShaderMapId(ResourceId, nullptr);
@@ -497,23 +490,34 @@ public:
 		case MP_AmbientOcclusion: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportAO; break;
 		case MP_EmissiveColor: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportEmissive; break;
 		case MP_Opacity: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportOpacity; break;
-		case MP_OpacityMask: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportOpacity; break;
+		case MP_Refraction: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportRefraction; break;
+		case MP_OpacityMask: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportOpacityMask; break;
 		case MP_SubsurfaceColor: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportSubSurfaceColor; break;
+		case MP_ShadingModel: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportShadingModel; break;
+		case MP_CustomData0: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportClearCoat; break;
+		case MP_CustomData1: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportClearCoatRoughness; break;
+		case MP_CustomOutput:
+			ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportCustomOutput;
+			ResourceId.UsageCustomOutput = InCustomOutputToCompile;
+			break;
 		default:
 			ensureMsgf(false, TEXT("ExportMaterial has no usage for property %i.  Will likely reuse the normal rendering shader and crash later with a parameter mismatch"), (int32)InPropertyToCompile);
 			break;
 		};
-		
+
+		Usage = ResourceId.Usage;
+		ResourceId.BaseMaterialId = Material->StateId;
+
+		SetAllowPixelDepthOffset(bAllowPixelDepthOffset);
+
 		CacheShaders(ResourceId);
 	}
 
-	virtual bool IsUsedWithStaticLighting() const { return true; }
-
 	/** This override is required otherwise the shaders aren't ready for use when the surface is rendered resulting in a blank image */
-	virtual bool RequiresSynchronousCompilation() const override { return true; };
+	virtual bool RequiresSynchronousCompilation() const override { return bSynchronousCompilation; };
 
 	/**
-	* Should the shader for this material with the given platform, shader type and vertex 
+	* Should the shader for this material with the given platform, shader type and vertex
 	* factory type combination be compiled
 	*
 	* @param ShaderType	Which shader is being compiled
@@ -523,8 +527,18 @@ public:
 	*/
 	virtual bool ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const override
 	{
-		// Always cache - decreases performance but avoids missing shaders during exports.
-		return true;
+		const bool bCorrectVertexFactory = VertexFactoryType == FindVertexFactoryType(FName(TEXT("FLocalVertexFactory"), FNAME_Find));
+		const bool bPCPlatform = !IsConsolePlatform(GetShaderPlatform());
+		const bool bCorrectFrequency = ShaderType->GetFrequency() == SF_Vertex || ShaderType->GetFrequency() == SF_Pixel;
+		return bCorrectVertexFactory && bPCPlatform && bCorrectFrequency;
+	}
+
+	virtual void GetStaticParameterSet(FStaticParameterSet& OutSet) const override
+	{
+		if (const FMaterialResource* Resource = GetMaterialInterface()->GetMaterialResource(GMaxRHIShaderPlatform))
+		{
+			Resource->GetStaticParameterSet(OutSet);
+		}
 	}
 
 	////////////////
@@ -545,7 +559,7 @@ public:
 
 	virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const override
 	{
-		return MaterialInterface->GetRenderProxy()->GetParameterValue(Type, ParameterInfo, OutValue, Context);
+		return GetMaterialInterface()->GetRenderProxy()->GetParameterValue(Type, ParameterInfo, OutValue, Context);
 	}
 
 	// Material properties.
@@ -554,67 +568,118 @@ public:
 	{
 		// needs to be called in this function!!
 		Compiler->SetMaterialProperty(Property, OverrideShaderFrequency, bUsePreviousFrameTime);
-
-		int32 Ret = CompilePropertyAndSetMaterialPropertyWithoutCast(Property, Compiler);
-
+		const int32 Ret = CompilePropertyAndSetMaterialPropertyWithoutCast(Property, Compiler);
 		return Compiler->ForceCast(Ret, FMaterialAttributeDefinitionMap::GetValueType(Property), MFCF_ExactMatch | MFCF_ReplicateValue);
 	}
 
 	/** helper for CompilePropertyAndSetMaterialProperty() */
 	int32 CompilePropertyAndSetMaterialPropertyWithoutCast(EMaterialProperty Property, FMaterialCompiler* Compiler) const
 	{
-		if (Property == MP_EmissiveColor || Property == MP_SubsurfaceColor)
+		if (Property == MP_EmissiveColor)
 		{
-			const bool bIsOpaqueOrMasked = IsOpaqueOrMaskedBlendMode(*MaterialInterface);
-			UMaterial* ProxyMaterial = MaterialInterface->GetMaterial();
-			check(ProxyMaterial);
 			FExportMaterialCompiler ProxyCompiler(Compiler);
 			const uint32 ForceCast_Exact_Replicate = MFCF_ForceCast | MFCF_ExactMatch | MFCF_ReplicateValue;
-									
+
 			switch (PropertyToCompile)
 			{
 			case MP_EmissiveColor:
-				// Emissive is ALWAYS returned...
-				return MaterialInterface->CompileProperty(&ProxyCompiler, MP_EmissiveColor, ForceCast_Exact_Replicate);
-			case MP_BaseColor:
-				// Only return for Opaque and Masked...
-				if (bIsOpaqueOrMasked)
-				{
-				return MaterialInterface->CompileProperty(&ProxyCompiler, MP_BaseColor, ForceCast_Exact_Replicate);
-				}
+				Compiler->SetSubstrateMaterialExportType(SME_Emissive, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
 				break;
-			case MP_Specular: 
+			case MP_BaseColor:
+				Compiler->SetSubstrateMaterialExportType(SME_BaseColor, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Specular:
+				Compiler->SetSubstrateMaterialExportType(SME_Specular, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Roughness:
+				Compiler->SetSubstrateMaterialExportType(SME_Roughness, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Anisotropy:
+				Compiler->SetSubstrateMaterialExportType(SME_Anisotropy, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Metallic:
+				Compiler->SetSubstrateMaterialExportType(SME_Metallic, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Opacity:
+				Compiler->SetSubstrateMaterialExportType(SME_Opacity, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_OpacityMask:
+				Compiler->SetSubstrateMaterialExportType(SME_OpacityMask, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_CustomData0:
+				Compiler->SetSubstrateMaterialExportType(SME_CustomData0, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_CustomData1:
+				Compiler->SetSubstrateMaterialExportType(SME_CustomData1, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_SubsurfaceColor:
+				Compiler->SetSubstrateMaterialExportType(SME_SubsurfaceColor, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Normal:
+				Compiler->SetSubstrateMaterialExportType(SME_Normal, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Tangent:
+				Compiler->SetSubstrateMaterialExportType(SME_Tangent, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_ShadingModel:
+				Compiler->SetSubstrateMaterialExportType(SME_ShadingModel, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			}
+
+
+			switch (PropertyToCompile)
+			{
+			case MP_EmissiveColor:
+			case MP_BaseColor:
+			case MP_Specular:
 			case MP_Roughness:
 			case MP_Anisotropy:
 			case MP_Metallic:
 			case MP_AmbientOcclusion:
+			case MP_Opacity:
+			case MP_OpacityMask:
+			case MP_CustomData0:
+			case MP_CustomData1:
 			case MP_SubsurfaceColor:
-				// Only return for Opaque and Masked...
-				if (bIsOpaqueOrMasked)
-				{
-					return MaterialInterface->CompileProperty(&ProxyCompiler, PropertyToCompile, ForceCast_Exact_Replicate);
-				}
-				break;
+				return GetMaterialInterface()->CompileProperty(&ProxyCompiler, PropertyToCompile, ForceCast_Exact_Replicate);
 			case MP_Normal:
 			case MP_Tangent:
-				// Only return for Opaque and Masked...
-				if (bIsOpaqueOrMasked)
+				return CompileNormalEncoding(
+					Compiler,
+					CompileNormalTransform(&ProxyCompiler, GetMaterialInterface()->CompileProperty(&ProxyCompiler, PropertyToCompile, ForceCast_Exact_Replicate)));
+			case MP_Refraction:
+				// Only index of refraction can be supported because other methods don't have values within a suitable range for encoding into 8-bit baked textures
+				if (Material->RefractionMethod == RM_IndexOfRefraction)
 				{
-					return Compiler->Add( 
-							Compiler->Mul(MaterialInterface->CompileProperty(&ProxyCompiler, PropertyToCompile, ForceCast_Exact_Replicate), Compiler->Constant(0.5f)), // [-1,1] * 0.5
-							Compiler->Constant(0.5f)); // [-0.5,0.5] + 0.5
+					return CompileRefractionEncoding(
+						Compiler,
+						GetMaterialInterface()->CompileProperty(&ProxyCompiler, MP_Refraction, ForceCast_Exact_Replicate));
 				}
 				break;
 			case MP_ShadingModel:
-				return MaterialInterface->CompileProperty(&ProxyCompiler, MP_ShadingModel);
-			case MP_SurfaceThickness:
-				return MaterialInterface->CompileProperty(&ProxyCompiler, MP_SurfaceThickness);
+				return CompileShadingModelEncoding(Compiler, GetMaterialInterface()->CompileProperty(&ProxyCompiler, MP_ShadingModel));
+			case MP_CustomOutput:
+				if (const FMaterialCustomOutputAttributeDefintion* CustomAttribute = FMaterialAttributeDefinitionMap::GetCustomAttribute(CustomOutputToCompile))
+				{
+					constexpr int32 InputIndex = 0; // Assume input index is always 0, which it is for all custom outputs that are registered as material attributes
+					return CompileInputForCustomOutput(&ProxyCompiler, CustomAttribute, InputIndex, ForceCast_Exact_Replicate);
+				}
+				break;
 			case MP_FrontMaterial:
-				return MaterialInterface->CompileProperty(&ProxyCompiler, MP_FrontMaterial);
+				if (Substrate::IsSubstrateEnabled())
+				{
+					// When using Substrate, material property always compile from material. 
+					// We cannot use rediction so instead we instruct the compiler the type of data export we are looking for.
+					return GetMaterialInterface()->CompileProperty(&ProxyCompiler, MP_FrontMaterial);
+				}
+				else
+				{
+					return ProxyCompiler.SubstrateCreateAndRegisterNullMaterial();
+				}
 			default:
 				return Compiler->Constant(1.0f);
 			}
-	
+
 			return Compiler->Constant(0.0f);
 		}
 		else if (Property == MP_WorldPositionOffset || Property == MP_Displacement)
@@ -625,161 +690,208 @@ public:
 		else if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
 		{
 			// Pass through customized UVs
-			return MaterialInterface->CompileProperty(Compiler, Property);
+			return GetMaterialInterface()->CompileProperty(Compiler, Property);
+		}
+		else if (Property == MP_OpacityMask)
+		{
+			return GetMaterialInterface()->CompileProperty(Compiler, MP_OpacityMask);
 		}
 		else if (Property == MP_ShadingModel)
 		{
-			return MaterialInterface->CompileProperty(Compiler, MP_ShadingModel);
+			return GetMaterialInterface()->CompileProperty(Compiler, MP_ShadingModel);
 		}
 		else if (Property == MP_SurfaceThickness)
 		{
-			return MaterialInterface->CompileProperty(Compiler, MP_SurfaceThickness);
+			return GetMaterialInterface()->CompileProperty(Compiler, MP_SurfaceThickness);
 		}
 		else if (Property == MP_FrontMaterial)
 		{
-			return MaterialInterface->CompileProperty(Compiler, MP_FrontMaterial);
+			if (Substrate::IsSubstrateEnabled())
+			{
+				return GetMaterialInterface()->CompileProperty(Compiler, MP_FrontMaterial);
+			}
+			else
+			{
+				return Compiler->SubstrateCreateAndRegisterNullMaterial();
+			}
 		}
 		else
 		{
+			if (Substrate::IsSubstrateEnabled() && Property == MP_Roughness)
+			{
+				// In this case return non 0.5 to not trigger the fully rough path from the Translator.
+				// This is because we do not only compile EmissiveColor only anymore since we use the specified shading model (see GetShadingModels below).
+				return Compiler->Constant(0.5f);
+			}
 			// Return the proper default value for each property so the translator doesn't
 			// falsely detect usage of features like WPO, anisotropy, etc.
 			return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property);
 		}
 	}
 
+	virtual UMaterialInterface* GetMaterialInterface() const override
+	{
+		return FMaterialResource::GetMaterialInterface();
+	}
+
+	/**
+	 * Gets the shader map usage of the material, which will be included in the DDC key.
+	 * This mechanism allows derived material classes to create different DDC keys with the same base material.
+	 */
+	virtual EMaterialShaderMapUsage::Type GetShaderMapUsage() const override { return Usage; }
+
 	virtual FString GetMaterialUsageDescription() const override
 	{
-		return FString::Printf(TEXT("ExportMaterialRenderer %s"), MaterialInterface ? *MaterialInterface->GetName() : TEXT("NULL"));
+		return FString::Printf(TEXT("MaterialBaking_%s"), *GetMaterialInterface()->GetName());
 	}
 	virtual EMaterialDomain GetMaterialDomain() const override
 	{
-		if (Material)
-		{
-			return Material->MaterialDomain;
-		}
+		// Because the baking module applies the material to a plane (or mesh),
+		// it needs to be a surface material.
 		return MD_Surface;
 	}
-	virtual bool IsTwoSided() const  override
-	{ 
-		if (MaterialInterface)
-		{
-			return MaterialInterface->IsTwoSided();
-		}
-		return false;
-	}
-	virtual bool IsThinSurface() const  override
+	virtual bool IsTangentSpaceNormal() const override
 	{
-		if (MaterialInterface)
+		if (const FMaterialResource* Resource = GetMaterialInterface()->GetMaterialResource(GMaxRHIShaderPlatform))
 		{
-			return MaterialInterface->IsThinSurface();
+			return Resource->IsTangentSpaceNormal();
 		}
 		return false;
 	}
-	virtual bool IsDitheredLODTransition() const  override
-	{ 
-		if (MaterialInterface)
-		{
-			return MaterialInterface->IsDitheredLODTransition();
-		}
-		return false;
-	}
-	virtual bool IsLightFunction() const override
-	{
-		if (Material)
-		{
-			return (Material->MaterialDomain == MD_LightFunction);
-		}
-		return false;
-	}
+
 	virtual bool IsDeferredDecal() const override
 	{
-		return Material && Material->MaterialDomain == MD_DeferredDecal;
-	}
-	virtual bool IsUIMaterial() const override
-	{
-		return Material && Material->MaterialDomain == MD_UI;
-	}
-	virtual bool IsSpecialEngineMaterial() const override
-	{
-		if (Material)
-		{
-			return (Material->bUsedAsSpecialEngineMaterial == 1);
-		}
-		return true;
-	}
-	virtual bool IsWireframe() const override
-	{
-		if (Material)
-		{
-			return (Material->Wireframe == 1);
-		}
+		// Decals are tricky. Since they mix with the underlying material
+		// and can't be applied to meshes, they can't really be baked 1:1.
+		// Instead we'll just bake them as surface materials.
 		return false;
 	}
-	virtual bool IsMasked() const override									{ return false; }
-	virtual enum EBlendMode GetBlendMode() const override					{ return BLEND_Opaque; }
-	virtual enum ERefractionMode GetRefractionMode() const override			{ return Material ? (ERefractionMode)Material->RefractionMethod : RM_None; }
-	virtual bool GetRootNodeOverridesDefaultRefraction()const override		{ return false; }
-	virtual FMaterialShadingModelField GetShadingModels() const override	{ return MSM_Unlit; }
-	virtual bool IsShadingModelFromMaterialExpression() const override		{ return false; }
-	virtual float GetOpacityMaskClipValue() const override					{ return 0.5f; }
-	virtual bool GetCastDynamicShadowAsMasked() const override				{ return false; }
-	virtual FString GetFriendlyName() const override { return FString::Printf(TEXT("FExportMaterialRenderer %s"), MaterialInterface ? *MaterialInterface->GetName() : TEXT("NULL")); }
+
+	virtual bool IsMasked() const override { return ProxyBlendMode == BLEND_Masked; }
+	virtual enum EBlendMode GetBlendMode() const override { return ProxyBlendMode; }
+	virtual enum ERefractionMode GetRefractionMode() const override { return Material ? (ERefractionMode)Material->RefractionMethod : RM_None; }
+	virtual bool GetRootNodeOverridesDefaultRefraction()const override { return false; }
+
+	virtual FMaterialShadingModelField GetShadingModels() const override
+	{
+		// Substrate needs the real material shading model since the expressions access GetMaterialShadingModels() through the compiler to generate the substrate operators, 
+		// and we do not want unlit materials when it is a Slab or a ShadingModel node.
+		return Substrate::IsSubstrateEnabled() ? Material->GetShadingModels() : MSM_DefaultLit;
+	}
+
+	virtual bool IsShadingModelFromMaterialExpression() const override { return false; }
+	virtual float GetOpacityMaskClipValue() const override { return 0.5f; }
+	virtual bool GetCastDynamicShadowAsMasked() const override { return false; }
+	virtual FString GetFriendlyName() const override { return FString::Printf(TEXT("FExportMaterialRenderer %s"), *GetMaterialInterface()->GetName()); }
 	/**
 	* Should shaders compiled for this material be saved to disk?
 	*/
-	virtual bool IsPersistent() const override { return false; }
-	virtual FGuid GetMaterialId() const override { return Id; }
+	virtual bool IsPersistent() const override { return true; }
 
-	virtual UMaterialInterface* GetMaterialInterface() const override
+	virtual FGuid GetMaterialId() const override
 	{
-		return MaterialInterface;
+		// Reuse the base material's Id
+		// Normally this would cause a bug as the shader map would try to be shared by both, 
+		// But FExportMaterialProxy::GetShaderMapUsage() allows this to work
+		return Material->StateId;
 	}
 
-	friend FArchive& operator<< ( FArchive& Ar, FExportMaterialProxy& V )
+	friend FArchive& operator<< (FArchive& Ar, FExportMaterialProxy& V)
 	{
-		return Ar << V.MaterialInterface;
+		UObject* Obj = V.GetMaterialInterface();
+		return Ar << Obj;
 	}
 
-	static bool WillFillData(bool bIsOpaque, EMaterialProperty InMaterialProperty)
+	virtual bool IsUsedWithStaticLighting() const override
 	{
-		if (InMaterialProperty == MP_EmissiveColor)
-		{
-			return true;
-		}
-
-		if (bIsOpaque)
-		{
-			switch (InMaterialProperty)
-			{
-			case MP_BaseColor:			return true;
-			case MP_Specular:			return true;
-			case MP_Normal:				return true;
-			case MP_Tangent:			return true;
-			case MP_Metallic:			return true;
-			case MP_Roughness:			return true;
-			case MP_Anisotropy:			return true;
-			case MP_AmbientOcclusion:	return true;
-			}
-		}
-		return false;
-	}
-
-	virtual bool IsVolumetricPrimitive() const override
-	{
-		return Material && Material->MaterialDomain == MD_Volume;
+		return true;
 	}
 
 	virtual void GatherExpressionsForCustomInterpolators(TArray<UMaterialExpression*>& OutExpressions) const override
 	{
-		if(Material)
+		if (Material)
 		{
 			Material->GetAllExpressionsForCustomInterpolators(OutExpressions);
 		}
 	}
 
-	virtual bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const override
+	virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override
 	{
 		return Material && Material->CheckInValidStateForCompilation(Compiler);
+	}
+
+private:
+	int32 CompileInputForCustomOutput(FMaterialCompiler* Compiler, const FMaterialCustomOutputAttributeDefintion* CustomAttribute, int32 InputIndex, uint32 ForceCastFlags) const
+	{
+		check(CustomAttribute);
+
+		UMaterialExpressionCustomOutput* Expression = GetCustomOutputExpression(CustomAttribute->FunctionName);
+		FExpressionInput* ExpressionInput = Expression ? Expression->GetInput(InputIndex) : nullptr;
+		int32 Result;
+
+		if (ExpressionInput)
+		{
+			Result = ExpressionInput->Compile(Compiler);
+		}
+		else
+		{
+			Result = CustomAttribute->CompileDefaultValue(Compiler);
+		}
+
+		if (CustomOutputToCompile == TEXT("ClearCoatBottomNormal"))
+		{
+			Result = CompileNormalEncoding(Compiler, CompileNormalTransform(Compiler, Result));
+		}
+
+		if (ForceCastFlags & MFCF_ForceCast)
+		{
+			Result = Compiler->ForceCast(Result, CustomAttribute->ValueType, ForceCastFlags);
+		}
+
+		return Result;
+	}
+
+	UMaterialExpressionCustomOutput* GetCustomOutputExpression(const FString& FunctionName) const
+	{
+		for (UMaterialExpression* Expression : Material->GetExpressions())
+		{
+			UMaterialExpressionCustomOutput* CustomOutputExpression = Cast<UMaterialExpressionCustomOutput>(Expression);
+			if (CustomOutputExpression && CustomOutputExpression->GetFunctionName() == FunctionName)
+			{
+				return CustomOutputExpression;
+			}
+		}
+
+		return nullptr;
+	}
+
+	int32 CompileNormalTransform(FMaterialCompiler* Compiler, int32 NormalInput) const
+	{
+		return bTangentSpaceNormal && !Material->bTangentSpaceNormal
+			? Compiler->TransformVector(MCB_World, MCB_Tangent, NormalInput) : NormalInput;
+	}
+
+	static int32 CompileNormalEncoding(FMaterialCompiler* Compiler, int32 NormalInput)
+	{
+		return Compiler->Add(
+			Compiler->Mul(NormalInput, Compiler->Constant(0.5f)), // [-1,1] * 0.5
+			Compiler->Constant(0.5f)); // [-0.5,0.5] + 0.5
+	}
+
+	static int32 CompileRefractionEncoding(FMaterialCompiler* Compiler, int32 RefractionInput)
+	{
+		// [1,Infinity] -> [1,0]
+		return Compiler->Div(
+			Compiler->Constant(1.0f),
+			Compiler->Max(Compiler->Constant(1.0f), RefractionInput));
+	}
+
+	static int32 CompileShadingModelEncoding(FMaterialCompiler* Compiler, int32 ShadingModelInput)
+	{
+		// [0,MSM_NUM] -> [0,1]
+		return Compiler->Div(
+			Compiler->CastShadingModelToFloat(ShadingModelInput),
+			Compiler->Constant(MSM_NUM));
 	}
 
 	virtual bool HasFirstPersonOutput() const override
@@ -803,12 +915,19 @@ public:
 	}
 
 private:
-	/** The material interface for this proxy */
-	UMaterialInterface* MaterialInterface;
-	UMaterial* Material;	
 	/** The property to compile for rendering the sample */
 	EMaterialProperty PropertyToCompile;
-	FGuid Id;
+	/** Stores which exported attribute this proxy is compiling for. */
+	EMaterialShaderMapUsage::Type Usage;
+	/** The name of the specific custom output to compile for rendering the sample. Only used if PropertyToCompile is MP_CustomOutput */
+	FString CustomOutputToCompile;
+	bool bSynchronousCompilation;
+
+public:
+	/** Whether to transform normals from world-space to tangent-space (does nothing if material already uses tangent-space normals) */
+	bool bTangentSpaceNormal;
+	/** The blend mode used when baking the proxy material */
+	EBlendMode ProxyBlendMode;
 };
 
 FIntPoint FMaterialUtilities::FindMaxTextureSize(UMaterialInterface* InMaterialInterface, FIntPoint MinimumSize)
@@ -862,9 +981,33 @@ FIntPoint FMaterialUtilities::FindMaxTextureSize(UMaterialInterface* InMaterialI
 	return MaxSize;
 }
 
+static bool WillFillData(bool bIsOpaque, EMaterialProperty InMaterialProperty)
+{
+	if (InMaterialProperty == MP_EmissiveColor)
+	{
+		return true;
+	}
+
+	if (bIsOpaque)
+	{
+		switch (InMaterialProperty)
+		{
+		case MP_BaseColor:			return true;
+		case MP_Specular:			return true;
+		case MP_Normal:				return true;
+		case MP_Tangent:			return true;
+		case MP_Metallic:			return true;
+		case MP_Roughness:			return true;
+		case MP_Anisotropy:			return true;
+		case MP_AmbientOcclusion:	return true;
+		}
+	}
+	return false;
+}
+
 bool FMaterialUtilities::SupportsExport(bool bIsOpaque, EMaterialProperty InMaterialProperty)
 {
-	return FExportMaterialProxy::WillFillData(bIsOpaque, InMaterialProperty);
+	return WillFillData(bIsOpaque, InMaterialProperty);
 }
 
 UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags, const struct FMaterialProxySettings& MaterialProxySettings, TArray<UObject*>& OutGeneratedAssets, const TextureGroup& InTextureGroup /*= TEXTUREGROUP_World*/)
