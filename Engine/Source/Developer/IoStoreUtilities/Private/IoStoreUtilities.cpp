@@ -3086,11 +3086,7 @@ private:
 									if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile))
 									{
 										const FBulkDataMapEntry& SrcEntry = TargetFile.BulkDataMap[SrcIdx++];
-
-										// TODO: Fix the flags in the chunk assigner
-										const uint32 Flags	= DstEntry->Flags;
-										*DstEntry			= SrcEntry;
-										DstEntry->Flags		= Flags;
+										*DstEntry = SrcEntry;
 									}
 									++DstEntry;
 								}
