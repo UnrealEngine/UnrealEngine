@@ -6839,7 +6839,7 @@
         </member>
         <member name="T:EpicGames.Horde.Storage.Nodes.ChunkedDataNode">
             <summary>
-            Representation of a data stream, split into chunks along content-aware boundaries using a rolling hash (<see cref="T:EpicGames.Core.BuzHash"/>).
+            Representation of a data stream, split into chunks along content-aware boundaries using a rolling hash (<see cref="T:EpicGames.Horde.Utilities.BuzHash"/>).
             Chunks are pushed into a tree hierarchy as data is appended to the root, with nodes of the tree also split along content-aware boundaries with <see cref="F:EpicGames.Core.IoHash.NumBytes"/> granularity.
             Once a chunk has been written to storage, it is treated as immutable.
             </summary>
@@ -10624,12 +10624,6 @@
             The filter query.
             </summary>
         </member>
-        <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterAddRequest.Personal">
-            <summary>
-            Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
-            Defaults to false to preserve the historical shared-only behavior.
-            </summary>
-        </member>
         <member name="M:EpicGames.Horde.BuildHealth.BuildHealthFilterAddRequest.IsValidFilterName">
             <summary>
             Returns whether the filter name request is valid or not.
@@ -10733,11 +10727,6 @@
             The filter query.
             </summary>
         </member>
-        <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterResponse.Personal">
-            <summary>
-            Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
-            </summary>
-        </member>
         <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterResponse.UpdateTimeUtc">
             <summary>
             The last updated time of the filter.
@@ -10792,13 +10781,6 @@
             The project the filter belongs to.
             </summary>
         </member>
-        <member name="P:EpicGames.Horde.BuildHealth.IBuildHealthFilter.IsPersonalFilter">
-            <summary>
-            Whether this filter is personal (visible to, and editable by, only its owner).
-            When false, the filter is shared/global and visible to anyone who can view the project.
-            Filters created before this property existed are treated as shared (false).
-            </summary>
-        </member>
         <member name="P:EpicGames.Horde.BuildHealth.IBuildHealthFilter.UpdateTimeUtc">
             <summary>
             The last time this filter was updated (UTC).
@@ -10818,17 +10800,16 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The new filter, if applicable.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.UpdateBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},System.Boolean,EpicGames.Horde.BuildHealth.BuildHealthFilterUpdateRequest,System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.UpdateBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},EpicGames.Horde.BuildHealth.BuildHealthFilterUpdateRequest,System.Threading.CancellationToken)">
             <summary>
             Updates the build health filter with the provided updates.
             </summary>
             <param name="filterId">The id of the filter to update.</param>
-            <param name="owner">The user making the request.</param>
-            <param name="isAdmin">Whether the requesting user is an admin. Admins may update shared (non-personal) filters they do not own; personal filters remain owner-only regardless.</param>
+            <param name="owner">The owner of the filter.</param>
             <param name="filterRequest">The update request.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
-            <returns>The updated filter, if applicable, null if no updates were enacted or the requesting user is not permitted to update it.</returns>
-            <remarks>Only the owner of an owned filter (or any user for an unowned/legacy filter) may update it; admins may additionally update shared filters they do not own.</remarks>
+            <returns>The updated filter, if applicable, null if no updates were enacted.</returns>
+            <remarks>The provided owner must be making the request.</remarks>
         </member>
         <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Threading.CancellationToken)">
             <summary>
@@ -10838,12 +10819,11 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The filter, if found.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFiltersAsync(EpicGames.Horde.Projects.ProjectId,System.Nullable{EpicGames.Horde.Users.UserId},System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFiltersAsync(EpicGames.Horde.Projects.ProjectId,System.Threading.CancellationToken)">
             <summary>
-            Gets filters for a given project, visible to the requesting user.
+            Gets filters for a given project.
             </summary>
             <param name="projectId">The project id to search for filters.</param>
-            <param name="requestingUser">The user the filters are being retrieved for. Shared filters are always returned; personal filters are only returned when owned by this user.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>A list of filters, if applicable.</returns>
         </member>
@@ -32024,6 +32004,331 @@
             <summary>
             Bisection task ids to remove from the pinned list
             </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.BuzHash">
+            <summary>
+            Rolling hash by cyclic polynomial
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.#ctor">
+            <summary>
+            Constructor
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.#ctor(System.UInt32)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="state"></param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Reset">
+            <summary>
+            Resets the state of the 
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Add(System.Byte)">
+            <summary>
+            Add a byte to the window and update the hash
+            </summary>
+            <param name="value">New value to append to the window</param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Add(System.ReadOnlySpan{System.Byte})">
+            <summary>
+            Add a byte to the window and update the hash
+            </summary>
+            <param name="span">New data to append to the window</param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Add(System.UInt32,System.Byte)">
+            <summary>
+            Static method for updating a hash given a particular byte value
+            </summary>
+            <param name="state">The current hash value</param>
+            <param name="value">Byte to add to the hash</param>
+            <returns>New hash value</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Add(System.UInt32,System.ReadOnlySpan{System.Byte})">
+            <summary>
+            Static method for appending a range of data to a hash value
+            </summary>
+            <param name="state">The current hash value</param>
+            <param name="data">Data to append to the hash</param>
+            <returns>New hash value</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Sub(System.Byte,System.Int32)">
+            <summary>
+            Removes a byte from the start of the hash window
+            </summary>
+            <param name="value">Value at the start of the window</param>
+            <param name="count">Number of items in the hash</param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Sub(System.UInt32,System.Byte,System.Int32)">
+            <summary>
+            Removes a byte from the start of the hash window
+            </summary>
+            <param name="state">Current state</param>
+            <param name="value">Value at the start of the window</param>
+            <param name="count">Size of the window</param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Sub(System.UInt32,System.ReadOnlySpan{System.Byte},System.Int32)">
+            <summary>
+            Static method for appending a range of data to a hash value
+            </summary>
+            <param name="state">The current hash value</param>
+            <param name="data">Data to append to the hash</param>
+            <param name="count">Size of the window</param>
+            <returns>New hash value</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Update(System.ReadOnlySpan{System.Byte})">
+            <summary>
+            Update the hash with the given data
+            </summary>
+            <param name="data"></param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Update(System.ReadOnlySpan{System.Byte},System.ReadOnlySpan{System.Byte},System.Int32,System.UInt32,System.UInt32@)">
+            <summary>
+            Consume data from a source until the hash is below a certain threshold 
+            </summary>
+            <param name="prev">Previous data added to the hash</param>
+            <param name="next">Next data to be added to the hash</param>
+            <param name="windowSize">Size of the window over which the rolling hash is computed</param>
+            <param name="threshold">Threshold for hash below which to terminate the scan</param>
+            <param name="state">The current hash value</param>
+            <returns>Number of bytes consumed from next</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.FindSplitPoints(System.ReadOnlySpan{System.Byte},System.Int32,System.Int32,System.Int32)">
+            <summary>
+            Finds split points from a buffer.
+            </summary>
+            <param name="span">Memory to find chunk points for</param>
+            <param name="minSize">Minimum size for each chunk</param>
+            <param name="maxSize">Maximum size for each chunk</param>
+            <param name="targetSize">Target size for each chunk</param>
+            <returns>List of chunk offsets and hashes</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.FindCandidateSplitPoints(System.ReadOnlySpan{System.Byte},System.Int32,System.UInt32)">
+            <summary>
+            Finds candidate chunk points from a buffer, ignoring minimum/maximum chunk sizes.
+            Can be used to precalculate chunking points when hashing in parallel.
+            </summary>
+            <param name="span">Memory to find chunk points for</param>
+            <param name="windowSize">Size of the hash window</param>
+            <param name="threshold">Threshold below which to add a chunk point</param>
+            <returns>List of chunk offsets and hashes</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.Get">
+            <summary>
+            Gets the current hash value
+            </summary>
+            <returns>The current hash value</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.GetThreshold(System.Int32)">
+            <summary>
+            Gets the threshold below which hash values should statistically occur on average after the given number of entries
+            </summary>
+            <param name="targetSize"></param>
+            <returns></returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.BuzHash.FindChunkLength(System.ReadOnlySpan{System.Byte},System.Int32,System.Int32,System.Int32,System.UInt32@)">
+            <summary>
+            Gets the length of a chunk up to the next content-defined boundary
+            </summary>
+            <param name="inputData">Input data to find a boundary in</param>
+            <param name="minSize">Minimum size for a chunk</param>
+            <param name="maxSize">Maximum size for a chunk</param>
+            <param name="targetSize">Desired average size for a chunk</param>
+            <param name="rollingHash">Receives the rolling hash for the chunk</param>
+            <returns></returns>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.CertificateUtils">
+            <summary>
+            Utility methods for certificates
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.CertificateUtils.CreateSelfSignedCert(System.String,System.String)">
+            <summary>
+            Create a self signed cert for the agent
+            </summary>
+            <param name="dnsName"></param>
+            <param name="friendlyName">Friendly name for the certificate</param>
+            <returns></returns>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.ChannelWithRefCount`1">
+            <summary>
+            Implements a <see cref="T:System.Threading.Channels.Channel`1"/> which signals completion according to a reference count.
+            </summary>
+        </member>
+        <member name="E:EpicGames.Horde.Utilities.ChannelWithRefCount`1.OnComplete">
+            <summary>
+            Called when the channel is completed
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ChannelWithRefCount`1.#ctor(System.Threading.Channels.Channel{`0})">
+            <summary>
+            Constructor
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ChannelWithRefCount`1.AddRef">
+            <summary>
+            Adds a new reference to the channel
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ChannelWithRefCount`1.Release">
+            <summary>
+            Releases a reference to the channel
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.ChannelExtensions">
+            <summary>
+            Extension methods for <see cref="T:System.Threading.Channels.Channel`1"/>
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ChannelExtensions.WithRefCount``1(System.Threading.Channels.Channel{``0})">
+            <summary>
+            Creates a channel whose completion state is controlled by a reference count
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.ICommand">
+            <summary>
+            Interface for commands
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ICommand.Configure(EpicGames.Core.CommandLineArguments,Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Configure this object with the given command line arguments
+            </summary>
+            <param name="arguments">Command line arguments</param>
+            <param name="logger">Logger for output</param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ICommand.GetParameters(EpicGames.Core.CommandLineArguments)">
+            <summary>
+            Gets all command line parameters to show in help for this command
+            </summary>
+            <param name="arguments">The command line arguments</param>
+            <returns>List of name/description pairs</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ICommand.ExecuteAsync(Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Execute this command
+            </summary>
+            <param name="logger">The logger to use for this command</param>
+            <returns>Exit code</returns>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.ICommandFactory">
+            <summary>
+            Interface describing a command that can be exectued
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.ICommandFactory.Names">
+            <summary>
+            Names for this command
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.ICommandFactory.Description">
+            <summary>
+            Short description for the mode. Will be displayed in the help text.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.ICommandFactory.Advertise">
+            <summary>
+            Whether to include this command in help text
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.ICommandFactory.AcceptsPositionalArguments">
+            <summary>
+            Whether the command accepts positional arguments
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.ICommandFactory.CreateInstance(System.IServiceProvider)">
+            <summary>
+            Create a command instance
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.CommandAttribute">
+            <summary>
+            Attribute used to specify names of program modes, and help text
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.CommandAttribute.Names">
+            <summary>
+            Names for this command
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.CommandAttribute.Description">
+            <summary>
+            Short description for the mode. Will be displayed in the help text.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.CommandAttribute.Advertise">
+            <summary>
+            Whether to include the command in help listings
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.CommandAttribute.AcceptsPositionalArguments">
+            <summary>
+            Whether the command takes positional arguments
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.CommandAttribute.#ctor(System.String,System.String)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="name">Name of the mode</param>
+            <param name="description">Short description for display in the help text</param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.CommandAttribute.#ctor(System.String,System.String,System.String)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="category">Category for this command</param>
+            <param name="name">Name of the mode</param>
+            <param name="description">Short description for display in the help text</param>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.Command">
+            <summary>
+            Base class for all commands that can be executed by HordeAgent
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.Command.Configure(EpicGames.Core.CommandLineArguments,Microsoft.Extensions.Logging.ILogger)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.Command.GetParameters(EpicGames.Core.CommandLineArguments)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.Command.ExecuteAsync(Microsoft.Extensions.Logging.ILogger)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.CommandFactory">
+            <summary>
+            Default implementation of a command factory
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Utilities.CommandHost">
+            <summary>
+            Entry point for dispatching commands
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.CommandHost.AddCommandsFromAssembly(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Reflection.Assembly)">
+            <summary>
+            Adds services for executing the 
+            </summary>
+            <param name="services"></param>
+            <param name="assembly"></param>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.CommandHost.RunAsync(EpicGames.Core.CommandLineArguments,System.IServiceProvider,System.Type,System.String)">
+            <summary>
+            Entry point for executing registered command types in a particular assembly
+            </summary>
+            <param name="args">Command line arguments</param>
+            <param name="serviceProvider">The service provider for the application</param>
+            <param name="defaultCommandType">The default command type</param>
+            <param name="toolDescription">Description of the tool, to print at the top of help text.</param>
+            <returns>Return code from the command</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Utilities.CommandHost.PrintCommands(System.Collections.Generic.IEnumerable{EpicGames.Horde.Utilities.ICommandFactory})">
+            <summary>
+            Print a formatted list of all the available commands
+            </summary>
+            <param name="attributes">List of command attributes</param>
         </member>
         <member name="T:EpicGames.Horde.Utilities.HordeEnvKeys">
              <summary>
