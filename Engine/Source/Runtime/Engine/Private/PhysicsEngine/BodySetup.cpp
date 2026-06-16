@@ -2057,11 +2057,11 @@ FKBoxElem FKBoxElem::GetFinalScaled(const FVector& Scale3D, const FTransform& Re
 	ScaledBox.Y *= Scale3DAbs.Y;
 	ScaledBox.Z *= Scale3DAbs.Z;
 
-	FTransform ScaleTransform(FQuat::Identity, FVector::ZeroVector, Scale3D); 
+	FTransform ScaleTransform(FQuat::Identity, FVector::ZeroVector, Scale3D);
 	FTransform BoxTransform = GetTransform() * RelativeTM * ScaleTransform;
 	ScaledBox.SetTransform(BoxTransform);
 
-	return ScaledBox;
+	UE_CLANG_SUPPRESS return ScaledBox;
 }
 
 float FKBoxElem::GetShortestDistanceToPoint(const FVector& WorldPosition, const FTransform& BoneToWorldTM) const
@@ -2161,7 +2161,7 @@ FKSphylElem FKSphylElem::GetFinalScaled(const FVector& Scale3D, const FTransform
 	ScaledSphylElem.Center = LocalOrigin;
 	ScaledSphylElem.Rotation = FRotator(RelativeTM.GetRotation() * ScaledRotationTransform.GetRotation());
 
-	return ScaledSphylElem;
+	UE_CLANG_SUPPRESS return ScaledSphylElem;
 }
 
 float FKSphylElem::GetScaledRadius(const FVector& Scale3D) const

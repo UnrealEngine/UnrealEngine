@@ -1102,7 +1102,7 @@ int32 tchar_main(int32 ArgC, TCHAR* ArgV[])
 // this allow some platforms to change how they force a crash, in case this isn't enough
 // a platform can likely just #define UE_FORCE_CRASH_AT_OFFSET to override the crash behavior
 #ifndef UE_FORCE_CRASH_AT_OFFSET
-	#define UE_FORCE_CRASH_AT_OFFSET(x) *(int32 *)x = 123
+	#define UE_FORCE_CRASH_AT_OFFSET(x) UE_CLANG_SUPPRESS *(int32 *)x = 123
 #endif
 
 #ifndef UE_FORCE_CRASH

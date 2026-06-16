@@ -553,7 +553,12 @@ public:
 	const uint32& DWColor(void) const {return Bits;}
 
 	// Constructors.
-	FColor() = default;
+	FColor()
+#if defined(__clang_analyzer__)
+		: B(0), G(0), R(0), A(0) {} // Init to zero when analyzing to suppress false positive core.uninitialized.ArraySubscript
+#else
+		= default;
+#endif
 	UE_FORCEINLINE_HINT explicit FColor(EForceInit)
 	{
 		// put these into the body for proper ordering with INTEL vs non-INTEL_BYTE_ORDER

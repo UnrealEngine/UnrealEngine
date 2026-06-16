@@ -120,7 +120,7 @@ namespace SkeletalSimplifier
 			for (int32 i = 0; i < NumTris * 3; ++i)
 			{
 				uint32 VertId = IndexBuffer[i];
-				Mask[VertId] = 1;
+				UE_CLANG_SUPPRESS Mask[VertId] = 1;
 			}
 
 			// count the used verts.

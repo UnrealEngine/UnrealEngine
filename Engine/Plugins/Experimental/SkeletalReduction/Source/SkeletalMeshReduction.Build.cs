@@ -6,8 +6,6 @@ namespace UnrealBuildTool.Rules
     {
         public SkeletalMeshReduction(ReadOnlyTargetRules Target) : base(Target)
         {
-			StaticAnalyzerDisabledCheckers.Add("core.uninitialized.ArraySubscript");
-
 			// For boost:: and TBB:: code
 			//CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Off;
 			//bUseRTTI = true;
