@@ -18,7 +18,7 @@
  * with the server's authoritative value, and interpolation resumes from there.
  * This gives smooth per-frame movement between server updates.
  *
- * Only processes entities with FMassNetClientReplicatedTag (our replicated entities).
+ * Only processes entities with FMassNetClientActorReplicatedTag (our replicated entities).
  */
 UCLASS(MinimalAPI)
 class UMassNetClientMovementProcessor : public UMassProcessor

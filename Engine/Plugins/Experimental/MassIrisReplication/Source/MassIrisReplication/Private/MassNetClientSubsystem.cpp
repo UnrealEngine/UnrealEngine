@@ -318,7 +318,7 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 	}
 
 	// Profile-based fallback archetype: replicated fragment types ONLY, no tags. In particular it
-	// carries no FMassNetClientReplicatedTag, so tag-gated client processors (movement/
+	// carries no FMassNetClientActorReplicatedTag, so tag-gated client processors (movement/
 	// interpolation) will NOT run on these entities - fragment state is still applied directly by
 	// ApplyProxyStateToEntity, but the tag-driven client behavior is absent. This is an intentional,
 	// documented limitation: the fallback delivers fragment data only. Full client behavior requires

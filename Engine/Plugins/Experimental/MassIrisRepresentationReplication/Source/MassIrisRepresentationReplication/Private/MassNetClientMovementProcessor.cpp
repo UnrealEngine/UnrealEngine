@@ -40,7 +40,7 @@ void UMassNetClientMovementProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
 
 	// Only process our net-replicated entities on clients.
-	EntityQuery.AddTagRequirement<FMassNetClientReplicatedTag>(EMassFragmentPresence::All);
+	EntityQuery.AddTagRequirement<FMassNetClientActorReplicatedTag>(EMassFragmentPresence::All);
 
 	EntityQuery.RegisterWithProcessor(*this);
 }

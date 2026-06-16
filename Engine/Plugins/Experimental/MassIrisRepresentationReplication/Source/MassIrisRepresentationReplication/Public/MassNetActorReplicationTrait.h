@@ -15,7 +15,7 @@
  * replication plumbing) and adds:
  *   - FMassNetworkIDFragment so server-assigned NetIDs flow through the Iris creation
  *     header and into client entities.
- *   - On clients: FMassNetClientReplicatedTag and a requirement on FMassActorFragment so
+ *   - On clients: FMassNetClientActorReplicatedTag and a requirement on FMassActorFragment so
  *     processors can identify net-replicated entities and bind actors to them.
  *
  * This trait does NOT mutate FMassRepresentationParameters. Instead, it validates that

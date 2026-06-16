@@ -31,7 +31,7 @@ void UMassNetActorReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContex
 	// inclusion lets the editor detail panel show these fragments on any net mode.
 	if (bIsClient || bIsInspecting)
 	{
-		BuildContext.AddTag<FMassNetClientReplicatedTag>();
+		BuildContext.AddTag<FMassNetClientActorReplicatedTag>();
 		BuildContext.RequireFragment<FMassActorFragment>();
 	}
 }
