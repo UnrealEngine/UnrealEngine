@@ -26,6 +26,9 @@ namespace Chaos::CVars
 	bool bMeshContactGeneratorGuaranteeEdgeContactClassification = true;
 	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorGuaranteeEdgeContactClassification(TEXT("p.Chaos.MeshContactGenerator.GuaranteeEdgeContactClassification"),
 		bMeshContactGeneratorGuaranteeEdgeContactClassification, TEXT("Guarantee classifying contacts with edges as edge contacts. Can prevent spurious sideways contact normals on smooth mesh surfaces."));
+
+	bool bMeshContactGeneratorUseTwoPassLoopDefault = true;
+	FAutoConsoleVariableRef CVarMeshContactGeneratorUseTwoPassLoopDefault(TEXT("p.Chaos.MeshContactGenerator.UseTwoPassLoopDefault"), bMeshContactGeneratorUseTwoPassLoopDefault, TEXT("Should the contact mesh generator use a two pass optimization by default."));
 }
 
 namespace Chaos::Private
@@ -42,7 +45,7 @@ namespace Chaos::Private
 		bFixNormals = true;
 		bSortByPhi = false;
 		bSortForSolverConvergence = false;
-		bUseTwoPassLoop = true;
+		bUseTwoPassLoop = Chaos::CVars::bMeshContactGeneratorUseTwoPassLoopDefault;
 	}
 
 	FMeshContactGenerator::FMeshContactGenerator(const FMeshContactGeneratorSettings& InSettings)
