@@ -19,6 +19,7 @@
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
+#include "DerivedDataConfig.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
@@ -889,7 +890,7 @@ struct FFileSystemCacheStoreParams
 	/** If true, always update file timestamps on access, even when read-only. */
 	bool bTouch = false;
 
-	void Parse(const TCHAR* Name, const TCHAR* Config);
+	void Parse(FStringView Name, FStringView Config);
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3113,7 +3114,7 @@ bool FFileSystemCacheStore::RunInitialSpeedTest(const FFileSystemCacheStoreParam
 	return SpeedTestState->bResult;
 }
 
-void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
+void FFileSystemCacheStoreParams::Parse(FStringView Name, FStringView Config)
 {
 	auto RegisterInheritedCommandlineArg = [](const FStringView ArgName)
 	{
@@ -3128,30 +3129,30 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 
 	// Path Params
 
-	FParse::Value(Config, TEXT("Path="), CachePath);
+	Config::TryParseValue(Config, TEXTVIEW("Path"), CachePath);
 
-	if (FParse::Value(Config, TEXT("EnvPathOverride="), Key))
+	if (Config::TryParseValue(Config, TEXTVIEW("EnvPathOverride"), Key))
 	{
 		if (FString Value = FPlatformMisc::GetEnvironmentVariable(*Key); !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment variable %ls=%ls", Name, *Key, *CachePath);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment variable %ls=%ls", *CacheName, *Key, *CachePath);
 		}
 		if (FString Value; FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), *Key, Value) && !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found registry key GlobalDataCachePath %ls=%ls", Name, *Key, *CachePath);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found registry key GlobalDataCachePath %ls=%ls", *CacheName, *Key, *CachePath);
 		}
 	}
 
-	if (FParse::Value(Config, TEXT("CommandLineOverride="), Key) &&
+	if (Config::TryParseValue(Config, TEXTVIEW("CommandLineOverride"), Key) &&
 		FParse::Value(FCommandLine::Get(), *(Key + TEXT("=")), CachePath))
 	{
 		RegisterInheritedCommandlineArg(Key);
-		UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override %ls=%ls", Name, *Key, *CachePath);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override %ls=%ls", *CacheName, *Key, *CachePath);
 	}
 
-	if (FParse::Value(Config, TEXT("EditorOverrideSetting="), Key))
+	if (Config::TryParseValue(Config, TEXTVIEW("EditorOverrideSetting"), Key))
 	{
 		if (FString Setting; GConfig->GetString(TEXT("/Script/UnrealEd.EditorSettings"), *Key, Setting, GEditorSettingsIni) && !Setting.IsEmpty())
 		{
@@ -3162,7 +3163,7 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 				if (!Value.IsEmpty())
 				{
 					CachePath = MoveTemp(Value);
-					UE_LOGF(LogDerivedDataCache, Log, "%ls: Found editor settings override %ls=%ls", Name, *Key, *CachePath);
+					UE_LOGF(LogDerivedDataCache, Log, "%ls: Found editor settings override %ls=%ls", *CacheName, *Key, *CachePath);
 				}
 			}
 		}
@@ -3186,29 +3187,29 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 
 	// Other Params
 
-	FParse::Value(Config, TEXT("WriteAccessLog="), AccessLogPath);
-	FParse::Value(Config, TEXT("MaxRecordSizeKB="), MaxRecordSizeKB);
-	FParse::Value(Config, TEXT("MaxValueSizeKB="), MaxValueSizeKB);
-	FParse::Value(Config, TEXT("UnusedFileAge="), MaxFileAgeInDays);
-	FParse::Value(Config, TEXT("ConsiderSlowAt="), ConsiderSlowAtMs);
-	FParse::Value(Config, TEXT("DeactivateAt="), DeactivateAtMs);
-	FParse::Bool(Config, TEXT("PromptIfMissing="), bPromptIfMissing);
-	FParse::Bool(Config, TEXT("DeleteOnly="), bDeleteOnly);
-	FParse::Bool(Config, TEXT("ReadOnly="), bReadOnly);
-	FParse::Bool(Config, TEXT("Remote="), bRemote);
-	FParse::Bool(Config, TEXT("Clean="), bClean);
-	FParse::Bool(Config, TEXT("Flush="), bFlush);
+	Config::TryParseValue(Config, TEXTVIEW("WriteAccessLog"), AccessLogPath);
+	Config::TryParseValue(Config, TEXTVIEW("MaxRecordSizeKB"), MaxRecordSizeKB);
+	Config::TryParseValue(Config, TEXTVIEW("MaxValueSizeKB"), MaxValueSizeKB);
+	Config::TryParseValue(Config, TEXTVIEW("UnusedFileAge"), MaxFileAgeInDays);
+	Config::TryParseValue(Config, TEXTVIEW("ConsiderSlowAt"), ConsiderSlowAtMs);
+	Config::TryParseValue(Config, TEXTVIEW("DeactivateAt"), DeactivateAtMs);
+	Config::TryParseValue(Config, TEXTVIEW("PromptIfMissing"), bPromptIfMissing);
+	Config::TryParseValue(Config, TEXTVIEW("DeleteOnly"), bDeleteOnly);
+	Config::TryParseValue(Config, TEXTVIEW("ReadOnly"), bReadOnly);
+	Config::TryParseValue(Config, TEXTVIEW("Remote"), bRemote);
+	Config::TryParseValue(Config, TEXTVIEW("Clean"), bClean);
+	Config::TryParseValue(Config, TEXTVIEW("Flush"), bFlush);
 
-	FParse::Bool(Config, TEXT("Touch="), bTouch);
+	Config::TryParseValue(Config, TEXTVIEW("Touch"), bTouch);
 	bTouch = bTouch || FParse::Param(FCommandLine::Get(), TEXT("DDCTOUCH"));
 
 	bSkipSpeedTest = bSkipSpeedTest || FParse::Param(FCommandLine::Get(), TEXT("DDCSkipSpeedTest"));
 
 	bDeleteUnused = !bReadOnly;
-	FParse::Bool(Config, TEXT("DeleteUnused="), bDeleteUnused);
+	Config::TryParseValue(Config, TEXTVIEW("DeleteUnused"), bDeleteUnused);
 	bDeleteUnused = bDeleteUnused && !FParse::Param(FCommandLine::Get(), TEXT("NoDDCCleanup"));
 
-	if (!FParse::Value(Config, TEXT("MaxFileChecksPerSec="), MaxScanRate))
+	if (!Config::TryParseValue(Config, TEXTVIEW("MaxFileChecksPerSec"), MaxScanRate))
 	{
 		int32 MaxFileScanRate;
 		if (GConfig->GetInt(TEXT("DDCCleanup"), TEXT("MaxFileChecksPerSec"), MaxFileScanRate, GEngineIni))
@@ -3217,15 +3218,15 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 		}
 	}
 
-	FParse::Value(Config, TEXT("FoldersToClean="), MaxDirectoryScanCount);
+	Config::TryParseValue(Config, TEXTVIEW("FoldersToClean"), MaxDirectoryScanCount);
 
 	GConfig->GetDouble(TEXT("DDCCleanup"), TEXT("TimeToWaitAfterInit"), MaintenanceDelayInSeconds, GEngineIni);
 
-	FParse::Value(Config, TEXT("RedirectionFileName="), RedirectionFileName);
-	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
+	Config::TryParseValue(Config, TEXTVIEW("RedirectionFileName"), RedirectionFileName);
+	Config::TryParseValue(Config, TEXTVIEW("RedirectionKeyName"), RedirectionKeyName);
 }
 
-bool CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateFileSystemCacheStore(FStringView Name, FStringView Config, ICacheStoreOwner& Owner)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);

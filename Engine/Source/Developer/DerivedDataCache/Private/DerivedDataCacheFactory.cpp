@@ -123,32 +123,27 @@ private:
 			return false;
 		}
 
-		FString Entry(StoreConfig);
-		Entry.TrimStartInline();
-		Entry.RemoveFromStart(TEXT("("));
-		Entry.RemoveFromEnd(TEXT(")"));
-
 		ICacheStoreOwner* NodeOwner = Owner;
 
 		// Create a throttle owner if throttle options are specified for this cache store.
-		ICacheStoreOwner* ThrottleOwner = CreateCacheStoreThrottle(*StoreName, *Entry, *NodeOwner);
+		ICacheStoreOwner* ThrottleOwner = CreateCacheStoreThrottle(*StoreName, *StoreConfig, *NodeOwner);
 		if (ThrottleOwner)
 		{
 			NodeOwner = ThrottleOwner;
 		}
 
 		// Create a debug owner if debug options are specified for this cache store.
-		ICacheStoreOwner* DebugOwner = CreateCacheStoreDebug(*StoreName, *Entry, *NodeOwner);
+		ICacheStoreOwner* DebugOwner = CreateCacheStoreDebug(*StoreName, *StoreConfig, *NodeOwner);
 		if (DebugOwner)
 		{
 			NodeOwner = DebugOwner;
 		}
 
-		if (FString NodeType; FParse::Value(*Entry, TEXT("Type="), NodeType))
+		if (FStringView NodeType; Config::FindFirstFieldValue(StoreConfig, TEXTVIEW("Type"), NodeType))
 		{
 			if (FCacheStoreFactory::FCreateFunction* CreateFunction = FCacheStoreFactory::FindFactory(NodeType))
 			{
-				if (CreateFunction(*StoreName, *Entry, *NodeOwner))
+				if (CreateFunction(*StoreName, *StoreConfig, *NodeOwner))
 				{
 					ParsedNodes.Emplace(MoveTemp(StoreName));
 					return true;

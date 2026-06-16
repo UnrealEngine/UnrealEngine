@@ -61,7 +61,7 @@ void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& 
 namespace UE::DerivedData
 {
 
-void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, FStringView Name, FStringView Config, ICacheStoreOwner& Owner);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -425,7 +425,7 @@ FCacheStoreHierarchy::FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryC
 	// Create a memory cache used to track in-flight puts. It is the first node added to the hierarchy to ensure
 	// gets query it before any persistent cache stores. This ensures concurrent callers have read-after-write
 	// visibility on puts that have not finished storing to the rest of the hierarchy.
-	CreateMemoryCacheStore(MemoryCache, TEXT("Memory"), TEXT("-LocalOrRemote -ReadOnly -StopGetStore -NoStats"), *this);
+	CreateMemoryCacheStore(MemoryCache, TEXT("Memory"), TEXT("(LocalOrRemote, ReadOnly, StopGetStore, NoStats)"), *this);
 	if (OutMemoryCache)
 	{
 		*OutMemoryCache = MemoryCache;

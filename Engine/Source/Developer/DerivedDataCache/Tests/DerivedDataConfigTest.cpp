@@ -61,6 +61,55 @@ TEST_CASE("DerivedData::Config", "[DerivedData]")
 		TestTrySplitNameAndConfig(TEXT(" () "), TEXT(""), TEXT("()"));
 		TestTrySplitNameAndConfig(TEXT("(A=1, B=2)"), TEXT(""), TEXT("(A=1, B=2)"));
 	}
+
+	SECTION("TryParseValue")
+	{
+		FString StringValue;
+		CHECK_FALSE(Config::TryParseValue(TEXTVIEW("(A=1)"), TEXTVIEW("B"), StringValue));
+		CHECK(Config::TryParseValue(TEXTVIEW("(Name=Value)"), TEXTVIEW("Name"), StringValue));
+		CHECK(StringValue == TEXTVIEW("Value"));
+		CHECK(Config::TryParseValue(TEXTVIEW(R"((Name="A B C"))"), TEXTVIEW("Name"), StringValue));
+		CHECK(StringValue == TEXTVIEW("A B C"));
+
+		// A missing field leaves the existing value unchanged so a default can be set before parsing.
+		StringValue = TEXTVIEW("Default");
+		CHECK_FALSE(Config::TryParseValue(TEXTVIEW("(Name=Value)"), TEXTVIEW("Other"), StringValue));
+		CHECK(StringValue == TEXTVIEW("Default"));
+
+		// The first matching field wins, matching the override-from-most-derived ordering of the config.
+		int32 IntValue = 0;
+		CHECK(Config::TryParseValue(TEXTVIEW("(N=1, N=2)"), TEXTVIEW("N"), IntValue));
+		CHECK(IntValue == 1);
+		CHECK(Config::TryParseValue(TEXTVIEW("(N=-7)"), TEXTVIEW("N"), IntValue));
+		CHECK(IntValue == -7);
+
+		uint32 UintValue = 0;
+		CHECK(Config::TryParseValue(TEXTVIEW("(N=100)"), TEXTVIEW("N"), UintValue));
+		CHECK(UintValue == 100u);
+
+		float FloatValue = 0.0f;
+		CHECK(Config::TryParseValue(TEXTVIEW("(N=1.5)"), TEXTVIEW("N"), FloatValue));
+		CHECK(FloatValue == 1.5f);
+
+		bool bValue = false;
+		CHECK(Config::TryParseValue(TEXTVIEW("(Flag=true)"), TEXTVIEW("Flag"), bValue));
+		CHECK(bValue);
+		CHECK(Config::TryParseValue(TEXTVIEW("(Flag=false)"), TEXTVIEW("Flag"), bValue));
+		CHECK_FALSE(bValue);
+		CHECK(Config::TryParseValue(TEXTVIEW("(Flag=1)"), TEXTVIEW("Flag"), bValue));
+		CHECK(bValue);
+	}
+
+	SECTION("HasFlag")
+	{
+		CHECK(Config::HasFlag(TEXTVIEW("(Flag)"), TEXTVIEW("Flag")));
+		CHECK(Config::HasFlag(TEXTVIEW("(A, Flag, B=2)"), TEXTVIEW("Flag")));
+		CHECK(Config::HasFlag(TEXTVIEW("(flag)"), TEXTVIEW("Flag"))); // Matched case-insensitively.
+		CHECK_FALSE(Config::HasFlag(TEXTVIEW("(Flag=true)"), TEXTVIEW("Flag"))); // A named field is not a flag.
+		CHECK_FALSE(Config::HasFlag(TEXTVIEW("(A, B=2)"), TEXTVIEW("Flag")));
+		CHECK_FALSE(Config::HasFlag(TEXTVIEW(""), TEXTVIEW("Flag")));
+		CHECK_FALSE(Config::HasFlag(TEXTVIEW("Flag"), TEXTVIEW("Flag"))); // Not a valid object without parentheses.
+	}
 }
 
 TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")

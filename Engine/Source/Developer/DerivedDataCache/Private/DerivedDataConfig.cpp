@@ -6,8 +6,10 @@
 #include "DerivedDataPrivate.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/StringBuilder.h"
+#include "String/LexFromString.h"
 
 namespace UE::DerivedData::Config
 {
@@ -259,6 +261,61 @@ void AppendConfig(FStringBuilderBase& OutConfig, FStringView Name, FStringView V
 	{
 		OutConfig.Append(Value);
 	}
+}
+
+bool TryParseValue(FStringView Config, FStringView Name, FString& OutValue)
+{
+	FStringView Value;
+	if (!FindFirstFieldValue(Config, Name, Value))
+	{
+		return false;
+	}
+	TStringBuilder<128> Scratch;
+	OutValue = ParseQuotedString(Value, Scratch);
+	return true;
+}
+
+bool TryParseValue(FStringView Config, FStringView Name, bool& OutValue)
+{
+	FStringView Value;
+	if (!FindFirstFieldValue(Config, Name, Value))
+	{
+		return false;
+	}
+	TStringBuilder<32> Scratch;
+	OutValue = FCString::ToBool(*WriteToString<32>(ParseQuotedString(Value, Scratch)));
+	return true;
+}
+
+template <typename NumericType>
+static bool TryParseNumericValue(FStringView Config, FStringView Name, NumericType& OutValue)
+{
+	FStringView Value;
+	if (!FindFirstFieldValue(Config, Name, Value))
+	{
+		return false;
+	}
+	LexFromString(OutValue, Value);
+	return true;
+}
+
+bool TryParseValue(FStringView Config, FStringView Name, int32& OutValue) { return TryParseNumericValue(Config, Name, OutValue); }
+bool TryParseValue(FStringView Config, FStringView Name, uint32& OutValue) { return TryParseNumericValue(Config, Name, OutValue); }
+bool TryParseValue(FStringView Config, FStringView Name, int64& OutValue) { return TryParseNumericValue(Config, Name, OutValue); }
+bool TryParseValue(FStringView Config, FStringView Name, uint64& OutValue) { return TryParseNumericValue(Config, Name, OutValue); }
+bool TryParseValue(FStringView Config, FStringView Name, float& OutValue) { return TryParseNumericValue(Config, Name, OutValue); }
+bool TryParseValue(FStringView Config, FStringView Name, double& OutValue) { return TryParseNumericValue(Config, Name, OutValue); }
+
+bool HasFlag(FStringView Config, FStringView Name)
+{
+	for (FConfigIterator It(Config); It; ++It)
+	{
+		if (It.GetName().IsEmpty() && It.GetValue().Equals(Name, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 class FConfigBuilder

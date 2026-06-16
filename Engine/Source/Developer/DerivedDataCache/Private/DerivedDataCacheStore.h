@@ -346,7 +346,7 @@ inline void CompleteWithStatus(RequestRangeType&& Requests, OnCompleteType&& OnC
 class FCacheStoreFactory : public IModularFeature
 {
 public:
-	using FCreateFunction = bool (const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+	using FCreateFunction = bool (FStringView Name, FStringView Config, ICacheStoreOwner& Owner);
 	static FCreateFunction* FindFactory(FStringView SearchName);
 
 protected:

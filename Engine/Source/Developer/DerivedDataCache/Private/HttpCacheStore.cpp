@@ -17,6 +17,7 @@
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
+#include "DerivedDataConfig.h"
 #include "DerivedDataHttpRequestQueue.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
@@ -228,7 +229,7 @@ struct FHttpCacheStoreParams
 	bool bWriteOnly = false;
 	bool bBypassProxy = false;
 
-	void Parse(const TCHAR* NodeName, const TCHAR* Config);
+	void Parse(FStringView NodeName, FStringView Config);
 };
 
 //----------------------------------------------------------------------------------------------------------
@@ -3391,52 +3392,52 @@ static void RegisterInheritedCommandLineArg(const FStringView ArgName)
 	FCommandLine::RegisterArgument(ArgName, ECommandLineArgumentFlags::EditorContext | ECommandLineArgumentFlags::CommandletContext | ECommandLineArgumentFlags::Inherit);
 }
 
-FString ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config, const TCHAR* ParamName, FStringView ExistingValue, bool bIsSecret)
+FString ParseConfigParamWithOverrides(FStringView NodeName, FStringView Config, const TCHAR* ParamName, FStringView ExistingValue, bool bIsSecret)
 {
 	FString OutValue(ExistingValue);
 	FString OverrideName;
-	FParse::Value(Config, *WriteToString<32>(ParamName, TEXT("=")), OutValue);
-	if (FParse::Value(Config, *WriteToString<32>(TEXT("Env"), ParamName, TEXT("Override=")), OverrideName))
+	Config::TryParseValue(Config, ParamName, OutValue);
+	if (Config::TryParseValue(Config, *WriteToString<32>(TEXT("Env"), ParamName, TEXT("Override")), OverrideName))
 	{
 		FString ParamEnv = FPlatformMisc::GetEnvironmentVariable(*OverrideName);
 		if (!ParamEnv.IsEmpty())
 		{
 			OutValue = ParamEnv;
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment override for %ls %ls=%ls", NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *ParamEnv);
+			UE_LOGFMT(LogDerivedDataCache, Log, "{Store}: Found environment override for {Param} {Key}={Value}", NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *ParamEnv);
 		}
 	}
-	if (FParse::Value(Config, *WriteToString<32>(TEXT("CommandLine"), ParamName, TEXT("Override=")), OverrideName))
+	if (Config::TryParseValue(Config, *WriteToString<32>(TEXT("CommandLine"), ParamName, TEXT("Override")), OverrideName))
 	{
 		if (FParse::Value(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OutValue))
 		{
 			RegisterInheritedCommandLineArg(OverrideName);
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override for %ls %ls=%ls", NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *OutValue);
+			UE_LOGFMT(LogDerivedDataCache, Log, "{Store}: Found command line override for {Param} {Key}={Value}", NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *OutValue);
 		}
 	}
 	return OutValue;
 }
 
-void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
+void FHttpCacheStoreParams::Parse(FStringView NodeName, FStringView Config)
 {
 	Name = NodeName;
 
 	FString ServerId;
-	if (FParse::Value(Config, TEXT("ServerID="), ServerId))
+	if (Config::TryParseValue(Config, TEXTVIEW("ServerID"), ServerId))
 	{
 		FString ServerEntry;
 		const TCHAR* ServerSection = TEXT("StorageServers");
 		const TCHAR* FallbackServerSection = TEXT("HordeStorageServers");
 		if (GConfig->GetString(ServerSection, *ServerId, ServerEntry, GEngineIni))
 		{
-			Parse(NodeName, *ServerEntry);
+			Parse(NodeName, ServerEntry);
 		}
 		else if (GConfig->GetString(FallbackServerSection, *ServerId, ServerEntry, GEngineIni))
 		{
-			Parse(NodeName, *ServerEntry);
+			Parse(NodeName, ServerEntry);
 		}
 		else
 		{
-			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Using ServerID=%ls which was not found in [%ls]", NodeName, *ServerId, ServerSection);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Using ServerID=%ls which was not found in [%ls]", *Name, *ServerId, ServerSection);
 		}
 	}
 
@@ -3445,11 +3446,11 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	// Host Params
 	Host = ParseConfigParamWithOverrides(NodeName, Config, TEXT("Host"), Host, /*bIsSecret*/false);
 
-	FParse::Value(Config, TEXT("DiscoveryHost="), DiscoveryHost);
+	Config::TryParseValue(Config, TEXTVIEW("DiscoveryHost"), DiscoveryHost);
 
-	FParse::Value(Config, TEXT("HostPinnedPublicKeys="), HostPinnedPublicKeys);
+	Config::TryParseValue(Config, TEXTVIEW("HostPinnedPublicKeys"), HostPinnedPublicKeys);
 
-	FParse::Bool(Config, TEXT("ResolveHostCanonicalName="), bResolveHostCanonicalName);
+	Config::TryParseValue(Config, TEXTVIEW("ResolveHostCanonicalName"), bResolveHostCanonicalName);
 
 	// Http version Params
 	HttpVersion = ParseConfigParamWithOverrides(NodeName, Config, TEXT("HttpVersion"), HttpVersion, /*bIsSecret*/false);
@@ -3461,14 +3462,14 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 
 	if (Namespace.IsEmpty())
 	{
-		FParse::Value(Config, TEXT("Namespace="), Namespace);
+		Config::TryParseValue(Config, TEXTVIEW("Namespace"), Namespace);
 	}
-	FParse::Value(Config, TEXT("StructuredNamespace="), Namespace);
+	Config::TryParseValue(Config, TEXTVIEW("StructuredNamespace"), Namespace);
 
 	// OAuth Params
 	OAuthProvider = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthProvider"), OAuthProvider, /*bIsSecret*/false);
 
-	FParse::Value(Config, TEXT("OAuthClientId="), OAuthClientId);
+	Config::TryParseValue(Config, TEXTVIEW("OAuthClientId"), OAuthClientId);
 
 	OAuthSecret = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthSecret"), OAuthSecret, /*bIsSecret*/true);
 
@@ -3480,11 +3481,11 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		if (!FFileHelper::LoadFileToString(OAuthSecret, *FilePath))
 		{
 			OAuthSecret.Empty();
-			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to read OAuth secret file: %ls", NodeName, *FilePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to read OAuth secret file: %ls", *Name, *FilePath);
 		}
 	}
 
-	FParse::Value(Config, TEXT("OAuthScope="), OAuthScope);
+	Config::TryParseValue(Config, TEXTVIEW("OAuthScope"), OAuthScope);
 
 	// OAuth Provider Identifier
 	OAuthProviderIdentifier = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthProviderIdentifier"), OAuthProviderIdentifier, /*bIsSecret*/false);
@@ -3492,51 +3493,51 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	// OAuth Access
 	// TODO-BEGIN: Replace this with:
 	// OAuthAccessToken = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthAccessToken"), OAuthAccessToken, /*bIsSecret*/true);
-	if (!FParse::Value(Config, TEXT("OAuthAccessToken="), OAuthAccessToken))
+	if (!Config::TryParseValue(Config, TEXTVIEW("OAuthAccessToken"), OAuthAccessToken))
 	{
-		if (FParse::Value(Config, TEXT("OAuthAccess="), OAuthAccessToken))
+		if (Config::TryParseValue(Config, TEXTVIEW("OAuthAccess"), OAuthAccessToken))
 		{
-			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Deprecated parameter 'OAuthAccess' found.  Please use 'OAuthAccessToken' instead.", NodeName);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Deprecated parameter 'OAuthAccess' found.  Please use 'OAuthAccessToken' instead.", *Name);
 		}
 	}
-	if (FParse::Value(Config, TEXT("EnvOAuthAccessTokenOverride="), OverrideName))
+	if (Config::TryParseValue(Config, TEXTVIEW("EnvOAuthAccessTokenOverride"), OverrideName))
 	{
 		FString AccessToken = FPlatformMisc::GetEnvironmentVariable(*OverrideName);
 		if (!AccessToken.IsEmpty())
 		{
 			OAuthAccessToken = AccessToken;
 			// We do not log the access token as it is sensitive information.
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment override for OAuthAccess %ls={SECRET}", NodeName, *OverrideName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment override for OAuthAccess %ls={SECRET}", *Name, *OverrideName);
 		}
 	}
-	else if (FParse::Value(Config, TEXT("OAuthAccessTokenEnvOverride="), OverrideName))
+	else if (Config::TryParseValue(Config, TEXTVIEW("OAuthAccessTokenEnvOverride"), OverrideName))
 	{
-		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Deprecated parameter 'OAuthAccessTokenEnvOverride' found.  Please use 'EnvOAuthAccessTokenOverride' instead.", NodeName);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Deprecated parameter 'OAuthAccessTokenEnvOverride' found.  Please use 'EnvOAuthAccessTokenOverride' instead.", *Name);
 		FString AccessToken = FPlatformMisc::GetEnvironmentVariable(*OverrideName);
 		if (!AccessToken.IsEmpty())
 		{
 			OAuthAccessToken = AccessToken;
 			// We do not log the access token as it is sensitive information.
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found OAuth access token in %ls.", NodeName, *OverrideName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found OAuth access token in %ls.", *Name, *OverrideName);
 		}
 	}
-	if (FParse::Value(Config, TEXT("CommandLineOAuthAccessTokenOverride="), OverrideName))
+	if (Config::TryParseValue(Config, TEXTVIEW("CommandLineOAuthAccessTokenOverride"), OverrideName))
 	{
 		if (FParse::Value(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OAuthAccessToken))
 		{
 			RegisterInheritedCommandLineArg(OverrideName);
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override for OAuthAccess %ls={SECRET}", NodeName, *OverrideName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override for OAuthAccess %ls={SECRET}", *Name, *OverrideName);
 		}
 	}
 	// TODO-END
 
-	FParse::Value(Config, TEXT("AuthScheme="), AuthScheme);
+	Config::TryParseValue(Config, TEXTVIEW("AuthScheme"), AuthScheme);
 	if (AuthScheme.IsEmpty())
 	{
 		AuthScheme = "Bearer";
 	}
 
-	FParse::Value(Config, TEXT("OAuthPinnedPublicKeys="), OAuthPinnedPublicKeys);
+	Config::TryParseValue(Config, TEXTVIEW("OAuthPinnedPublicKeys"), OAuthPinnedPublicKeys);
 
 	// Cache Params
 	LexFromString(bReadOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("ReadOnly"), ::LexToString(bReadOnly), /*bIsSecret*/false));
@@ -3544,13 +3545,13 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 
 	if (bReadOnly && bWriteOnly)
 	{
-		UE_LOGF(LogDerivedDataCache, Display, "%ls: Both ReadOnly and WriteOnly specified.  This cache store will be inactive.", NodeName);
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Both ReadOnly and WriteOnly specified.  This cache store will be inactive.", *Name);
 	}
 
-	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
+	Config::TryParseValue(Config, TEXTVIEW("BypassProxy"), bBypassProxy);
 }
 
-bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateHttpCacheStore(FStringView NodeName, FStringView Config, ICacheStoreOwner& Owner)
 {
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -3559,19 +3560,19 @@ bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStor
 
 	if (Params.Host.IsEmpty())
 	{
-		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Host'", NodeName);
+		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Host'", *Params.Name);
 		bValidParams = false;
 	}
 	else if (Params.Host == TEXTVIEW("None"))
 	{
-		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", NodeName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", *Params.Name);
 		bValidParams = false;
 	}
 
 	if (Params.Namespace.IsEmpty())
 	{
 		Params.Namespace = FApp::GetProjectName();
-		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'StructuredNamespace', falling back to '%ls'", NodeName, *Params.Namespace);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'StructuredNamespace', falling back to '%ls'", *Params.Name, *Params.Namespace);
 	}
 
 	if (bValidParams && (!Params.Host.StartsWith(TEXT("http://localhost")) || !Params.Host.StartsWith(TEXT("https://localhost"))))
@@ -3586,7 +3587,7 @@ bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStor
 			if (!Params.OAuthProvider.StartsWith(TEXT("http://")) &&
 				!Params.OAuthProvider.StartsWith(TEXT("https://")))
 			{
-				UE_LOGF(LogDerivedDataCache, Error, "%ls: OAuth provider '%ls' must be a complete URI including the scheme.", NodeName, *Params.OAuthProvider);
+				UE_LOGF(LogDerivedDataCache, Error, "%ls: OAuth provider '%ls' must be a complete URI including the scheme.", *Params.Name, *Params.OAuthProvider);
 				bValidParams = false;
 			}
 
@@ -3595,7 +3596,7 @@ bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStor
 			{
 				if (Params.OAuthClientId.IsEmpty())
 				{
-					UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'OAuthClientId'", NodeName);
+					UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'OAuthClientId'", *Params.Name);
 					bValidOAuthProvider = false;
 					bValidParams = false;
 				}
@@ -3603,7 +3604,7 @@ bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStor
 				if (Params.OAuthSecret.IsEmpty())
 				{
 					UE_CLOGF(!bValidOAuthAccessToken && !bValidOAuthProviderIdentifier,
-						LogDerivedDataCache, Error, "%ls: Missing required parameter 'OAuthSecret'", NodeName);
+						LogDerivedDataCache, Error, "%ls: Missing required parameter 'OAuthSecret'", *Params.Name);
 					bValidOAuthProvider = false;
 				}
 			}
@@ -3612,7 +3613,7 @@ bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStor
 		if (!bValidOAuthAccessToken && !bValidOAuthProviderIdentifier && !bValidOAuthProvider)
 		{
 			UE_LOGF(LogDerivedDataCache, Error, "%ls: At least one OAuth configuration must be provided and valid. "
-				"Options are 'OAuthProvider', 'OAuthProviderIdentifier', and 'OAuthAccessTokenEnvOverride'", NodeName);
+				"Options are 'OAuthProvider', 'OAuthProviderIdentifier', and 'OAuthAccessTokenEnvOverride'", *Params.Name);
 			bValidParams = false;
 		}
 	}
@@ -3629,7 +3630,7 @@ bool CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStor
 			(void)Store.Release();
 			return true;
 		}
-		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Params.Host);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", *Params.Name, *Params.Host);
 	}
 
 	return false;

@@ -11,6 +11,7 @@
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
+#include "DerivedDataConfig.h"
 #include "DerivedDataHttpRequestQueue.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
@@ -28,7 +29,6 @@
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Optional.h"
-#include "Misc/Parse.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -62,7 +62,7 @@ static TAutoConsoleVariable<bool> CVarZenCacheLimitSandboxProcessLifetime(
 namespace UE::DerivedData
 {
 // Defined in HttpCacheStore.cpp
-FString ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config, const TCHAR* ParamName, FStringView ExistingValue, bool bIsSecret);
+FString ParseConfigParamWithOverrides(FStringView NodeName, FStringView Config, const TCHAR* ParamName, FStringView ExistingValue, bool bIsSecret);
 
 template<typename T>
 void ForEachBatch(const int32 BatchSize, const int32 TotalCount, T&& Fn)
@@ -107,7 +107,7 @@ struct FZenCacheStoreParams
 	bool bReadyWaitRetryBuildMachine = true;
 	bool bStopStore = false;
 
-	void Parse(const TCHAR* NodeName, const TCHAR* Config);
+	void Parse(FStringView NodeName, FStringView Config);
 };
 
 class FZenPerformanceEvaluationTracker
@@ -2343,85 +2343,85 @@ void FZenCacheStore::GetChunks(
 	GetChunksOp->IssueRequests();
 }
 
-void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
+void FZenCacheStoreParams::Parse(FStringView NodeName, FStringView Config)
 {
 	Name = NodeName;
 
-	if (FString ServerId; FParse::Value(Config, TEXT("ServerID="), ServerId))
+	if (FString ServerId; Config::TryParseValue(Config, TEXTVIEW("ServerID"), ServerId))
 	{
 		FString ServerEntry;
 		const TCHAR* ServerSection = TEXT("StorageServers");
 		if (GConfig->GetString(ServerSection, *ServerId, ServerEntry, GEngineIni))
 		{
-			Parse(NodeName, *ServerEntry);
+			Parse(NodeName, ServerEntry);
 		}
 		else
 		{
-			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Using ServerID=%ls which was not found in [%ls]", NodeName, *ServerId, ServerSection);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Using ServerID=%ls which was not found in [%ls]", *Name, *ServerId, ServerSection);
 		}
 	}
 
 	Host = ParseConfigParamWithOverrides(NodeName, Config, TEXT("Host"), Host, /*bIsSecret*/false);
 
-	FParse::Value(Config, TEXT("Namespace="), Namespace);
-	FParse::Value(Config, TEXT("StructuredNamespace="), Namespace);
+	Config::TryParseValue(Config, TEXTVIEW("Namespace"), Namespace);
+	Config::TryParseValue(Config, TEXTVIEW("StructuredNamespace"), Namespace);
 
 	LexFromString(bReadOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("ReadOnly"), ::LexToString(bReadOnly), /*bIsSecret*/false));
 	LexFromString(bWriteOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("WriteOnly"), ::LexToString(bWriteOnly), /*bIsSecret*/false));
 
 	if (bReadOnly && bWriteOnly)
 	{
-		UE_LOGF(LogDerivedDataCache, Display, "%ls: Both ReadOnly and WriteOnly specified.  This cache store will be inactive.", NodeName);
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Both ReadOnly and WriteOnly specified.  This cache store will be inactive.", *Name);
 	}
 
 	// Sandbox and flush configuration for use in Cold/Warm type use cases
-	FParse::Value(Config, TEXT("Sandbox="), Sandbox);
-	FParse::Bool(Config, TEXT("Flush="), bFlush);
-	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
-	FParse::Bool(Config, TEXT("NamespacedRpcEndpoint="), bNamespacedRpcEndpoint);
+	Config::TryParseValue(Config, TEXTVIEW("Sandbox"), Sandbox);
+	Config::TryParseValue(Config, TEXTVIEW("Flush"), bFlush);
+	Config::TryParseValue(Config, TEXTVIEW("BypassProxy"), bBypassProxy);
+	Config::TryParseValue(Config, TEXTVIEW("NamespacedRpcEndpoint"), bNamespacedRpcEndpoint);
 
 	// Readiness waiting
-	FParse::Value(Config, TEXT("ReadyWait="), ReadyWaitMs);
-	FParse::Value(Config, TEXT("ReadyWaitBuildMachineMs="), ReadyWaitBuildMachineMs);
-	FParse::Bool(Config, TEXT("ReadyWaitRetry="), bReadyWaitRetry);
-	FParse::Bool(Config, TEXT("ReadyWaitRetryBuildMachine="), bReadyWaitRetryBuildMachine);
+	Config::TryParseValue(Config, TEXTVIEW("ReadyWait"), ReadyWaitMs);
+	Config::TryParseValue(Config, TEXTVIEW("ReadyWaitBuildMachineMs"), ReadyWaitBuildMachineMs);
+	Config::TryParseValue(Config, TEXTVIEW("ReadyWaitRetry"), bReadyWaitRetry);
+	Config::TryParseValue(Config, TEXTVIEW("ReadyWaitRetryBuildMachine"), bReadyWaitRetryBuildMachine);
 
 	// Performance deactivation
-	FParse::Value(Config, TEXT("DeactivateAt="), DeactivateAtMs);
+	Config::TryParseValue(Config, TEXTVIEW("DeactivateAt"), DeactivateAtMs);
 
 	// Explicit local and remote configuration
-	if (bool bExplicitLocal = false; FParse::Bool(Config, TEXT("Local="), bExplicitLocal))
+	if (bool bExplicitLocal = false; Config::TryParseValue(Config, TEXTVIEW("Local"), bExplicitLocal))
 	{
 		bLocal = bExplicitLocal;
 	}
 
-	if (bool bExplicitRemote = false; FParse::Bool(Config, TEXT("Remote="), bExplicitRemote))
+	if (bool bExplicitRemote = false; Config::TryParseValue(Config, TEXTVIEW("Remote"), bExplicitRemote))
 	{
 		bRemote = bExplicitRemote;
 	}
 
 	// Request batch fracturing configuration
-	FParse::Value(Config, TEXT("MaxBatchPutKB="), MaxBatchPutKB);
-	FParse::Value(Config, TEXT("RecordBatchSize="), RecordBatchSize);
-	FParse::Value(Config, TEXT("ChunksBatchSize="), ChunksBatchSize);
-	FParse::Bool(Config, TEXT("StopStore="), bStopStore);
+	Config::TryParseValue(Config, TEXTVIEW("MaxBatchPutKB"), MaxBatchPutKB);
+	Config::TryParseValue(Config, TEXTVIEW("RecordBatchSize"), RecordBatchSize);
+	Config::TryParseValue(Config, TEXTVIEW("ChunksBatchSize"), ChunksBatchSize);
+	Config::TryParseValue(Config, TEXTVIEW("StopStore"), bStopStore);
 }
 
-bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateZenCacheStore(FStringView NodeName, FStringView Config, ICacheStoreOwner& Owner)
 {
 	FZenCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
 
 	if (Params.Host == TEXTVIEW("None"))
 	{
-		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", NodeName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", *Params.Name);
 		return false;
 	}
 
 	if (Params.Namespace.IsEmpty())
 	{
 		Params.Namespace = FApp::GetProjectName();
-		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'Namespace', falling back to '%ls'", NodeName, *Params.Namespace);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'Namespace', falling back to '%ls'", *Params.Name, *Params.Namespace);
 	}
 
 	if (!Params.Host.IsEmpty())
@@ -2442,7 +2442,7 @@ bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStore
 		{
 			// If we have multiple hosts and fail to resolve any, we don't want to supply an arbitrary one to use.  We should just disable this cache storage layer.
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable."
-				" Attempted hosts were: '%ls'.", NodeName, *HostBuilder.GetHostCandidatesString());
+				" Attempted hosts were: '%ls'.", *Params.Name, *HostBuilder.GetHostCandidatesString());
 			return false;
 		}
 	}
@@ -2455,7 +2455,7 @@ bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStore
 	{
 		if (CachePathOverride == TEXT("None"))
 		{
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because path is set to 'None'", NodeName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because path is set to 'None'", *Params.Name);
 			return false;
 		}
 	}
@@ -2469,7 +2469,7 @@ bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStore
 
 		if (!DefaultServiceSettings.IsAutoLaunch())
 		{
-			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Attempting to use a sandbox when there is no default autolaunch configured to inherit settings from.  Cache will be disabled.", NodeName);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Attempting to use a sandbox when there is no default autolaunch configured to inherit settings from.  Cache will be disabled.", *Params.Name);
 			return false;
 		}
 
@@ -2507,7 +2507,7 @@ bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStore
 			}
 			else
 			{
-				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen DDC could not be flushed due to an existing instance not shutting down when requested.", NodeName);
+				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen DDC could not be flushed due to an existing instance not shutting down when requested.", *Params.Name);
 			}
 		}
 
@@ -2522,11 +2522,11 @@ bool CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStore
 	{
 		if (Backend->IsLocalConnection())
 		{
-			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Backend->GetName());
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", *Params.Name, *Backend->GetName());
 		}
 		else
 		{
-			UE_LOGF(LogDerivedDataCache, Display, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Backend->GetName());
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Failed to contact the service (%ls), will not use it.", *Params.Name, *Backend->GetName());
 		}
 		Backend.Reset();
 		return false;

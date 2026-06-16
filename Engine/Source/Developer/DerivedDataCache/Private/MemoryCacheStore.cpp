@@ -9,10 +9,10 @@
 #include "Containers/Map.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
+#include "DerivedDataConfig.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataValue.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
@@ -29,8 +29,8 @@ class FMemoryCacheStore final : public IMemoryCacheStore
 public:
 	explicit FMemoryCacheStore(
 		IMemoryCacheStore*& OutCache,
-		const TCHAR* InName,
-		const TCHAR* InConfig,
+		FStringView InName,
+		FStringView InConfig,
 		ICacheStoreOwner& InOwner);
 	~FMemoryCacheStore() final;
 
@@ -118,8 +118,8 @@ private:
 
 FMemoryCacheStore::FMemoryCacheStore(
 	IMemoryCacheStore*& OutCache,
-	const TCHAR* InName,
-	const TCHAR* InConfig,
+	FStringView InName,
+	FStringView InConfig,
 	ICacheStoreOwner& InOwner)
 	: Name(InName)
 	, StoreOwner(InOwner)
@@ -127,34 +127,34 @@ FMemoryCacheStore::FMemoryCacheStore(
 	, bDisabled(false)
 	, CurrentCacheSize(0)
 	, bMaxSizeExceeded(false)
-	, bCanBeDisabled(FParse::Param(InConfig, TEXT("Boot")))
+	, bCanBeDisabled(Config::HasFlag(InConfig, TEXTVIEW("Boot")))
 {
 	OutCache = this;
 
 	// Make sure MaxCacheSize does not exceed 2 GB
 	int64 SignedMaxCacheSize = -1; // in MB
-	FParse::Value(InConfig, TEXT("MaxCacheSize="), SignedMaxCacheSize);
+	Config::TryParseValue(InConfig, TEXTVIEW("MaxCacheSize"), SignedMaxCacheSize);
 	const int64 MaxSupportedCacheSize = 2048; // 2 GB
 	MaxCacheSize = FMath::Min(SignedMaxCacheSize, MaxSupportedCacheSize);
 	UE_CLOG(SignedMaxCacheSize >= 0, LogDerivedDataCache, Display, TEXT("%s: Max Cache Size: %" INT64_FMT " MB"), *Name, SignedMaxCacheSize);
 	MaxCacheSize = SignedMaxCacheSize < 0 ? 0 : SignedMaxCacheSize * 1024 * 1024;
 
 	ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
-	if (FParse::Param(InConfig, TEXT("LocalOrRemote")))
+	if (Config::HasFlag(InConfig, TEXTVIEW("LocalOrRemote")))
 	{
 		Flags |= ECacheStoreFlags::Remote;
 	}
-	if (!FParse::Param(InConfig, TEXT("ReadOnly")))
+	if (!Config::HasFlag(InConfig, TEXTVIEW("ReadOnly")))
 	{
 		Flags |= ECacheStoreFlags::Store;
 	}
-	if (FParse::Param(InConfig, TEXT("StopGetStore")))
+	if (Config::HasFlag(InConfig, TEXTVIEW("StopGetStore")))
 	{
 		Flags |= ECacheStoreFlags::StopGetStore;
 	}
 	StoreIndex = StoreOwner.Add(Name, this, Flags);
 
-	if (!FParse::Param(InConfig, TEXT("NoStats")))
+	if (!Config::HasFlag(InConfig, TEXTVIEW("NoStats")))
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
 	}
@@ -731,12 +731,12 @@ void FMemoryCacheStore::GetChunks(
 	}
 }
 
-void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, FStringView Name, FStringView Config, ICacheStoreOwner& Owner)
 {
 	new FMemoryCacheStore(OutCache, Name, Config, Owner);
 }
 
-bool CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateMemoryCacheStore(FStringView Name, FStringView Config, ICacheStoreOwner& Owner)
 {
 	IMemoryCacheStore* Cache = nullptr;
 	CreateMemoryCacheStore(Cache, Name, Config, Owner);

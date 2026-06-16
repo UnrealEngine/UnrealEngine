@@ -19,6 +19,7 @@
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataChunk.h"
+#include "DerivedDataConfig.h"
 #include "DesktopPlatformModule.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFile.h"
@@ -31,7 +32,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
@@ -203,7 +203,7 @@ public:
 	 * @param  InCanaryObjectKey    Key for a canary object used to test whether this backend is usable
 	 * @param  InCachePath          Path to cache the DDC files
 	 */
-	FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPath, const TCHAR* InBaseUrl, const TCHAR* InRegion, const TCHAR* InCanaryObjectKey, const TCHAR* InCachePath, ICacheStoreOwner& Owner);
+	FS3CacheStore(FStringView InName, const TCHAR* InRootManifestPath, const TCHAR* InBaseUrl, const TCHAR* InRegion, const TCHAR* InCanaryObjectKey, const TCHAR* InCachePath, ICacheStoreOwner& Owner);
 
 	~FS3CacheStore() final;
 
@@ -918,7 +918,7 @@ struct FS3CacheStore::FRootManifest
 // FS3CacheStore
 //----------------------------------------------------------------------------------------------------------
 
-FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPath, const TCHAR* InBaseUrl, const TCHAR* InRegion, const TCHAR* InCanaryObjectKey, const TCHAR* InCachePath, ICacheStoreOwner& InOwner)
+FS3CacheStore::FS3CacheStore(FStringView InName, const TCHAR* InRootManifestPath, const TCHAR* InBaseUrl, const TCHAR* InRegion, const TCHAR* InCanaryObjectKey, const TCHAR* InCachePath, ICacheStoreOwner& InOwner)
 	: RootManifestPath(InRootManifestPath)
 	, BaseUrl(InBaseUrl)
 	, Region(InRegion)
@@ -1889,53 +1889,53 @@ void FS3CacheStore::GetChunksInternal(
 namespace UE::DerivedData
 {
 
-bool CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateS3CacheStore(FStringView Name, FStringView Config, ICacheStoreOwner& Owner)
 {
 #if WITH_S3_DDC_BACKEND
 	FString ManifestPath;
-	if (!FParse::Value(Config, TEXT("Manifest="), ManifestPath))
+	if (!Config::TryParseValue(Config, TEXTVIEW("Manifest"), ManifestPath))
 	{
-		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Manifest'", Name);
+		UE_LOGFMT(LogDerivedDataCache, Error, "{Store}: Missing required parameter 'Manifest'", Name);
 		return false;
 	}
 
 	FString BaseUrl;
-	if (!FParse::Value(Config, TEXT("BaseUrl="), BaseUrl))
+	if (!Config::TryParseValue(Config, TEXTVIEW("BaseUrl"), BaseUrl))
 	{
-		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'BaseUrl'", Name);
+		UE_LOGFMT(LogDerivedDataCache, Error, "{Store}: Missing required parameter 'BaseUrl'", Name);
 		return false;
 	}
 
 	FString Region;
-	if (!FParse::Value(Config, TEXT("Region="), Region))
+	if (!Config::TryParseValue(Config, TEXTVIEW("Region"), Region))
 	{
-		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Region'", Name);
+		UE_LOGFMT(LogDerivedDataCache, Error, "{Store}: Missing required parameter 'Region'", Name);
 		return false;
 	}
 
 	FString CanaryObjectKey;
-	FParse::Value(Config, TEXT("Canary="), CanaryObjectKey);
+	Config::TryParseValue(Config, TEXTVIEW("Canary"), CanaryObjectKey);
 
 	FString CachePath = FPaths::ProjectSavedDir() / TEXT("S3DDC");
 
 	FString Key;
-	if (FParse::Value(Config, TEXT("EnvPathOverride="), Key))
+	if (Config::TryParseValue(Config, TEXTVIEW("EnvPathOverride"), Key))
 	{
 		if (FString Value = FPlatformMisc::GetEnvironmentVariable(*Key); !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment variable %ls=%ls", Name, *Key, *CachePath);
+			UE_LOGFMT(LogDerivedDataCache, Log, "{Store}: Found environment variable {Key}={Value}", Name, Key, CachePath);
 		}
 		if (FString Value; FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), *Key, Value) && !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found registry key GlobalDataCachePath %ls=%ls", Name, *Key, *CachePath);
+			UE_LOGFMT(LogDerivedDataCache, Log, "{Store}: Found registry key GlobalDataCachePath {Key}={Value}", Name, Key, CachePath);
 		}
 	}
 
 	if (CachePath == TEXTVIEW("None"))
 	{
-		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", Name);
+		UE_LOGFMT(LogDerivedDataCache, Log, "{Store}: Disabled because the path is configured to 'None'", Name);
 		return false;
 	}
 

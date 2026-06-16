@@ -61,6 +61,33 @@ private:
 /** Appends "Name=Value", or "Name" if Value is empty, with extra whitespace removed from any valid nested objects. */
 UE_API void AppendConfig(FStringBuilderBase& OutConfig, FStringView Name, FStringView Value);
 
+/**
+ * Parses the value of the first field matching Name as a string with quotes removed and escapes processed.
+ *
+ * OutValue is left unchanged when no field matches Name, allowing a default to be set before parsing.
+ *
+ * @return True if a field matching Name was found, otherwise false.
+ */
+UE_API bool TryParseValue(FStringView Config, FStringView Name, FString& OutValue);
+
+/** Parses the value of the first field matching Name as a boolean, matching the rules of FCString::ToBool. */
+UE_API bool TryParseValue(FStringView Config, FStringView Name, bool& OutValue);
+
+/** Parses the value of the first field matching Name as a number. OutValue is unchanged when no field matches. */
+UE_API bool TryParseValue(FStringView Config, FStringView Name, int32& OutValue);
+UE_API bool TryParseValue(FStringView Config, FStringView Name, uint32& OutValue);
+UE_API bool TryParseValue(FStringView Config, FStringView Name, int64& OutValue);
+UE_API bool TryParseValue(FStringView Config, FStringView Name, uint64& OutValue);
+UE_API bool TryParseValue(FStringView Config, FStringView Name, float& OutValue);
+UE_API bool TryParseValue(FStringView Config, FStringView Name, double& OutValue);
+
+/**
+ * Returns whether Config contains a value-only field (one with no name) equal to Name.
+ *
+ * Used for boolean flags written as a bare name, e.g. "(ReadOnly, NoStats)". Compared case-insensitively.
+ */
+[[nodiscard]] UE_API bool HasFlag(FStringView Config, FStringView Name);
+
 } // UE::DerivedData::Config
 
 namespace UE::DerivedData
