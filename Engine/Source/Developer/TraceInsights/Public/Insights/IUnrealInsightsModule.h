@@ -153,6 +153,12 @@ struct FInsightsMajorTabConfig
 	/** If true, show the tab spawner entries in a submenu. Otherwise show them as individual buttons in the toolbar. */
 	bool bUseCompactTabSpawners = false;
 
+	/** If true, add the toolbar widget hosting the legacy toolbar extenders. */
+	bool bUseLegacyExtenders = true;
+
+	/** If true, show the Toggle Debug Info button in the right-side toolbar. */
+	bool bShowDebugInfoButton = true;
+
 	/** Whether the tab is available for selection (i.e. registered with the tab manager) */
 	bool bIsAvailable;
 };

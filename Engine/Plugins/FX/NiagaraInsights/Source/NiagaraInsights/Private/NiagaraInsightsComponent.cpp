@@ -5,6 +5,7 @@
 
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -53,21 +54,25 @@ void FNiagaraInsightsComponent::UnregisterMajorTabs()
 
 void FNiagaraInsightsComponent::OnRegisterTimingProfilerTabExtensions(FInsightsMajorTabExtender& Extender)
 {
-	// Register the minor tab spawner with the Timing Profiler's tab manager.
-	FMinorTabConfig& TabConfig = Extender.AddMinorTabConfig();
-	TabConfig.TabId      = FNiagaraInsightsTabs::RangeStatsViewID;
-	TabConfig.TabLabel   = LOCTEXT("NiagaraStatsTabTitle", "Niagara Stats");
-	TabConfig.TabTooltip = LOCTEXT("NiagaraStatsTabTooltip",
-		"Shows top-5 Niagara systems by various metrics for the selected time range.");
-	TabConfig.OnSpawnTab = FOnSpawnTab::CreateRaw(this, &FNiagaraInsightsComponent::SpawnTab_RangeStatsView);
+	IConsoleVariable* CVarEnableUEFNMode = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode"));
+	if (CVarEnableUEFNMode == nullptr || CVarEnableUEFNMode->GetBool() == false)
+	{
+		// Register the minor tab spawner with the Timing Profiler's tab manager.
+		FMinorTabConfig& TabConfig = Extender.AddMinorTabConfig();
+		TabConfig.TabId = FNiagaraInsightsTabs::RangeStatsViewID;
+		TabConfig.TabLabel = LOCTEXT("NiagaraStatsTabTitle", "Niagara Stats");
+		TabConfig.TabTooltip = LOCTEXT("NiagaraStatsTabTooltip",
+			"Shows top-5 Niagara systems by various metrics for the selected time range.");
+		TabConfig.OnSpawnTab = FOnSpawnTab::CreateRaw(this, &FNiagaraInsightsComponent::SpawnTab_RangeStatsView);
 
-	// Place the tab after the existing "Timers" tab in the Timing Profiler layout.
-	// The user can also drag it anywhere in the Timing Profiler window.
-	Extender.GetLayoutExtender().ExtendLayout(
-		FTimingProfilerTabs::TimersID,
-		ELayoutExtensionPosition::After,
-		FTabManager::FTab(FNiagaraInsightsTabs::RangeStatsViewID, ETabState::OpenedTab)
-	);
+		// Place the tab after the existing "Timers" tab in the Timing Profiler layout.
+		// The user can also drag it anywhere in the Timing Profiler window.
+		Extender.GetLayoutExtender().ExtendLayout(
+			FTimingProfilerTabs::TimersID,
+			ELayoutExtensionPosition::After,
+			FTabManager::FTab(FNiagaraInsightsTabs::RangeStatsViewID, ETabState::OpenedTab)
+		);
+	}
 }
 
 TSharedRef<SDockTab> FNiagaraInsightsComponent::SpawnTab_RangeStatsView(const FSpawnTabArgs& Args)

@@ -112,24 +112,16 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 					LOCTEXT("PanelsToolTip", "Open/Close the available panels."),
 					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PanelMenu.Toolbar"),
 					false));
-
-				FSlimHorizontalToolBarBuilder ToolbarBuilder(nullptr, FMultiBoxCustomization::None);
-				ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "LegacyExtendersToolbarStyle");
-
-				if (InArgs._ToolbarExtender.IsValid())
-				{
-					InArgs._ToolbarExtender->Apply("MainToolbar", EExtensionHook::First, ToolbarBuilder);
-				}
-
-				ToolbarSection.AddEntry(FToolMenuEntry::InitWidget(
-					"LegacyExtenders",
-					ToolbarBuilder.MakeWidget(),
-					FText()));
 			}
 			else
 			{
 				FToolMenuSection& ToolbarSection = MainToolBar->AddSection(FName("Main"));
 				Local::MakeTabSpawnerMenu(ToolbarSection, Config);
+			}
+
+			if (Config.bUseLegacyExtenders)
+			{
+				FToolMenuSection& ToolbarSection = MainToolBar->FindOrAddSection(FName("Main"));
 
 				FSlimHorizontalToolBarBuilder ToolbarBuilder(nullptr, FMultiBoxCustomization::None);
 				ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "LegacyExtendersToolbarStyle");
@@ -148,10 +140,13 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 
 		static void FillRightSideToolbar(UToolMenu* ToolBar, const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
 		{
-			FToolMenuSection& Section = ToolBar->AddSection("Debug");
+			FToolMenuSection& Section = ToolBar->AddSection("Main");
 
-			Section.AddEntry(FToolMenuEntry::InitToolBarButton(FInsightsCommands::Get().ToggleDebugInfo,
-				FText(), FText(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Debug.ToolBar")));
+			if (Config.bShowDebugInfoButton)
+			{
+				Section.AddEntry(FToolMenuEntry::InitToolBarButton(FInsightsCommands::Get().ToggleDebugInfo,
+					FText(), FText(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Debug.ToolBar")));
+			}
 		}
 	};
 
