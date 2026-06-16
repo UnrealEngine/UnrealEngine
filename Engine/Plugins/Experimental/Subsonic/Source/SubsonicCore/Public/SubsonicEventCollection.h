@@ -327,7 +327,7 @@ namespace UE::Subsonic::Core
 	{
 		GENERATED_BODY()
 
-		UE_API virtual const FSubsonicEventCollectionDefinition& GetDefinition() const = 0;
+		virtual const FSubsonicEventCollectionDefinition& GetDefinition() const = 0;
 	};
 
 	USTRUCT(MinimalAPI, BlueprintType)

@@ -5,6 +5,8 @@
 #include "NeuralMorphInputInfo.h"
 #include "DetailPoseModelInputInfo.generated.h"
 
+#define UE_API DETAILPOSEMODEL_API
+
 namespace UE::DetailPoseModel
 { 
 	class FDetailPoseEditorModel;
@@ -14,8 +16,8 @@ namespace UE::DetailPoseModel
  * The input info class for the Detail Pose Model.
  * We store values that were used during training. These are often used during inference.
  */
-UCLASS()
-class DETAILPOSEMODEL_API UDetailPoseModelInputInfo
+UCLASS(MinimalAPI)
+class UDetailPoseModelInputInfo
 	: public UNeuralMorphInputInfo
 {
 	GENERATED_BODY()
@@ -24,7 +26,7 @@ public:
 	friend class UE::DetailPoseModel::FDetailPoseEditorModel;
 
 	// FMLDeformerInputInfo overrides.
-	void Reset() override final;
+	UE_API void Reset() override final;
 	// ~END FMLDeformerInputInfo overrides.
 
 	/**
@@ -46,3 +48,5 @@ private:
 	UPROPERTY()
 	int32 NumGlobalMorphTargets = 0;
 };
+
+#undef UE_API

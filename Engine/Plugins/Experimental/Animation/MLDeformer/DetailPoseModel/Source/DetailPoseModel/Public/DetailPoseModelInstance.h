@@ -5,6 +5,8 @@
 #include "NeuralMorphModelInstance.h"
 #include "DetailPoseModelInstance.generated.h"
 
+#define UE_API DETAILPOSEMODEL_API
+
 class USkeletalMeshComponent;
 
 /**
@@ -12,16 +14,16 @@ class USkeletalMeshComponent;
  * This contains the code that calculates the morph target weights and which calculates
  * which detail pose should be blend in.
  */
-UCLASS()
-class DETAILPOSEMODEL_API UDetailPoseModelInstance
+UCLASS(MinimalAPI)
+class UDetailPoseModelInstance
 	: public UNeuralMorphModelInstance
 {
 	GENERATED_BODY()
 
 public:
 	// UMLDeformerModelInstance overrides.
-	void Init(USkeletalMeshComponent* SkelMeshComponent) override final;
-	void Execute(float ModelWeight) override final;
+	UE_API void Init(USkeletalMeshComponent* SkelMeshComponent) override final;
+	UE_API void Execute(float ModelWeight) override final;
 	// ~END UMLDeformerModelInstance overrides.
 
 	/**
@@ -41,3 +43,5 @@ private:
 	/** The detail pose index that currently is the one with closest distance. This is the frame number inside the detail pose geometry cache. */
 	int32 BestDetailPoseIndex = -1;
 };
+
+#undef UE_API

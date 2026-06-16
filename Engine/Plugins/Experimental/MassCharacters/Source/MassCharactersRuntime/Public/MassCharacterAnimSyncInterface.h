@@ -7,6 +7,8 @@
 
 #include "MassCharacterAnimSyncInterface.generated.h"
 
+#define UE_API MASSCHARACTERSRUNTIME_API
+
 /**
  * Interface for Actor classes that participate in Mass Character ISKM <-> Actor animation sync.
  * Implement on any Actor Blueprint or C++ class that should receive animation state
@@ -18,7 +20,7 @@ class UMassCharacterAnimSyncInterface : public UInterface
 	GENERATED_BODY()
 };
 
-class MASSCHARACTERSRUNTIME_API IMassCharacterAnimSyncInterface : public IInterface
+class IMassCharacterAnimSyncInterface : public IInterface
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ public:
 	 * On the ISKM->Actor swap frame, the desc contains the ISKM's current animation state.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mass|Animation")
-	void SetMassCharacterAnimSyncDesc(const FMassCharacterAnimSyncDesc& Desc);
+	UE_API void SetMassCharacterAnimSyncDesc(const FMassCharacterAnimSyncDesc& Desc);
 
 	/**
 	 * Called by Mass to read the Actor's current animation state.
@@ -37,21 +39,23 @@ public:
 	 * ISKM fragment data in sync for a smooth transition back.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mass|Animation")
-	FMassCharacterAnimSyncDesc GetMassCharacterAnimSyncDesc() const;
+	UE_API FMassCharacterAnimSyncDesc GetMassCharacterAnimSyncDesc() const;
 
 	/** Push blendspace layer state to the Actor on ISKM->Actor swap. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mass|Animation")
-	void SetMassCharacterBlendSpaceSyncData(const TArray<FMassCharacterBlendSpaceSyncDesc>& Layers);
+	UE_API void SetMassCharacterBlendSpaceSyncData(const TArray<FMassCharacterBlendSpaceSyncDesc>& Layers);
 
 	/** Read blendspace layer state from the Actor for Actor->ISKM sync. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mass|Animation")
-	TArray<FMassCharacterBlendSpaceSyncDesc> GetMassCharacterBlendSpaceSyncData() const;
+	UE_API TArray<FMassCharacterBlendSpaceSyncDesc> GetMassCharacterBlendSpaceSyncData() const;
 
 	/** Push manual layer state to the Actor on ISKM->Actor swap. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mass|Animation")
-	void SetMassCharacterManualSyncData(const TArray<FMassCharacterManualSyncDesc>& Layers);
+	UE_API void SetMassCharacterManualSyncData(const TArray<FMassCharacterManualSyncDesc>& Layers);
 
 	/** Read manual layer state from the Actor for Actor->ISKM sync. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mass|Animation")
-	TArray<FMassCharacterManualSyncDesc> GetMassCharacterManualSyncData() const;
+	UE_API TArray<FMassCharacterManualSyncDesc> GetMassCharacterManualSyncData() const;
 };
+
+#undef UE_API
