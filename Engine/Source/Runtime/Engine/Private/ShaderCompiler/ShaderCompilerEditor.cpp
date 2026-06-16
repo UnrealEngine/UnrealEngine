@@ -12,6 +12,7 @@
 #include "CoreMinimal.h"
 #include "GlobalShader.h"
 #include "ShaderSymbolExport.h"
+#include "ShaderSymbolsCacheManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
@@ -499,6 +500,10 @@ void RecompileShadersForRemote(
 
 void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms)
 {
+	// Drain pending symbol bucket puts/fetches/touches first so per-format export tasks gated on
+	// fetch prerequisites can run to completion before each FShaderSymbolExport::Shutdown finalizes.
+	FShaderSymbolsCacheManager::Get().Drain();
+
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
 		TArray<FName> DesiredShaderFormats;
@@ -548,7 +553,7 @@ static void SaveGlobalShaderMapToDerivedDataCache(EShaderPlatform Platform)
 	COOK_STAT(auto Timer = GlobalShaderCookStats::UsageStats.TimeSyncWork());
 
 	const ITargetPlatform* TargetPlatform = GGlobalShaderTargetPlatform[Platform];
-	FShaderCacheSaveContext Ctx;
+	FShaderCacheSaveContext Ctx(LegacyShaderPlatformToShaderFormat(Platform));
 	FGlobalShaderMapId ShaderMapId(Platform, TargetPlatform);
 	// caller should prevent incomplete shadermaps to be saved
 	FGlobalShaderMap* GlobalSM = GetGlobalShaderMap(Platform);

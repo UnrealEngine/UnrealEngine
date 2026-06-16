@@ -534,20 +534,13 @@ public:
 #if WITH_EDITORONLY_DATA
 	struct FShaderEditorOnlyDataEntry
 	{
-		// Sets the symbols for this entry to the given set of symbol files; hashes every file in the input set and keeps the lowest-hash version, for determinism.
+		// Sets the symbols for this entry on first call; subsequent calls are silently ignored (unless
+		// running in deterministic export mode which is supported only when running DDC sandboxed).
+		// Due to some platform compilers exporting non-deterministic symbol file names this is inherently non-deterministic.
 		void ConditionalSetSymbolFiles(TConstArrayView<FShaderSymbolFile> InSymbolFiles);
 
-		uint64 SymbolFilesHash = 0u; // Cached hash of SymbolFiles used for determinism selection; does not need to be serialized.
 		TArray<FShaderSymbolFile> SymbolFiles;
 
-		/** This field contains a debug string stored in a ShaderSymbols.info file when using r.Shaders.SymbolInfo=1
-		*   Used to facilitate reverse lookup of a shader from a platform shader hash when no full shader symbol 
-		*   information is available */
-		FString DebugInfo;
-
-		UE_DEPRECATED(5.8, "Warnings are no longer serialized with shadermaps to DDC due to significant overhead. If you need to see shader compile warnings, please enable shader dev mode and force a recompile.")
-		TArray<FString> CompilerWarnings;
-		
 		/** An array of the hash of all FShaderType names which generate this particular shader (i.e. the return value
 		 * of FShaderType::GetHashedName().GetHash()). */
 		TArray<uint64> ShaderTypeHashes;
@@ -557,18 +550,8 @@ public:
 
 		friend FArchive& operator<<(FArchive& Ar, FShaderEditorOnlyDataEntry& Entry)
 		{
-			return Ar << Entry.DebugInfo << Entry.ShaderTypeHashes << Entry.ShaderStatistics;
+			return Ar << Entry.ShaderTypeHashes << Entry.ShaderStatistics;
 		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
-		// of PlatformDebugData field. These can be removed once the deprecation window for said field ends.
-		FShaderEditorOnlyDataEntry() = default;
-		FShaderEditorOnlyDataEntry(FShaderEditorOnlyDataEntry&&) = default;
-		FShaderEditorOnlyDataEntry(const FShaderEditorOnlyDataEntry&) = default;
-		FShaderEditorOnlyDataEntry& operator=(FShaderEditorOnlyDataEntry&&) = default;
-		FShaderEditorOnlyDataEntry& operator=(const FShaderEditorOnlyDataEntry&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 #endif // WITH_EDITORONLY_DATA
 
@@ -591,8 +574,8 @@ public:
 
 #if WITH_EDITORONLY_DATA
 
-	void AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo);
+	void AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics);
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles);
 
 	UE_DEPRECATED(5.8, "Shader compiler warnings are no longer stored with shadermap data, and so cannot be logged via this API; please force a recompile of any shaders you wish to see warnings for.")
 	inline void LogShaderCompilerWarnings() {}
@@ -627,6 +610,11 @@ public:
 	// Optional array of editor-only data indexed in the same order as ShaderEntries
 	// Empty in the cases where the editor-only data is not serialized.
 	TArray<FShaderEditorOnlyDataEntry> ShaderEditorOnlyDataEntries;
+
+	// Array of debug strings for each shader indexed in the same order as ShaderEntries; used to populate the ShaderSymbols.info file when using r.Shaders.SymbolsInfo=1
+	// Note that this is inherently non-deterministic due to the fact that many shaders can generate a symbol file with the same name and different contents (due to
+	// dead stripping multiple different input sources can generate the same shader).
+	TArray<FString> ShaderDebugInfos;
 
 private:
 	// Given an existing shader entry and a new set of shader statistics determine if the shader stats match.

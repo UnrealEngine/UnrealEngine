@@ -32,6 +32,10 @@ public:
 	/** Returns the FShaderSymbolExport for the given shader format, lazily creating on first access. */
 	static RENDERCORE_API FShaderSymbolExport& GetOrCreate(FName ShaderFormat);
 
+	/** True iff full symbol export is configured for the given format (via cvar or -ShaderSymbolsExport=
+	 *  cmdline). Info-only mode is excluded. */
+	static RENDERCORE_API bool IsSymbolExportConfigured(FName ShaderFormat);
+
 	/** Drains the export's pending write tasks, finalizes artifacts, and destroys the instance.
 	 *  Call once per format at cook shutdown, after all shader compilation callbacks have drained.
 	 *  Safe to call on formats that were never created.
@@ -53,7 +57,7 @@ public:
 
 private:
 	RENDERCORE_API void Initialize();
-	RENDERCORE_API void WriteSymbolData(const FString& Filename, const FString& DebugInfo, TConstArrayView<uint8> Contents);
+	RENDERCORE_API void WriteSymbolData(const FString& Filename, const FString& DebugInfo, const FCompressedBuffer* Contents);
 	void WriteFile(const FString& Filename, const TConstArrayView<uint8>& Contents);
 	void CoalesceDeterministicSymbols();
 
@@ -67,6 +71,7 @@ private:
 	FString ExportFileName;
 	uint64 TotalSymbolDataBytes{ 0 };
 	uint64 TotalSymbolData{ 0 };
+	uint64 LastReportBytes{ 0 };
 	bool bCanExport{ false };
 
 	TMap<FString, FString> ShaderInfos;
@@ -79,6 +84,12 @@ private:
 	 * is necessary for given settings.
 	 */
 	bool bMultiprocessOwner{ false };
+
+	/* Cached value set on initialize indicating whether we should export symbols to disk */
+	bool bSymbolExportEnabled{ false };
+
+	/* Cached value set on initialize indicating whether symbols info should be generated */
+	bool bSymbolsInfoEnabled{ false };
 
 	std::atomic<bool> bInitialized{ false };
 	FCriticalSection InitCs;

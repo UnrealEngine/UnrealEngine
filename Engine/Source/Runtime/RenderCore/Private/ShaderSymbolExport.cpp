@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "DerivedDataCacheInterface.h"
 #include "FileUtilities/ZipArchiveReader.h"
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -14,6 +15,8 @@
 #include "HAL/PlatformTLS.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "ShaderCore.h"
@@ -24,9 +27,10 @@ DECLARE_LOG_CATEGORY_CLASS(LogShaderSymbolExport, Display, Display);
 static TAutoConsoleVariable<bool> CVarShadersDeterministicSymbolExport(
 	TEXT("r.Shaders.DeterministicSymbolExport"),
 	false,
-	TEXT("When enabled, shader symbol export writes all symbol variants with content hashes in filenames,\n")
-	TEXT("then coalesces to the single lowest-hash version on shutdown to ensure deterministic output.\n")
-	TEXT("Only affects loose file export mode. Note that this incurs additional I/O cost."),
+	TEXT("When enabled, FShaderCompilingManager::ProcessFinishedJob appends a content-hash suffix to\n")
+	TEXT("each FShaderSymbolFile filename so that distinct content variants get distinct identities.\n")
+	TEXT("On shutdown, loose files are coalesced to the lowest-hash variant per base name to ensure\n")
+	TEXT("deterministic on-disk output. Note that this incurs additional I/O cost."),
 	ECVF_ReadOnly);
 
 static const TCHAR* ZipFileExtension = TEXT(".zip");
@@ -74,6 +78,27 @@ bool FShaderSymbolExport::IsDeterministic()
 	return CVarShadersDeterministicSymbolExport.GetValueOnAnyThread();
 }
 
+// Validate at engine init that deterministic export is only enabled when running with a sandboxed
+// DDC. Hash-suffixed names baked into per-shader and shadermap DDC records would otherwise
+// contaminate any shared cache and be visible to other users.
+FDelayedAutoRegisterHelper GValidateDeterministicSymbolExport(
+	EDelayedRegisterRunPhase::ShaderTypesReady,
+	[]
+	{
+		if (!FShaderSymbolExport::IsDeterministic())
+		{
+			return;
+		}
+		const FStringView GraphName = GetDerivedDataCacheRef().GetGraphName();
+		if (!GraphName.Equals(TEXTVIEW("Cold"), ESearchCase::IgnoreCase) &&
+			!GraphName.Equals(TEXTVIEW("Warm"), ESearchCase::IgnoreCase))
+		{
+			UE_LOGF(LogShaderSymbolExport, Fatal,
+				"r.Shaders.DeterministicSymbolExport requires a sandboxed DDC. Re-run with -DDC=Cold or -DDC=Warm. Active graph: %.*ls",
+				GraphName.Len(), GraphName.GetData());
+		}
+	});
+
 void FShaderSymbolExport::Shutdown(FName ShaderFormat)
 {
 	using namespace UE::Shaders::Private;
@@ -87,6 +112,18 @@ void FShaderSymbolExport::Shutdown(FName ShaderFormat)
 	{
 		Export->Finalize();
 	}
+}
+
+bool FShaderSymbolExport::IsSymbolExportConfigured(FName ShaderFormat)
+{
+	// Info-only mode is intentionally excluded: it only needs filenames, which already round-trip
+	// via the cache record's metadata; the symbol payload bucket is not consulted.
+	if (ShouldWriteShaderSymbols(ShaderFormat))
+	{
+		return true;
+	}
+	FString IgnoredPath;
+	return FParse::Value(FCommandLine::Get(), TEXT("-ShaderSymbolsExport="), IgnoredPath);
 }
 
 static void DeleteExisting(IPlatformFile& PlatformFile, const FString& Directory, const FString& BaseLeafName, const TCHAR* Extension)
@@ -125,10 +162,11 @@ static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& Plat
 
 void FShaderSymbolExport::Initialize()
 {
-	const bool bSymbolExportEnabled = ShouldWriteShaderSymbols(ShaderFormat);
+	bSymbolsInfoEnabled = ShouldGenerateShaderSymbolsInfo(ShaderFormat);
+	bSymbolExportEnabled = ShouldWriteShaderSymbols(ShaderFormat);
+	
 	const bool bSymbolGenerationEnabled = ShouldGenerateShaderSymbols(ShaderFormat);
 	const bool bForceSymbols = FParse::Value(FCommandLine::Get(), TEXT("-ShaderSymbolsExport="), ExportPath);
-	const bool bSymbolsInfoEnabled = ShouldGenerateShaderSymbolsInfo(ShaderFormat);
 
 	if (bSymbolExportEnabled || bForceSymbols || bSymbolsInfoEnabled)
 	{
@@ -215,7 +253,7 @@ void FShaderSymbolExport::Initialize()
 	}
 }
 
-void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString& DebugData, TConstArrayView<uint8> Contents)
+void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString& DebugData, const FCompressedBuffer* Contents)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderSymbolExport::WriteSymbolData);
 
@@ -224,7 +262,8 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		return;
 	}
 
-	const bool bShouldWriteSymbols = ShouldWriteShaderSymbols(ShaderFormat) && Contents.Num();
+	const uint64 RawSize = (Contents && !Contents->IsNull()) ? Contents->GetRawSize() : 0;
+	const bool bShouldWriteSymbols = bSymbolExportEnabled && RawSize > 0;
 	const bool bShouldWriteToZip = ZipWriter != nullptr;
 	const bool bWriteLooseFile = bShouldWriteSymbols && !bShouldWriteToZip;
 
@@ -254,19 +293,18 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		}
 		else
 		{
-			static uint64 LastReport = 0;
-			TotalSymbolDataBytes += Contents.Num();
+			TotalSymbolDataBytes += RawSize;
 			TotalSymbolData++;
 
-			if ((TotalSymbolDataBytes - LastReport) >= (64 * 1024 * 1024))
+			if ((TotalSymbolDataBytes - LastReportBytes) >= (64 * 1024 * 1024))
 			{
 				UE_LOGF(LogShaderSymbolExport, Display, "%ls shader symbols export size: %.2f MB, count: %llu",
 					*ShaderFormatStr,
 					double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
-				LastReport = TotalSymbolDataBytes;
+				LastReportBytes = TotalSymbolDataBytes;
 			}
 
-			if (ShouldGenerateShaderSymbolsInfo(ShaderFormat) && !DebugData.IsEmpty())
+			if (bSymbolsInfoEnabled && !DebugData.IsEmpty())
 			{
 				FString FilenameNoExt = FPaths::GetBaseFilename(Filename);
 				ShaderInfos.Add({ FilenameNoExt, DebugData });
@@ -274,7 +312,8 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 
 			if (bShouldWriteSymbols && bShouldWriteToZip)
 			{
-				ZipWriter->AddFile(Filename, Contents, FDateTime::Now());
+				FSharedBuffer Decompressed = Contents->Decompress();
+				ZipWriter->AddFile(Filename, MakeArrayView(reinterpret_cast<const uint8*>(Decompressed.GetData()), static_cast<int32>(Decompressed.GetSize())), FDateTime::Now());
 			}
 		}
 	}
@@ -284,7 +323,8 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 	// produce distinct names and bAlreadySeen stays false for each — no extra branching needed.
 	if (bWriteLooseFile && !bAlreadySeen)
 	{
-		WriteFile(Filename, Contents);
+		FSharedBuffer Decompressed = Contents->Decompress();
+		WriteFile(Filename, MakeArrayView(reinterpret_cast<const uint8*>(Decompressed.GetData()), static_cast<int32>(Decompressed.GetSize())));
 	}
 }
 
@@ -432,26 +472,26 @@ void FShaderSymbolExport::ExportSymbols(TConstArrayView<FShaderSymbolFile> Symbo
 		return;
 	}
 
-	// Copy the symbol files for the async task (they use FCompressedBuffer which is ref-counted, so this is cheap).
-	TArray<FShaderSymbolFile> SymbolFilesCopy(SymbolFiles);
+	// Launch one task per file. Sync/info-only files have an invalid ContentsReady, which
+	// AddPrerequisites treats as no-op so the task runs immediately; async files run only after
+	// the manager populates Contents.
+	for (const FShaderSymbolFile& File : SymbolFiles)
+	{
+		PendingTaskCount.fetch_add(1, std::memory_order_relaxed);
 
-	PendingTaskCount.fetch_add(1, std::memory_order_relaxed);
-
-	UE::Tasks::Launch(TEXT("ShaderSymbolExport::WriteSymbolData"),
-		[this, SymbolFilesCopy = MoveTemp(SymbolFilesCopy), DebugInfo]()
-		{
-			for (const FShaderSymbolFile& File : SymbolFilesCopy)
+		UE::Tasks::Launch(TEXT("ShaderSymbolExport::WriteSymbolData"),
+			[this, Name = File.Name, Contents = File.Contents, DebugInfo]()
 			{
-				FSharedBuffer Decompressed = File.HasData() ? File.CompressedContents.Decompress() : FSharedBuffer();
-				WriteSymbolData(File.Name, DebugInfo, MakeArrayView(reinterpret_cast<const uint8*>(Decompressed.GetData()), static_cast<int32>(Decompressed.GetSize())));
-			}
+				WriteSymbolData(Name, DebugInfo, Contents.Get());
 
-			if (PendingTaskCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
-			{
-				AllTasksDoneEvent->Trigger();
-			}
-		},
-		UE::Tasks::ETaskPriority::BackgroundLow);
+				if (PendingTaskCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
+				{
+					AllTasksDoneEvent->Trigger();
+				}
+			},
+			File.ContentsReady,
+			UE::Tasks::ETaskPriority::BackgroundLow);
+	}
 }
 
 void FShaderSymbolExport::Finalize()

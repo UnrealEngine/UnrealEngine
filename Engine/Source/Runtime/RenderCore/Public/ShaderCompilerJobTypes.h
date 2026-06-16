@@ -322,6 +322,10 @@ public:
 	FShaderPipelineCompileJob* GetShaderPipelineJob();
 	const FShaderPipelineCompileJob* GetShaderPipelineJob() const;
 
+	/** Returns the shader format for this job. For pipeline jobs returns the format of the first stage,
+	 *  which is shared by all stages. */
+	FName GetShaderFormat() const;
+
 	UE_DEPRECATED(5.7, "Use overload of OnComplete accepting a context object")
 	virtual void OnComplete() = 0;
 
@@ -514,6 +518,17 @@ inline FShaderCompileJob* FShaderCommonCompileJob::GetSingleShaderJob() { return
 inline const FShaderCompileJob* FShaderCommonCompileJob::GetSingleShaderJob() const { return Type == EShaderCompileJobType::Single ? static_cast<const FShaderCompileJob*>(this) : nullptr; }
 inline FShaderPipelineCompileJob* FShaderCommonCompileJob::GetShaderPipelineJob() { return Type == EShaderCompileJobType::Pipeline ? static_cast<FShaderPipelineCompileJob*>(this) : nullptr; }
 inline const FShaderPipelineCompileJob* FShaderCommonCompileJob::GetShaderPipelineJob() const { return Type == EShaderCompileJobType::Pipeline ? static_cast<const FShaderPipelineCompileJob*>(this) : nullptr; }
+
+inline FName FShaderCommonCompileJob::GetShaderFormat() const
+{
+	if (const FShaderCompileJob* SingleJob = GetSingleShaderJob())
+	{
+		return SingleJob->Input.ShaderFormat;
+	}
+	const FShaderPipelineCompileJob* PipelineJob = GetShaderPipelineJob();
+	check(PipelineJob && !PipelineJob->StageJobs.IsEmpty());
+	return PipelineJob->StageJobs[0]->Input.ShaderFormat;
+}
 
 inline bool FShaderCommonCompileJob::Equals(const FShaderCommonCompileJob& Rhs) const
 {

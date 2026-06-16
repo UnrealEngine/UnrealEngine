@@ -210,6 +210,7 @@ FShaderMapResourceCode::FShaderMapResourceCode(const FShaderMapResourceCode& Oth
 #endif
 
 #if WITH_EDITORONLY_DATA
+	ShaderDebugInfos = Other.ShaderDebugInfos;
 	ShaderEditorOnlyDataEntries = Other.ShaderEditorOnlyDataEntries;
 #endif // WITH_EDITORONLY_DATA
 }
@@ -262,18 +263,6 @@ int32 FShaderMapResourceCode::AssignShaderResourceIndex(const FShaderHash& InHas
 }
 
 #if WITH_EDITORONLY_DATA
-static uint64 ComputeSymbolFilesHash(TConstArrayView<FShaderSymbolFile> Files)
-{
-	// Sum the 64-bit-truncated raw content hash for every file, so the result accounts for the
-	// full set and is independent of file order within the input array.
-	uint64 Hash = 0u;
-	for (const FShaderSymbolFile& File : Files)
-	{
-		Hash += reinterpret_cast<const uint64*>(File.CompressedContents.GetRawHash().GetBytes())[0];
-	}
-	return Hash;
-}
-
 void FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ConditionalSetSymbolFiles(TConstArrayView<FShaderSymbolFile> InSymbolFiles)
 {
 	if (InSymbolFiles.IsEmpty())
@@ -281,12 +270,36 @@ void FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ConditionalSetSymbolFil
 		return;
 	}
 
-	const uint64 InHash = ComputeSymbolFilesHash(InSymbolFiles);
-	if (SymbolFiles.IsEmpty() || InHash < SymbolFilesHash)
+	// In normal execution, the first set of symbol files that we receive for a bytecode wins. Symbol filenames
+	// are intended to be 1:1 with bytecode, but at least one platform compiler emits  non-deterministic symbol 
+	// file names for the same result bytecode, so equivalent compile jobs can produce differing filename sets. 
+	// Symbol file content is also allowed to vary, all are assumed to be valid for debugging any given shader
+	// so it doesn't matter which we keep.
+	if (SymbolFiles.IsEmpty())
 	{
 		SymbolFiles = TArray<FShaderSymbolFile>(InSymbolFiles);
-		SymbolFilesHash = InHash;
+		return;
 	}
+
+#if WITH_EDITOR
+	if (FShaderSymbolExport::IsDeterministic())
+	{
+		// In deterministic export mode, bake a content-hash suffix into each filename, so distinct variants
+		// of the same symbol files produce distinct names. Union the incoming variants into the existing
+		// set so ExportSymbols writes every variant; code in the export path will coalesce to a single
+		// deterministic copy at finalize time.
+		for (const FShaderSymbolFile& InFile : InSymbolFiles)
+		{
+			const bool bAlreadyPresent = SymbolFiles.ContainsByPredicate(
+				[&InFile](const FShaderSymbolFile& Existing) { return Existing.Name == InFile.Name; });
+			if (!bAlreadyPresent)
+			{
+				SymbolFiles.Add(InFile);
+			}
+		}
+		return;
+	}
+#endif
 }
 #endif
 
@@ -310,24 +323,31 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		ShaderHashes.Add(InHash);
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), MoveTemp(ShaderStatsSorted), DebugInfo);
+		AddEditorOnlyData(DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), MoveTemp(ShaderStatsSorted));
+		// Per-shader DebugInfo: first to be found for this hash is kept. Empty if symbols info is disabled.
+		if (!DebugInfo.IsEmpty() || !ShaderDebugInfos.IsEmpty())
+		{
+			if (ShaderDebugInfos.Num() < ShaderHashes.Num() - 1)
+			{
+				ShaderDebugInfos.SetNum(ShaderHashes.Num() - 1);
+			}
+			ShaderDebugInfos.Add(MoveTemp(DebugInfo));
+		}
 #endif
 		ShaderCodeResources.Add(CodeResource);
 	}
 #if WITH_EDITORONLY_DATA
 	else
 	{
-		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
-		// same bytecode for the sake of determinism in the results saved to DDC.
-		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), DebugInfo);
+		// We've already seen this bytecode; update the editor-only data entry and validate the stats match.
+		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles());
 		ValidateShaderStatisticsEditorOnlyData(Index, ShaderStatsSorted);
 	}
 #endif
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.AddDefaulted_GetRef();
 
@@ -335,18 +355,12 @@ void FShaderMapResourceCode::AddEditorOnlyData(const FString& DebugName, uint64 
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = MoveTemp(ShaderStatistics);
 
-	UpdateEditorOnlyData(ShaderEditorOnlyDataEntries.Num() - 1, DebugName, ShaderTypeHash, InSymbolFiles, DebugInfo);
+	UpdateEditorOnlyData(ShaderEditorOnlyDataEntries.Num() - 1, DebugName, ShaderTypeHash, InSymbolFiles);
 }
 
-void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo)
+void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
-
-	// Keep a single DebugInfo as it doesn't matter which one we use, but make sure it is the same one for determinism
-	if (!DebugInfo.IsEmpty() && (Entry.DebugInfo.IsEmpty() || (DebugInfo < Entry.DebugInfo)))
-	{
-		Entry.DebugInfo = DebugInfo;
-	}
 
 	Entry.ConditionalSetSymbolFiles(InSymbolFiles);
 
@@ -404,6 +418,11 @@ void FShaderMapResourceCode::RemoveShader(const FShaderHash& InHash)
 	ShaderCodeResources.RemoveAt(Idx);
 #if WITH_EDITORONLY_DATA
 	ShaderEditorOnlyDataEntries.RemoveAt(Idx);
+	// ShaderDebugInfos is either empty or index-parallel to ShaderHashes; keep it aligned.
+	if (ShaderDebugInfos.IsValidIndex(Idx))
+	{
+		ShaderDebugInfos.RemoveAt(Idx);
+	}
 #endif
 
 #if WITH_EDITOR
@@ -417,6 +436,7 @@ void FShaderMapResourceCode::Empty()
 	ShaderCodeResources.Empty();
 #if WITH_EDITORONLY_DATA
 	ShaderEditorOnlyDataEntries.Empty();
+	ShaderDebugInfos.Empty();
 #endif
 
 #if WITH_EDITOR
@@ -441,6 +461,9 @@ void FShaderMapResourceCode::SortShaderData()
 #if WITH_EDITORONLY_DATA
 	TArray<FShaderMapResourceCode::FShaderEditorOnlyDataEntry> SortedShaderEditorOnlyDataEntries;
 	SortedShaderEditorOnlyDataEntries.Reserve(ShaderEditorOnlyDataEntries.Num());
+	const bool bHasShaderDebugInfos = !ShaderDebugInfos.IsEmpty();
+	TArray<FString> SortedShaderDebugInfos;
+	SortedShaderDebugInfos.Reserve(ShaderDebugInfos.Num());
 #endif
 
 	// Build index lookup
@@ -459,6 +482,10 @@ void FShaderMapResourceCode::SortShaderData()
 		SortedCodeResources.Add(ShaderCodeResources[*Idx]);
 #if WITH_EDITORONLY_DATA
 		SortedShaderEditorOnlyDataEntries.Add(ShaderEditorOnlyDataEntries[*Idx]);
+		if (bHasShaderDebugInfos)
+		{
+			SortedShaderDebugInfos.Add(MoveTemp(ShaderDebugInfos[*Idx]));
+		}
 #endif
 	}
 
@@ -466,6 +493,7 @@ void FShaderMapResourceCode::SortShaderData()
 	ShaderCodeResources = MoveTemp(SortedCodeResources);
 #if WITH_EDITORONLY_DATA
 	ShaderEditorOnlyDataEntries = MoveTemp(SortedShaderEditorOnlyDataEntries);
+	ShaderDebugInfos = MoveTemp(SortedShaderDebugInfos);
 #endif
 }
 #endif
@@ -529,6 +557,22 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 				ShaderEditorOnlyDataEntries[CodeIndex].ConditionalSetSymbolFiles(ShaderCodeResources[CodeIndex].GetSymbolFiles());
 			}
 		}
+
+		// Plumb ShaderDebugInfos through cache record metadata (not the binary blob). EnableCustomCodeSerialize
+		// is the contract that signals a cache context, which is the only context carrying the parallel arrays.
+		if (Ctx.EnableCustomCodeSerialize())
+		{
+			FShaderCacheSerializeContext& CacheCtx = static_cast<FShaderCacheSerializeContext&>(Ctx);
+			if (Ar.IsSaving())
+			{
+				CacheCtx.OwnedShaderDebugInfos = ShaderDebugInfos;
+				CacheCtx.ShaderDebugInfos = CacheCtx.OwnedShaderDebugInfos;
+			}
+			else if (Ar.IsLoading())
+			{
+				ShaderDebugInfos = TArray<FString>(CacheCtx.ShaderDebugInfos);
+			}
+		}
 	}
 #endif // WITH_EDITORONLY_DATA
 	ApplyResourceStats(*this);
@@ -543,9 +587,12 @@ void FShaderMapResourceCode::NotifyShadersCompiled(FName FormatName)
 		// Indicate to the symbol exporter that this set of shaders is being used by a resource;
 		// this will in turn potentially export symbol files and/or symbols info for the shaders.
 		FShaderSymbolExport& SymbolExport = FShaderSymbolExport::GetOrCreate(FormatName);
-		for (const FShaderEditorOnlyDataEntry& Entry : ShaderEditorOnlyDataEntries)
+		static const FString EmptyDebugInfo;
+		for (int32 EntryIndex = 0; EntryIndex < ShaderEditorOnlyDataEntries.Num(); ++EntryIndex)
 		{
-			SymbolExport.ExportSymbols(Entry.SymbolFiles, Entry.DebugInfo);
+			const FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[EntryIndex];
+			const FString& DebugInfo = ShaderDebugInfos.IsValidIndex(EntryIndex) ? ShaderDebugInfos[EntryIndex] : EmptyDebugInfo;
+			SymbolExport.ExportSymbols(Entry.SymbolFiles, DebugInfo);
 		}
 	}
 #endif // WITH_EDITOR

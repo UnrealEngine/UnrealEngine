@@ -2075,6 +2075,11 @@ void FMaterialShaderMap::LoadFromDerivedDataCache(const FMaterial* Material, con
 
 struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoadContext
 {
+	explicit FMaterialShaderMapAsyncLoadContext(EShaderPlatform InPlatform)
+		: LoadContext(LegacyShaderPlatformToShaderFormat(InPlatform))
+		, Platform(InPlatform)
+	{}
+
 	FString								DataKey;
 	FShaderCacheLoadContext				LoadContext;
 	EShaderPlatform						Platform;
@@ -2089,7 +2094,8 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 
 	TRefCountPtr<FMaterialShaderMap> Get() override
 	{
-		// Make sure the async work is complete
+		// Wait for the async RequestOwner to complete; this covers both the main shadermap request
+		// and any potential additional symbols requests that are submitted.
 		if (!RequestOwner.Poll())
 		{
 			COOK_STAT(auto Timer = MaterialShaderCookStats::UsageStats.TimeAsyncWait());
@@ -2100,6 +2106,7 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::FinishLoadFromDerivedDataCache);
 		COOK_STAT(auto Timer = MaterialShaderCookStats::UsageStats.TimeSyncWork());
 
+		// LoadContext.HasData returns false on a DDC miss of any needed records
 		if (LoadContext.HasData())
 		{
 			TRACE_COUNTER_INCREMENT(Shaders_FMaterialShaderMapDDCHits);
@@ -2149,7 +2156,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 {
 	using namespace UE::DerivedData;
 
-	TSharedRef<FMaterialShaderMapAsyncLoadContext> Result = MakeShared<FMaterialShaderMapAsyncLoadContext>();
+	TSharedRef<FMaterialShaderMapAsyncLoadContext> Result = MakeShared<FMaterialShaderMapAsyncLoadContext>(InPlatform);
 
 	if (InShaderMap != nullptr)
 	{
@@ -2214,7 +2221,20 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 						{
 							if (Response.Status == EStatus::Ok)
 							{
-								Result->LoadContext.ReadFromRecord(Response.Record);
+								Result->LoadContext.ReadFromRecord(Response.Record, Result->RequestOwner.GetPriority());
+
+								// On symbol fetch miss skip the move-back; LoadContext stays moved-from
+								// (HasData() == false) so Get() below treats this as a cache miss and the
+								// shaders recompile and re-upload the missing symbol payload.
+								FShaderCacheLoadContext::OnSymbolFetchesComplete(MoveTemp(Result->LoadContext),
+									Result->RequestOwner,
+									[Result](bool bValid, FShaderCacheLoadContext& LoadCtx)
+									{
+										if (bValid)
+										{
+											Result->LoadContext = MoveTemp(LoadCtx);
+										}
+									});
 							}
 
 							// This callback might hold the last reference to Result, which owns RequestOwner, so
@@ -2235,7 +2255,7 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::SaveToDerivedDataCache);
 	COOK_STAT(auto Timer = MaterialShaderCookStats::UsageStats.TimeSyncWork());
 
-	FShaderCacheSaveContext Ctx;
+	FShaderCacheSaveContext Ctx(LegacyShaderPlatformToShaderFormat(GetShaderPlatform()));
 	Serialize(Ctx);
 
 	const FString DataKey = GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, GetShaderPlatform());

@@ -287,13 +287,14 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 			using namespace UE::DerivedData;
 			const FCacheKey Key = GetOpenColorIOShaderMapKey(InShaderMapId, InPlatform);
 
-			FShaderCacheLoadContext LoadCtx;
-			FRequestOwner Owner(EPriority::Blocking);
-			GetCache().Get({{{InColorTransform->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer](FCacheGetResponse&& Response)
+			FShaderCacheLoadContext LoadCtx(LegacyShaderPlatformToShaderFormat(InPlatform));
+			const EPriority Priority = EPriority::Blocking;
+			FRequestOwner Owner(Priority);
+			GetCache().Get({{{InColorTransform->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer, Priority](FCacheGetResponse&& Response)
 			{
 				if (Response.Status == EStatus::Ok)
 				{
-					LoadCtx.ReadFromRecord(Response.Record);
+					LoadCtx.ReadFromRecord(Response.Record, Priority);
 					COOK_STAT(Timer.AddHit(LoadCtx.GetSerializedSize()));
 				}
 				else
@@ -303,7 +304,7 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 			});
 			Owner.Wait();
 
-			if (LoadCtx.HasData())
+			if (LoadCtx.HasData() && LoadCtx.WaitForSymbolFetches())
 			{
 				InOutShaderMap = new FOpenColorIOShaderMap();
 				if (InOutShaderMap->Serialize(LoadCtx))
@@ -327,7 +328,7 @@ void FOpenColorIOShaderMap::SaveToDerivedDataCache()
 
 	COOK_STAT(auto Timer = OpenColorIOShaderCookStats::UsageStats.TimeSyncWork());
 
-	FShaderCacheSaveContext Ctx;
+	FShaderCacheSaveContext Ctx(LegacyShaderPlatformToShaderFormat(GetShaderPlatform()));
 	Serialize(Ctx);
 	check(!Ctx.GetMainArchive().IsError());
 

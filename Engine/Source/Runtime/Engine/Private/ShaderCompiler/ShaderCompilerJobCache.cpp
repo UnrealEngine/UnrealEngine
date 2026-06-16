@@ -452,7 +452,11 @@ public:
 		{
 			for (const FShaderSymbolFile& File : SymbolFiles)
 			{
-				Size += File.CompressedContents.GetCompressedSize() + File.Name.GetAllocatedSize();
+				if (File.Contents.IsValid())
+				{
+					Size += File.Contents->GetCompressedSize();
+				}
+				Size += File.Name.GetAllocatedSize();
 			}
 		}
 		return Size;
@@ -683,6 +687,14 @@ private:
 
 	/** Looks for or adds an entry for the given hash in the cache.  Returns cached output if it exists, or may initialize DDC request if one has been issued. */
 	FShaderCacheLoadContext FindOrAdd(const FShaderCompilerInputHash& Hash, FShaderCommonCompileJob* Job, const bool bCheckDDC);
+
+	/* Hit-processing path for the per-shader DDC Get callback. Adds the loaded output to the in-memory cache, processes finished jobs (when running async), 
+	 * or sets the stored output pointer (when running synchronously). Called either directly from the main record get callback if symbols are disabled, or
+	 * from a continuation task whose prerequisites are the symbol fetches. */
+	void ProcessDDCHit(FShaderCacheLoadContext&& LoadContext, FShaderJobData* JobDataPtr, FStoredOutput** StoredOutputPtr, bool bIsAsync);
+
+	/** Miss-processing path for the per-shader DDC Get callback. Async path links the job back into the pending compile queue. */
+	void ProcessDDCMiss(FShaderJobData* JobDataPtr, bool bIsAsync);
 
 	/** Find an existing item in the cache. */
 	FShaderJobData* Find(const FShaderCompilerInputHash& Hash);
@@ -1594,7 +1606,7 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 	ensureMsgf(FinishedJob->bInputHashSet, TEXT("Finished job didn't have input hash set, was shader compiler jobs cache toggled runtime?"));
 
 	const FShaderCompilerInputHash& InputHash = FinishedJob->GetInputHash();
-	FShaderCacheSaveContext SaveContext;
+	FShaderCacheSaveContext SaveContext(FinishedJob->GetShaderFormat());
 	FinishedJob->SerializeOutput(SaveContext);
 	// Explicitly finalize the serialization to generate the job struct FSharedBuffer since it's needed below in the case
 	// we need to process/populate any duplicate job results
@@ -1645,7 +1657,7 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 
 		check(SaveContext.HasData());
 		// Construct a single load context pointing to the data in the save context used above
-		FShaderCacheLoadContext LoadContext(SaveContext.ShaderObjectData, SaveContext.ShaderCode, SaveContext.ShaderSymbolFiles);
+		FShaderCacheLoadContext LoadContext(SaveContext.ShaderFormat, SaveContext.ShaderObjectData, SaveContext.ShaderCode, SaveContext.ShaderSymbolFiles);
 		for (FShaderCommonCompileJob* DuplicateJob : FinishedDuplicateJobs)
 		{
 			// reuse the same load context for each duplicate job to avoid reallocating anything
@@ -1780,7 +1792,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 		// update the output hit count
 		(*CannedOutput)->NumHits++;
 
-		return FShaderCacheLoadContext((*CannedOutput)->JobOutput, (*CannedOutput)->JobCode, (*CannedOutput)->JobSymbolFiles);
+		return FShaderCacheLoadContext(Job->GetShaderFormat(), (*CannedOutput)->JobOutput, (*CannedOutput)->JobCode, (*CannedOutput)->JobSymbolFiles);
 	}
 #if WITH_EDITOR
 	else
@@ -1841,10 +1853,11 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 			FStoredOutput* StoredOutput = nullptr;
 			FStoredOutput** StoredOutputPtr = &StoredOutput;
 
+			const FName ShaderFormat = Job->GetShaderFormat();
 			UE::DerivedData::GetCache().Get(
 				{ Request },
 				*RequestOwner,
-				[this, JobDataPtr = &JobData, DerivedDataPriority, StoredOutputPtr, bCompletedSynchronouslyPtr](UE::DerivedData::FCacheGetResponse&& Response)
+				[this, JobDataPtr = &JobData, DerivedDataPriority, StoredOutputPtr, bCompletedSynchronouslyPtr, ShaderFormat, RequestOwner](UE::DerivedData::FCacheGetResponse&& Response)
 				{
 					if (GShaderCompilerDebugStallDDCQuery > 0)
 					{
@@ -1861,142 +1874,44 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 						*bCompletedSynchronouslyPtr = true;
 					}
 
-					if (Response.Status == UE::DerivedData::EStatus::Ok)
+					if (Response.Status != UE::DerivedData::EStatus::Ok)
 					{
-						// Retrieve the shared buffer containing the job output and compute the associated output hash for the result retrieved from DDC
-						// If an existing duplicate of this buffer is already registered in the Outputs map, this copy will be freed at end of scope
-						FShaderCacheLoadContext LoadContext;
-						LoadContext.ReadFromRecord(Response.Record);
-						FJobOutputHash OutputHash = ComputeJobHash(LoadContext);
+						ProcessDDCMiss(JobDataPtr, bIsAsync);
+						return;
+					}
 
-						TRACE_COUNTER_ADD(Shaders_JobCacheDDCBytesReceived, LoadContext.GetSerializedSize());
-						TRACE_COUNTER_INCREMENT(Shaders_JobCacheDDCHits);
+					FShaderCacheLoadContext LoadContext(ShaderFormat);
+					LoadContext.ReadFromRecord(Response.Record, RequestOwner->GetPriority());
 
-						// If we are running the cache logic async (not blocking in the main thread), we need a lock before writing to the job cache.
-						// Otherwise, the lock will already be held by the main thread (and trying to lock here would just deadlock).
-						if (bIsAsync)
-						{
-							JobLock.WriteLock();
-							check(JobDataPtr->JobInFlight);
-
-							// If job was cancelled, it will have been unlinked from PendingSubmitJobTaskJobs, and we can ignore the results.
-							if (!JobDataPtr->JobInFlight->PrevLink)
+					// A symbol record pruned by GC while its owning shader record survived downgrades the
+					// whole record to a miss, so the shader recompiles and re-uploads the symbol alongside.
+					if (bIsAsync)
+					{
+						// Defer hit-processing into a continuation gated on the in-flight symbol fetches so
+						// we don't block the DDC worker thread; the continuation acquires JobLock itself.
+						FShaderCacheLoadContext::OnSymbolFetchesComplete(MoveTemp(LoadContext), *RequestOwner,
+							[this, JobDataPtr, StoredOutputPtr](bool bValid, FShaderCacheLoadContext& LoadCtx)
 							{
-								UE_LOGF(LogShaderCompilers, Display, "Cancelled job 0x%p (data 0x%p) with pending DDC hit.", JobDataPtr->JobInFlight.GetReference(), JobDataPtr);
-								if (JobDataPtr->JobInFlight)
+								if (!bValid)
 								{
-									JobDataPtr->JobInFlight->UpdateStatus(EShaderCompileJobStatus::Cancelled);
-									JobDataPtr->ResetJobInFlight();
+									ProcessDDCMiss(JobDataPtr, /*bIsAsync*/ true);
+									return;
 								}
-								JobLock.WriteUnlock();
-								return;
-							}
-							else
-							{
-								Unlink(*JobDataPtr->JobInFlight);		// from PendingSubmitJobTaskJobs
-							}
-						}
-
-						// Add a DDC hit
-						++TotalCacheDDCHits;
-
-						FStoredOutput** ExistingStoredOutput = Outputs.Find(OutputHash);
-						FStoredOutput* StoredOutput = ExistingStoredOutput ? *ExistingStoredOutput : nullptr;
-						if (StoredOutput == nullptr)
-						{
-							// Create a new entry to store in the FShaderJobCache if one doesn't already exist for this output hash
-							check(LoadContext.HasData()); // sanity check that the load context was populated properly
-							StoredOutput = new FStoredOutput();
-							StoredOutput->JobOutput = LoadContext.ShaderObjectData;
-							LoadContext.MoveCode(StoredOutput->JobCode, StoredOutput->JobSymbolFiles);
-							Outputs.Add(OutputHash, StoredOutput);
-							CurrentlyAllocatedMemory += StoredOutput->GetAllocatedSize();
-						}
-
-						// Increment refcount of output whether or not we created it above
-						StoredOutput->AddRef();
-
-						JobDataPtr->OutputHash = OutputHash;
-						JobDataPtr->bOutputFromDDC = true;
-
-						// If async, add processed results to output.  For the synchronous case, this is handled back in the main thread.
-						if (bIsAsync)
-						{
-							check(JobDataPtr->JobInFlight);
-							FShaderCommonCompileJobPtr Job = JobDataPtr->JobInFlight;
-
-							UE_LOGF(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, "Found an async DDC result for job with ihash %ls.", *LexToString(Job->InputHash));
-
-							// Get list of finished jobs -- JobInFlight, plus any duplicates -- and clear the job cache data
-							TArray<FShaderCommonCompileJob*> FinishedJobs;
-							FinishedJobs.Add(Job);
-
-							FShaderCommonCompileJob* CurHead = JobDataPtr->DuplicateJobsWaitList;
-							while (CurHead)
-							{
-								FinishedJobs.Add(CurHead);
-								RemoveDuplicateJob(CurHead);
-								CurHead = CurHead->NextLink;
-							}
-							JobDataPtr->DuplicateJobsWaitList = nullptr;
-							JobDataPtr->ResetJobInFlight();
-							Job->JobCacheRef.Clear();
-
-							// Need to release the lock before calling ProcessFinishedJobs
-							JobLock.WriteUnlock();
-
-							// Re-initialize load context pointing to the stored code array in the cache and reuse for each duplicate job needing population
-							LoadContext.Reset(StoredOutput->JobOutput, StoredOutput->JobCode, StoredOutput->JobSymbolFiles);
-
-							// Call ProcessFinishedJob on main job and duplicates
-							for (FShaderCommonCompileJob* FinishedJob : FinishedJobs)
-							{
-								LoadContext.Reuse();
-								FinishedJob->SerializeOutput(LoadContext);
-								EShaderCompileJobCompletionMethod Method = FinishedJob->JobStatusPtr->GetCompletionMethod();
-								// We only update execution method to "DdcHit" for the first job in the chain (of which all subsequent entries are dupes) for tracking purposes
-								// Duplicate jobs will have previously had their execution method set to "Duplicate" when queued, so this maintains that
-								if (Method == EShaderCompileJobCompletionMethod::Unset)
-								{
-									Method = EShaderCompileJobCompletionMethod::DdcHit;
-								}
-								ProcessFinishedJob(FinishedJob, EShaderCompileJobStatus::Completed, Method);
-							}
-
-							if (FinishedJobs.Num() > 1)
-							{
-								UE_LOGF(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, "Processed %d outstanding jobs with the same ihash %ls.", FinishedJobs.Num() - 1, *LexToString(Job->InputHash));
-							}
-						}
-						else
-						{
-							// Send results back to the main thread when running synchronous
-							*StoredOutputPtr = StoredOutput;
-						}
+								ProcessDDCHit(MoveTemp(LoadCtx), JobDataPtr, StoredOutputPtr, /*bIsAsync*/ true);
+							});
 					}
 					else
 					{
-						// If async, add job to pending queue.  For the synchronous case, this is handled back in the main thread.
-						if (bIsAsync)
+						// Synchronous (blocking request, or inline completion in the submit-job thread): wait
+						// for the symbol fetches here so StoredOutput is populated before the synchronous
+						// return reads it. JobLock is held by the caller, so ProcessDDCHit runs unlocked.
+						if (LoadContext.WaitForSymbolFetches())
 						{
-							FWriteScopeLock Locker(JobLock);
-							FShaderCommonCompileJob* Job = JobDataPtr->JobInFlight;
-							check(Job);
-
-							// If job was cancelled, it will have been unlinked from PendingSubmitJobTaskJobs, and we can ignore it.
-							if (!Job->PrevLink)
-							{
-								UE_LOGF(LogShaderCompilers, Display, "Cancelled job 0x%p (data 0x%p) with pending DDC miss.", Job, JobDataPtr);
-								Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
-								JobDataPtr->ResetJobInFlight();
-								return;
-							}
-							else
-							{
-								Unlink(*Job);		// from PendingSubmitJobTaskJobs
-							}
-
-							LinkJobWithPriority(*Job);
+							ProcessDDCHit(MoveTemp(LoadContext), JobDataPtr, StoredOutputPtr, /*bIsAsync*/ false);
+						}
+						else
+						{
+							ProcessDDCMiss(JobDataPtr, /*bIsAsync*/ false);
 						}
 					}
 				});
@@ -2017,18 +1932,154 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 
 				if (StoredOutput)
 				{
-					return FShaderCacheLoadContext(StoredOutput->JobOutput, StoredOutput->JobCode, StoredOutput->JobSymbolFiles);
+					return FShaderCacheLoadContext(Job->GetShaderFormat(), StoredOutput->JobOutput, StoredOutput->JobCode, StoredOutput->JobSymbolFiles);
 				}
 			}
 		}
 	}
 #endif
-	return FShaderCacheLoadContext();
+	return FShaderCacheLoadContext(Job->GetShaderFormat());
 }
 
 FShaderJobData* FShaderJobCache::Find(const FShaderCompilerInputHash& Hash)
 {
 	return InputHashToJobData.Find(Hash);
+}
+
+void FShaderJobCache::ProcessDDCHit(FShaderCacheLoadContext&& LoadContext, FShaderJobData* JobDataPtr, FStoredOutput** StoredOutputPtr, bool bIsAsync)
+{
+	const FJobOutputHash OutputHash = ComputeJobHash(LoadContext);
+
+	TRACE_COUNTER_ADD(Shaders_JobCacheDDCBytesReceived, LoadContext.GetSerializedSize());
+	TRACE_COUNTER_INCREMENT(Shaders_JobCacheDDCHits);
+
+	// If we are running the cache logic async (not blocking in the main thread), we need a lock before writing to the job cache.
+	// Otherwise, the lock will already be held by the main thread (and trying to lock here would just deadlock).
+	if (bIsAsync)
+	{
+		JobLock.WriteLock();
+		check(JobDataPtr->JobInFlight);
+
+		// If job was cancelled, it will have been unlinked from PendingSubmitJobTaskJobs, and we can ignore the results.
+		if (!JobDataPtr->JobInFlight->PrevLink)
+		{
+			UE_LOGF(LogShaderCompilers, Display, "Cancelled job 0x%p (data 0x%p) with pending DDC hit.", JobDataPtr->JobInFlight.GetReference(), JobDataPtr);
+			if (JobDataPtr->JobInFlight)
+			{
+				JobDataPtr->JobInFlight->UpdateStatus(EShaderCompileJobStatus::Cancelled);
+				JobDataPtr->ResetJobInFlight();
+			}
+			JobLock.WriteUnlock();
+			return;
+		}
+		else
+		{
+			Unlink(*JobDataPtr->JobInFlight);		// from PendingSubmitJobTaskJobs
+		}
+	}
+
+	// Add a DDC hit
+	++TotalCacheDDCHits;
+
+	FStoredOutput** ExistingStoredOutput = Outputs.Find(OutputHash);
+	FStoredOutput* StoredOutput = ExistingStoredOutput ? *ExistingStoredOutput : nullptr;
+	if (StoredOutput == nullptr)
+	{
+		// Create a new entry to store in the FShaderJobCache if one doesn't already exist for this output hash
+		check(LoadContext.HasData()); // sanity check that the load context was populated properly
+		StoredOutput = new FStoredOutput();
+		StoredOutput->JobOutput = LoadContext.ShaderObjectData;
+		LoadContext.MoveCode(StoredOutput->JobCode, StoredOutput->JobSymbolFiles);
+		Outputs.Add(OutputHash, StoredOutput);
+		CurrentlyAllocatedMemory += StoredOutput->GetAllocatedSize();
+	}
+
+	// Increment refcount of output whether or not we created it above
+	StoredOutput->AddRef();
+
+	JobDataPtr->OutputHash = OutputHash;
+	JobDataPtr->bOutputFromDDC = true;
+
+	// If async, add processed results to output.  For the synchronous case, this is handled back in the main thread.
+	if (bIsAsync)
+	{
+		check(JobDataPtr->JobInFlight);
+		FShaderCommonCompileJobPtr Job = JobDataPtr->JobInFlight;
+
+		UE_LOGF(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, "Found an async DDC result for job with ihash %ls.", *LexToString(Job->InputHash));
+
+		// Get list of finished jobs -- JobInFlight, plus any duplicates -- and clear the job cache data
+		TArray<FShaderCommonCompileJob*> FinishedJobs;
+		FinishedJobs.Add(Job);
+
+		FShaderCommonCompileJob* CurHead = JobDataPtr->DuplicateJobsWaitList;
+		while (CurHead)
+		{
+			FinishedJobs.Add(CurHead);
+			RemoveDuplicateJob(CurHead);
+			CurHead = CurHead->NextLink;
+		}
+		JobDataPtr->DuplicateJobsWaitList = nullptr;
+		JobDataPtr->ResetJobInFlight();
+		Job->JobCacheRef.Clear();
+
+		// Need to release the lock before calling ProcessFinishedJobs
+		JobLock.WriteUnlock();
+
+		// Re-initialize load context pointing to the stored code array in the cache and reuse for each duplicate job needing population
+		LoadContext.Reset(StoredOutput->JobOutput, StoredOutput->JobCode, StoredOutput->JobSymbolFiles);
+
+		// Call ProcessFinishedJob on main job and duplicates
+		for (FShaderCommonCompileJob* FinishedJob : FinishedJobs)
+		{
+			LoadContext.Reuse();
+			FinishedJob->SerializeOutput(LoadContext);
+			EShaderCompileJobCompletionMethod Method = FinishedJob->JobStatusPtr->GetCompletionMethod();
+			// We only update execution method to "DdcHit" for the first job in the chain (of which all subsequent entries are dupes) for tracking purposes
+			// Duplicate jobs will have previously had their execution method set to "Duplicate" when queued, so this maintains that
+			if (Method == EShaderCompileJobCompletionMethod::Unset)
+			{
+				Method = EShaderCompileJobCompletionMethod::DdcHit;
+			}
+			ProcessFinishedJob(FinishedJob, EShaderCompileJobStatus::Completed, Method);
+		}
+
+		if (FinishedJobs.Num() > 1)
+		{
+			UE_LOGF(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, "Processed %d outstanding jobs with the same ihash %ls.", FinishedJobs.Num() - 1, *LexToString(Job->InputHash));
+		}
+	}
+	else
+	{
+		// Send results back to the main thread when running synchronous
+		*StoredOutputPtr = StoredOutput;
+	}
+}
+
+void FShaderJobCache::ProcessDDCMiss(FShaderJobData* JobDataPtr, bool bIsAsync)
+{
+	// If async, add job to pending queue.  For the synchronous case, this is handled back in the main thread.
+	if (bIsAsync)
+	{
+		FWriteScopeLock Locker(JobLock);
+		FShaderCommonCompileJob* Job = JobDataPtr->JobInFlight;
+		check(Job);
+
+		// If job was cancelled, it will have been unlinked from PendingSubmitJobTaskJobs, and we can ignore it.
+		if (!Job->PrevLink)
+		{
+			UE_LOGF(LogShaderCompilers, Display, "Cancelled job 0x%p (data 0x%p) with pending DDC miss.", Job, JobDataPtr);
+			Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
+			JobDataPtr->ResetJobInFlight();
+			return;
+		}
+		else
+		{
+			Unlink(*Job);		// from PendingSubmitJobTaskJobs
+		}
+
+		LinkJobWithPriority(*Job);
+	}
 }
 
 /** Adds a reference to a duplicate job (to the DuplicateJobs array) */

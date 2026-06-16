@@ -4,13 +4,18 @@
 
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheRecord.h"
+#include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCore.h"
+#include "ShaderSymbolExport.h"
+#include "ShaderSymbolsCacheManager.h"
 
-FShaderCacheSerializeContext::FShaderCacheSerializeContext()
+FShaderCacheSerializeContext::FShaderCacheSerializeContext(FName InShaderFormat)
+	: ShaderFormat(InShaderFormat)
 {
 	ShaderCode = OwnedShaderCode;
 	ShaderSymbolFiles = OwnedShaderSymbolFiles;
@@ -19,6 +24,73 @@ FShaderCacheSerializeContext::FShaderCacheSerializeContext()
 }
 
 FShaderCacheSerializeContext::~FShaderCacheSerializeContext() = default;
+
+FShaderCacheSerializeContext::FShaderCacheSerializeContext(FShaderCacheSerializeContext&& Other) noexcept
+	: FShaderSerializeContext(MoveTemp(Other))
+	, ShaderFormat(Other.ShaderFormat)
+	, ShaderObjectData(MoveTemp(Other.ShaderObjectData))
+	, ShaderCode(Other.ShaderCode)
+	, ShaderSymbolFiles(Other.ShaderSymbolFiles)
+	, ShaderDebugInfos(Other.ShaderDebugInfos)
+{
+	const bool bShaderCodeBoundToOwned = (Other.ShaderCode.GetData() == Other.OwnedShaderCode.GetData());
+	const bool bShaderSymbolFilesBoundToOwned = (Other.ShaderSymbolFiles.GetData() == Other.OwnedShaderSymbolFiles.GetData());
+	const bool bShaderDebugInfosBoundToOwned = (Other.ShaderDebugInfos.GetData() == Other.OwnedShaderDebugInfos.GetData());
+
+	OwnedShaderCode = MoveTemp(Other.OwnedShaderCode);
+	OwnedShaderSymbolFiles = MoveTemp(Other.OwnedShaderSymbolFiles);
+	OwnedShaderDebugInfos = MoveTemp(Other.OwnedShaderDebugInfos);
+
+	if (bShaderCodeBoundToOwned)
+	{
+		ShaderCode = OwnedShaderCode;
+	}
+	if (bShaderSymbolFilesBoundToOwned)
+	{
+		ShaderSymbolFiles = OwnedShaderSymbolFiles;
+	}
+	if (bShaderDebugInfosBoundToOwned)
+	{
+		ShaderDebugInfos = OwnedShaderDebugInfos;
+	}
+}
+
+FShaderCacheSerializeContext& FShaderCacheSerializeContext::operator=(FShaderCacheSerializeContext&& Other) noexcept
+{
+	if (this == &Other)
+	{
+		return *this;
+	}
+
+	FShaderSerializeContext::operator=(MoveTemp(Other));
+	ShaderFormat = Other.ShaderFormat;
+	ShaderObjectData = MoveTemp(Other.ShaderObjectData);
+	ShaderCode = Other.ShaderCode;
+	ShaderSymbolFiles = Other.ShaderSymbolFiles;
+	ShaderDebugInfos = Other.ShaderDebugInfos;
+
+	const bool bShaderCodeBoundToOwned = (Other.ShaderCode.GetData() == Other.OwnedShaderCode.GetData());
+	const bool bShaderSymbolFilesBoundToOwned = (Other.ShaderSymbolFiles.GetData() == Other.OwnedShaderSymbolFiles.GetData());
+	const bool bShaderDebugInfosBoundToOwned = (Other.ShaderDebugInfos.GetData() == Other.OwnedShaderDebugInfos.GetData());
+
+	OwnedShaderCode = MoveTemp(Other.OwnedShaderCode);
+	OwnedShaderSymbolFiles = MoveTemp(Other.OwnedShaderSymbolFiles);
+	OwnedShaderDebugInfos = MoveTemp(Other.OwnedShaderDebugInfos);
+
+	if (bShaderCodeBoundToOwned)
+	{
+		ShaderCode = OwnedShaderCode;
+	}
+	if (bShaderSymbolFilesBoundToOwned)
+	{
+		ShaderSymbolFiles = OwnedShaderSymbolFiles;
+	}
+	if (bShaderDebugInfosBoundToOwned)
+	{
+		ShaderDebugInfos = OwnedShaderDebugInfos;
+	}
+	return *this;
+}
 
 void FShaderCacheSerializeContext::MoveCode(TArray<FCompositeBuffer>& TargetCode, TArray<TArray<FShaderSymbolFile>>& TargetSymbolFiles)
 {
@@ -30,21 +102,41 @@ void FShaderCacheSerializeContext::MoveCode(TArray<FCompositeBuffer>& TargetCode
 	checkf(ShaderCode.Num() == ShaderSymbolFiles.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbol file array for every code buffer."));
 }
 
-FShaderCacheSaveContext::FShaderCacheSaveContext()
+FShaderCacheSaveContext::FShaderCacheSaveContext(FName InShaderFormat)
+	: FShaderCacheSerializeContext(InShaderFormat)
 {
 	Reset();
 }
 
 FShaderCacheSaveContext::~FShaderCacheSaveContext() = default;
-FShaderCacheLoadContext::FShaderCacheLoadContext() = default;
+
+FShaderCacheLoadContext::FShaderCacheLoadContext(FName InShaderFormat)
+	: FShaderCacheSerializeContext(InShaderFormat)
+{
+}
+
 FShaderCacheLoadContext::~FShaderCacheLoadContext() = default;
 
 #if WITH_EDITOR
 const UE::DerivedData::FValueId ShaderObjectDataValue = UE::DerivedData::FValueId::FromName(TEXT("ShaderObjectData"));
 const UE::DerivedData::FValueId ShaderCodeDataValue = UE::DerivedData::FValueId::FromName(TEXT("ShaderCodeData"));
-const UE::DerivedData::FValueId ShaderSymbolsDataValue = UE::DerivedData::FValueId::FromName(TEXT("ShaderSymbolsData"));
+
+// True when the writer also stored payloads in the symbols bucket alongside the filenames (i.e.
+// full symbol generation was enabled). False for info-only mode: names exist but no records back
+// them in the bucket, so the reader must skip Touch/Fetch to avoid useless DDC traffic.
+const FAnsiStringView SymbolPayloadsMetaField = ANSITEXTVIEW("bSymbolPayloads");
+
+// Per-shader DebugGroupName strings (used to populate the shader symbols .info file). Written into
+// record metadata rather than the binary blob so per-saver variation on shared shadermaps doesn't
+// produce non-deterministic record content. Absent when shader symbols-info is not enabled.
+const FAnsiStringView DebugInfosMetaField = ANSITEXTVIEW("DebugInfos");
+
+// Number of shader code/shader symbols entries in the record
 const FAnsiStringView CodeCountMetaField = ANSITEXTVIEW("CodeCount");
-const FAnsiStringView HasSymbolsMetaField = ANSITEXTVIEW("bHasSymbols");
+
+// Names of all symbol files associated with the shader code entries in the record
+const FAnsiStringView SymbolNamesMetaField = ANSITEXTVIEW("SymbolNames");
+
 #endif
 
 void FShaderCacheSaveContext::SerializeCode(FShaderCodeResource& Resource, int32 Index)
@@ -90,48 +182,82 @@ UE::DerivedData::FCacheRecord FShaderCacheSaveContext::BuildCacheRecord(const UE
 
 	UE::DerivedData::FCacheRecordBuilder RecordBuilder(Key);
 	RecordBuilder.AddValue(ShaderObjectDataValue, ShaderObjectData);
-	int32 CodeIndex = 0;
-	// Code buffers and per-file symbol payloads are already compressed, don't waste cycles attempting (and failing) to recompress them
+	// Code buffers are already compressed, don't waste cycles attempting (and failing) to recompress them
 	const ECompressedBufferCompressor SkipCompression = ECompressedBufferCompressor::NotSet;
 	const ECompressedBufferCompressionLevel SkipCompressionLevel = ECompressedBufferCompressionLevel::None;
 
-	// Use a meta field to indicate whether we are adding symbol values to this record; we do so to prevent per-value overhead of symbol buffers if they are empty
-	// (each value in a cache record has a 64 byte overhead, which can be significant when we're pushing millions of individual shader cache records)
-	bool bHasSymbols = false;
-	for (const TArray<FShaderSymbolFile>& Files : ShaderSymbolFiles)
-	{
-		if (Files.Num() > 0)
-		{
-			bHasSymbols = true;
-			break;
-		}
-	}
-
+	int32 CodeIndex = 0;
 	for (FCompositeBuffer& CodeBuf : ShaderCode)
 	{
 		RecordBuilder.AddValue(ShaderCodeDataValue.MakeIndexed(CodeIndex), UE::DerivedData::FValue(FCompressedBuffer::Compress(CodeBuf, SkipCompression, SkipCompressionLevel)));
-
-		if (bHasSymbols)
-		{
-			// Serialize each shader's symbol files into a single value: a serialized TArray<FShaderSymbolFile>
-			TArray<uint8> SymbolFilesBlob;
-			FMemoryWriter BlobWriter(SymbolFilesBlob, /*bIsPersistent*/ true);
-			BlobWriter << ShaderSymbolFiles[CodeIndex];
-			RecordBuilder.AddValue(ShaderSymbolsDataValue.MakeIndexed(CodeIndex),
-				UE::DerivedData::FValue(FCompressedBuffer::Compress(
-					FSharedBuffer::Clone(SymbolFilesBlob.GetData(), SymbolFilesBlob.Num()),
-					SkipCompression, SkipCompressionLevel)));
-		}
-
 		CodeIndex++;
 	}
 
-	TCbWriter<16> MetaWriter;
+	// Symbol payloads are routed to a separate DDC bucket via FShaderSymbolsCacheManager; the main
+	// record carries only the per-shader symbol filenames so the manager can derive bucket keys on
+	// the read side. Names are also passed to the manager's Put so contents are uploaded under the
+	// same keys that ReadFromRecord will query.
+	// Inline buffer sized to cover the typical case (~50 shaders x ~2 names x ~50 bytes per name)
+	// so the writer doesn't need to allocate.
+	TCbWriter<4096> MetaWriter;
 	MetaWriter.BeginObject();
 	MetaWriter.AddInteger(CodeCountMetaField, ShaderCode.Num());
-	MetaWriter.AddBool(HasSymbolsMetaField, bHasSymbols);
-	MetaWriter.EndObject();
 
+	int32 TotalSymbolFileCount = 0;
+	for (const TArray<FShaderSymbolFile>& Files : ShaderSymbolFiles)
+	{
+		TotalSymbolFileCount += Files.Num();
+	}
+
+	if (TotalSymbolFileCount > 0)
+	{
+		MetaWriter.BeginArray(SymbolNamesMetaField);
+		TArray<FShaderSymbolFile> AllFiles;
+		AllFiles.Reserve(TotalSymbolFileCount);
+		bool bHasAnyPayload = false;
+		for (const TArray<FShaderSymbolFile>& Files : ShaderSymbolFiles)
+		{
+			MetaWriter.BeginArray();
+			for (const FShaderSymbolFile& File : Files)
+			{
+				MetaWriter.AddString(File.Name);
+				AllFiles.Add(File);
+				bHasAnyPayload |= !File.IsInfoOnly();
+			}
+			MetaWriter.EndArray();
+		}
+		MetaWriter.EndArray();
+
+		// Even info-only files need names in the metadata (the .info file references them by name on
+		// the read side), but we only attempt to upload payloads when at least one file has one; the
+		// record-wide flag lets the reader skip keep-alive entirely in pure info-only mode. Payload
+		// status is uniform per record (compile flags are part of the input hash) and survives
+		// load->save via FShaderSymbolFile::bHasBucketPayload, so this flag stays consistent.
+		MetaWriter.AddBool(SymbolPayloadsMetaField, bHasAnyPayload);
+
+		if (bHasAnyPayload)
+		{
+			FShaderSymbolsCacheManager::Get().Put(ShaderFormat, AllFiles);
+		}
+	}
+
+	// Per-shader DebugGroupName strings; one per code buffer, written only when symbols-info populated
+	// the array. Lives in metadata to avoid determinism issues (some platforms have non-deterministic behaviour
+	// in how the symbol files are named).
+	if (!ShaderDebugInfos.IsEmpty())
+	{
+		checkf(ShaderDebugInfos.Num() == ShaderCode.Num(),
+			TEXT("ShaderDebugInfos count (%d) must match ShaderCode count (%d)."),
+			ShaderDebugInfos.Num(), ShaderCode.Num());
+		MetaWriter.BeginArray(DebugInfosMetaField);
+		for (const FString& Info : ShaderDebugInfos)
+		{
+			MetaWriter.AddString(Info);
+		}
+		MetaWriter.EndArray();
+	}
+
+	MetaWriter.EndObject();
 	RecordBuilder.SetMeta(MetaWriter.Save().AsObject());
 
 	return RecordBuilder.Build();
@@ -139,7 +265,8 @@ UE::DerivedData::FCacheRecord FShaderCacheSaveContext::BuildCacheRecord(const UE
 #endif
 
 
-FShaderCacheLoadContext::FShaderCacheLoadContext(FSharedBuffer InShaderObjectData, TArrayView<FCompositeBuffer> InCodeBuffers, TArrayView<TArray<FShaderSymbolFile>> InSymbolFiles)
+FShaderCacheLoadContext::FShaderCacheLoadContext(FName InShaderFormat, FSharedBuffer InShaderObjectData, TArrayView<FCompositeBuffer> InCodeBuffers, TArrayView<TArray<FShaderSymbolFile>> InSymbolFiles)
+	: FShaderCacheSerializeContext(InShaderFormat)
 {
 	Reset(InShaderObjectData, InCodeBuffers, InSymbolFiles);
 }
@@ -169,7 +296,7 @@ void FShaderCacheLoadContext::Reuse()
 }
 
 #if WITH_EDITOR
-void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord& Record)
+void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord& Record, UE::DerivedData::EPriority SymbolFetchPriority)
 {
 	ShaderObjectData = Record.GetValue(ShaderObjectDataValue).GetData().Decompress();
 
@@ -178,31 +305,180 @@ void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord
 	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData, /*bIsPersistent=*/ true);
 	Ar = Reader.Get();
 
-	int32 CodeCount = Record.GetMeta()[CodeCountMetaField].AsInt32();
-	const bool bHasSymbols = Record.GetMeta()[HasSymbolsMetaField].AsBool();
+	const int32 CodeCount = Record.GetMeta()[CodeCountMetaField].AsInt32();
 	OwnedShaderCode.Reserve(CodeCount);
-	OwnedShaderSymbolFiles.Reserve(CodeCount);
+	OwnedShaderSymbolFiles.SetNum(CodeCount);
 
 	for (int32 CodeIndex = 0; CodeIndex < CodeCount; ++CodeIndex)
 	{
 		FSharedBuffer CombinedBuffer = Record.GetValue(ShaderCodeDataValue.MakeIndexed(CodeIndex)).GetData().Decompress();
 		OwnedShaderCode.Add(FShaderCodeResource::Unpack(CombinedBuffer));
+	}
 
-		if (bHasSymbols)
+	// Symbol payloads are stored in a separate DDC bucket, keyed by (Format, Name); the main record's
+	// metadata only carries the per-shader filename list. Three branches:
+	//   - bSymbolPayloads is false: writer was in info-only mode, no records back these names; loaded
+	//     files stay info-only and we skip Touch/Fetch entirely.
+	//   - bSymbolPayloads is true + local symbol export is configured: each name goes through
+	//     RequestFetch and the loaded file carries an async handle.
+	//   - bSymbolPayloads is true + local symbol export is NOT configured: names are batched into a
+	//     single Touch keep-alive call, and loaded files are bucket-references (payload-backed but
+	//     not fetched) so a re-save keeps them marked payload rather than downgrading to info-only.
+	const FCbFieldView SymbolNamesField = Record.GetMeta()[SymbolNamesMetaField];
+	const bool bSymbolPayloadsAvailable = Record.GetMeta()[SymbolPayloadsMetaField].AsBool();
+	if (SymbolNamesField.HasValue())
+	{
+		FShaderSymbolsCacheManager& Manager = FShaderSymbolsCacheManager::Get();
+		const bool bWantPayloads = bSymbolPayloadsAvailable && FShaderSymbolExport::IsSymbolExportConfigured(ShaderFormat);
+		TArray<FString> NamesForTouch;
+
+		int32 ShaderIndex = 0;
+		for (FCbFieldView PerShader : SymbolNamesField)
 		{
-			FSharedBuffer SymbolsBlob = Record.GetValue(ShaderSymbolsDataValue.MakeIndexed(CodeIndex)).GetData().Decompress();
-			TArray<FShaderSymbolFile> Files;
-			FMemoryReaderView BlobReader(SymbolsBlob, /*bIsPersistent*/ true);
-			BlobReader << Files;
-			OwnedShaderSymbolFiles.Add(MoveTemp(Files));
+			check(ShaderIndex < CodeCount);
+			TArray<FShaderSymbolFile>& Files = OwnedShaderSymbolFiles[ShaderIndex++];
+			for (FCbFieldView NameField : PerShader)
+			{
+				FString Name(NameField.AsString());
+				if (bWantPayloads)
+				{
+					FShaderSymbolFetch Fetch = Manager.RequestFetch(ShaderFormat, Name, SymbolFetchPriority);
+					Files.Emplace(MoveTemp(Name), MoveTemp(Fetch.Contents), MoveTemp(Fetch.ContentsReady));
+				}
+				else if (bSymbolPayloadsAvailable)
+				{
+					NamesForTouch.Add(Name);
+					Files.Add(FShaderSymbolFile::MakeBucketReference(MoveTemp(Name)));
+				}
+				else
+				{
+					Files.Emplace(MoveTemp(Name));
+				}
+			}
 		}
-		else
+		check(ShaderIndex == CodeCount);
+
+		if (NamesForTouch.Num() > 0)
 		{
-			OwnedShaderSymbolFiles.AddDefaulted();
+			Manager.Touch(ShaderFormat, NamesForTouch);
 		}
 	}
+
+	// Per-shader DebugGroupName strings; present only when symbols-info was enabled at save time.
+	const FCbFieldView DebugInfosField = Record.GetMeta()[DebugInfosMetaField];
+	if (DebugInfosField.HasValue())
+	{
+		OwnedShaderDebugInfos.SetNum(CodeCount);
+		int32 DebugInfoIndex = 0;
+		for (FCbFieldView Field : DebugInfosField)
+		{
+			check(DebugInfoIndex < CodeCount);
+			OwnedShaderDebugInfos[DebugInfoIndex++] = FString(Field.AsString());
+		}
+		check(DebugInfoIndex == CodeCount);
+	}
+
 	ShaderCode = OwnedShaderCode;
 	ShaderSymbolFiles = OwnedShaderSymbolFiles;
+	ShaderDebugInfos = OwnedShaderDebugInfos;
+}
+
+namespace UE::Shaders::Private
+{
+	// Visits every loaded FShaderSymbolFile that has an async fetch in flight. The predicate returns
+	// true to continue iterating or false to break out early.
+	template<typename PredicateType>
+	static void ForEachAsyncSymbolFile(const TArray<TArray<FShaderSymbolFile>>& OwnedSymbolFiles, PredicateType&& Predicate)
+	{
+		for (const TArray<FShaderSymbolFile>& Files : OwnedSymbolFiles)
+		{
+			for (const FShaderSymbolFile& File : Files)
+			{
+				if (File.IsAsync() && !Predicate(File))
+				{
+					return;
+				}
+			}
+		}
+	}
+}
+
+bool FShaderCacheLoadContext::HasPendingSymbolFetches() const
+{
+	bool bAny = false;
+	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
+		[&bAny](const FShaderSymbolFile&)
+		{
+			bAny = true;
+			return false;
+		});
+	return bAny;
+}
+
+void FShaderCacheLoadContext::AppendSymbolFetchTasks(TArray<UE::Tasks::FTask>& OutTasks) const
+{
+	int32 AsyncCount = 0;
+	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
+		[&AsyncCount](const FShaderSymbolFile&)
+		{
+			++AsyncCount;
+			return true;
+		});
+	OutTasks.Reserve(OutTasks.Num() + AsyncCount);
+	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
+		[&OutTasks](const FShaderSymbolFile& File)
+		{
+			OutTasks.Add(File.ContentsReady);
+			return true;
+		});
+}
+
+bool FShaderCacheLoadContext::AreAllSymbolFetchesValid() const
+{
+	bool bAllValid = true;
+	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
+		[&bAllValid](const FShaderSymbolFile& File)
+		{
+			if (!File.Contents.IsValid() || File.Contents->IsNull() || File.Contents->GetRawSize() == 0)
+			{
+				bAllValid = false;
+				return false;
+			}
+			return true;
+		});
+	return bAllValid;
+}
+
+bool FShaderCacheLoadContext::WaitForSymbolFetches()
+{
+	TArray<UE::Tasks::FTask> SymbolFetches;
+	AppendSymbolFetchTasks(SymbolFetches);
+	if (SymbolFetches.IsEmpty())
+	{
+		return true;
+	}
+	UE::Tasks::Wait(SymbolFetches, FTimespan::MaxValue());
+	return AreAllSymbolFetchesValid();
+}
+
+void FShaderCacheLoadContext::OnSymbolFetchesComplete(FShaderCacheLoadContext&& LoadContext,
+	UE::DerivedData::FRequestOwner& Owner,
+	TUniqueFunction<void(bool, FShaderCacheLoadContext&)> OnComplete)
+{
+	TArray<UE::Tasks::FTask> SymbolFetches;
+	LoadContext.AppendSymbolFetchTasks(SymbolFetches);
+	if (SymbolFetches.IsEmpty())
+	{
+		OnComplete(true, LoadContext);
+		return;
+	}
+	UE::DerivedData::FRequestBarrier Barrier(Owner);
+	Owner.LaunchTask(TEXT("ShaderCacheSymbolFetchFinalize"),
+		[LoadContext = MoveTemp(LoadContext), OnComplete = MoveTemp(OnComplete)]() mutable
+		{
+			OnComplete(LoadContext.AreAllSymbolFetchesValid(), LoadContext);
+		},
+		SymbolFetches);
 }
 #endif
 

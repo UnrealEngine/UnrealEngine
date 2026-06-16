@@ -267,13 +267,14 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 			using namespace UE::DerivedData;
 			const FCacheKey Key = GetComputeKernelShaderMapKey(InShaderMapId, InPlatform);
 
-			FShaderCacheLoadContext LoadCtx;
-			FRequestOwner Owner(EPriority::Blocking);
-			GetCache().Get({{{InKernel->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer](FCacheGetResponse&& Response)
+			FShaderCacheLoadContext LoadCtx(LegacyShaderPlatformToShaderFormat(InPlatform));
+			const EPriority Priority = EPriority::Blocking;
+			FRequestOwner Owner(Priority);
+			GetCache().Get({{{InKernel->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer, Priority](FCacheGetResponse&& Response)
 			{
 				if (Response.Status == EStatus::Ok)
 				{
-					LoadCtx.ReadFromRecord(Response.Record);
+					LoadCtx.ReadFromRecord(Response.Record, Priority);
 					COOK_STAT(Timer.AddHit(LoadCtx.GetSerializedSize()));
 				}
 				else
@@ -283,7 +284,7 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 			});
 			Owner.Wait();
 
-			if (LoadCtx.HasData())
+			if (LoadCtx.HasData() && LoadCtx.WaitForSymbolFetches())
 			{
 				InOutShaderMap = new FComputeKernelShaderMap();
 				if (InOutShaderMap->Serialize(LoadCtx))
@@ -307,7 +308,7 @@ void FComputeKernelShaderMap::SaveToDerivedDataCache()
 
 	COOK_STAT(auto Timer = ComputeKernelShaderCookStats::UsageStats.TimeSyncWork());
 
-	FShaderCacheSaveContext Ctx;
+	FShaderCacheSaveContext Ctx(LegacyShaderPlatformToShaderFormat(GetShaderPlatform()));
 	Serialize(Ctx);
 	check(!Ctx.GetMainArchive().IsError());
 

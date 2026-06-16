@@ -1683,9 +1683,9 @@ void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* Finish
 				for (const FShaderSymbolFile& ConstFile : SingleJob.Output.GetFinalizedCodeResource().GetSymbolFiles())
 				{
 					FShaderSymbolFile& File = const_cast<FShaderSymbolFile&>(ConstFile);
-					if (File.CompressedContents.GetRawSize() > 0)
+					if (File.Contents.IsValid() && !File.Contents->IsNull())
 					{
-						const uint64 HashPrefix = reinterpret_cast<const uint64*>(File.CompressedContents.GetRawHash().GetBytes())[0];
+						const uint64 HashPrefix = reinterpret_cast<const uint64*>(File.Contents->GetRawHash().GetBytes())[0];
 						File.Name = FString::Printf(TEXT("%s.%016llx"), *File.Name, HashPrefix);
 					}
 				}
@@ -5693,12 +5693,18 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 				// Process finished DDC requests.
 				SlowTask.EnterProgressFrame(ProgressStep, LOCTEXT("ProcessDDCRequests", "Processing global shader DDC requests..."));
 				TArray<FShaderCacheLoadContext> GlobalShaderMapLoads;
-				GlobalShaderMapLoads.SetNum(Requests.Num());
+				GlobalShaderMapLoads.Reserve(Requests.Num());
+				const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(Platform);
+				for (int32 SlotIndex = 0; SlotIndex < Requests.Num(); ++SlotIndex)
+				{
+					GlobalShaderMapLoads.Emplace(ShaderFormat);
+				}
 				{
 					COOK_STAT(auto Timer = GlobalShaderCookStats::UsageStats.TimeSyncWork());
 					COOK_STAT(Timer.TrackCyclesOnly());
-					FRequestOwner BlockingOwner(EPriority::Blocking);
-					GetCache().Get(Requests, BlockingOwner, [&GlobalShaderMapLoads, &bTempNoShaderDDC](FCacheGetResponse&& Response)
+					const EPriority Priority = EPriority::Blocking;
+					FRequestOwner BlockingOwner(Priority);
+					GetCache().Get(Requests, BlockingOwner, [&GlobalShaderMapLoads, &bTempNoShaderDDC, Priority](FCacheGetResponse&& Response)
 					{
 						if (bTempNoShaderDDC)
 						{
@@ -5706,12 +5712,34 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 						}
 						if (Response.Status == EStatus::Ok)
 						{
-							GlobalShaderMapLoads[int32(Response.UserData)].ReadFromRecord(Response.Record);
+							GlobalShaderMapLoads[int32(Response.UserData)].ReadFromRecord(Response.Record, Priority);
 						}
 					});
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(WaitForDDC);
 						BlockingOwner.Wait();
+					}
+				}
+
+				// Wait for any in-flight symbol fetches across all slots in a single batched Wait, then
+				// downgrade slots whose symbols missed to cache misses by clearing ShaderObjectData (the
+				// downstream HasData check below routes those slots to the compile path).
+				{
+					TArray<UE::Tasks::FTask> SymbolFetches;
+					for (FShaderCacheLoadContext& Slot : GlobalShaderMapLoads)
+					{
+						Slot.AppendSymbolFetchTasks(SymbolFetches);
+					}
+					if (!SymbolFetches.IsEmpty())
+					{
+						UE::Tasks::Wait(SymbolFetches);
+						for (FShaderCacheLoadContext& Slot : GlobalShaderMapLoads)
+						{
+							if (!Slot.AreAllSymbolFetchesValid())
+							{
+								Slot.ShaderObjectData.Reset();
+							}
+						}
 					}
 				}
 

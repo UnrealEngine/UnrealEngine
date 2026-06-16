@@ -53,8 +53,9 @@ namespace NiagaraSystemCookStats
 	static int32 CpuScriptDdcCacheHitCount = 0;
 	static int32 CpuScriptDdcCacheMissCount = 0;
 	static int32 GpuScriptCompileCount = 0;
-	static int32 GpuScriptDdcCacheHitCount = 0;
-	static int32 GpuScriptDdcCacheMissCount = 0;
+	// Incremented from worker-thread continuations gated on symbol fetches, so atomic.
+	static std::atomic<int32> GpuScriptDdcCacheHitCount(0);
+	static std::atomic<int32> GpuScriptDdcCacheMissCount(0);
 
 	static FCookStatsManager::FAutoRegisterCallback RegisterNiagaraCompilationCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
 	{
@@ -63,8 +64,8 @@ namespace NiagaraSystemCookStats
 		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraCpuScriptDdcCacheHitCount"), CpuScriptDdcCacheHitCount));
 		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraCpuScriptDdcCacheMissCount"), CpuScriptDdcCacheMissCount));
 		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraGpuScriptCompileCount"), GpuScriptCompileCount));
-		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraGpuScriptDdcCacheHitCount"), GpuScriptDdcCacheHitCount));
-		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraGpuScriptDdcCacheMissCount"), GpuScriptDdcCacheMissCount));
+		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraGpuScriptDdcCacheHitCount"), GpuScriptDdcCacheHitCount.load(std::memory_order_relaxed)));
+		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraGpuScriptDdcCacheMissCount"), GpuScriptDdcCacheMissCount.load(std::memory_order_relaxed)));
 	});
 }
 #endif
@@ -1363,7 +1364,7 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 				// in order to make sure that processing the binary data from the DDC can properly serialize
 				// objects (based on their path name) we must run BinaryToExecData() on the game thread (to
 				// avoid conflicts with GC or async loading).
-				FNiagaraSystemCompilingManager::Get().QueueGameThreadFunction([CompletionEvent = this->CompletionEvent, SystemCompileTask]() mutable
+				FNiagaraSystemCompilingManager::Get().QueueGameThreadFunction([&RequestOwner = this->RequestOwner, CompletionEvent = this->CompletionEvent, SystemCompileTask]() mutable
 				{
 					check(IsInGameThread());
 					for (FNiagaraSystemCompilationTask::FCompileTaskInfo& CompileTask : SystemCompileTask->CompileTasks)
@@ -1387,23 +1388,21 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 						}
 					}
 
-					for (FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask : SystemCompileTask->CompileComputeShaderTasks)
+					// Per-task processing dispatches through OnSymbolFetchesComplete so the game thread doesn't
+					// block on symbol DDC traffic; a shared counter gates the final CompletionEvent.Trigger().
+					// Seeded at 1 as a submission sentinel (released after the loop) so an early-completing
+					// callback can't drive the count to 0 before all tasks are submitted.
+					const TSharedRef<std::atomic<int32>> PendingComputeTasks = MakeShared<std::atomic<int32>>(1);
+					auto FinishComputeTask = [PendingComputeTasks, CompletionEvent]() mutable
 					{
-						if (CompileTask.DDCTaskInfo.PendingShaderCacheRecord && UNiagaraScript::ShouldUseDDC())
+						if (PendingComputeTasks->fetch_sub(1, std::memory_order_acq_rel) == 1)
 						{
-							FShaderCacheLoadContext LoadCtx;
-							LoadCtx.ReadFromRecord(CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Get());
-							check(LoadCtx.HasData());
-
-							FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
-							const bool bSerialized = LoadedShaderMap->Serialize(LoadCtx);
-							check(bSerialized);
-							check(!LoadCtx.GetMainArchive().IsError());
-
-							CompileTask.ShaderMap = LoadedShaderMap;
-							CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Reset();
+							CompletionEvent.Trigger();
 						}
+					};
 
+					auto FinalizeComputeTask = [](FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask)
+					{
 						if (CompileTask.DDCTaskInfo.ResolveGet(CompileTask.ShaderMap.IsValid()))
 						{
 							COOK_STAT(NiagaraSystemCookStats::GpuScriptDdcCacheHitCount++);
@@ -1412,10 +1411,43 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 						{
 							COOK_STAT(NiagaraSystemCookStats::GpuScriptDdcCacheMissCount++);
 						}
+					};
 
+					for (FNiagaraSystemCompilationTask::FCompileComputeShaderTaskInfo& CompileTask : SystemCompileTask->CompileComputeShaderTasks)
+					{
+						if (CompileTask.DDCTaskInfo.PendingShaderCacheRecord && UNiagaraScript::ShouldUseDDC())
+						{
+							FShaderCacheLoadContext LoadCtx(LegacyShaderPlatformToShaderFormat(CompileTask.ShaderPlatform));
+							LoadCtx.ReadFromRecord(CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Get(), RequestOwner.GetPriority());
+							check(LoadCtx.HasData());
+
+							PendingComputeTasks->fetch_add(1, std::memory_order_relaxed);
+							FShaderCacheLoadContext::OnSymbolFetchesComplete(MoveTemp(LoadCtx), RequestOwner,
+								[&CompileTask, SystemCompileTask, FinalizeComputeTask, FinishComputeTask]
+								(bool bValid, FShaderCacheLoadContext& LoadCtx) mutable
+								{
+									if (bValid)
+									{
+										// Symbol miss downgrades the hit to a miss so the shadermap recompiles
+										// and re-uploads the missing payload alongside.
+										FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
+										const bool bSerialized = LoadedShaderMap->Serialize(LoadCtx);
+										check(bSerialized);
+										check(!LoadCtx.GetMainArchive().IsError());
+										CompileTask.ShaderMap = LoadedShaderMap;
+									}
+									CompileTask.DDCTaskInfo.PendingShaderCacheRecord.Reset();
+									FinalizeComputeTask(CompileTask);
+									FinishComputeTask();
+								});
+						}
+						else
+						{
+							FinalizeComputeTask(CompileTask);
+						}
 					}
 
-					CompletionEvent.Trigger();
+					FinishComputeTask();
 				});
 			}
 		});
@@ -1471,7 +1503,7 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 			const FNiagaraSystemCompilationTask::FCompileTaskInfo& ParentCompileTask = SystemCompileTask->CompileTasks[CompileTask.ParentCompileTaskIndex];
 
 			// serialize once, build unique cache record objects per key (serialize is more expensive, and fcacherecord requires the key baked in at construction time)
-			FShaderCacheSaveContext SaveCtx;
+			FShaderCacheSaveContext SaveCtx(LegacyShaderPlatformToShaderFormat(CompileTask.ShaderPlatform));
 			CompileTask.ShaderMap->Serialize(SaveCtx);
 			check(!SaveCtx.GetMainArchive().IsError());
 

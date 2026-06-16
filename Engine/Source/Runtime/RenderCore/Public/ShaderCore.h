@@ -35,6 +35,7 @@
 #include "Serialization/MemoryLayout.h"
 #include "ShaderParameterMetadata.h"
 #include "Stats/Stats.h"
+#include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
@@ -1201,38 +1202,115 @@ RENDERCORE_API FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer);
 
 /** A single symbol file produced by a shader compilation. The name is platform-specific
  *  (typically a bytecode hash) and serves as the deduplication key when exporting.
- *  Contents are optional (empty in info-only mode), and stored compressed to minimize memory  
- *  overhead in the job cache and data transfer from remote compilation processes. */
+ *
+ *  Contents are stored in a shared FCompressedBuffer:
+ *    - Sync construction (compiled output, archive read): Contents points to a fully-populated
+ *      buffer at construction; ContentsReady is invalid (no wait needed).
+ *    - Info-only construction (filename-tracking mode): Contents is null, ContentsReady is invalid,
+ *      bHasBucketPayload is false. The file represents a known symbol with no payload anywhere.
+ *    - Async construction (FShaderSymbolsCacheManager::RequestFetch): Contents points to a buffer
+ *      that the manager will populate from its DDC callback before triggering ContentsReady.
+ *      All FShaderSymbolFile copies for the same (Format, Name) share the same Contents pointer
+ *      and ContentsReady event, so a single DDC response is observed by every consumer.
+ *    - Bucket-reference construction (payload exists in the bucket but wasn't fetched, e.g. export
+ *      not configured): Contents is null but bHasBucketPayload is true, so a load->save round-trip
+ *      preserves payload-backed status instead of collapsing the file to info-only.
+ *
+ *  Consumers that need the payload either (a) test IsInfoOnly() and skip when true, or (b) launch
+ *  a continuation with ContentsReady as a prerequisite and read *Contents inside the body. */
 struct FShaderSymbolFile
 {
 	FString Name;
-	FCompressedBuffer CompressedContents;
+	TSharedPtr<FCompressedBuffer, ESPMode::ThreadSafe> Contents;
+	// Wait-only handle; the manager retains the underlying FTaskEvent and triggers it from its DDC callback.
+	UE::Tasks::FTask ContentsReady;
+	// True iff a payload for this name exists in the symbols bucket, independent of whether it is
+	// loaded into Contents. Distinguishes a genuine info-only file from a payload file reconstructed
+	// without its contents, so the latter isn't mistaken for info-only on a load->save round-trip.
+	bool bHasBucketPayload = false;
 
 	FShaderSymbolFile() = default;
 
-	/** Construct from a name with empty contents. Used for symbols-info mode where only the filename is tracked. */
+	/** Construct from a name with no contents. Used for symbols-info mode where only the filename is tracked. */
 	explicit FShaderSymbolFile(FString InName)
 		: Name(MoveTemp(InName))
-		, CompressedContents(FCompressedBuffer::Compress(FUniqueBuffer::Alloc(0).MoveToShared()))
 	{
 	}
 
-	/** Construct from a name and raw (uncompressed) contents. Contents are compressed immediately. */
+	/** Construct from a name and raw (uncompressed) contents; compression occurs synchronously in this call.
+	 *  RawContents must be non-empty; use the single-argument constructor for info-only entries. */
 	FShaderSymbolFile(FString InName, TConstArrayView<uint8> RawContents)
 		: Name(MoveTemp(InName))
-		, CompressedContents(FCompressedBuffer::Compress(
-			RawContents.Num() > 0
-				? FSharedBuffer::Clone(RawContents.GetData(), RawContents.Num())
-				: FUniqueBuffer::Alloc(0).MoveToShared()))
+		, Contents(MakeShared<FCompressedBuffer, ESPMode::ThreadSafe>(
+			FCompressedBuffer::Compress(
+				FSharedBuffer::MakeView(RawContents.GetData(), RawContents.Num()))))
+		, bHasBucketPayload(true)
+	{
+		check(RawContents.Num() > 0);
+	}
+
+	/** Construct from a name and a shared async fetch (produced by FShaderSymbolsCacheManager). */
+	FShaderSymbolFile(FString InName,
+		TSharedPtr<FCompressedBuffer, ESPMode::ThreadSafe> InContents,
+		UE::Tasks::FTask InContentsReady)
+		: Name(MoveTemp(InName))
+		, Contents(MoveTemp(InContents))
+		, ContentsReady(MoveTemp(InContentsReady))
+		, bHasBucketPayload(true)
 	{
 	}
 
-	bool HasData() const { return CompressedContents.GetRawSize() > 0; }
+	/** A payload exists in the bucket for this name, but its contents were not fetched into this object. */
+	static FShaderSymbolFile MakeBucketReference(FString InName)
+	{
+		FShaderSymbolFile File(MoveTemp(InName));
+		File.bHasBucketPayload = true;
+		return File;
+	}
 
+	/** True iff this file has no payload anywhere (a name-only/info-mode entry). */
+	bool IsInfoOnly() const { return !bHasBucketPayload; }
+
+	/** True iff the payload is fully populated and can be read without waiting on a task. */
+	bool IsSync() const { return Contents.IsValid() && !ContentsReady.IsValid(); }
+
+	/** True iff the payload will arrive via an async fetch; ContentsReady is the prerequisite to wait on. */
+	bool IsAsync() const { return ContentsReady.IsValid(); }
+
+	/** Serialization writes a presence flag followed by the compressed buffer if present. The write
+	 *  side asserts that any async fetch has already resolved — callers must arrange for fetches to
+	 *  complete (typically by waiting on the owning RequestOwner) before serialization runs. */
 	friend FArchive& operator<<(FArchive& Ar, FShaderSymbolFile& File)
 	{
 		Ar << File.Name;
-		Ar << File.CompressedContents;
+		if (Ar.IsLoading())
+		{
+			bool bHasContents = false;
+			Ar << bHasContents;
+			if (bHasContents)
+			{
+				FCompressedBuffer Buffer;
+				Ar << Buffer;
+				File.Contents = MakeShared<FCompressedBuffer, ESPMode::ThreadSafe>(MoveTemp(Buffer));
+			}
+			// This path (worker<->editor transfer) only ever carries loaded-payload or info-only
+			// files, never bucket-references, so payload-backed status equals contents presence.
+			File.bHasBucketPayload = bHasContents;
+		}
+		else
+		{
+			// IsCompleted() returns true for invalid (sync / info-only) handles too, so this only
+			// fires if a genuine in-flight async fetch reaches serialization.
+			checkf(File.ContentsReady.IsCompleted(),
+				TEXT("FShaderSymbolFile '%s' serialized while its async fetch is still in flight."),
+				*File.Name);
+			bool bHasContents = File.Contents.IsValid() && !File.Contents->IsNull();
+			Ar << bHasContents;
+			if (bHasContents)
+			{
+				Ar << *File.Contents;
+			}
+		}
 		return Ar;
 	}
 };
