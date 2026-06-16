@@ -386,6 +386,8 @@ TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> FWindo
 		{
 			return MakeError(MoveTemp(DecodeError.GetValue()));
 		}
+
+		CurrentSample->Stride = Dimensions.X * UE::CaptureManager::GetNumberOfChannels(CurrentSample->CurrentFormat);
 	}
 	else
 	{
