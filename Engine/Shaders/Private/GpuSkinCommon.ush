@@ -203,6 +203,7 @@ struct FComputeBoneMatrixInputs
 	uint SectionBoneOffset;
 	uint BoneTransformOffset;
 	uint TransformStorageMode;
+	bool bIsRefPose;
 };
 
 FComputeBoneMatrixInputs GetComputeBoneMatrixInputs(FCompressedBoneTransformBuffer BoneMatrices)
@@ -212,6 +213,7 @@ FComputeBoneMatrixInputs GetComputeBoneMatrixInputs(FCompressedBoneTransformBuff
 	Inputs.SectionBoneOffset   = 0;
 	Inputs.BoneTransformOffset = 0;
 	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	Inputs.bIsRefPose = false;
 	return Inputs;
 }
 
@@ -229,6 +231,11 @@ FBoneMatrix LoadSkinningBoneTransform(FComputeBoneMatrixInputs Inputs, uint Tran
 
 FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(FComputeBoneMatrixInputs Inputs, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
 {
+	if (Inputs.bIsRefPose)
+	{
+		return FBoneMatrix(float4(1, 0, 0, 0), float4(0, 1, 0, 0), float4(0, 0, 1, 0));
+	}
+
 	FBoneMatrix
 	BoneMatrix = In.BlendWeights.x * LoadSkinningBoneTransform(Inputs, In.BlendIndices.x);
 	BoneMatrix += In.BlendWeights.y * LoadSkinningBoneTransform(Inputs, In.BlendIndices.y);
@@ -248,6 +255,11 @@ FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(FComputeBoneMatrixInputs Inpu
 
 FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FComputeBoneMatrixInputs Inputs, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
 {
+	if (Inputs.bIsRefPose)
+	{
+		return FBoneMatrix(float4(1, 0, 0, 0), float4(0, 1, 0, 0), float4(0, 0, 1, 0));
+	}
+
 	int NumBoneInfluences = InBlendOffsetCount & 0xff;
 	int StreamOffset = InBlendOffsetCount >> 8;
 	int BoneIndexSize = InWeightIndexSize & 0xff;

@@ -7,13 +7,25 @@
 #include "../BitPacking.ush"
 #include "../BoneTransform.ush"
 
+// Handle ref pose by using an impossible offset with the high bit set. We'll check for the high bit on load
+// to short-circuit it and return identity
+#define SKINNING_REF_POSE_TRANSFORM_OFFSET 0x80000000u
+
 float4x3 LoadSkinningBoneTransform(uint TransformIndex)
 {
+	if ((TransformIndex & SKINNING_REF_POSE_TRANSFORM_OFFSET) != 0u)
+	{
+		return float4x3(1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0);
+	}
 	return LoadCompressedBoneTransform(Scene.Skinning.BoneTransforms, 0, TransformIndex);
 }
 
 float3x4 LoadSkinningBoneTransformTransposed(uint TransformIndex)
 {
+	if ((TransformIndex & SKINNING_REF_POSE_TRANSFORM_OFFSET) != 0u)
+	{
+		return float3x4(1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0);
+	}
 	return LoadCompressedBoneTransformTransposed(Scene.Skinning.BoneTransforms, 0,TransformIndex);
 }
 
@@ -39,7 +51,11 @@ FBoneTransform LoadSkinningBoneObjectSpace(uint BufferOffset, uint BoneIndex)
 
 uint GetSkinningBoneTransformOffset(FSkinningHeader SkinningHeader, uint InstanceIndex, bool bPrevious)
 {
-	return SkinningHeader.TransformBufferOffset + (InstanceIndex * (SkinningHeader.bIsRefPose ? 0 : 1) + (bPrevious ^ SkinningHeader.CurrentTransformSlot)) * SkinningHeader.MaxTransformCount;
+	if (SkinningHeader.bIsRefPose)
+	{
+		return SKINNING_REF_POSE_TRANSFORM_OFFSET;
+	}
+	return SkinningHeader.TransformBufferOffset + (InstanceIndex + (bPrevious ^ SkinningHeader.CurrentTransformSlot)) * SkinningHeader.MaxTransformCount;
 }
 
 uint GetSkinningBoneTransformOffset(uint PrimitiveIndex, uint InstanceIndex, bool bPrevious)
