@@ -326,8 +326,10 @@ public class Engine : ModuleRules
 			PrivateDependencyModuleNames.Add("CollisionAnalyzer");
 			CircularlyReferencedDependentModules.Add("CollisionAnalyzer");
 
-			PrivateDependencyModuleNames.Add("LogVisualizer");
-			CircularlyReferencedDependentModules.Add("LogVisualizer");
+			// LogVisualizer is only loaded by name (see VisualLogger.cpp exec command) and has no
+			// link-time use from Engine, so it is dynamically loaded rather than linked to avoid a
+			// circular module reference (LogVisualizer depends on Engine).
+			DynamicallyLoadedModuleNames.Add("LogVisualizer");
 
 			PrivateIncludePathModuleNames.Add("GraphEditor");
 			PrivateDependencyModuleNames.Add("GraphEditor");
