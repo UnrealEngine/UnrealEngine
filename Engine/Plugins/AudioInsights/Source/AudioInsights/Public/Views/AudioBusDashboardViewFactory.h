@@ -10,6 +10,7 @@ namespace UE::Audio::Insights
 {
 	class FAudioBusTraceProvider;
 	struct FAudioBusDashboardEntry;
+	struct FAudioMeterInfo;
 
 	class FAudioBusDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
 	{
@@ -37,10 +38,16 @@ namespace UE::Audio::Insights
 		UE_API virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
 		UE_API virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
-		UE_API void RebuildAudioMeters() const;
-		UE_API bool ShouldUpdateAudioMeter(const FAudioBusDashboardEntry& InAudioBusDashboardEntry) const;
-		UE_API void UpdateAudioMeters() const;
-		UE_API void ReactivateAudioMeters();
+		UE_API void ReconcileAudioMeters();
+
+		UE_DEPRECATED(6.0, "Audio meter reconciliation is now handled by ReconcileAudioMeters().")
+		void RebuildAudioMeters() const {}
+		UE_DEPRECATED(6.0, "Audio meter reconciliation is now handled by ReconcileAudioMeters().")
+		bool ShouldUpdateAudioMeter(const FAudioBusDashboardEntry& InAudioBusDashboardEntry) const { return false; }
+		UE_DEPRECATED(6.0, "Audio meter reconciliation is now handled by ReconcileAudioMeters().")
+		void UpdateAudioMeters() const {}
+		UE_DEPRECATED(6.0, "Audio meter reconciliation is now handled by ReconcileAudioMeters().")
+		void ReactivateAudioMeters() {}
 
 		UE_API void SetAudioBusEnvelopeFollowerEnabled(const FAudioBusDashboardEntry& InAudioBusDashboardEntry, const bool bInEnabled);
 
@@ -51,7 +58,6 @@ namespace UE::Audio::Insights
 
 		UE_API void HandleOnAudioBusAdded(const uint32 InAudioBusId);
 		UE_API void HandleOnAudioBusRemoved(const uint32 InAudioBusId);
-		UE_API void HandleOnAudioBusStarted(const uint32 InAudioBusId);
 
 		UE_API void HandleOnTimeMarkerUpdated();
 		UE_API void HandleOnTimeControlMethodReset();
@@ -61,11 +67,8 @@ namespace UE::Audio::Insights
 		TSharedPtr<FAudioBusTraceProvider> AudioBusProvider;
 
 		TSet<uint32> CheckedAudioBuses;
-		TSet<uint32> PendingToReactivateAudioBusIds;
 
-		bool bShouldRebuildAudioMeters = false;
-		bool bListRefreshed = false;
-		bool bShouldReactivateAudioMeters = false;
+		TMap<uint32, const FAudioMeterInfo*> TrackedAudioMeterInfos;
 
 		using FComboboxSelectionItem = TPair<EAudioBusTypeComboboxSelection, FText>;
 		TArray<TSharedPtr<FComboboxSelectionItem>> AudioBusTypes;

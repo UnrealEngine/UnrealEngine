@@ -48,7 +48,6 @@ namespace UE::Audio::Insights
 
 		AudioBusProvider->OnAudioBusAdded.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusAdded);
 		AudioBusProvider->OnAudioBusRemoved.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusRemoved);
-		AudioBusProvider->OnAudioBusStarted.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusStarted);
 		AudioBusProvider->OnAudioBusListUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::RequestListRefresh);
 		AudioBusProvider->OnTimeMarkerUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated);
 	}
@@ -57,7 +56,6 @@ namespace UE::Audio::Insights
 	{
 		AudioBusProvider->OnAudioBusAdded.Unbind();
 		AudioBusProvider->OnAudioBusRemoved.Unbind();
-		AudioBusProvider->OnAudioBusStarted.Unbind();
 		AudioBusProvider->OnAudioBusListUpdated.Unbind();
 		AudioBusProvider->OnTimeMarkerUpdated.Unbind();
 	}
@@ -118,7 +116,7 @@ namespace UE::Audio::Insights
 
 			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
 
-			if (ShouldUpdateAudioMeter(AudioBusDashboardEntry) && !AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
+			if (CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) && !AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
 			{
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
 			}
@@ -213,21 +211,7 @@ namespace UE::Audio::Insights
 		FilterByAudioBusName();
 		FilterByAudioBusType();
 
-		if (bShouldRebuildAudioMeters)
-		{
-			RebuildAudioMeters();
-			bShouldRebuildAudioMeters = false;
-		}
-		else if (bListRefreshed)
-		{
-			UpdateAudioMeters();
-			bListRefreshed = false;
-		}
-		else if (bShouldReactivateAudioMeters)
-		{
-			ReactivateAudioMeters();
-			bShouldReactivateAudioMeters = false;
-		}
+		ReconcileAudioMeters();
 	}
 
 	TSharedRef<SWidget> FAudioBusDashboardViewFactory::MakeAudioBusTypeFilterWidget()
@@ -325,8 +309,8 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		// Update audio meters (if any has been checked previously)
-		UpdateAudioMeters();
+		// Reconcile audio meters (if any has been checked previously)
+		ReconcileAudioMeters();
 
 		return DashboardWidget->AsShared();
 	}
@@ -340,11 +324,15 @@ namespace UE::Audio::Insights
 			CheckedAudioBuses.Emplace(InAudioBusDashboardEntry.AudioBusId);
 			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 			FAudioMeterProvider::OnUserEnabledAudioMeter.ExecuteIfBound();
+
+			TrackedAudioMeterInfos.Emplace(InAudioBusDashboardEntry.AudioBusId, &InAudioBusDashboardEntry.AudioMeterInfo.Get());
 		}
 		else
 		{
 			CheckedAudioBuses.Remove(InAudioBusDashboardEntry.AudioBusId);
 			FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId);
+
+			TrackedAudioMeterInfos.Remove(InAudioBusDashboardEntry.AudioBusId);
 		}
 	}
 
@@ -484,78 +472,59 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioBusDashboardViewFactory::RebuildAudioMeters() const
+	void FAudioBusDashboardViewFactory::ReconcileAudioMeters()
 	{
 		using namespace FAudioBusDashboardViewFactoryPrivate;
 
-		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
-		{
-			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
-
-			if (ShouldUpdateAudioMeter(AudioBusDashboardEntry))
-			{
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
-
-				if (!AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
-				{
-					FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
-				}
-			}
-			else
-			{
-				FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId);
-			}
-		}
-	}
-
-	bool FAudioBusDashboardViewFactory::ShouldUpdateAudioMeter(const FAudioBusDashboardEntry& InAudioBusDashboardEntry) const
-	{
 #if WITH_EDITOR
 		if (!AudioBusProvider.IsValid())
 		{
-			return false;
+			return;
 		}
 #endif // WITH_EDITOR
 
-		return CheckedAudioBuses.Contains(InAudioBusDashboardEntry.AudioBusId);
-	}
-
-	void FAudioBusDashboardViewFactory::UpdateAudioMeters() const
-	{
-		using namespace FAudioBusDashboardViewFactoryPrivate;
+		// Diff the buses that should be metered against what's shown. Update the audio meters panel only on an actual change.
+		TSet<uint32> MeteredAudioBusIds;
+		MeteredAudioBusIds.Reserve(DataViewEntries.Num());
 
 		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
 		{
-			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
-
-			if (CheckedAudioBuses.Find(AudioBusDashboardEntry.AudioBusId) != nullptr)
+			if (!Entry.IsValid())
 			{
-				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+				continue;
+			}
+
+			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+			const uint32 AudioBusId = AudioBusDashboardEntry.AudioBusId;
+
+			if (!CheckedAudioBuses.Contains(AudioBusId))
+			{
+				continue;
+			}
+
+			MeteredAudioBusIds.Emplace(AudioBusId);
+
+			const FAudioMeterInfo* MeterInfo = &AudioBusDashboardEntry.AudioMeterInfo.Get();
+			const FAudioMeterInfo** TrackedAudioMeterInfo = TrackedAudioMeterInfos.Find(AudioBusId);
+
+			if (TrackedAudioMeterInfo == nullptr)
+			{
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
+				TrackedAudioMeterInfos.Emplace(AudioBusId, MeterInfo);
+			}
+			else if (*TrackedAudioMeterInfo != MeterInfo)
+			{
+				// Entry was rebuilt (scrub / time marker): rebind the meter to the new FAudioMeterInfo.
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+				*TrackedAudioMeterInfo = MeterInfo;
 			}
 		}
-	}
 
-	void FAudioBusDashboardViewFactory::ReactivateAudioMeters()
-	{
-		using namespace FAudioBusDashboardViewFactoryPrivate;
-
-		for (auto It = PendingToReactivateAudioBusIds.CreateIterator(); It; ++It)
+		for (auto It = TrackedAudioMeterInfos.CreateIterator(); It; ++It)
 		{
-			const TSharedPtr<IDashboardDataViewEntry>* FoundEntry = DataViewEntries.FindByPredicate([&AudioBusId = *It](const TSharedPtr<IDashboardDataViewEntry>& Entry)
-				{
-					const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
-
-					return AudioBusDashboardEntry.AudioBusId == AudioBusId;
-				});
-
-			if (FoundEntry)
+			if (!MeteredAudioBusIds.Contains(It.Key()))
 			{
-				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
-				const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
-
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
-				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
-
+				FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(It.Key());
 				It.RemoveCurrent();
 			}
 		}
@@ -572,23 +541,14 @@ namespace UE::Audio::Insights
 		RequestListRefresh();
 	}
 
-	void FAudioBusDashboardViewFactory::HandleOnAudioBusStarted(const uint32 InAudioBusId)
-	{
-		if (CheckedAudioBuses.Contains(InAudioBusId))
-		{
-			PendingToReactivateAudioBusIds.Emplace(InAudioBusId);
-			bShouldReactivateAudioMeters = true;
-		}
-	}
-
 	void FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated()
 	{
-		bShouldRebuildAudioMeters = true;
+		RequestListRefresh();
 	}
 
 	void FAudioBusDashboardViewFactory::HandleOnTimeControlMethodReset()
 	{
-		bShouldRebuildAudioMeters = true;
+		RequestListRefresh();
 	}
 
 	void FAudioBusDashboardViewFactory::RequestListRefresh()
@@ -597,8 +557,6 @@ namespace UE::Audio::Insights
 		{
 			FilteredEntriesListView->RequestListRefresh();
 		}
-
-		bListRefreshed = true;
 	}
 } // namespace UE::Audio::Insights
 

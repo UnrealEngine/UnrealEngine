@@ -81,6 +81,8 @@ namespace UE::Audio::Insights
 		AudioBusAssetProvider.OnAssetAdded.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetAdded);
 		AudioBusAssetProvider.OnAssetRemoved.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved);
 		AudioBusAssetProvider.OnAssetListUpdated.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated);
+
+		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddRaw(this, &FAudioBusTraceProvider::HandleOnAudioDeviceDestroyed);
 #endif // WITH_EDITOR
 	}
 
@@ -90,6 +92,8 @@ namespace UE::Audio::Insights
 		AudioBusAssetProvider.OnAssetAdded.Unbind();
 		AudioBusAssetProvider.OnAssetRemoved.Unbind();
 		AudioBusAssetProvider.OnAssetListUpdated.Unbind();
+
+		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.RemoveAll(this);
 #endif // WITH_EDITOR
 	}
 	
@@ -253,8 +257,6 @@ namespace UE::Audio::Insights
 				{
 					EntryRef.AudioBusType = Msg.AudioBusType;
 				}
-
-				OnAudioBusStarted.ExecuteIfBound(Msg.AudioBusId);
 			}
 		});
 
@@ -397,6 +399,17 @@ namespace UE::Audio::Insights
 				OnAudioBusRemoved.ExecuteIfBound(AudioBusIdToRemove);
 				bAssetsUpdated = true;
 			}
+		}
+	}
+
+	void FAudioBusTraceProvider::HandleOnAudioDeviceDestroyed(const ::Audio::FDeviceId InDeviceId)
+	{
+		// No trace fires when a device (e.g. the PIE device) is torn down, 
+		// wake the dashboard to reconcile its meters against the now-active device.
+		if (DeviceDataMap.Contains(InDeviceId))
+		{
+			++LastUpdateId;
+			OnAudioBusListUpdated.ExecuteIfBound();
 		}
 	}
 

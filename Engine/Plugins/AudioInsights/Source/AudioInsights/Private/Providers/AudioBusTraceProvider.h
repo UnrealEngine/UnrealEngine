@@ -28,7 +28,6 @@ namespace UE::Audio::Insights
 		DECLARE_DELEGATE_OneParam(FOnAudioBusChanged, const uint32 /*AudioBusId*/);
 		FOnAudioBusChanged OnAudioBusAdded;
 		FOnAudioBusChanged OnAudioBusRemoved;
-		FOnAudioBusChanged OnAudioBusStarted;
 
 		DECLARE_DELEGATE(FOnAudioBusListUpdated);
 		FOnAudioBusListUpdated OnAudioBusListUpdated;
@@ -55,6 +54,8 @@ namespace UE::Audio::Insights
 		void HandleOnAudioBusAssetAdded(const FString& InAssetPath);
 		void HandleOnAudioBusAssetRemoved(const FString& InAssetPath);
 		void HandleOnAudioBusAssetListUpdated(const TArray<FString>& InAssetPaths);
+
+		void HandleOnAudioDeviceDestroyed(const ::Audio::FDeviceId InDeviceId);
 
 		// Returns true if any existing entry's Name was upgraded to InAssetPath.
 		bool ApplyAssetEntryToAllDevices(const FString& InAssetPath, const TObjectPtr<UAudioBus> InAudioBus, const uint32 InAudioBusId);
