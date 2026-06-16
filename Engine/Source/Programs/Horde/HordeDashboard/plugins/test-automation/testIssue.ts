@@ -10,11 +10,12 @@ type TestId = string;
 type PhaseId = string;
 
 export class TestPhaseOutcomeEntry {
-    constructor(streamId: string, outcome: TestPhaseOutcome, fingerprint?: string, commitId?: string) {
+    constructor(streamId: string, outcome: TestPhaseOutcome, fingerprint?: string, commitId?: string, testDataId?: string) {
         this.streamId = streamId;
         this.outcome = outcome;
         this.errorFingerprint = fingerprint;
         this.commitId = commitId;
+        this.testDataId = testDataId;
         this.isCurrent = false;
     }
 
@@ -22,6 +23,7 @@ export class TestPhaseOutcomeEntry {
     errorFingerprint?: string;
     outcome: TestPhaseOutcome;
     commitId?: string;
+    testDataId?: string;
     isCurrent: boolean;
 }
 
@@ -33,8 +35,8 @@ export class TestPhaseOutcomeChain {
         this._chain = [];
     }
 
-    addEntry(streamId: string, outcome: TestPhaseOutcome, fingerprint?: string, commitId?: string) {
-        const entry = new TestPhaseOutcomeEntry(streamId, outcome, fingerprint, commitId);
+    addEntry(streamId: string, outcome: TestPhaseOutcome, fingerprint?: string, commitId?: string, testDataId?: string) {
+        const entry = new TestPhaseOutcomeEntry(streamId, outcome, fingerprint, commitId, testDataId);
         entry.isCurrent = streamId === this.streamId;
         this._chain.push(entry);
     }
@@ -139,6 +141,11 @@ export abstract class TestIssueProxy {
         const result = await this.post(this._transient);
         if (result) this._transient = undefined;
         return result;
+    }
+
+    revert() {
+        if (this.isDirty) this.setUpdated();
+        this._transient = undefined;
     }
 
     protected _getOrCreateTransient() {

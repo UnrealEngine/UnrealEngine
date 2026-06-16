@@ -648,7 +648,10 @@ export type GetTestPhaseLatestStateEntry = {
     errorFingerprint?: string,
 
     /// The commit id associated with the phase session
-    commitId: string
+    commitId: string,
+
+    /// The test data id associated with the phase session
+    testDataId?: string
 }
 
 export type GetStreamPhaseLatestStateChainResponse = {

@@ -477,7 +477,7 @@ export class TestDataV2 implements TestVersionFetcher {
             .filter(item => streamId === item.streamId && item.phaseId === phase.id && this.metadataRefMap.has(item.metaId))
             .map(item => {
                 const output = new TestPhaseOutcomeChain(streamId, phase, this.metadataRefMap.get(item.metaId)!);
-                item.chain?.forEach(chain => output.addEntry(chain.streamId, chain.outcome, chain.errorFingerprint, chain.commitId));
+                item.chain?.forEach(chain => output.addEntry(chain.streamId, chain.outcome, chain.errorFingerprint, chain.commitId, chain.testDataId));
                 return output;
             });
     }

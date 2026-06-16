@@ -30,6 +30,11 @@ const issueStyles = {
         padding: '4px 9px',
         borderRadius: 11
     },
+    linkTagSmall: {
+        backgroundColor: "#67676748",
+        padding: '3px 7px',
+        borderRadius: 6
+    },
     phaseTag: {
         backgroundColor: "#67676748",
         padding: '3px 5px',
@@ -170,9 +175,10 @@ class TestIssueContext {
             chains.forEach(chain => {
                 const entry = chain.chain.find(e => e.isCurrent) ?? chain.chain.find(e => e.streamId === streamId);
                 if (!entry?.errorFingerprint || !fingerprints.has(entry.errorFingerprint)) return;
-                const session = this.testStatus.sessions.get(chain.meta)?.history.find(s => s.commitId === entry.commitId);
-                if (session?.testDataId) {
-                    testDataIds.add(session.testDataId);
+                const testDataId = entry.testDataId
+                    ?? this.testStatus.sessions.get(chain.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
+                if (testDataId) {
+                    testDataIds.add(testDataId);
                 }
             });
         });
@@ -243,6 +249,7 @@ class TestIssueContext {
             this.setUpdated();
             this.removeUnAcknowledgeIssue(issue);
         }
+        return newProxy;
     }
 
     async disbandIssue(issue: TestIssueType) {
@@ -420,18 +427,20 @@ const onRenderRowFactory = (context: TestIssueContext) => {
             return null;
         }
         const item = props.item as Flag<TestIssueType>;
+        const isAlt = props.itemIndex % 2 === 0;
+        const highlightColor = isAlt? '#4545458c':'#d5d5d58c';
         return (
             <Stack styles={{
                 root: {
                     marginBottom: 6,
-                    borderLeft: "3px solid #00000000",
+                    borderLeft: `3px solid ${highlightColor}`,
                     selectors: {
-                        ':has(.expanded)' : {borderLeft: "3px solid #035da18c"}
+                        ':has(.expanded)' : {borderLeft: `3px solid ${highlightColor}`}
                     }
                 }
             }}>
                 {defaultRender(props)}
-                <TestIssuePhaseResults container={item} statusContext={context} />
+                <TestIssuePhaseResults container={item} statusContext={context} highlightColor={highlightColor}/>
             </Stack>
         );
     }
@@ -443,6 +452,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
     const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
+    const [externalAssociationFor, setExternalAssociationFor] = useState<TestIssueType | undefined>();
 
     statusContext.setOnFilterChangeCallback(onFilterChange);
     statusContext.setOnDismissCallback(onDismiss);
@@ -483,6 +493,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
         const target = items.filter(i => i.isProxy).sort((a, b) => (a.startDate?.getTime() ?? 0) - (b.startDate?.getTime() ?? 0)).at(0) ?? items.at(0)!;
         items = items.filter(i => i !== target);
 
+        let finalItem: TestIssueType | undefined;
         try {
 
             const fingerprints = new Set(target.errorFingerprints);
@@ -512,26 +523,35 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     target.setUpdated();
                 }
 
+                if (target.isProxy) {
+                    if(await target.commit()) {
+                        finalItem = target;
+                    } else {
+                        (target as TestIssueProxy).revert();
+                    }
+                } else {
+                    finalItem = await statusContext.acknowledgeIssue(target as TestIssue);
+                }
+
+                if (finalItem) {
+                    await Promise.all(items.map(item => statusContext.disbandIssue(item)));
+                } else {
+                    state.message = `Failed to save changes to Test Issue ${target.displayName}`;
+                    state.type = MessageBarType.error;
+                }
+
                 state.submitting = false;
                 setState({ ...state });
 
-                if (target.isProxy) {
-                    await target.commit();
-                } else {
-                    await statusContext.acknowledgeIssue(target as TestIssue);
-                }
-
-                await Promise.all(items.map(item => statusContext.disbandIssue(item)));
-
             }
         } catch (reason) {
-
             state.submitting = false;
-            state.message = reason as string;
+            state.message = String(reason);
             state.type = MessageBarType.error;
             setState({ ...state });
         }
 
+        return finalItem;
     }, [state, statusContext]);
 
     const onFilterPhases = useCallback(() => {
@@ -556,12 +576,16 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
 
     return <>
             <Stack horizontal style={{marginLeft: 0, marginTop: 0}}>
+                {externalAssociationFor && <AssociateExternalIssueModal issue={externalAssociationFor} statusContext={statusContext} useSkip onClose={() => { setExternalAssociationFor(undefined) }} />}
                 <CommandBarButton
                     className={customClasses.actionBar}
                     styles={{ root: { padding: "10px 8px 10px 8px" } }}
                     iconProps={{ iconName: "Link" }}
                     disabled={selectionCount < 2 || state.submitting}
-                    onClick={() => { onSetFingerprintLink(selection.getSelection().map(c => c.item)) }}
+                    onClick={() => {
+                        onSetFingerprintLink(selection.getSelection().map(c => c.item))
+                            .then((target) => target && setExternalAssociationFor(target))
+                    }}
                     text={selectionCount < 2? "Link Issues": `Link ${selectionCount} Issues`}
                 />
                 <CommandBarButton
@@ -910,9 +934,10 @@ const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext: TestIs
             </>
 });
 
-const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusContext: TestIssueContext }> = observer(({ container, statusContext }) => {
+const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusContext: TestIssueContext, highlightColor: string }> = observer(({ container, statusContext, highlightColor }) => {
     const [phaseGroups, setPhaseGroups] = useState<TestPhaseStatus[][] | undefined>();
     const [confirmForkingShown, setConfirmForkingShown] = useState<TestPhaseStatus | undefined>(undefined);
+    const [forkingState, setForkingState] = useState<{submitting?: boolean, error?: string}>({});
 
     useEffect(() => {
         let cancelled = false;
@@ -945,13 +970,22 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
 
     const onForkingIssue = useCallback(async (phase: TestPhaseStatus) => {
+        forkingState.error = undefined;
+        forkingState.submitting = false;
 
         if (!phase.test || !phase.phaseRef) {
             console.error(`Missing test or phase reference in phase ${phase.key}`);
             return;
         }
 
-        const fingerprint = phase.errorFingerprint!;
+        const fingerprints = new Set(phaseGroups?.find(group => group.some(status => status === phase))?.map(status => status.errorFingerprint!));
+        const phaseId = phase.phaseRef.id;
+
+        if (!fingerprints.size) {
+            console.error(`Could not find any error fingerprint for matching phase`);
+            return;
+        }
+
         const phaseRef = { testId: phase.test.id, phaseId: phase.phaseRef.id };
         const issue = container.item;
 
@@ -961,14 +995,48 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
             return;
         }
 
-        const phaseSubset = issue.phases!.filter(p => p.phaseId !== phase.phaseRef!.id);
-        issue.phases = phaseSubset;
-        const newIssue = new TestIssue([fingerprint]);
+        const newIssue = new TestIssue(Array.from(fingerprints));
         newIssue.phases = [phaseRef];
-        await statusContext.acknowledgeIssue(newIssue);
-        await issue.commit();
 
-    },[container]);
+        try {
+            const message = await statusContext.fetchErrorSummary(newIssue);
+            if (message) newIssue.summary = message;
+        } catch(reason) {
+            // not mandatory
+            console.debug(`Failed to fetch error summary: ${reason}`);
+        }
+
+        forkingState.submitting = true;
+        setForkingState({...forkingState});
+        const newProxy = await statusContext.acknowledgeIssue(newIssue);
+        if (!!newProxy) {
+            try {
+                issue.errorFingerprints = issue.errorFingerprints.filter(f =>
+                    !fingerprints.has(f)
+                    || phaseGroups!.some(group => group.some(status => status.phaseRef?.id !== phaseId && status.errorFingerprint === f))
+                );
+                issue.phases = issue.phases.filter(p => p.phaseId !== phaseId);
+                if (!await issue.commit()) {
+                    if (issue.isProxy) {
+                        (issue as TestIssueProxy).revert();
+                    }
+                    await statusContext.disbandIssue(newProxy);
+                    forkingState.error = "Failed to commit update to source issue. Changes reverted.";
+                }
+            } catch(reason) {
+                if (issue.isProxy) {
+                    (issue as TestIssueProxy).revert();
+                }
+                await statusContext.disbandIssue(newProxy);
+                forkingState.error = String(reason);
+            }
+        } else {
+            forkingState.error = "Failed to create forked issue.";
+        }
+        forkingState.submitting = false;
+        setForkingState({...forkingState});
+
+    },[container, phaseGroups]);
 
     return <Stack>
                 {!!confirmForkingShown &&
@@ -982,26 +1050,32 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                         onClose={() => setConfirmForkingShown(undefined)}
                     />
                 }
+                {!!forkingState.error &&
+                    <MessageBar
+                        messageBarType={MessageBarType.error}
+                        onDismiss={() => setForkingState({})}
+                        isMultiline={false}> {forkingState.error} </MessageBar>
+                }
                 { container.flag() && !phaseGroups &&
-                    <Stack style={{padding: 5}} horizontalAlign="start"><Spinner size={SpinnerSize.small} /></Stack>
+                    <Stack className="expanded" style={{padding: 5}} horizontalAlign="start"><Spinner size={SpinnerSize.small} /></Stack>
                 }
                 { container.flag() && !!phaseGroups && 
                     <Stack
-                        style={{ margin: '0px 4px 0px 0px', padding: '8px 4px 4px 4px', border: "1px solid #035da18c", borderLeft: 0 }}
+                        style={{ margin: '0px 4px 0px 0px', padding: '8px 4px 10px 4px', border: `1px solid ${highlightColor}`, borderLeft: 0 }}
                         tokens={{childrenGap: 5}} className="expanded">
                         {
                             phaseGroups.map((phases, index) => {
                                 const firstPhase = phases.at(0);
                                 if (!firstPhase) return null;
                                 const issue = container.item;
-                                const hasMultipleFingerprints = container.item.errorFingerprints.filter(f => phases.some(p => p.errorFingerprint === f)).length > 1;
+                                const canFork = issue.phases!.length > 1;
                                 return <PhaseResultDetails
                                             key={`p-${firstPhase.key}`}
                                             issue={issue}
                                             phases={phases}
                                             expanded={!index}
                                             onClick={(phase) => statusContext.openPhaseView(phase)}
-                                            onFork={issue.isProxy && (hasMultipleFingerprints || issue.phases!.length > 1)? (phase) => setConfirmForkingShown(phase) : undefined}
+                                            onFork={canFork? (phase) => setConfirmForkingShown(phase) : undefined}
                                         />
                             })
                         }
@@ -1051,7 +1125,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 }
             </Stack>
             {eventExpanded && 
-                <Stack style={{maxHeight: 600, paddingTop: 4, paddingBottom: 15, paddingLeft: 10, paddingRight: 10}}>
+                <Stack style={{maxHeight: 600, paddingTop: 10, paddingBottom: 15, paddingLeft: 10, paddingRight: 10}}>
                     <Stack horizontal tokens={{childrenGap: 6}}>
                         <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
                             {!!selectedMeta.testSession &&
@@ -1084,9 +1158,12 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                                     styles={{ root: { padding: "2px 6px 2px 6px" } }}
                                     iconProps={{ iconName: "BranchFork" }}
                                     onClick={() => { onFork(selectedMeta) }}
-                                    text={`Fork Issue !${selectedMeta.errorFingerprint!.slice(0, 2)}`}
+                                    text="Fork Issue"
                                 />
                             }
+                            <Stack style={{...issueStyles.linkTagSmall}} title="Error Fingerprint">
+                                <Text style={{fontSize: 9, fontWeight: 600, color: getPhaseOutcomeColor(selectedMeta.outcome), cursor: 'default', whiteSpace: 'nowrap'}}>!{selectedMeta.errorFingerprint!}</Text>
+                            </Stack>
                         </Stack>
                         <Stack horizontal horizontalAlign="end" tokens={{childrenGap: 6}} style={{overflow: 'hidden'}} grow>
                             {phases.slice(0, 8).map(phase => {
@@ -1344,7 +1421,7 @@ const ConfirmChangeIssueModal: React.FC<{ title: string, text: string, textButto
 
 }
 
-const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onClose: () => void }> = ({ issue, statusContext, onClose }) => {
+const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onClose: () => void, useSkip?: boolean }> = ({ issue, statusContext, onClose, useSkip }) => {
 
     const [state, setState] = useState<{ error?: string, issueKey?: string, submitting?: boolean }>({ issueKey: issue.externalIssueKey });
     const { hordeClasses } = getHordeStyling();
@@ -1416,7 +1493,7 @@ const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContex
         } catch (reason) {
 
             state.submitting = false;
-            state.error = reason as string;
+            state.error = String(reason);
             setState({ ...state });
         }
 
@@ -1438,9 +1515,12 @@ const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContex
                 </Stack.Item>
             </Stack>
 
-            {!!state.error && <MessageBar
-                messageBarType={MessageBarType.error}
-                isMultiline={false}> {state.error} </MessageBar>}
+            {!!state.error &&
+                <MessageBar
+                    messageBarType={MessageBarType.error}
+                    onDismiss={() => setState({...state, error: undefined})}
+                    isMultiline={false}> {state.error} </MessageBar>
+            }
 
 
             <Stack styles={{ root: { paddingLeft: 8, width: 500, paddingTop: 12 } }}>
@@ -1461,7 +1541,7 @@ const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContex
                     <Stack>
                         <Stack horizontal tokens={{ childrenGap: 12 }} style={{ paddingRight: 24 }}>
                             <PrimaryButton text="Associate" disabled={state.submitting ?? false} onClick={() => { onSetExternalAssociation(); }} />
-                            <DefaultButton text="Cancel" disabled={state.submitting} onClick={() => { close(); }} />
+                            <DefaultButton text={useSkip? "Skip":"Cancel"} disabled={state.submitting} onClick={() => { close(); }} />
                         </Stack>
                     </Stack>
                 </Stack>
