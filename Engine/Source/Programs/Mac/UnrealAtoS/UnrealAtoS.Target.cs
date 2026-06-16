@@ -9,6 +9,7 @@ public class UnrealAtoSTarget : TargetRules
 	public UnrealAtoSTarget( TargetInfo Target ) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "UnrealAtoS";
 

@@ -10,6 +10,7 @@ public class CmdLinkTarget : TargetRules
 	public CmdLinkTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "CmdLink";
 		bLegalToDistributeBinary = true;

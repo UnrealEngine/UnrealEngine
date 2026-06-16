@@ -9,6 +9,7 @@ public class UnrealLaunchDaemonTarget : TargetRules
 	public UnrealLaunchDaemonTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		bUsesSlate = false;
 		//PlatformType = TargetRules.TargetPlatformType.Mobile;

@@ -9,6 +9,7 @@ public class DsymExporterTarget : TargetRules
 	public DsymExporterTarget( TargetInfo Target ) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "DsymExporter";
 

@@ -8,6 +8,7 @@ public class UnrealRecoverySvcTarget : TargetRules
 	public UnrealRecoverySvcTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "UnrealRecoverySvc";
 

@@ -11,6 +11,7 @@ public class SlateViewerTarget : TargetRules
 	public SlateViewerTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 
 		LaunchModuleName = "SlateViewer";

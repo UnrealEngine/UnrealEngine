@@ -9,6 +9,7 @@ public class HeadlessChaosPerfTarget : TargetRules
 	public HeadlessChaosPerfTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 
         ExeBinariesSubFolder = "NotForLicensees";

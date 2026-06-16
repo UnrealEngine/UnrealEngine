@@ -9,6 +9,7 @@ public class UnrealEditorServicesTarget : TargetRules
 	public UnrealEditorServicesTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "UnrealEditorServices";
 

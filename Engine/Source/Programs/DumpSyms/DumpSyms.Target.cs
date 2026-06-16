@@ -11,6 +11,7 @@ public class DumpSymsTarget : TargetRules
 	public DumpSymsTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "DumpSyms";
 

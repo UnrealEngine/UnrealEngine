@@ -9,6 +9,7 @@ public class UnsyncTarget : TargetRules
 	{
 		Name = "unsync";
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "Unsync";		
 		bBuildDeveloperTools = false;
