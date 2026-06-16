@@ -268,6 +268,7 @@ namespace AutomationScripts
 
 			if (Params.RunChunkAssigner)
 			{
+				CommandletParams += " -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bGenerateNoChunks=true";
 				CommandletParams += " -ini:Engine:[Core.System.Experimental]:WriteBulkDataMetadataToOpLog=true";
 			}
 		}
