@@ -12,6 +12,26 @@ UE_DEPRECATED_MACRO(5.8, "This build uses UE_JSONOBJECT_LEGACY_STRING_KEYS=1. De
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
+bool FJsonObjectSharedAllocationsCollector::ContainsAllocationFor(const void* Ptr) const
+{
+	return SharedObjectSizes.Contains(Ptr);
+}
+
+void FJsonObjectSharedAllocationsCollector::RegisterAllocationSize(const void* Ptr, SIZE_T Size)
+{
+	SharedObjectSizes.Emplace(Ptr, Size);
+}
+
+SIZE_T FJsonObjectSharedAllocationsCollector::GetTotalAllocations() const
+{
+	SIZE_T Sum = 0;
+	for (const TPair<const void*, SIZE_T>& Pair : SharedObjectSizes)
+	{
+		Sum += Pair.Value;
+	}
+	return Sum;
+}
+
 namespace UE::JSON::Private
 {
 #if !UE_JSONOBJECT_LEGACY_STRING_KEYS
@@ -47,19 +67,36 @@ namespace UE::JSON::Private
 	{
 	}
 
-	SIZE_T FJsonObjectSharedStringStorage::GetAllocatedSize() const
+	SIZE_T FJsonObjectSharedStringStorage::GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const
 	{
 		SIZE_T SizeBytes = 0;
 
 		SizeBytes += Values.GetAllocatedSize();
 		for (const TPair<FStringType, TSharedPtr<FJsonValue>>& KV : Values)
 		{
-			SizeBytes += KV.Value.IsValid() ? KV.Value->GetMemoryFootprint() : 0;
+			SizeBytes += KV.Value.IsValid() ? KV.Value->GetMemoryFootprint(Collector) : 0;
 		}
 
 		if (StringSet)
 		{
-			SizeBytes += StringSet->GetAllocatedSize();
+			// If a Collector is presented to this method, let it keep track of the allocated sizes of shared data.
+			// We do this only once in case there are many JSON objects (hence the 'if !Contains then Report' code).
+			// If there is no collector, simply add the data to the reported total immediately, risking counting it
+			// too many times if multiple JSON objects are being queried (something we can't possibly know here).
+			// 
+			// NOTE: when the deprecated versions of GetAllocatedSize and GetMemoryFootprint are removed,
+			// support for nullptr should be removed too.
+			if (Collector)
+			{
+				if (!Collector->ContainsAllocationFor(StringSet.Get()))
+				{
+					Collector->RegisterAllocationSize(StringSet.Get(), StringSet->GetAllocatedSize());
+				}
+			} 
+			else
+			{
+				SizeBytes += StringSet->GetAllocatedSize();
+			}
 		}
 
 		return SizeBytes;

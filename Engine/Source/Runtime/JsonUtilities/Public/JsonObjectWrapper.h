@@ -16,6 +16,7 @@
 class FArchive;
 class FJsonObject;
 class FOutputDevice;
+class FJsonObjectSharedAllocationsCollector;
 
 /** UStruct that holds a JsonObject, can be used by structs passed to JsonObjectConverter to pass through JsonObjects directly */
 USTRUCT(BlueprintType, meta = (DisplayName = "JsonObject"))
@@ -43,7 +44,20 @@ public:
 	/**
 	 * Returns the memory allocated by this object in Bytes, should NOT include sizeof(*this).
 	 */
-	JSONUTILITIES_API SIZE_T GetAllocatedSize() const;
+	UE_DEPRECATED(5.9, "Use GetAllocatedSize(FJsonObjectSharedAllocationsCollector*)")
+	UE_REWRITE SIZE_T GetAllocatedSize() const
+	{
+		return GetAllocatedSize(nullptr);
+	}
+
+	/**
+	 * Returns the memory allocated by this object in Bytes, should NOT include sizeof(*this).
+	 * Any shared memory will be reported to the specified FJsonObjectSharedAllocationsCollector.
+	 * 
+	 * NOTE: This method will only accept 'nullptr' as long as the deprecated version of 
+	 * GetAllocatedSize() exists!
+	 */
+	JSONUTILITIES_API SIZE_T GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const;
 };
 
 template<>

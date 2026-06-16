@@ -47,6 +47,22 @@
 #define UE_JSONOBJECT_LEGACY_STRING_KEYS 0
 #endif
 
+class FJsonObjectSharedAllocationsCollector
+{
+public:
+	/* Returns whether or not an allocation size is known for the given shared data pointer. */
+	JSON_API bool ContainsAllocationFor(const void* Ptr) const;
+
+	/* Stores the given allocation size for the specified shared data. */
+	JSON_API void RegisterAllocationSize(const void* Ptr, SIZE_T Size);
+
+	/* Returns the sum of all allocations kept track of in this collector. */
+	JSON_API SIZE_T GetTotalAllocations() const;
+
+private:
+	TMap<const void*, SIZE_T> SharedObjectSizes;
+};
+
 namespace UE::JSON::Private
 {
 
@@ -78,7 +94,6 @@ namespace UE::JSON::Private
 
 		TCompactSet<UE::FSharedString, FCaseSensitiveStringKeyFuncs> Strings;
 	};
-
 
 	/**
 	 * Base class for UE::FSharedString based FJsonObject. This class will go away in a future release. Only use FJsonObject directly.
@@ -115,13 +130,35 @@ namespace UE::JSON::Private
 		/**
 		 * Returns the memory footprint for this object in Bytes, including sizeof(*this) and allocated memory.
 		 */
-		SIZE_T GetMemoryFootprint() const
+		UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+		UE_REWRITE SIZE_T GetMemoryFootprint() const
 		{
-			return sizeof(*this) + GetAllocatedSize();
+			return GetMemoryFootprint(nullptr);
+		}
+
+		/**
+		 * Returns the memory footprint for this object in Bytes, including sizeof(*this).
+		 * If a Collector is passed, the allocated shared data pointed to by this object will reported to the collector instead. 
+		 * If it's null, the shared size will be added to the returned value instead.
+		 */
+		SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+		{
+			return sizeof(*this) + GetAllocatedSize(Collector);
 		}
 
 		/** Helper to calculate allocated size of the Values map and its contents */
-		JSON_API SIZE_T GetAllocatedSize() const;
+		UE_DEPRECATED(5.9, "Use GetAllocatedSize(FJsonObjectSharedAllocationsCollector*)")
+		UE_REWRITE SIZE_T GetAllocatedSize() const
+		{
+			return GetAllocatedSize(nullptr);
+		}
+
+		/** Helper to calculate allocated size of the Values map and its contents. If a Collector is passed, the shared data
+		 * pointed to by this object will reported to the collector instead. If it's null, the shared size will be added to
+		 * the returned value instead, but this behavior is temporary until the deprecated version of this method is removed, 
+		 * in which case the collector will become mandatory.
+		 */
+		JSON_API SIZE_T GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const;
 
 		/**
 		 * Sets the generic json value of the field with the specified name.
@@ -302,9 +339,17 @@ namespace UE::JSON::Private
 		{
 			return sizeof(*this) + GetAllocatedSize();
 		}
+		UE_REWRITE SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+		{
+			return GetMemoryFootprint();
+		}
 
 		/** Helper to calculate allocated size of the Values map and its contents */
 		JSON_API SIZE_T GetAllocatedSize() const;
+		UE_REWRITE SIZE_T GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const
+		{
+			return GetAllocatedSize();
+		}
 
 		TMap<FStringType, TSharedPtr<FJsonValue>> Values;
 	};

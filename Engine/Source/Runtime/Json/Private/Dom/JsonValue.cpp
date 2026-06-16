@@ -239,6 +239,11 @@ SIZE_T FJsonValue::GetMemoryFootprint() const
 	return sizeof(*this);
 }
 
+SIZE_T FJsonValue::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return sizeof(*this);
+}
+
 //static 
 bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 {
@@ -462,6 +467,11 @@ SIZE_T FJsonValueNumber::GetMemoryFootprint() const
 	return sizeof(*this);
 }
 
+SIZE_T FJsonValueNumber::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return sizeof(*this);
+}
+
 FString FJsonValueNumber::GetType() const
 {
 	return TEXT("Number");
@@ -504,6 +514,11 @@ SIZE_T FJsonValueBoolean::GetMemoryFootprint() const
 	return sizeof(*this);
 }
 
+SIZE_T FJsonValueBoolean::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return sizeof(*this);
+}
+
 FString FJsonValueBoolean::GetType() const
 {
 	return TEXT("Boolean");
@@ -537,16 +552,26 @@ bool FJsonValueArray::TryGetArray(TArray<TSharedPtr<FJsonValue>>*& OutArray)
 
 SIZE_T FJsonValueArray::GetMemoryFootprint() const
 {
-	 return sizeof(*this) + GetAllocatedSize(); 
+	 return sizeof(*this) + GetAllocatedSize(nullptr);
+}
+
+SIZE_T FJsonValueArray::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return sizeof(*this) + GetAllocatedSize(Collector);
 }
 
 SIZE_T FJsonValueArray::GetAllocatedSize() const
+{
+	return GetAllocatedSize(nullptr);
+}
+
+SIZE_T FJsonValueArray::GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const
 {
 	SIZE_T SizeBytes = 0;
 	SizeBytes += Value.GetAllocatedSize();
 	for (const TSharedPtr<FJsonValue>& Element : Value)
 	{
-		SizeBytes += Element.IsValid() ? Element->GetMemoryFootprint() : 0;
+		SizeBytes += Element.IsValid() ? Element->GetMemoryFootprint(Collector) : 0;
 	}
 	return SizeBytes;
 }
@@ -578,12 +603,22 @@ bool FJsonValueObject::TryGetObject(TSharedPtr<FJsonObject>*& OutObject)
 
 SIZE_T FJsonValueObject::GetMemoryFootprint() const
 {
-	return sizeof(*this) + GetAllocatedSize();
+	return sizeof(*this) + GetAllocatedSize(nullptr);
+}
+
+SIZE_T FJsonValueObject::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return sizeof(*this) + GetAllocatedSize(Collector);
 }
 
 SIZE_T FJsonValueObject::GetAllocatedSize() const
 {
-	return Value.IsValid() ? Value->GetMemoryFootprint() : 0;
+	return GetAllocatedSize(nullptr);
+}
+
+SIZE_T FJsonValueObject::GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return Value.IsValid() ? Value->GetMemoryFootprint(Collector) : 0;
 }
 
 FString FJsonValueObject::GetType() const
@@ -599,6 +634,11 @@ FJsonValueNull::FJsonValueNull()
 FJsonValueNull::~FJsonValueNull() = default;
 
 SIZE_T FJsonValueNull::GetMemoryFootprint() const
+{
+	return sizeof(*this);
+}
+
+SIZE_T FJsonValueNull::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
 {
 	return sizeof(*this);
 }

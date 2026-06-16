@@ -13,6 +13,7 @@
 #include "Templates/SharedPointer.h"
 
 class FJsonObject;
+class FJsonObjectSharedAllocationsCollector;
 
 /**
  * A Json Value is a structure that can be any of the Json Types.
@@ -129,7 +130,9 @@ public:
 	 * Returns the memory footprint for this object in Bytes, including sizeof(*this) and allocated memory.
 	 * All children should implement this so their memory layout is properly accounted for
 	 */
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const;
+	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const;
 
 	EJson Type;
 
@@ -182,7 +185,9 @@ public:
 		return Value.IsEmpty();
 	}
 
-	inline virtual SIZE_T GetMemoryFootprint() const override;
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
+	virtual SIZE_T GetMemoryFootprint() const override;
+	virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
 protected:
 	TString<CharType> Value;
@@ -206,7 +211,10 @@ public:
 	JSON_API virtual bool TryGetBool(bool& OutBool) const override;
 	JSON_API virtual bool TryGetString(FString& OutString) const override;
 	JSON_API virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
+
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
+	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
 protected:
 	double Value;
@@ -236,7 +244,10 @@ public:
 	inline virtual bool TryGetNumber(uint64& OutValue) const override;
 	inline virtual bool TryGetBool(bool& OutBool) const override;
 	inline virtual bool PreferStringRepresentation() const override;
+
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	inline virtual SIZE_T GetMemoryFootprint() const override;
+	inline virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
 protected:
 	TString<CharType> Value;
@@ -260,7 +271,10 @@ public:
 	JSON_API virtual bool TryGetBool(bool& OutBool) const override;
 	JSON_API virtual bool TryGetString(FString& OutString) const override;
 	JSON_API virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
+
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
+	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
 protected:
 	bool Value;
@@ -278,14 +292,18 @@ public:
 
 	JSON_API virtual bool TryGetArray(const TArray<TSharedPtr<FJsonValue>>*& OutArray) const override;
 	JSON_API virtual bool TryGetArray(TArray<TSharedPtr<FJsonValue>>*& OutArray) override;
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
+	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
 protected:
 	TArray<TSharedPtr<FJsonValue>> Value;
 
 	JSON_API virtual FString GetType() const override;	
 /** Helper to calculate allocated size of the Value array and its contents */
+	UE_DEPRECATED(5.9, "Use GetAllocatedSize(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API SIZE_T GetAllocatedSize() const;
+	JSON_API SIZE_T GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const;
 };
 
 
@@ -298,13 +316,19 @@ public:
 
 	JSON_API virtual bool TryGetObject(const TSharedPtr<FJsonObject>*& OutObject) const override;
 	JSON_API virtual bool TryGetObject(TSharedPtr<FJsonObject>*& OutObject) override;
+
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
+	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
+
 protected:
 	TSharedPtr<FJsonObject> Value;
 
 	JSON_API virtual FString GetType() const override;
 	/** Helper to calculate allocated size of the Value object and its contents */
+	UE_DEPRECATED(5.9, "Use GetAllocatedSize(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API SIZE_T GetAllocatedSize() const;
+	JSON_API SIZE_T GetAllocatedSize(FJsonObjectSharedAllocationsCollector* Collector) const;
 };
 
 
@@ -315,7 +339,9 @@ public:
 	JSON_API FJsonValueNull();
 	JSON_API virtual ~FJsonValueNull();
 
+	UE_DEPRECATED(5.9, "Use GetMemoryFootprint(FJsonObjectSharedAllocationsCollector*)")
 	JSON_API virtual SIZE_T GetMemoryFootprint() const override;
+	JSON_API virtual SIZE_T GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const override;
 
 protected:
 	JSON_API virtual FString GetType() const override;
@@ -503,6 +529,12 @@ SIZE_T TJsonValueString<CharType>::GetMemoryFootprint() const
 }
 
 template <typename CharType>
+SIZE_T TJsonValueString<CharType>::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
+{
+	return sizeof(*this) + GetAllocatedSize();
+}
+
+template <typename CharType>
 FString TJsonValueString<CharType>::GetType() const
 {
 	return TJsonValueStringType<CharType>::GetType();
@@ -658,6 +690,12 @@ bool TJsonValueNumberString<CharType>::PreferStringRepresentation() const
 
 template <typename CharType>
 SIZE_T TJsonValueNumberString<CharType>::GetMemoryFootprint() const
+{
+	return sizeof(*this) + GetAllocatedSize();
+}
+
+template <typename CharType>
+SIZE_T TJsonValueNumberString<CharType>::GetMemoryFootprint(FJsonObjectSharedAllocationsCollector* Collector) const
 {
 	return sizeof(*this) + GetAllocatedSize();
 }
