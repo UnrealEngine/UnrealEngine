@@ -50,8 +50,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Collision")
 	FCollisionProfileName CollisionProfile = UCollisionProfile::BlockAll_ProfileName;
 
-	UPROPERTY(EditAnywhere, Category = "Collision")
+	UPROPERTY(EditAnywhere, Category = "Collision|Navigation")
 	bool bCanEverAffectNavigation = true;
+
+	/** When set, navigation system will not be dirtied when the collision component is added or removed from the scene. */
+	UPROPERTY(EditAnywhere, Category = "Collision|Navigation")
+	bool bShouldSkipDirtyNavOnAddOrRemove = false;
 
 	UPROPERTY(EditAnywhere, Category = "Collision")
 	bool bFastCook = false; //todo(luc.eygasier): should be true for preview sections  Or we could pass the execution type in the context and the transformer adapts.

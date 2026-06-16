@@ -43,6 +43,12 @@ public:
 	MESHPARTITION_API virtual void OnRegister() override;
 	MESHPARTITION_API virtual void OnUnregister() override;
 
+	//~ Begin INavRelevantInterface
+	virtual bool ShouldSkipDirtyAreaOnAddOrRemove() const override { return bShouldSkipDirtyNavOnAddOrRemove; }
+	//~ End INavRelevantInterface
+
+	void SetShouldSkipDirtyNavOnAddOrRemove(bool bInShouldSkipDirtyNavOnAddOrRemove) { bShouldSkipDirtyNavOnAddOrRemove = bInShouldSkipDirtyNavOnAddOrRemove; }
+
 #if WITH_EDITORONLY_DATA
 	MESHPARTITION_API void SetCollisionData(TSharedPtr<FMeshPartitionCollisionData> InCollisionData, FName CollisionProfileName, bool bRebuild = true);
 	MESHPARTITION_API void RebuildIfNeeded(bool bAllowAsyncBuild);
@@ -102,6 +108,9 @@ private:
 
 	UPROPERTY()
 	FBox LocalBounds;
+
+	UPROPERTY()
+	bool bShouldSkipDirtyNavOnAddOrRemove = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient, Instanced)

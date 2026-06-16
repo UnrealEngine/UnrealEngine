@@ -91,6 +91,7 @@ void FCollisionTransformer::GatherDependencies(MeshPartition::IDependencyInterfa
 	CollisionSimplificationSettings.GatherDependencies(InDependencies);
 	InDependencies += CollisionProfile.Name;
 	InDependencies += bCanEverAffectNavigation;
+	InDependencies += bShouldSkipDirtyNavOnAddOrRemove;
 	InDependencies += bFastCook;
 	InDependencies += bDisableActiveEdgePrecompute;
 }
@@ -155,6 +156,7 @@ void FCollisionTransformer::FinalizeCollisionData(const MeshPartition::FTransfor
 		CollisionComponent->SetMobility(EComponentMobility::Static);
 		CollisionComponent->SetCollisionProfileName(CollisionProfile.Name);
 		CollisionComponent->SetCanEverAffectNavigation(bCanEverAffectNavigation);
+		CollisionComponent->SetShouldSkipDirtyNavOnAddOrRemove(bShouldSkipDirtyNavOnAddOrRemove);
 
 		if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(Section))
 		{
