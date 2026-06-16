@@ -974,10 +974,14 @@ void FDependsNode::SerializeLoad_PackageDependencies(FArchive& Ar,
 		SortIndexes.Add(Index);
 	}
 
-	Algo::Sort(SortIndexes, [&PointerDependencies](int32 A, int32 B)
-		{
-			return PointerDependencies[A] < PointerDependencies[B];
-		});
+	// Usually already pointer-sorted on load; only sort the rare unsorted case. SortIndexes is identity.
+	if (!Algo::IsSorted(PointerDependencies))
+	{
+		Algo::Sort(SortIndexes, [&PointerDependencies](int32 A, int32 B)
+			{
+				return PointerDependencies[A] < PointerDependencies[B];
+			});
+	}
 
 	OutDependencies.Empty(NumDependencies);
 	for (int32 SortIndex : SortIndexes)
@@ -1021,10 +1025,14 @@ void FDependsNode::SerializeLoad_NameDependencies(FArchive& Ar,
 		OutDependencies.Add(DependsNode);
 	}
 
-	Algo::Sort(OutDependencies, [](FDependsNode* A, FDependsNode* B)
-		{
-			return A < B;
-		});
+	// Usually already pointer-sorted on load; only sort the rare unsorted case.
+	if (!Algo::IsSorted(OutDependencies))
+	{
+		Algo::Sort(OutDependencies, [](FDependsNode* A, FDependsNode* B)
+			{
+				return A < B;
+			});
+	}
 }
 
 template <bool bLatestVersion>
@@ -1085,10 +1093,14 @@ void FDependsNode::SerializeLoad_ManageDependencies(FArchive& Ar,
 		SortIndexes.Add(Index);
 	}
 
-	Algo::Sort(SortIndexes, [&PointerDependencies](int32 A, int32 B)
-		{
-			return PointerDependencies[A] < PointerDependencies[B];
-		});
+	// Usually already pointer-sorted on load; only sort the rare unsorted case. SortIndexes is identity.
+	if (!Algo::IsSorted(PointerDependencies))
+	{
+		Algo::Sort(SortIndexes, [&PointerDependencies](int32 A, int32 B)
+			{
+				return PointerDependencies[A] < PointerDependencies[B];
+			});
+	}
 
 	OutDependencies.Empty(NumDependencies);
 	for (int32 SortIndex : SortIndexes)
@@ -1163,10 +1175,14 @@ void FDependsNode::SerializeLoad_Referencers(FArchive& Ar,
 		OutDependencies.Add(DependsNode);
 	}
 
-	Algo::Sort(OutDependencies, [](FDependsNode* A, FDependsNode* B)
-		{
-			return A < B;
-		});
+	// Usually already pointer-sorted on load; only sort the rare unsorted case.
+	if (!Algo::IsSorted(OutDependencies))
+	{
+		Algo::Sort(OutDependencies, [](FDependsNode* A, FDependsNode* B)
+			{
+				return A < B;
+			});
+	}
 }
 
 template <bool bLatestVersion>
