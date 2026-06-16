@@ -13,7 +13,7 @@
 /**
  *
  * Selects specified points from an incoming point set by an attribute value
- * Currently supported attribute types: float, int32, bool
+ * Currently supported attribute types: float, Vector3
  *
  */
 USTRUCT(meta = (DataflowGeometryCollection))
@@ -36,11 +36,11 @@ private:
 	FString Attribute = FString("Dummy");
 
 	/** Attribute value for the operation */
-	UPROPERTY(EditAnywhere, Category = "Filter")
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (DataflowInput))
 	float Value = 0.f;
 
 	/** Attribute value for the operation */
-	UPROPERTY(EditAnywhere, Category = "Filter", meta = (EditCondition = "Operation == EFilterByAttributeOperation::InRangeInclusive || Operation == EFilterByAttributeOperation::InRangeExclusive"))
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (DataflowInput, EditCondition = "Operation == EFilterByAttributeOperation::InRangeInclusive || Operation == EFilterByAttributeOperation::InRangeExclusive"))
 	float Value2 = 0.f;
 
 	/** Points after filtering with the operation */

@@ -43,6 +43,8 @@ FFilterPointsByAttributeDataflowNode::FFilterPointsByAttributeDataflowNode(const
 {
 	RegisterInputConnection(&Points);
 	RegisterInputConnection(&Attribute);
+	RegisterInputConnection(&Value);
+	RegisterInputConnection(&Value2);
 
 	RegisterOutputConnection(&FilteredPoints);
 	RegisterOutputConnection(&PointSelection);
@@ -72,6 +74,8 @@ void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 			const FDataflowPoints& InPoints = GetValue(Context, &Points);
 			const FString InAttribute = GetValue(Context, &Attribute);
 			const FName InAttributeName = FName(*InAttribute);
+			const float InValue = GetValue(Context, &Value);
+			const float InValue2 = GetValue(Context, &Value2);
 
 			GeometryCollection::Facades::FPointsFacade PointFacadeInPoints = InPoints.GetPointsFacade();
 
@@ -79,15 +83,27 @@ void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 
 			if (NumPoints)
 			{
-				FManagedArrayCollection OutCollection = FManagedArrayCollection();
-				PointFacadeInPoints.FilterByFloatAttributeToCollection(InAttributeName, Operation, Value, Value2, OutCollection);
-				OutPoints.Set(OutCollection);
+				if (PointFacadeInPoints.HasAttribute(InAttributeName))
+				{
+					FManagedArrayCollection OutCollection = FManagedArrayCollection();
+					TArray<int32> Indices;
 
-				TArray<int32> Indices;
-				PointFacadeInPoints.FilterByFloatAttributeToSelection(InAttributeName, Operation, Value,Value2,  Indices);
+					if (PointFacadeInPoints.GetAttributeType(InAttributeName) == EManagedArrayType::FFloatType)
+					{
+						PointFacadeInPoints.FilterByFloatAttributeToCollection(InAttributeName, Operation, InValue, InValue2, OutCollection);
+						PointFacadeInPoints.FilterByFloatAttributeToSelection(InAttributeName, Operation, InValue, InValue2, Indices);
+					}
+					else if (PointFacadeInPoints.GetAttributeType(InAttributeName) == EManagedArrayType::FVectorType)
+					{
+						PointFacadeInPoints.FilterByVector3AttributeToCollection(InAttributeName, Operation, InValue, InValue2, OutCollection);				
+						PointFacadeInPoints.FilterByVector3AttributeToSelection(InAttributeName, Operation, InValue, InValue2, Indices);
+					}
 
-				OutPointSelection.Initialize(NumPoints, false);
-				OutPointSelection.SetFromArray(Indices);
+					OutPoints.Set(OutCollection);
+
+					OutPointSelection.Initialize(NumPoints, false);
+					OutPointSelection.SetFromArray(Indices);
+				}
 			}
 		}
 
