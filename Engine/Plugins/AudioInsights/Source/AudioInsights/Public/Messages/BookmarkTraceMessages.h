@@ -12,6 +12,15 @@ namespace UE::Audio::Insights
 		extern UE_API const FName Bookmark;
 	};
 
+	// Shared prefix for all Audio Insights bookmark labels. TraceAudioInsightsBookmark prepends it and
+	// FBookmarkTraceProvider filters decoded Misc/Bookmark labels by it, distinguishing Audio Insights
+	// bookmarks from engine bookmarks (level load, boot phases, etc.).
+	inline const TCHAR* const AudioInsightsBookmarkPrefix = TEXT("Audio Insights - ");
+
+	// Emits a standard engine bookmark tagged as an Audio Insights bookmark. FBookmarkTraceProvider's
+	// analyzer catches it and caches it for snapshot inclusion. Safe to call from editor and runtime.
+	UE_API void TraceAudioInsightsBookmark(const FString& InMessage);
+
 	struct FBookmarkTraceMessage : public IAudioCachedMessage
 	{
 		UE_API FBookmarkTraceMessage(double InTimestamp, const FString& InLabel);

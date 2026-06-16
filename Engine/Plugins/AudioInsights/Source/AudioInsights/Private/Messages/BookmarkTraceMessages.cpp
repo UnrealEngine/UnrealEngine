@@ -2,8 +2,14 @@
 #include "Messages/BookmarkTraceMessages.h"
 
 #include "ProfilingDebugging/FormatArgsTrace.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "Trace/TraceWriter.h"
 #include "TraceWriter/CacheWriteHandler.h"
+
+#if !WITH_EDITOR
+#include "AudioInsightsModule.h"
+#include "IAudioInsightsTraceModule.h"
+#endif // !WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -11,6 +17,24 @@ namespace UE::Audio::Insights
 	{
 		const FName Bookmark = "AudioInsightsBookmark";
 	};
+
+	void TraceAudioInsightsBookmark(const FString& InMessage)
+	{
+		const FString Label = FString(AudioInsightsBookmarkPrefix) + InMessage;
+
+#if WITH_EDITOR
+		// In editor, Audio Insights analyzes its own live trace in-process, so emit the bookmark directly
+		TRACE_BOOKMARK(TEXT("%s"), *Label);
+#else
+		// In standalone, ask the connected live session to emit the bookmark into the trace we analyze
+		if (FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr())
+		{
+			// The console tokenizer ends the quoted argument at the first embedded double quote, so sanitize the label
+			const FString SanitizedLabel = Label.Replace(TEXT("\""), TEXT("'"));
+			AudioInsightsModule->GetTraceModule().ExecuteConsoleCommand(FString::Printf(TEXT("Trace.Bookmark \"%s\""), *SanitizedLabel));
+		}
+#endif // WITH_EDITOR
+	}
 
 	FBookmarkTraceMessage::FBookmarkTraceMessage(double InTimestamp, const FString& InLabel)
 		: Label(InLabel)
