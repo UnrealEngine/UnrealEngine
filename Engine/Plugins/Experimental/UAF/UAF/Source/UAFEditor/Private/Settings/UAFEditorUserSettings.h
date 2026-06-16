@@ -24,7 +24,11 @@ public:
 	/** If true, functions in UAF workspaces will open in a separate tab per default */
 	UPROPERTY(EditAnywhere, Category="UAF", Config)
 	bool bAutoOpenFunctionsInSeparateTabs = true;
-	
+
+	/** If true, double-clicking a UAF Find result opens the target in its own document tab, focusing that tab if it is already open; if false, the target opens in the currently active tab, replacing its contents. */
+	UPROPERTY(EditAnywhere, Category="UAF", Config)
+	bool bAutoOpenFindResultsInSeparateTabs = true;
+
 	/** If true, when user starts PIE any UAF assets requiring compilation will automatically be compiled */
 	UPROPERTY(EditAnywhere, Category="UAF", Config)
 	bool bAutoCompileOutOfDateAssets = true;
