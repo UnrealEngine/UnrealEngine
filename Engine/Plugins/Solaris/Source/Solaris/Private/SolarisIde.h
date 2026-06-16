@@ -91,6 +91,9 @@ private:
 	/** Updates the global Verse Path Registry with the path information gathered from a successful compilation. */
 	void UpdateVersePathRegistry();
 
+	/** Updates the exported metadata cache with the `exported_metadata` usage information gathered from a successful compilation. */
+	void UpdateExportedMetadata();
+
 	void EnsureDataSourcePackageExists();
 #if DO_CHECK
 	// Log a string listing all packages (external and source) so we can tell in a log file what was actually compiled

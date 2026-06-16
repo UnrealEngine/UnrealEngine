@@ -586,6 +586,57 @@ bool FCompiledPackageRegistry::SetPackagePreloadAssetDependencies(FName VersePac
 	return bDidPackageExist;
 }
 
+bool FCompiledPackageRegistry::GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries)
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutEntries = CompiledPackage->PackageExportedMetadataMap;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+bool FCompiledPackageRegistry::SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PackageExportedMetadataMap = Entries;
+
+	return bDidPackageExist;
+}
+
+uLang::TArray<uLang::SExportedMetadata> FCompiledPackageRegistry::GetAllExportedMetadata()
+{
+	uLang::TArray<uLang::SExportedMetadata> Result;
+	Result.Reserve(Packages.Num());
+	for (const auto& Pair : Packages)
+	{
+		for (const uLang::SExportedMetadata& Entry : Pair.Value.PackageExportedMetadataMap)
+		{
+			Result.Add(Entry);
+		}
+	}
+	return Result;
+}
+
+int32 FCompiledPackageRegistry::ClearAllPackagesExportedMetadata()
+{
+	int32 NumPackagesEmptied = 0;
+	for (auto& Pair : Packages)
+	{
+		Pair.Value.PackageExportedMetadataMap.Empty();
+		++NumPackagesEmptied;
+	}
+	return NumPackagesEmptied;
+}
+
 void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports)
 {
 	FAssetsPackage& CompiledPackage = AssetsPackages.FindOrAdd(VersePackageName);

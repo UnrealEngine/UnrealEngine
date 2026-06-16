@@ -486,6 +486,30 @@ bool FSolarisRuntime::SetPackagePreloadDependencies(const FName VersePackageName
 	return CompiledPackageRegistry->SetPackagePreloadAssetDependencies(VersePackageName, PreloadDependencies);
 }
 
+bool FSolarisRuntime::GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackageExportedMetadata(VersePackageName, OutEntries);
+}
+
+bool FSolarisRuntime::SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackageExportedMetadata(VersePackageName, Entries);
+}
+
+uLang::TArray<uLang::SExportedMetadata> FSolarisRuntime::GetAllExportedMetadata()
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetAllExportedMetadata();
+}
+
+int32 FSolarisRuntime::ClearAllPackagesExportedMetadata()
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->ClearAllPackagesExportedMetadata();
+}
+
 const uLang::CUTF8String* FSolarisRuntime::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
 {
 	return CompiledPackageRegistry ? CompiledPackageRegistry->GetManifest(VersePackageName, Dependencies, ClassImports) : nullptr;

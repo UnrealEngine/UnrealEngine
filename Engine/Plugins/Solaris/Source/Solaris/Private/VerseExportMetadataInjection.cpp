@@ -2,13 +2,17 @@
 
 #include "VerseExportMetadataInjection.h"
 #include "HAL/PlatformTime.h"
+#include "ISolarisModule.h"
+#include "ISolarisRuntime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SolarisCVars.h"
+#include "ULangUEUtils.h"
 #include "VerseExportMetadataLogging.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/CompilerPasses/SemanticAnalyzerPassUtils.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/Semantics/TypeAlias.h"
+#include "uLang/SourceProject/PackageRole.h"
 #include "uLang/Syntax/VstNode.h"
 
 DEFINE_LOG_CATEGORY(LogVerseExportMetadata);
@@ -53,10 +57,12 @@ namespace
 FVerseExportMetadataVisitor::FVerseExportMetadataVisitor(
 	const uLang::TSRef<uLang::CSemanticProgram>& InProgram,
 	uLang::CDiagnostics& InDiagnostics,
-	const uLang::CClass* InExportMetadataClass)
+	const uLang::CClass* InExportMetadataClass,
+	uLang::TArray<uLang::SExportedMetadata>& OutEntries)
 	: _Program(InProgram)
 	, _Diagnostics(InDiagnostics)
 	, _ExportMetadataClass(InExportMetadataClass)
+	, _OutEntries(OutEntries)
 {
 }
 
@@ -158,11 +164,7 @@ void FVerseExportMetadataVisitor::CheckDefinitionForExportMetadata(
 			ExtractFromExpr(*BodyExpr);
 		}
 
-		// Validate field presence + literal-ness. Empty TOptional means the field
-		// was either missing entirely or the RHS was not a string literal -- both
-		// are author errors and should surface a diagnostic. Category and Key
-		// additionally require a non-empty value (they're the dedup identity);
-		// Value may legitimately be empty (V1 mutator pattern).
+		// Validate the attribute and its arguments.
 		bool bMalformed = false;
 		auto ReportMalformed = [&](const char* Msg)
 		{
@@ -173,15 +175,15 @@ void FVerseExportMetadataVisitor::CheckDefinitionForExportMetadata(
 		};
 		if (!CategoryOpt.IsSet() || CategoryOpt->IsEmpty())
 		{
-			ReportMalformed("@export_metadata Category must be a non-empty string literal.");
+			ReportMalformed("@export_metadata Category must be a valid string literal.");
 		}
 		if (!KeyOpt.IsSet() || KeyOpt->IsEmpty())
 		{
-			ReportMalformed("@export_metadata Key must be a non-empty string literal.");
+			ReportMalformed("@export_metadata Key must be a valid string literal.");
 		}
 		if (!ValueOpt.IsSet())
 		{
-			ReportMalformed("@export_metadata Value must be a string literal (empty value is OK).");
+			ReportMalformed("@export_metadata Value must be a valid/empty string literal.");
 		}
 		if (bMalformed)
 		{
@@ -203,7 +205,7 @@ void FVerseExportMetadataVisitor::CheckDefinitionForExportMetadata(
 					_Diagnostics.AppendGlitch(
 						SGlitchResult(
 							EDiagnostic::ErrSemantic_ExportMetadataFieldContainsDelimiter,
-							CUTF8String("@export_metadata field `%s` must not contain '|'. Value: '%s'.", FieldName, FieldValue.AsCString())),
+							CUTF8String("@export_metadata field `%s` must not contain `|`. Value: '%s'.", FieldName, FieldValue.AsCString())),
 						SGlitchLocus(MappedVstNode));
 					return false;
 				}
@@ -215,13 +217,13 @@ void FVerseExportMetadataVisitor::CheckDefinitionForExportMetadata(
 		if (!ValidatePayloadField("Value",    Value))    { continue; }
 
 		const CUTF8String SnippetPath = MappedVstNode ? MappedVstNode->GetSnippetPath() : CUTF8String();
-		UE_LOG(LogVerseExportMetadata, Verbose,
-			TEXT("[VerseExportMetadataInjection] EMIT Category='%hs' Key='%hs' Value='%hs' SnippetPath='%hs'"),
-			Category.AsCString(), Key.AsCString(), Value.AsCString(), SnippetPath.AsCString());
-		_Diagnostics.AppendExportedMetadata(
-			MoveTemp(Category), MoveTemp(Key), MoveTemp(Value),
-			SnippetPath);
+		_OutEntries.Add(SExportedMetadata{MoveTemp(Category), MoveTemp(Key), MoveTemp(Value), SnippetPath});
 	}
+}
+
+void FVerseExportMetadataInjection::Reset()
+{
+	PackageToExportedMetadata.Empty();
 }
 
 bool FVerseExportMetadataInjection::Ingest(
@@ -229,74 +231,90 @@ bool FVerseExportMetadataInjection::Ingest(
 	const uLang::SProgramContext& ProgramContext,
 	const uLang::SBuildContext& BuildContext)
 {
-	using namespace uLang;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FVerseExportMetadataInjection::Ingest);
+	Reset();
 
-	// Invariant: this injection is only registered when Verse.UseExportMetadata was
-	// true at FSolarisIde construction. If we got here with the CVar cleared, either
-	// someone toggled it at runtime (the CVar is startup-only -- restart to apply) or
-	// the gating in SolarisLoadCompilerModule / FSolarisIde diverged from this guard.
-	if (!ULANG_ENSURE(Verse::CVarUseExportMetadata.GetValueOnAnyThread()))
+	using namespace uLang;
+	const TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+
+	if (!Verse::CVarUseExportMetadata.GetValueOnAnyThread())
 	{
+		// NOTE: (yiliang.siew) If the cvar is hotfixed off while it was previously on we still want to clear the cache to
+		// avoid having incorrect information persist.
+		Runtime->ClearAllPackagesExportedMetadata();
 		return /*bHaltCompilation=*/false;
 	}
 
-	// Only run after the Code pass when all expressions are resolved.
+	// Only run after all attributes are resolved, since we're looking for `export_metadata` attributes.
 	if (Args._InjectionPass != ESemanticPass::SemanticPass_Code)
 	{
 		return /*bHaltCompilation=*/false;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FVerseExportMetadataInjection::Ingest);
-	const uint64 StartCycles = FPlatformTime::Cycles64();
-
 	const TSRef<CSemanticProgram>& SemanticProgram = Args._Program;
 
-	// Pre-scan: collect user packages. If none, skip the standard-lib lookup -- many
-	// sub-compiles (e.g. .versetest assert bodies) don't pull /Verse.org/Diagnostics
-	// into scope, so the lookup would fail. Only fail loudly when user code exists
-	// without the standard lib (real bug).
-	uLang::TArray<const CAstPackage*> UserPackages;
-	int32 PackagesSkipped = 0;
+	// NOTE: (yiliang.siew) We're only interested in references to annotated definitions from user code.
+	// Additionally, we must scan user sources for these references, not their digests, since things like
+	// function bodies can be the ones making such references.
+	uLang::TArray<const CAstPackage*> SourceUserPackages;
+	uLang::TArray<const CAstPackage*> ExternalUserPackages;
 	for (const CAstCompilationUnit* CompilationUnit : SemanticProgram->_AstProject->OrderedCompilationUnits())
 	{
 		for (const CAstPackage* Package : CompilationUnit->Packages())
 		{
-			// uLang:: qualification required: UE has a global ::EVerseScope that collides on Horde.
-			if (Package->_VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
+			const bool bIsUserPackage = Package->_VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>;
+			if (!bIsUserPackage)
 			{
-				UserPackages.Add(Package);
+				continue;
 			}
-			else
+			if (Package->_Role == uLang::EPackageRole::Source)
 			{
-				++PackagesSkipped;
+				SourceUserPackages.Add(Package);
 			}
+			else if (Package->_Role == uLang::EPackageRole::External)
+			{
+				ExternalUserPackages.Add(Package);
+			}
+			// NOTE: (yiliang.siew) we don't care about capturing the references or storing them for other types of packages.
 		}
 	}
 
-	if (UserPackages.IsEmpty())
+	if (SourceUserPackages.IsEmpty() && ExternalUserPackages.IsEmpty())
 	{
 		return /*bHaltCompilation=*/false;
 	}
 
-	CClass* ExportMetadataClass = SemanticProgram->FindDefinitionByVersePath<CClass>("/Verse.org/Diagnostics/export_metadata");
-	if (!ULANG_ENSURE(ExportMetadataClass))
+	for (const CAstPackage* Package : ExternalUserPackages)
 	{
-		BuildContext._Diagnostics->AppendGlitch(SGlitchResult(
-			EDiagnostic::ErrSemantic_Internal,
-			"Unable to find /Verse.org/Diagnostics/export_metadata. The Verse standard library may not have loaded correctly."));
-		return /*bHaltCompilation=*/false;
+		uLang::TArray<SExportedMetadata> CachedEntries;
+		const FName PackageName = FULangConversionUtils::ULangStrToFName(Package->_Name);
+		if (Runtime->GetPackageExportedMetadata(PackageName, CachedEntries))
+		{
+			PackageToExportedMetadata.Add(PackageName, MoveTemp(CachedEntries));
+		}
 	}
 
-	FVerseExportMetadataVisitor Visitor(SemanticProgram, *BuildContext._Diagnostics, ExportMetadataClass);
-	for (const CAstPackage* Package : UserPackages)
+	if (!SourceUserPackages.IsEmpty())
 	{
-		Package->VisitChildren(Visitor);
-	}
+		CClass* ExportMetadataClass = SemanticProgram->FindDefinitionByVersePath<CClass>("/Verse.org/Diagnostics/export_metadata");
+		if (!ensureMsgf(ExportMetadataClass, TEXT("The `export_metadata` definition was not found even though the injection for it was enabled!")))
+		{
+			BuildContext._Diagnostics->AppendGlitch(SGlitchResult(
+				EDiagnostic::ErrSemantic_Internal,
+				"Unable to find `/Verse.org/Diagnostics/export_metadata`. The Verse standard library may not have loaded correctly."));
+			return /*bHaltCompilation=*/false;
+		}
 
-	const double ElapsedMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartCycles);
-	UE_LOG(LogVerseExportMetadata, Log,
-		TEXT("[VerseExportMetadataInjection] Ingest: %.3fms -- pkgs visited=%d skipped=%d, nodes=%d, attrs extracted=%d"),
-		ElapsedMs, UserPackages.Num(), PackagesSkipped, Visitor.NodesVisited, Visitor.AttributesExtracted);
+		for (const CAstPackage* Package : SourceUserPackages)
+		{
+			uLang::TArray<SExportedMetadata> PackageEntries;
+			FVerseExportMetadataVisitor Visitor(SemanticProgram, *BuildContext._Diagnostics, ExportMetadataClass, PackageEntries);
+			Package->VisitChildren(Visitor);
+
+			const FName PackageName = FULangConversionUtils::ULangStrToFName(Package->_Name);
+			PackageToExportedMetadata.Add(PackageName, MoveTemp(PackageEntries));
+		}
+	}
 
 	return /*bHaltCompilation=*/false;
 }

@@ -71,6 +71,11 @@ struct FCompiledPackageRegistry : FGCObject
 	/// Returns `true` if the entry was created, `false` otherwise.
 	bool SetPackagePreloadAssetDependencies(FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadAssetDependencies);
 
+	bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries);
+	bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries);
+	uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata();
+	int32 ClearAllPackagesExportedMetadata();
+
 	// Records the redirects produced by the first build to include an external cooked package.
 	void AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects);
 
@@ -145,6 +150,9 @@ private:
 		// We also cache the per-package dependencies here because we don't want to have to look these up and at the
 		// time of the build itself, these are up-to-date.
 		TArray<FName> PackageDependencies;
+
+		/// Records package usages that reference any definitions with the `@export_metadata` attribute.
+		uLang::TArray<uLang::SExportedMetadata> PackageExportedMetadataMap;
 
 		// Optional Verse source code for the digest representing this package
 		TObjectPtr<UVerseDigest> Digests[2] = {nullptr, nullptr};

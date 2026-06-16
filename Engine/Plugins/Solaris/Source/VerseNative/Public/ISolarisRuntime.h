@@ -7,6 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
+#include "uLang/Diagnostics/Diagnostics.h"
 
 #include "ISolarisRuntime.generated.h"
 
@@ -125,4 +126,18 @@ public:
 	virtual bool SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports) = 0;
 	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) = 0;
 	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) = 0;
+
+	virtual bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries) = 0;
+
+	/**
+		* Sets the `exported_metadata` usage information in the cache. Pass an empty array to `Entries` to remove an entry from the cache entirely.
+		*
+		* @param VersePackageName	The package to add an entry in the cache for.
+		* @param Entries 			The list of things that are referencing `exported_metadata` definitions for the given package.
+		*
+	 * @return 					`true` if the entry had its cache cleared successfully, `false` otherwise.
+	 */
+	virtual bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries) = 0;
+	virtual uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata() = 0;
+	virtual int32 ClearAllPackagesExportedMetadata() = 0;
 };

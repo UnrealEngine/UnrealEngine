@@ -106,6 +106,11 @@ public:
 	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) override;
 	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) override;
 
+	virtual bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries) override;
+	virtual bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries) override;
+	virtual uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata() override;
+	virtual int32 ClearAllPackagesExportedMetadata() override;
+
 	//~ End ISolarisRuntime interface
 
 	static UPackage* FindOrCreateMetadataPackage(const TCHAR* VersePackageName, const TCHAR* MetadataName);

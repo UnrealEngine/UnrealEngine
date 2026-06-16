@@ -87,11 +87,15 @@ struct SExportedMetadata
     CUTF8String Category;
     CUTF8String Key;
     CUTF8String Value;
+    // TODO: (yiliang.siew) Deprecate this and store the Verse path of the immediate enclosing scope that is actually referencing said definition.
     CUTF8String SourceFilePath; // Filesystem path of the .verse file that *referenced* the annotated definition (not the file declaring it).
 
     bool operator==(const SExportedMetadata& Other) const
     {
-        return Category == Other.Category && Key == Other.Key && Value == Other.Value && SourceFilePath == Other.SourceFilePath;
+        return Category == Other.Category
+            && Key == Other.Key
+            && Value == Other.Value
+            && SourceFilePath == Other.SourceFilePath;
     }
 
     /// Serialize to a pipe-delimited string for real-time event broadcasting only.

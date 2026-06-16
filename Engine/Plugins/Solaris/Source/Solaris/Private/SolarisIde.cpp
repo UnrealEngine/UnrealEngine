@@ -26,6 +26,7 @@
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "SolBuildDiagnostic_Internal.h" // for MakeSolDiagnosticFromGlitch()
+#include "VerseExportMetadataInjection.h"
 #include "VersePathInjection.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMExecutionContext.h"
@@ -1367,6 +1368,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			UpdateUsedAssetDependencies();
 			UpdateUsedPluginDependencies();
 			UpdateVersePathRegistry();
+			UpdateExportedMetadata();
 		}
 
 // Temporarily disabled until we have decided on an ABI for Verse
@@ -1583,6 +1585,37 @@ void FSolarisIde::UpdateUsedAssetDependencies()
 				}
 			}
 		}
+	}
+}
+
+void FSolarisIde::UpdateExportedMetadata()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateExportedMetadata);
+
+	if (!EnumHasAnyFlags(Config.Flags, ESolIdeFlags::WithVerseExportMetadata))
+	{
+		return;
+	}
+
+	if (ensureMsgf(this->VerseExportMetadataInjection.IsSet(), TEXT("The Verse `export_metadata` injection was expected to be initialized!")))
+	{
+		const uLang::TSRef<uLang::CSourceProject>& SourceProject = BuildManager->GetSourceProject();
+		const TMap<FName, uLang::TArray<uLang::SExportedMetadata>>& CachedMetadata = VerseExportMetadataInjection.GetValue()->PackageToExportedMetadata;
+		// Only update the cache for source packages that were just compiled; for packages that we didn't recompile
+		// (because they were already compiled before) we want to preserve the information we already retrieved when
+		// compiling them as source previously.
+		for (const uLang::CSourceProject::SPackage& Package : SourceProject->_Packages)
+		{
+			if (Package._Package->GetSettings()._Role != uLang::EPackageRole::Source)
+			{
+				continue;
+			}
+			const FName PackageName = FULangConversionUtils::ULangStrToFName(Package._Package->GetName());
+			const uLang::TArray<uLang::SExportedMetadata>* Entries = CachedMetadata.Find(PackageName);
+			(*TargetRuntime)->SetPackageExportedMetadata(PackageName, Entries ? *Entries : uLang::TArray<uLang::SExportedMetadata>{});
+		}
+		// NOTE: (yiliang.siew) Now that we've copied the local-build cache to the persistent CPR cache, we don't need to keep holding the information in the injection.
+		VerseExportMetadataInjection.GetValue()->PackageToExportedMetadata.Empty();
 	}
 }
 
