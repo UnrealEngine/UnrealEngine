@@ -165,10 +165,10 @@ struct BufferedPacket
 	/** Traits applied to the packet, if applicable */
 	FOutPacketTraits Traits;
 
-	/** Used by ReliabilityHandlerComponent, to mark a packet for resending */
+	/** Time at which a buffered packet should be resent */
 	double ResendTime;
 
-	/** Used by ReliabilityHandlerComponent, to track packet id's */
+	/** Buffered packet id, used to track packet id's */
 	uint32 Id;
 
 	/** For connectionless packets, the address to send to */

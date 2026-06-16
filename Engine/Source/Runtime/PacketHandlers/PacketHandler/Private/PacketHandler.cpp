@@ -422,64 +422,57 @@ TSharedPtr<HandlerComponent> PacketHandler::AddHandler(const FString& ComponentS
 			}
 		}
 
-		if (ComponentName != TEXT("ReliabilityHandlerComponent"))
+		int32 FactoryComponentDelim = ComponentName.Find(TEXT("."));
+
+		if (FactoryComponentDelim != INDEX_NONE)
 		{
-			int32 FactoryComponentDelim = ComponentName.Find(TEXT("."));
+			// Every HandlerComponentFactory type has one instance, loaded as a named singleton
+			FString SingletonName = ComponentName.Mid(FactoryComponentDelim + 1) + TEXT("_Singleton");
+			UHandlerComponentFactory* Factory = FindFirstObject<UHandlerComponentFactory>(*SingletonName, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
 
-			if (FactoryComponentDelim != INDEX_NONE)
+			if (Factory == nullptr)
 			{
-				// Every HandlerComponentFactory type has one instance, loaded as a named singleton
-				FString SingletonName = ComponentName.Mid(FactoryComponentDelim + 1) + TEXT("_Singleton");
-				UHandlerComponentFactory* Factory = FindFirstObject<UHandlerComponentFactory>(*SingletonName, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
+				UClass* FactoryClass = StaticLoadClass(UHandlerComponentFactory::StaticClass(), nullptr, *ComponentName);
 
-				if (Factory == nullptr)
+				if (FactoryClass != nullptr)
 				{
-					UClass* FactoryClass = StaticLoadClass(UHandlerComponentFactory::StaticClass(), nullptr, *ComponentName);
-
-					if (FactoryClass != nullptr)
-					{
-						Factory = NewObject<UHandlerComponentFactory>(GetTransientPackage(), FactoryClass, *SingletonName);
-					}
-				}
-
-
-				if (Factory != nullptr)
-				{
-					ReturnVal = Factory->CreateComponentInstance(ComponentOptions);
-				}
-				else
-				{
-					UE_LOGF(PacketHandlerLog, Warning, "Unable to load HandlerComponent factory: %ls", *ComponentName);
+					Factory = NewObject<UHandlerComponentFactory>(GetTransientPackage(), FactoryClass, *SingletonName);
 				}
 			}
-			// @todo #JohnB: Deprecate non-factory components eventually
+
+
+			if (Factory != nullptr)
+			{
+				ReturnVal = Factory->CreateComponentInstance(ComponentOptions);
+			}
 			else
 			{
-				FPacketHandlerComponentModuleInterface* PacketHandlerInterface = FModuleManager::Get().LoadModulePtr<FPacketHandlerComponentModuleInterface>(FName(*ComponentName));
-
-				if (PacketHandlerInterface != nullptr)
-				{
-					ReturnVal = PacketHandlerInterface->CreateComponentInstance(ComponentOptions);
-				}
-
-				if (!ReturnVal.IsValid())
-				{
-					UE_LOGF(PacketHandlerLog, Warning, "Unable to Load Module: %ls", *ComponentName);
-				}
-			}
-
-
-			if (ReturnVal.IsValid())
-			{
-				UE_LOGF(PacketHandlerLog, Log, "Loaded PacketHandler component: %ls (%ls)", *ComponentName,
-						*ComponentOptions);
-
-				AddHandler(ReturnVal, bDeferInitialize);
+				UE_LOGF(PacketHandlerLog, Warning, "Unable to load HandlerComponent factory: %ls", *ComponentName);
 			}
 		}
+		// @todo #JohnB: Deprecate non-factory components eventually
 		else
 		{
-			UE_LOGF(PacketHandlerLog, Warning, "PacketHandlerComponent 'ReliabilityHandlerComponent' is internal-only.");
+			FPacketHandlerComponentModuleInterface* PacketHandlerInterface = FModuleManager::Get().LoadModulePtr<FPacketHandlerComponentModuleInterface>(FName(*ComponentName));
+
+			if (PacketHandlerInterface != nullptr)
+			{
+				ReturnVal = PacketHandlerInterface->CreateComponentInstance(ComponentOptions);
+			}
+
+			if (!ReturnVal.IsValid())
+			{
+				UE_LOGF(PacketHandlerLog, Warning, "Unable to Load Module: %ls", *ComponentName);
+			}
+		}
+
+
+		if (ReturnVal.IsValid())
+		{
+			UE_LOGF(PacketHandlerLog, Log, "Loaded PacketHandler component: %ls (%ls)", *ComponentName,
+					*ComponentOptions);
+
+			AddHandler(ReturnVal, bDeferInitialize);
 		}
 	}
 
