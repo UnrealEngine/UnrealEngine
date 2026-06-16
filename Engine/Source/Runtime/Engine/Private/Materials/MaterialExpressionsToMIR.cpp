@@ -2871,6 +2871,16 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 		// Retrieve the curve index directly from the atlas rather than relying on the scalar parameter defaults
 		Slot = Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat((float)CurveIndex));
 	}
+	else if (Em.IsCompatibilityProfile())
+	{
+		// Compatibility: fall back to the serialized scalar default so content with a curve not in the atlas keeps compiling, matching the legacy translator.
+		Slot = Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat(DefaultValue));
+	}
+	else
+	{
+		// The curve is set but isn't part of the atlas, so there is no valid row to sample.
+		Em.Error(TEXT("The curve is not contained within the atlas."));
+	}
 
 	UE_MIR_CHECKPOINT(Em);
 
@@ -2981,13 +2991,39 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 	const int32 TextureLayerCount = URuntimeVirtualTexture::GetLayerCount(MaterialType);
 	check(TextureLayerCount <= RuntimeVirtualTexture::MaxTextureLayers);
 
+	// A non-parameter node with no bound texture isn't an error for the legacy translator: it emits the
+	// per-output default constants and skips the sample. Reproduce that in compatibility profile, error in strict.
+	if (!IsParameter() && !VirtualTexture)
+	{
+		if (!Em.IsCompatibilityProfile())
+		{
+			Em.Error(TEXT("No virtual texture object specified."));
+			return;
+		}
+
+		// bIsVirtualTextureValid is false here, so every output resolves to a constant.
+		for (int32 OutputIndex = 0; OutputIndex < 8; ++OutputIndex)
+		{
+			FRuntimeVirtualTextureUnpackProperties UnpackProperties;
+			if (!GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
+			{
+				Em.Errorf(TEXT("Failed to retrieve unpack properties from RuntimeVirtualTexture for output pin %d"), OutputIndex);
+				return;
+			}
+
+			check(!UnpackProperties.ConstantVector.IsEmpty());
+			Em.Output(OutputIndex, EmitFloatArrayToConstant(Em, UnpackProperties.ConstantVector));
+		}
+		return;
+	}
+
 	MIR::FValueRef TextureObjects[RuntimeVirtualTexture::MaxTextureLayers];
 	for (int32 TextureLayerIndex = 0; TextureLayerIndex < TextureLayerCount; TextureLayerIndex++)
 	{
 		const int32 PageTableLayerIndex = bSinglePhysicalSpace ? 0 : TextureLayerIndex;
 
 		FName UniformName;
-		URuntimeVirtualTexture* TheVirtualTexture;
+		URuntimeVirtualTexture* SelectedVirtualTexture;
 
 		if (IsParameter())
 		{
@@ -2995,26 +3031,19 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			UE_MIR_CHECKPOINT(Em);
 
 			UniformName = GetParameterName();
-			TheVirtualTexture = Metadata.Value.RuntimeVirtualTexture;
 
-			if (!TheVirtualTexture)
-			{
-				Em.Error(TEXT("No default virtual texture object specified for this parameter."));
-				return;
-			}
-		}
-		else if (VirtualTexture)
-		{
-			UniformName = VirtualTexture->GetFName();
-			TheVirtualTexture = VirtualTexture;
+			// Match the legacy translator: sample the resolved parameter value, falling back to the serialized
+			// VirtualTexture default. ValidateVirtualTextureParameters guarantees that default is non-null here.
+			SelectedVirtualTexture = Metadata.Value.RuntimeVirtualTexture ? Metadata.Value.RuntimeVirtualTexture : VirtualTexture.Get();
 		}
 		else
 		{
-			Em.Error(TEXT("No virtual texture object specified."));
-			return;
+			// VirtualTexture is non-null here; the no-texture case is handled before the loop.
+			UniformName = VirtualTexture->GetFName();
+			SelectedVirtualTexture = VirtualTexture;
 		}
 
-		TextureObjects[TextureLayerIndex] = Em.VirtualTextureUniform(UniformName, TheVirtualTexture, SAMPLERTYPE_VirtualMasks, TextureLayerIndex, PageTableLayerIndex);
+		TextureObjects[TextureLayerIndex] = Em.VirtualTextureUniform(UniformName, SelectedVirtualTexture, SAMPLERTYPE_VirtualMasks, TextureLayerIndex, PageTableLayerIndex);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
