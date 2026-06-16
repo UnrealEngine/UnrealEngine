@@ -1,0 +1,13 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+float3	KillBox_Origin;
+float3	KillBox_Extents;
+uint	KillBox_Enabled;
+
+void KillBox_Simulate(inout FStatelessParticle Particle)
+{
+	if ( KillBox_Enabled != 0 && all(abs(Particle.Position - KillBox_Origin) < KillBox_Extents) )
+	{
+		Particle.bAlive = false;
+	}
+}

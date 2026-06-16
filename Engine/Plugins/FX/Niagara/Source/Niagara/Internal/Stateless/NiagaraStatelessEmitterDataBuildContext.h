@@ -68,14 +68,14 @@ public:
 	// Adds a binding to the renderer parameter store
 	// This allows you to read the parameter data inside the simulation process
 	// The returned value is INDEX_NONE is the variables is index otherwise the offset in DWORDs
-	int32 AddRendererBinding(const FNiagaraVariableBase& Variable) const;
-	int32 AddRendererBinding(const FNiagaraParameterBinding& Binding) const;
-	int32 AddRendererBinding(const FNiagaraParameterBindingWithValue& Binding) const;
+	NIAGARA_API int32 AddRendererBinding(const FNiagaraVariableBase& Variable) const;
+	NIAGARA_API int32 AddRendererBinding(const FNiagaraParameterBinding& Binding) const;
+	NIAGARA_API int32 AddRendererBinding(const FNiagaraParameterBindingWithValue& Binding) const;
 
 private:
 	// Adds a binding to the renderer parameter store
 	// The returned value is INDEX_NONE is the variables is index otherwise the offset in DWORDs
-	int32 AddExpression(const FInstancedStruct& Expression) const;
+	NIAGARA_API int32 AddExpression(const FInstancedStruct& Expression) const;
 
 private:
 	template<typename TType>
