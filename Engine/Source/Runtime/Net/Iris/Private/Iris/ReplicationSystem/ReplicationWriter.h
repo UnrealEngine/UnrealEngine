@@ -148,6 +148,7 @@ public:
 				uint64 IsDebugObject : 1;								// If this flag is set, the object is a debugobject and is always sent using DebugObject attachments.
 				uint64 IsFilteredOutSubObjectPendingCreate : 1;			// If this flag is set, the object is a subobject that was filtered out while sending pending create which requires some extra attention
 				uint64 IsFilteredOutSubObjectTearOff : 1;				// If this flag is set, the object is a subobject confirmed as created that was filtered out while marked as tearoff which requires some extra attention
+				uint64 NoInstanceProtocol : 1;							// If this flag is set, the object was found to not have an instanceprotocol which could mean it was unable to replicate its initial state
 			};
 		};
 

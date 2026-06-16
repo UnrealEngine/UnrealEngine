@@ -472,11 +472,11 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetEntityFactory::CreateAndFillHe
 {
 	using namespace UE::Net;
 
-	verse::entity* EntityPtr = CastChecked<verse::entity>(Bridge->GetReplicatedObject(Handle));
-
+	// GetReplicatedObject can return null in some cases but we will ensure and handle it gracefully. If the handle resolves to the wrong type that's worthy of a check.
+	verse::entity* EntityPtr = CastChecked<verse::entity>(Bridge->GetReplicatedObject(Handle), ECastCheckedType::NullAllowed);
 	if (!EntityPtr)
 	{
-		UE_LOGF(LogNetEntity, Error, "UNetEntityFactory::CreateAndFillHeader could not find entity tied to handle: %ls", *Bridge->PrintObjectFromNetRefHandle(Handle));
+		ensureMsgf(false, TEXT("UNetEntityFactory::CreateAndFillHeader could not find entity tied to handle: %s"), *Bridge->PrintObjectFromNetRefHandle(Handle));
 		return nullptr;
 	}
 
