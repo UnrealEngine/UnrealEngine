@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

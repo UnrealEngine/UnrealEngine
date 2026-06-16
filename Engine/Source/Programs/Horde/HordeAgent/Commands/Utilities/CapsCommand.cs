@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using HordeAgent.Services;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;

@@ -4,6 +4,7 @@ using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using HordeServer.Plugins;
 using HordeServer.Server;
 using HordeServer.Utilities;

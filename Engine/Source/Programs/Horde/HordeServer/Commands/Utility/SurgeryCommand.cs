@@ -2,7 +2,7 @@
 
 using System;
 using System.Threading.Tasks;
-using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;

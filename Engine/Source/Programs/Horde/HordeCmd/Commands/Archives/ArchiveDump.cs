@@ -3,6 +3,7 @@
 using System.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Bundles.V1;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Horde.Commands.Archives

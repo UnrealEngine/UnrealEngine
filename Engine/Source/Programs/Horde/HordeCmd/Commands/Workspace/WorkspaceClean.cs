@@ -2,6 +2,7 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
+using EpicGames.Horde.Utilities;
 
 namespace Horde.Commands.Workspace
 {

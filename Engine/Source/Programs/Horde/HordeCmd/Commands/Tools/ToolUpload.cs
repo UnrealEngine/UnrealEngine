@@ -6,6 +6,7 @@ using EpicGames.Horde;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace HordeCmd.Commands.Tools;

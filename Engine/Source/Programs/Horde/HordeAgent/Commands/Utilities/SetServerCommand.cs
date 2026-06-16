@@ -3,6 +3,7 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using HordeAgent.Utility;
 using Microsoft.Extensions.Logging;
 

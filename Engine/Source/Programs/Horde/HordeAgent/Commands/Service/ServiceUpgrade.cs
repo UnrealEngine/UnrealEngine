@@ -7,6 +7,7 @@ using System.Runtime.Versioning;
 using System.ServiceProcess;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using HordeAgent.Utility;
 using Microsoft.Extensions.Logging;
 

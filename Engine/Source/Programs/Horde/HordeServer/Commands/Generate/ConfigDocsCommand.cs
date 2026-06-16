@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
 using EpicGames.Horde.Acls;
+using EpicGames.Horde.Utilities;
 using HordeServer.Plugins;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;

@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents.Metrics;
+using EpicGames.Horde.Utilities;
 using HordeAgent.Leases;
 using HordeAgent.Leases.Handlers;
 using HordeAgent.Services;

@@ -3,6 +3,7 @@
 using EpicGames.Core;
 using EpicGames.Horde.Replicators;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Utilities;
 using HordeServer.Replicators;
 using HordeServer.Streams;
 using Microsoft.Extensions.Configuration;

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Horde.Commands.Artifacts

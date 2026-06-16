@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using EpicGames.Core;
 using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Transports;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Horde.Commands.Compute

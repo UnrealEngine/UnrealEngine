@@ -5,6 +5,7 @@ using EpicGames.Horde;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Sessions;
+using EpicGames.Horde.Utilities;
 using JobDriver.Execution;
 using JobDriver.Utility;
 using HordeCommon.Rpc.Tasks;

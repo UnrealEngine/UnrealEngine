@@ -6,6 +6,7 @@ using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Horde.Commands.Bundles

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace HordeCmd.Commands.Tools;

@@ -2,6 +2,7 @@
 
 using System.ComponentModel;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using EpicGames.Perforce;
 using JobDriver.Parser;
 using Microsoft.Extensions.Logging;

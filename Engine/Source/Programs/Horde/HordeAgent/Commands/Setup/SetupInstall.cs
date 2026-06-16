@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using JsonObject = System.Text.Json.Nodes.JsonObject;

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace HordeCmd.Commands.Tools;

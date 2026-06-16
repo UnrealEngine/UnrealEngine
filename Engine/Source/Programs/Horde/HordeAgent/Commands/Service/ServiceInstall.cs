@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Reflection;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using HordeAgent.Utility;
 using Microsoft.Extensions.Logging;
 
