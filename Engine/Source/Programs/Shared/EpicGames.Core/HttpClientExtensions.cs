@@ -6,8 +6,8 @@ using System.Collections.Specialized;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,55 +24,6 @@ namespace EpicGames.Core
 	public static class HttpClientExtensions
 	{
 		/// <summary>
-		/// Gets a resource from an HTTP endpoint and parses it as a JSON object
-		/// </summary>
-		/// <typeparam name="TResponse">The object type to return</typeparam>
-		/// <param name="client">The http client instance</param>
-		/// <param name="url">The url to retrieve</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>New instance of the object</returns>
-		public static async Task<TResponse> GetAsync<TResponse>(this HttpClient client, string url, CancellationToken cancellationToken)
-		{
-			using (HttpResponseMessage response = await client.GetAsync(url, cancellationToken))
-			{
-				response.EnsureSuccessStatusCode();
-				return await ParseJsonContentAsync<TResponse>(response, cancellationToken);
-			}
-		}
-
-		/// <inheritdoc cref="GetAsync{TResponse}(HttpClient, String, CancellationToken)"/>
-		public static async Task<TResponse> GetAsync<TResponse>(this HttpClient client, Uri url, CancellationToken cancellationToken)
-		{
-			using (HttpResponseMessage response = await client.GetAsync(url, cancellationToken))
-			{
-				response.EnsureSuccessStatusCode();
-				return await ParseJsonContentAsync<TResponse>(response, cancellationToken);
-			}
-		}
-
-		/// <summary>
-		/// Posts an object to an HTTP endpoint as a JSON object
-		/// </summary>
-		/// <typeparam name="TRequest">The object type to post</typeparam>
-		/// <param name="client">The http client instance</param>
-		/// <param name="url">The url to post to</param>
-		/// <param name="request">The object to post</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>Response message</returns>
-		public static async Task<HttpResponseMessage> PostAsync<TRequest>(this HttpClient client, string url, TRequest request, CancellationToken cancellationToken)
-		{
-			using HttpContent content = ToJsonContent(request);
-			return await client.PostAsync(url, content, cancellationToken);
-		}
-
-		/// <inheritdoc cref="PostAsync{TRequest}(HttpClient, String, TRequest, CancellationToken)"/>
-		public static async Task<HttpResponseMessage> PostAsync<TRequest>(this HttpClient client, Uri url, TRequest request, CancellationToken cancellationToken)
-		{
-			using HttpContent content = ToJsonContent(request);
-			return await client.PostAsync(url, content, cancellationToken);
-		}
-
-		/// <summary>
 		/// Posts an object to an HTTP endpoint as a JSON object, and parses the response object
 		/// </summary>
 		/// <typeparam name="TResponse">The object type to return</typeparam>
@@ -84,43 +35,21 @@ namespace EpicGames.Core
 		/// <returns>The response parsed into the requested type</returns>
 		public static async Task<TResponse> PostAsync<TResponse, TRequest>(this HttpClient client, string url, TRequest request, CancellationToken cancellationToken)
 		{
-			using (HttpResponseMessage response = await PostAsync(client, url, request, cancellationToken))
+			using (HttpResponseMessage response = await client.PostAsJsonAsync(url, request, cancellationToken))
 			{
 				response.EnsureSuccessStatusCode();
 				return await ParseJsonContentAsync<TResponse>(response, cancellationToken);
 			}
 		}
 
-		/// <inheritdoc cref="PostAsync{TRequest}(HttpClient, String, TRequest, CancellationToken)"/>
+		/// <inheritdoc cref="PostAsync{TResponse, TRequest}(HttpClient, String, TRequest, CancellationToken)"/>
 		public static async Task<TResponse> PostAsync<TResponse, TRequest>(this HttpClient client, Uri url, TRequest request, CancellationToken cancellationToken)
 		{
-			using (HttpResponseMessage response = await PostAsync(client, url, request, cancellationToken))
+			using (HttpResponseMessage response = await client.PostAsJsonAsync(url, request, cancellationToken))
 			{
 				response.EnsureSuccessStatusCode();
 				return await ParseJsonContentAsync<TResponse>(response, cancellationToken);
 			}
-		}
-
-		/// <summary>
-		/// Puts an object to an HTTP endpoint as a JSON object
-		/// </summary>
-		/// <typeparam name="TRequest">The object type to post</typeparam>
-		/// <param name="client">The http client instance</param>
-		/// <param name="url">The url to post to</param>
-		/// <param name="request">The object to post</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>Response message</returns>
-		public static async Task<HttpResponseMessage> PutAsync<TRequest>(this HttpClient client, string url, TRequest request, CancellationToken cancellationToken)
-		{
-			using HttpContent content = ToJsonContent(request);
-			return await client.PutAsync(url, content, cancellationToken);
-		}
-
-		/// <inheritdoc cref="PutAsync{TRequest}(HttpClient, String, TRequest, CancellationToken)"/>
-		public static async Task<HttpResponseMessage> PutAsync<TRequest>(this HttpClient client, Uri url, TRequest request, CancellationToken cancellationToken)
-		{
-			using HttpContent content = ToJsonContent(request);
-			return await client.PutAsync(url, content, cancellationToken);
 		}
 
 		/// <summary>
@@ -135,32 +64,21 @@ namespace EpicGames.Core
 		/// <returns>The response parsed into the requested type</returns>
 		public static async Task<TResponse> PutAsync<TResponse, TRequest>(this HttpClient client, string url, TRequest request, CancellationToken cancellationToken)
 		{
-			using (HttpResponseMessage response = await PutAsync(client, url, request, cancellationToken))
+			using (HttpResponseMessage response = await client.PutAsJsonAsync(url, request, cancellationToken))
 			{
 				response.EnsureSuccessStatusCode();
 				return await ParseJsonContentAsync<TResponse>(response, cancellationToken);
 			}
 		}
 
-		/// <inheritdoc cref="PutAsync{TRequest}(HttpClient, String, TRequest, CancellationToken)"/>
+		/// <inheritdoc cref="PutAsync{TResponse, TRequest}(HttpClient, String, TRequest, CancellationToken)"/>
 		public static async Task<TResponse> PutAsync<TResponse, TRequest>(this HttpClient client, Uri url, TRequest request, CancellationToken cancellationToken)
 		{
-			using (HttpResponseMessage response = await PutAsync(client, url, request, cancellationToken))
+			using (HttpResponseMessage response = await client.PutAsJsonAsync(url, request, cancellationToken))
 			{
 				response.EnsureSuccessStatusCode();
 				return await ParseJsonContentAsync<TResponse>(response, cancellationToken);
 			}
-		}
-
-		/// <summary>
-		/// Converts an object to a JSON http content object
-		/// </summary>
-		/// <typeparam name="T">Type of the object to parse</typeparam>
-		/// <param name="obj">The object instance</param>
-		/// <returns>Http content object</returns>
-		private static StringContent ToJsonContent<T>(T obj)
-		{
-			return new StringContent(JsonSerializer.Serialize<T>(obj), Encoding.UTF8, "application/json");
 		}
 
 		/// <summary>
@@ -234,15 +152,6 @@ namespace EpicGames.Core
 			{
 				return new NonOwningHandler(s_ipv4OnlyHandler.Value);
 			}
-		}
-
-		/// <summary>
-		/// Creates a http message handler that only resolves ipv4 dns and skips ipv6
-		/// This can be used to prevent long stalls on networks where ipv6 is not supported
-		/// </summary>
-		public static HttpMessageHandler CreateIpv4OnlyHandler()
-		{
-			return new NonOwningHandler(s_ipv4OnlyHandler.Value);
 		}
 
 		private static SocketsHttpHandler InternalCreateDefaultHandler()

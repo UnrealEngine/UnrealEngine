@@ -48,66 +48,6 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Finds the minimum element by a given field
-		/// </summary>
-		/// <typeparam name="TElement"></typeparam>
-		/// <param name="sequence"></param>
-		/// <param name="selector"></param>
-		/// <returns></returns>
-		public static TElement MinBy<TElement>(this IEnumerable<TElement> sequence, Func<TElement, int> selector)
-		{
-			IEnumerator<TElement> enumerator = sequence.GetEnumerator();
-			if (!enumerator.MoveNext())
-			{
-				throw new Exception("Collection is empty");
-			}
-
-			TElement minElement = enumerator.Current;
-
-			int minValue = selector(minElement);
-			while (enumerator.MoveNext())
-			{
-				int value = selector(enumerator.Current);
-				if (value < minValue)
-				{
-					minElement = enumerator.Current;
-				}
-			}
-
-			return minElement;
-		}
-
-		/// <summary>
-		/// Finds the maximum element by a given field
-		/// </summary>
-		/// <typeparam name="TElement"></typeparam>
-		/// <param name="sequence"></param>
-		/// <param name="selector"></param>
-		/// <returns></returns>
-		public static TElement MaxBy<TElement>(this IEnumerable<TElement> sequence, Func<TElement, int> selector)
-		{
-			IEnumerator<TElement> enumerator = sequence.GetEnumerator();
-			if (!enumerator.MoveNext())
-			{
-				throw new Exception("Collection is empty");
-			}
-
-			TElement maxElement = enumerator.Current;
-
-			int maxValue = selector(maxElement);
-			while (enumerator.MoveNext())
-			{
-				int value = selector(enumerator.Current);
-				if (value > maxValue)
-				{
-					maxElement = enumerator.Current;
-				}
-			}
-
-			return maxElement;
-		}
-
-		/// <summary>
 		/// Zips two dictionaries, returning a sequence of keys with the old and new values (or null if they have been removed).
 		/// </summary>
 		/// <typeparam name="TKey">Common key between the two dictionaries</typeparam>
