@@ -6560,16 +6560,18 @@ void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackag
 		for (int32 Index = 0; Index < Chunks.Num(); ++Index)
 		{
 			const FIoStoreTocChunkInfo& ChunkInfo = Chunks[Index];
-
-			FPackageId PackageId = PackageIdFromChunkId(ChunkInfo.Id);
 			PackageName.Reset();
 			ClassType.Reset();
-			if (ChunkInfo.bHasValidFileName && FPackageName::TryConvertFilenameToLongPackageName(ChunkInfo.FileName, PackageName, nullptr))
+
+			FPackageId PackageId = PackageIdFromChunkId(ChunkInfo.Id);
+			const TPair<FName, FName>* PackageInfo = AllChunksInfoMap.Find(PackageId);
+
+			if (!PackageInfo && ChunkInfo.bHasValidFileName && FPackageName::TryConvertFilenameToLongPackageName(ChunkInfo.FileName, PackageName, nullptr))
 			{
 				PackageId = FPackageId::FromName(FName(*PackageName));
+				PackageInfo = AllChunksInfoMap.Find(PackageId);
 			}
-
-			const TPair<FName, FName>* PackageInfo = AllChunksInfoMap.Find(PackageId);
+		
 			if (PackageInfo)
 			{
 				PackageName = PackageInfo->Get<0>().ToString();
