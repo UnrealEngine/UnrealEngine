@@ -13,6 +13,8 @@ class UMVVMView;
 class UPanelWidget;
 class UUserWidget;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMVVMPanelWidgetOnItemsChanged);
+
 UCLASS(MinimalAPI)
 class UMVVMPanelWidgetViewExtension : public UMVVMViewExtension
 {
@@ -24,10 +26,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = PanelWidget, meta = (AllowPrivateAccess = true, DisplayName = "Set Items", ViewmodelBlueprintWidgetExtension = "EntryViewModel"))
 	UE_API void BP_SetItems(const TArray<UObject*>& InItems);
 
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnItemsChanged);
-
 	UPROPERTY(BlueprintAssignable)
-	FOnItemsChanged OnItemsChanged;
+	FMVVMPanelWidgetOnItemsChanged OnItemsChanged;
 
 private:
 	void SetViewModelOnEntryWidget(UUserWidget* EntryWidget, UObject* ViewModelObject, UUserWidget* OwningUserWidget);
