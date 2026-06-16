@@ -1690,6 +1690,22 @@ bool UCommonUIActionRouterBase::CanProcessNormalGameInput() const
 {
 	if (GetActiveInputMode() == ECommonInputMode::Menu)
 	{
+		UCommonInputSubsystem& InputSubsystem = GetInputSubsystem();
+
+		// UE-380290: a gamepad virtual-pointer simulated click must reach gameplay input (e.g. PointerSelect) in Menu mode.
+		// The flag is set only around the synthesized press/release, so nothing else leaks through.
+		if (InputSubsystem.GetIsGamepadSimulatedClick())
+		{
+			return true;
+		}
+
+		// UE-380290: real touch (and mouse-as-touch) pointer presses must reach PointerSelect too while the virtual
+		// pointer is active. Enhanced Input's mode tags still filter gameplay actions out, so only menu input fires.
+		if (InputSubsystem.GetCurrentInputType() == ECommonInputType::Touch && AnalogCursor.IsValid() && AnalogCursor->IsVirtualPointerEnabled())
+		{
+			return true;
+		}
+
 		const ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
 
 		// Opt-in: if the local PlayerController wants the game viewport to keep routing input under
