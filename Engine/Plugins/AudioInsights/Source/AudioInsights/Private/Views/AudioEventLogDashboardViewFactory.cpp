@@ -9,6 +9,7 @@
 #include "Features/IModularFeatures.h"
 #include "Messages/AudioEventLogTraceMessages.h"
 #include "Providers/AudioEventLogTraceProvider.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBox.h"
 
 #if !WITH_EDITOR
@@ -133,6 +134,11 @@ namespace UE::Audio::Insights
 			};
 
 			return FindLocalizedName(Category, LocalizedNames, InExternalDisplayNames);
+		}
+
+		bool IsNameColumn(const FName& InColumnId)
+		{
+			return InColumnId == AssetNameColumnID || InColumnId == ActorColumnID || InColumnId == AudioComponentColumnID;
 		}
 	} // namespace AudioEventLogPrivate
 
@@ -672,6 +678,16 @@ namespace UE::Audio::Insights
 		return ColumnId == TimestampColumnID;
 	}
 
+	ETextJustify::Type FAudioEventLogDashboardViewFactory::GetColumnJustification(const FName& InColumnId) const
+	{
+		return AudioEventLogPrivate::IsNameColumn(InColumnId) ? NameJustification : ETextJustify::Left;
+	}
+
+	TOptional<ETextOverflowPolicy> FAudioEventLogDashboardViewFactory::GetColumnOverflowPolicy(const FName& InColumnId) const
+	{
+		return AudioEventLogPrivate::IsNameColumn(InColumnId) ? ETextOverflowPolicy::Ellipsis : TOptional<ETextOverflowPolicy>();
+	}
+
 	void FAudioEventLogDashboardViewFactory::OnHiddenColumnsListChanged()
 	{
 		if (VisibleColumnsSettingsMenu.IsValid())
@@ -809,6 +825,52 @@ namespace UE::Audio::Insights
 
 		MenuBuilder.BeginSection("AudioEventLogSettingActions", LOCTEXT("AudioEventLog_Settings_HeaderText", "Settings"));
 		{
+			// Name Justification toggle
+			MenuBuilder.AddMenuEntry(
+				FUIAction(),
+				SNew(SHorizontalBox)
+				// Label
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0f, 4.0f, 5.0f, 0.0f))
+					.Text(LOCTEXT("AudioEventLog_NameJustification_Text", "Name Justification"))
+				]
+				// Justification control
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(SSegmentedControl<ETextJustify::Type>)
+					.OnValueChanged_Lambda([this](ETextJustify::Type InValue)
+					{
+						NameJustification = InValue;
+
+						RefreshFilteredEntriesListView();
+
+#if WITH_EDITOR
+						FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+					})
+					.Value_Lambda([this]()
+					{
+						return NameJustification;
+					})
+					// Left justify
+					+ SSegmentedControl<ETextJustify::Type>::Slot(ETextJustify::Left)
+					.Text(LOCTEXT("AudioEventLog_NameJustification_Left_Text", "Left"))
+					.ToolTip(LOCTEXT("AudioEventLog_NameJustification_Left_ToolTipText", "Left-justify Asset, Actor and Audio Component names; long names clip on the right."))
+					// Right justify
+					+ SSegmentedControl<ETextJustify::Type>::Slot(ETextJustify::Right)
+					.Text(LOCTEXT("AudioEventLog_NameJustification_Right_Text", "Right"))
+					.ToolTip(LOCTEXT("AudioEventLog_NameJustification_Right_ToolTipText", "Right-justify Asset, Actor and Audio Component names so the meaningful tail stays visible when the column is narrow."))
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("AudioEventLog_NameJustification_ToolTipText", "Switches text justification of the Asset, Actor and Audio Component columns between left and right."),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
 			// Visible columns
 			MenuBuilder.AddSubMenu
 			(
@@ -1159,6 +1221,8 @@ namespace UE::Audio::Insights
 		{
 			VisibleColumnsSettingsMenu->ReadFromSettings(InSettings.VisibleColumns);
 		}
+
+		NameJustification = InSettings.NameJustification == EAudioEventLogNameJustification::Right ? ETextJustify::Right : ETextJustify::Left;
 	}
 
 	void FAudioEventLogDashboardViewFactory::OnWriteEditorSettings(FAudioEventLogSettings& OutSettings)
@@ -1185,6 +1249,8 @@ namespace UE::Audio::Insights
 		{
 			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
 		}
+
+		OutSettings.NameJustification = NameJustification == ETextJustify::Right ? EAudioEventLogNameJustification::Right : EAudioEventLogNameJustification::Left;
 	}
 
 	void FAudioEventLogDashboardViewFactory::RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings)

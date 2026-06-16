@@ -501,6 +501,11 @@ namespace UE::Audio::Insights
 				const FColumnData& ColumnData = GetColumns()[Column];
 				return ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 			})
+			.Justification_Lambda([this, Column]()
+			{
+				return GetColumnJustification(Column);
+			})
+			.OverflowPolicy(GetColumnOverflowPolicy(Column))
 			.ColorAndOpacity_Lambda([this, InRowData]()
 			{
 				return GetRowColor(InRowData.ToSharedPtr());

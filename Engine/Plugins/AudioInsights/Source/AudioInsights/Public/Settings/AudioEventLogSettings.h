@@ -27,6 +27,20 @@ struct FAudioEventLogCustomEvents
 	TSet<FString> EventNames;
 };
 
+/** EAudioEventLogNameJustification
+ *
+ * Controls horizontal text justification of the long text columns (Asset, Actor, Audio Component) in the Event Log.
+ */
+UENUM(BlueprintType)
+enum class EAudioEventLogNameJustification : uint8
+{
+	/** Left-justify text; long names clip/ellipsize on the right. */
+	Left  UMETA(DisplayName = "Left"),
+
+	/** Right-justify text; long names clip/ellipsize on the left so the meaningful tail stays visible. */
+	Right UMETA(DisplayName = "Right")
+};
+
 /** FAudioEventLogVisibleColumns
  *
  * Control which columns are visible in the Audio Event Log tab.
@@ -81,6 +95,10 @@ struct FAudioEventLogSettings
 	*/
 	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (DisplayName = "Custom Event Log categories"))
 	TMap<FString, FAudioEventLogCustomEvents> CustomCategoriesToEvents;
+
+	/** Horizontal text justification of the Asset, Actor and Audio Component columns in the Event Log tab */
+	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (DisplayName = "Name Justification"))
+	EAudioEventLogNameJustification NameJustification = EAudioEventLogNameJustification::Left;
 
 	/** Visibility of columns in the Event Log tab */
 	UPROPERTY(EditAnywhere, config, Category = EventLog)

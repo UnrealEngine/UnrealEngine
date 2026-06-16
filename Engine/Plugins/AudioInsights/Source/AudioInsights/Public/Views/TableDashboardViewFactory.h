@@ -188,6 +188,9 @@ namespace UE::Audio::Insights
 		virtual void SortTable() = 0;
 		virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
+		virtual ETextJustify::Type GetColumnJustification(const FName& InColumnId) const { return ETextJustify::Left; }
+		virtual TOptional<ETextOverflowPolicy> GetColumnOverflowPolicy(const FName& InColumnId) const { return TOptional<ETextOverflowPolicy>(); }
+
 		virtual void OnHiddenColumnsListChanged() { }
 
 		virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }

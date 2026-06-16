@@ -75,6 +75,8 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void SortTable() override;
 		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const override;
+		UE_API virtual ETextJustify::Type GetColumnJustification(const FName& InColumnId) const override;
+		UE_API virtual TOptional<ETextOverflowPolicy> GetColumnOverflowPolicy(const FName& InColumnId) const override;
 		UE_API void OnHiddenColumnsListChanged() override;
 
 		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() override;
@@ -154,6 +156,8 @@ namespace UE::Audio::Insights
 
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;
+
+		ETextJustify::Type NameJustification = ETextJustify::Left;
 	};
 } // namespace UE::Audio::Insights
 
