@@ -84,35 +84,6 @@ namespace Detail
 		return UniqueDirPath;
 	}
 
-	void FillNSArrayShapeAndStrideFromNNEShape(const NNE::FTensorShape& TensorShape, NSMutableArray<NSNumber*>* Shape, NSMutableArray<NSNumber*>* Strides)
-	{
-		TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> StridesData;
-		int32 OngoingStride = 1;
-		const int32 Rank = TensorShape.Rank();
-		
-		check(Rank > 0);
-		StridesData.SetNum(Rank);
-		for (int32 i = Rank-1; i >= 0 ; --i)
-		{
-			int32 DimSize = static_cast<int32>(TensorShape.GetData()[i]);
-			
-			StridesData[i] = OngoingStride;
-			OngoingStride *= DimSize;
-		}
-		check(OngoingStride == TensorShape.Volume());
-		
-		[Shape removeAllObjects];
-		[Strides removeAllObjects];
-		for (int32 i = 0; i < Rank ; ++i)
-		{
-			int32 DimSize = static_cast<int32>(TensorShape.GetData()[i]);
-			int32 DimStride = StridesData[i];
-			
-			[Shape addObject:[NSNumber numberWithInt:DimSize]];
-			[Strides addObject:[NSNumber numberWithInt:DimStride]];
-		}
-	}
-
 	ENNETensorDataType GetTypeFromMultiArrayDataType(MLMultiArrayDataType Type)
 	{
 		switch(Type)
@@ -140,6 +111,69 @@ namespace Detail
 				checkNoEntry();
 				return MLMultiArrayDataTypeFloat32;
 		}
+	}
+
+	MLMultiArray* CreateMLMultiArray(const NNE::FTensorShape& TensorShape, ENNETensorDataType DataType, void* Data, NSError*& Error)
+	{
+		check(DataType != ENNETensorDataType::None);
+		check(Data);
+
+		TArray<int64, TInlineAllocator<NNE::FTensorShape::MaxRank>> StridesData;
+		int64 OngoingStride = 1;
+		const int32 Rank = TensorShape.Rank();
+		
+		check(Rank > 0);
+		StridesData.SetNum(Rank);
+		for (int32 i = Rank-1; i >= 0 ; --i)
+		{
+			int32 DimSize = static_cast<int32>(TensorShape.GetData()[i]);
+			
+			StridesData[i] = OngoingStride;
+			OngoingStride *= DimSize;
+		}
+		check(OngoingStride == TensorShape.Volume());
+		
+		NSMutableArray* NSShape = [NSMutableArray arrayWithCapacity:Rank];
+		NSMutableArray* NSStrides = [NSMutableArray arrayWithCapacity:Rank];
+		for (int32 i = 0; i < Rank ; ++i)
+		{
+			int32 DimSize = static_cast<int32>(TensorShape.GetData()[i]);
+			int64 DimStride = StridesData[i];
+			
+			[NSShape addObject:[NSNumber numberWithInt:DimSize]];
+			[NSStrides addObject:[NSNumber numberWithLongLong:DimStride]];
+		}
+		const MLMultiArrayDataType MLDataType = Detail::GetMultiArrayDataTypeFromType(DataType);
+		MLMultiArray* DenseOutputMultiArray = [[[MLMultiArray alloc]  initWithDataPointer:Data 
+														shape:NSShape
+														dataType:MLDataType
+														strides:NSStrides
+														deallocator:^(void * _Nonnull bytes) {}
+														error: &Error]
+													autorelease];
+		return DenseOutputMultiArray;
+	}
+
+	bool IsMLMultiArrayDense(MLMultiArray *MultiArray) 
+	{
+		check(MultiArray);
+
+		NSArray<NSNumber*>* Shape = MultiArray.shape;
+		NSArray<NSNumber*>* Strides = MultiArray.strides;
+		const NSUInteger Rank = Shape.count;
+		check(Strides.count == Rank);
+
+		NSInteger ExpectedStride = 1;
+		for (NSInteger i = static_cast<NSInteger>(Rank) - 1; i >= 0; --i) 
+		{
+			if (Strides[i].integerValue != ExpectedStride) 
+			{
+				return false;
+			}
+			ExpectedStride *= Shape[i].integerValue;
+		}
+
+		return true;
 	}
 
 	template<typename T> TArray<T, TInlineAllocator<NNE::FTensorShape::MaxRank>> GetShapeDataFromNSArray(const NSArray<NSNumber*>* Shape)
@@ -387,29 +421,33 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	
 	for(int i = 0; i < InputTensorDescs.Num(); ++i)
 	{
+		if (!InInputBindings[i].Data)
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Input binding of %ls is null.", *InputTensorDescs[i].GetName());
+			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		}
+		uint64 MinBufferSize = InputTensorShapes[i].Volume() * NNE::GetTensorDataTypeSizeInBytes(InputTensorDescs[i].GetDataType());
+		if (InInputBindings[i].SizeInBytes < MinBufferSize)
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, 
+				    "Input binding of %ls is to small. Required %lu got %lu.", 
+					*InputTensorDescs[i].GetName(), MinBufferSize, InInputBindings[i].SizeInBytes);
+			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		}
 		NSError* ErrorCreatingInput = nullptr;
-		NNE::FTensorShape& InputTensorShape = InputTensorShapes[i];
-		NSMutableArray* Shape = [NSMutableArray arrayWithCapacity:InputTensorShape.Rank()];
-		NSMutableArray* Strides = [NSMutableArray arrayWithCapacity:InputTensorShape.Rank()];
-		MLMultiArrayDataType CoreMLMultiArrayDataType = Detail::GetMultiArrayDataTypeFromType(InputTensorDescs[i].GetDataType());
-		
-		Detail::FillNSArrayShapeAndStrideFromNNEShape(InputTensorShape, Shape, Strides);
-
-		MLMultiArray* InputMultiArray = [[[MLMultiArray alloc]  initWithDataPointer:(void *) InInputBindings[i].Data 
-																shape:Shape
-																dataType:CoreMLMultiArrayDataType 
-																strides:Strides 
-																deallocator:^(void * _Nonnull bytes) {}
-																error: &ErrorCreatingInput]
-															autorelease];
-		
+		MLMultiArray* InputMultiArray = Detail::CreateMLMultiArray(
+			InputTensorShapes[i], 
+			InputTensorDescs[i].GetDataType(), 
+			InInputBindings[i].Data, 
+			ErrorCreatingInput
+		);
 		if (ErrorCreatingInput != nullptr)
 		{
 			FString Error = [ErrorCreatingInput localizedDescription];
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create the input (%ls)", *Error);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create input tensor '%ls' with error: %ls", *InputTensorDescs[i].GetName(), *Error);
 			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 		}
-		
+
 		[InputFeatureValueByNames setObject:[MLFeatureValue featureValueWithMultiArray:InputMultiArray] forKey:[NSString stringWithFString:InputTensorDescs[i].GetName()]];
 	}
 	
@@ -446,7 +484,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		ENNETensorDataType DataType = Detail::GetTypeFromMultiArrayDataType(OutputMultiArray.dataType);
 		if (DataType == ENNETensorDataType::None)
 		{
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature %ls has unsupported data type", *OutputTensorDescs[i].GetName());
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature '%ls' has unsupported data type", *OutputTensorDescs[i].GetName());
 			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 		}
 		
@@ -472,9 +510,49 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 
 			if (InOutputBindings[i].SizeInBytes >= LogicalSizeInBytes)
 			{
-				[OutputMultiArray getBytesWithHandler:^(const void* bytes, NSInteger size) {
-					FMemory::Memcpy(InOutputBindings[i].Data, bytes, LogicalSizeInBytes);
-				}];
+				bool bUseMemcopy = true;
+				// transferToMultiArray is only available since MacOS 15.0.
+				// Until this becomes our minimum sdk version for building and running
+				// we use a simple memcpy as a fallback
+				#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+				if (@available(macOS 15, iOS 18, *))
+				{
+					NSError* ErrorCreatingOutput = nullptr;
+					MLMultiArray* DenseOutputMultiArray = Detail::CreateMLMultiArray(Shape, DataType, InOutputBindings[i].Data, ErrorCreatingOutput);
+					if (ErrorCreatingOutput != nullptr)
+					{
+						FString Error = [ErrorCreatingOutput localizedDescription];
+						UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature '%ls' creation failed with error: %ls", *OutputTensorDescs[i].GetName(), *Error);
+						return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+					}
+					[OutputMultiArray transferToMultiArray:DenseOutputMultiArray];
+					bUseMemcopy = false;
+				}
+				#endif
+				if (bUseMemcopy)
+				{
+					if (Detail::IsMLMultiArrayDense(OutputMultiArray))
+					{
+						__block bool bTensorToSmall = true;
+						[OutputMultiArray getBytesWithHandler:^(const void* bytes, NSInteger size) {
+							if(static_cast<uint64>(size) >= LogicalSizeInBytes)
+							{
+								FMemory::Memcpy(InOutputBindings[i].Data, bytes, LogicalSizeInBytes);
+								bTensorToSmall = false;
+							}
+						}];
+						if (bTensorToSmall)
+						{
+							UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to copy output tensor '%ls' because source buffer is to small", *OutputTensorDescs[i].GetName());
+							return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+						}
+					}
+					else
+					{
+						UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to copy output tensor '%ls' because the values are not contiguous. Use Mac OS 15.0 or later to support none contiguouse output tensors", *OutputTensorDescs[i].GetName());
+						return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+					}
+				}
 			}
 		}
 	}
