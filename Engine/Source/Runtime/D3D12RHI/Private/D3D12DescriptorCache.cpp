@@ -52,9 +52,7 @@ void FD3D12DescriptorCache::Init(uint32 InNumLocalViewDescriptors, uint32 InNumS
 	bCouldUseBindless = IsBindlessEnabledForAnyGraphics(BindlessConfiguration);
 	bFullyBindless = IsBindlessFullyEnabled(BindlessConfiguration);
 
-#if !D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	bUsingViewHeap = !IsFullyBindless();
-#endif
 #endif
 
 	// Always Init a local sampler heap as the high level cache will always miss initialy
@@ -538,28 +536,35 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 
 void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage, const FD3D12RootSignature* RootSignature, FD3D12ConstantBufferCache& Cache, CBVSlotMask SlotsNeededMask, uint32 SlotsNeeded, uint32& HeapSlot)
 {
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	CBVSlotMask& CurrentDirtySlotMask = Cache.DirtySlotMask[ShaderStage];
 	check(CurrentDirtySlotMask != 0);	// All dirty slots for the current shader stage.
 	check(SlotsNeededMask != 0);		// All dirty slots for the current shader stage AND used by the current shader stage.
 
 	ID3D12Device* Device = GetParentDevice()->GetDevice();
 
-	// Process root CBV
-	const CBVSlotMask RDCBVSlotsNeededMask = GRootCBVSlotMask & SlotsNeededMask;
-	check(RDCBVSlotsNeededMask); // Check this wasn't a wasted call.
-
 	// Now desc table with CBV
 	auto& CBVHandles = Cache.CBHandles[ShaderStage];
 
-	// Reserve heap slots
+	const uint32 RootCBVCount = RootSignature->NumRootCBVs(ShaderStage);
+	const uint32 TableSlotsNeeded = (SlotsNeeded > RootCBVCount) ? (SlotsNeeded - RootCBVCount) : 0;
+
+	// Fast path: no CBV descriptor table slots to set (all CBVs for this stage go through root descriptors).
+	if (TableSlotsNeeded == 0)
+	{
+		return;
+	}
+
+	// Reserve heap slots (only for overflow CBVs; root CBVs are set via root descriptors)
 	uint32 FirstSlotIndex = HeapSlot;
 	check(SlotsNeeded != 0);
-	HeapSlot += SlotsNeeded;
+	HeapSlot += TableSlotsNeeded;
 
 	uint32 DestDescriptorSlot = FirstSlotIndex;
 
-	for (uint32 SlotIndex = 0; SlotIndex < SlotsNeeded; SlotIndex++)
+	// Only copy overflow CBVs (above root CBVs) into the descriptor table.
+	// Root CBVs are handled separately by SetRootConstantBuffers and must
+	// remain in the dirty mask so that function can process them.
+	for (uint32 SlotIndex = RootCBVCount; SlotIndex < SlotsNeeded; SlotIndex++)
 	{
 		const D3D12_CPU_DESCRIPTOR_HANDLE DestDescriptor = CurrentViewHeap->GetCPUSlotHandle(DestDescriptorSlot);
 
@@ -577,54 +582,60 @@ void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage,
 
 		DestDescriptorSlot++;
 
-		// Clear the dirty bit.
+		// Clear the dirty bit for this overflow CBV.
 		FD3D12ConstantBufferCache::CleanSlot(CurrentDirtySlotMask, SlotIndex);
 	}
 
-	check((CurrentDirtySlotMask & SlotsNeededMask) == 0);	// Check all slots that needed to be set, were set.
-
-	const D3D12_GPU_DESCRIPTOR_HANDLE BindDescriptor = CurrentViewHeap->GetGPUSlotHandle(FirstSlotIndex);
-
-	if (ShaderStage == SF_Compute)
+	// Only check that overflow CBV slots were cleaned.
+	// Root CBV slots remain dirty and are handled by SetRootConstantBuffers.
 	{
-		const uint32 RDTIndex = RootSignature->CBVRDTBindSlot(ShaderStage);
-		ensure(RDTIndex != 255);
+		const CBVSlotMask OverflowCBVSlotsMask = SlotsNeededMask & ~((RootCBVCount > 0) ? static_cast<CBVSlotMask>((static_cast<CBVSlotMask>(1) << RootCBVCount) - 1) : static_cast<CBVSlotMask>(0));
+		check((CurrentDirtySlotMask & OverflowCBVSlotsMask) == 0);
+	}
 
-		if (RDTIndex < 64)
+	if (TableSlotsNeeded > 0)
+	{
+		const D3D12_GPU_DESCRIPTOR_HANDLE BindDescriptor = CurrentViewHeap->GetGPUSlotHandle(FirstSlotIndex);
+
+		if (ShaderStage == SF_Compute)
 		{
-			Context.GraphicsCommandList()->SetComputeRootDescriptorTable(RDTIndex, BindDescriptor);
+			const uint32 RDTIndex = RootSignature->CBVRDTBindSlot(ShaderStage);
+			ensure(RDTIndex != 255);
+
+			if (RDTIndex < 64)
+			{
+				Context.GraphicsCommandList()->SetComputeRootDescriptorTable(RDTIndex, BindDescriptor);
+			}
+			else
+			{
+				UE_LOGF(LogD3D12RHI, Error, "SetComputeRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
+			}
 		}
 		else
 		{
-			UE_LOGF(LogD3D12RHI, Error, "SetComputeRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
-		}
-	}
-	else
-	{
-		const uint32 RDTIndex = RootSignature->CBVRDTBindSlot(ShaderStage);
-		ensure(RDTIndex != 255);
+			const uint32 RDTIndex = RootSignature->CBVRDTBindSlot(ShaderStage);
+			ensure(RDTIndex != 255);
 
-		if (RDTIndex < 64)
-		{
-			Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RDTIndex, BindDescriptor);
+			if (RDTIndex < 64)
+			{
+				Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RDTIndex, BindDescriptor);
+			}
+			else
+			{
+				UE_LOGF(LogD3D12RHI, Error, "SetGraphicsRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
+			}
 		}
-		else
-		{
-			UE_LOGF(LogD3D12RHI, Error, "SetGraphicsRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
-		}
-	}
 
-	// We changed the descriptor table, so all resources bound to slots outside of the table's range are now dirty.
-	// If a shader needs to use resources bound to these slots later, we need to set the descriptor table again to ensure those
-	// descriptors are valid.
-	const CBVSlotMask OutsideCurrentTableRegisterMask = ~(((CBVSlotMask)1 << SlotsNeeded) - (CBVSlotMask)1);
-	Cache.Dirty(ShaderStage, OutsideCurrentTableRegisterMask);
+		// We changed the descriptor table, so all resources bound to slots outside of the table's range are now dirty.
+		// If a shader needs to use resources bound to these slots later, we need to set the descriptor table again to ensure those
+		// descriptors are valid.
+		const CBVSlotMask OutsideCurrentTableRegisterMask = ~(((CBVSlotMask)1 << SlotsNeeded) - (CBVSlotMask)1);
+		Cache.Dirty(ShaderStage, OutsideCurrentTableRegisterMask);
+	}
 
 #ifdef VERBOSE_DESCRIPTOR_HEAP_DEBUG
-	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("SetShaderResourceViewTable [STAGE %d] to slots %d - %d"), (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
+	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("SetConstantBufferViewTable [STAGE %d] to slots %d - %d"), (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
 #endif
-
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 }
 
 static FString GetPipelineShaderHashList(FD3D12GraphicsPipelineState* GraphicsPSO)
@@ -669,8 +680,13 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 	check(CurrentDirtySlotMask != 0);	// All dirty slots for the current shader stage.
 	check(SlotsNeededMask != 0);		// All dirty slots for the current shader stage AND used by the current shader stage.
 
-	// Process root CBV
-	const CBVSlotMask RDCBVSlotsNeededMask = GRootCBVSlotMask & SlotsNeededMask;
+	// Build a per-stage mask of actual root CBV slots (not the global GRootCBVSlotMask
+	// which assumes all MAX_ROOT_CBVS slots are root descriptors).
+	const uint32 NumRootCBVs = RootSignature->NumRootCBVs(ShaderStage);
+	const CBVSlotMask RootCBVSlotMask = (NumRootCBVs > 0)
+		? static_cast<CBVSlotMask>((static_cast<CBVSlotMask>(1) << NumRootCBVs) - 1)
+		: static_cast<CBVSlotMask>(0);
+	const CBVSlotMask RDCBVSlotsNeededMask = RootCBVSlotMask & SlotsNeededMask;
 	check(RDCBVSlotsNeededMask); // Check this wasn't a wasted call.
 
 	// Set root descriptors.
@@ -678,7 +694,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 	const uint32 BaseIndex = RootSignature->CBVRDBaseBindSlot(ShaderStage);
 	ensure(BaseIndex != 255);
 	const uint32 RDCBVsNeeded = FMath::FloorLog2(RDCBVSlotsNeededMask) + 1;	// Get the index of the most significant bit that's set.
-	check(RDCBVsNeeded <= MAX_ROOT_CBVS);
+	check(RDCBVsNeeded <= NumRootCBVs);
 	for (uint32 SlotIndex = 0; SlotIndex < RDCBVsNeeded; SlotIndex++)
 	{
 		// Only set the root descriptor if it's dirty and we need to set it (it can be used by the shader).

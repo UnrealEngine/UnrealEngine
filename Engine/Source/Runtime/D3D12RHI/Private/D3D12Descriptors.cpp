@@ -220,7 +220,8 @@ void FD3D12OnlineDescriptorManager::Init(uint32 InTotalSize, uint32 InBlockSize,
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (bBindlessResources)
 	{
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+#if D3D12RHI_CUSTOM_BINDLESS_RESOURCE_MANAGER
+		// Custom bindless resource manager hosts the per-pipeline view heap slab. Allocate it so CBV descriptor tables can live alongside the bindless heap.
 		Heaps = GetParentDevice()->GetBindlessDescriptorManager().AllocateResourceHeapsForAllPipelines(InTotalSize);
 		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 		{
@@ -231,7 +232,7 @@ void FD3D12OnlineDescriptorManager::Init(uint32 InTotalSize, uint32 InBlockSize,
 			}
 		}
 #else
-		// We won't need CBVs, so don't allocate the heap for them
+		// Default bindless path doesn't host CBV descriptor tables through this heap; CBs go through root descriptors or per-context view heaps as needed.
 		return;
 #endif
 	}
@@ -328,16 +329,12 @@ void FD3D12OnlineDescriptorManager::Recycle(FD3D12OnlineDescriptorBlock* Block)
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FD3D12OfflineDescriptorManager
 
-static uint32 GetOfflineDescriptorHeapDefaultSize(ERHIDescriptorHeapType InHeapType)
+static uint32 GetOfflineDescriptorHeapDefaultSize(ERHIDescriptorHeapType InHeapType, bool bUsesCBVDescriptorTables)
 {
 	switch (InHeapType)
 	{
 	default: checkNoEntry();
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-	case ERHIDescriptorHeapType::Standard:     return 4096;
-#else
-	case ERHIDescriptorHeapType::Standard:     return 2048;
-#endif
+	case ERHIDescriptorHeapType::Standard:     return bUsesCBVDescriptorTables ? 4096 : 2048;
 	case ERHIDescriptorHeapType::RenderTarget: return 256;
 	case ERHIDescriptorHeapType::DepthStencil: return 256;
 	case ERHIDescriptorHeapType::Sampler:      return 128;
@@ -349,7 +346,7 @@ FD3D12OfflineDescriptorManager::FD3D12OfflineDescriptorManager(FD3D12Device* InD
 	, HeapType(InHeapType)
 {
 	DescriptorSize = GetParentDevice()->GetDevice()->GetDescriptorHandleIncrementSize(Translate(InHeapType));
-	NumDescriptorsPerHeap = GetOfflineDescriptorHeapDefaultSize(InHeapType);
+	NumDescriptorsPerHeap = GetOfflineDescriptorHeapDefaultSize(InHeapType, GetParentDevice()->GetParentAdapter()->UsesCBVDescriptorTables());
 }
 
 FD3D12OfflineDescriptorManager::~FD3D12OfflineDescriptorManager() = default;

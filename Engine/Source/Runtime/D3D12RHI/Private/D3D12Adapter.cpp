@@ -460,7 +460,6 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 	, RootSignatureManager(this)
 	, PipelineStateCache(this)
 	, DefaultContextRedirector(this, ED3D12QueueType::Direct, true)
-#if USE_STATIC_ROOT_SIGNATURE
 	, StaticGraphicsRootSignature(this)
 	, StaticGraphicsWithConstantsRootSignature(this)
 	, StaticComputeRootSignature(this)
@@ -473,7 +472,6 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 #endif
 	, StaticRayTracingGlobalRootSignature(this)
 	, StaticRayTracingLocalRootSignature(this)
-#endif
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	, BindlessDescriptorAllocator(this)
 #endif
@@ -1031,7 +1029,7 @@ FD3D12TransientHeapCache& FD3D12Adapter::GetOrCreateTransientHeapCache()
 	return static_cast<FD3D12TransientHeapCache&>(*TransientMemoryCache);
 }
 
-void FD3D12Adapter::InitializeDevices()
+void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSignatureMode)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Adapter::InitializeDevices);
 
@@ -1039,6 +1037,9 @@ void FD3D12Adapter::InitializeDevices()
 
 	// Wait for the rendering thread to go idle.
 	FlushRenderingCommands();
+
+	// Set the static root singature mode to use
+	StaticRootSignatureMode = InStaticRootSignatureMode;
 
 	// Use a debug device if specified on the command line.
 	bool bWithD3DDebug = GRHIGlobals.IsDebugLayerEnabled;
@@ -1549,9 +1550,8 @@ void FD3D12Adapter::InitializeDevices()
 		bTrackAllAllocation = (GD3D12TrackAllAllocations || UE::RHI::UseGPUCrashDebugging() || bTraceMemAlloc) && (GetResourceHeapTier() == D3D12_RESOURCE_HEAP_TIER_2);
 #endif
 
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		ERHIBindlessConfiguration BindlessConfig = ERHIBindlessConfiguration::Disabled;
-
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if (Desc.MaxSupportedFeatureLevel >= D3D_FEATURE_LEVEL_12_0 && Desc.MaxSupportedShaderModel >= D3D_SHADER_MODEL_6_6 && Desc.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3)
 		{
 			// Needs to happen before device creation below
@@ -1603,55 +1603,72 @@ void FD3D12Adapter::InitializeDevices()
 		PipelineStateCache.Init(GraphicsCacheFile, ComputeCacheFile, DriverBlobFilename);
 		PipelineStateCache.RebuildFromDiskCache();
 
-#if USE_STATIC_ROOT_SIGNATURE
-		EShaderBindingLayoutFlags GraphicsFlags{};
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-		EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::AllowMeshShaders);
-#endif
-
-		StaticGraphicsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags);
-		StaticGraphicsWithConstantsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
-		StaticComputeRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags);
-		StaticComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
-
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		if (BindlessConfig > ERHIBindlessConfiguration::RayTracing)
+		// Initialize the static root signature pool if static RS mode is enabled (can be platform overwritten)
+		if (StaticRootSignatureMode != EStaticRootSignatureMode::None)
 		{
-			EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::BindlessResources);
-			EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::BindlessSamplers);
-
-			StaticBindlessGraphicsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags);
-			StaticBindlessGraphicsWithConstantsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
-			StaticBindlessComputeRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags);
-			StaticBindlessComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
+			InitStaticRootSignatures(BindlessConfig);
 		}
-#endif
-
-#if D3D12_RHI_RAYTRACING
-		EShaderBindingLayoutFlags RayTracingFlags{};
-
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
-		{
-			EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessResources);
-			EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessSamplers);
-		}
-#endif
-
-		if (RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
-		{
-			check(EnumHasAllFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessResources | EShaderBindingLayoutFlags::BindlessSamplers))
-			EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::ShaderBindingLayoutUsed);
-		}
-
-		StaticRayTracingGlobalRootSignature.InitStaticRayTracingGlobalRootSignatureDesc(RayTracingFlags);
-		StaticRayTracingLocalRootSignature.InitStaticRayTracingLocalRootSignatureDesc(RayTracingFlags);
-#endif
-#endif // USE_STATIC_ROOT_SIGNATURE
 
 		// Creating command signatures relies on static ray tracing root signatures.
 		CreateCommandSignatures();
 	}
+}
+
+void FD3D12Adapter::InitStaticRootSignatures(ERHIBindlessConfiguration BindlessConfig)
+{
+	EShaderBindingLayoutFlags Flags = GetStaticRootSignatureFlags();
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	EnumAddFlags(Flags, EShaderBindingLayoutFlags::AllowMeshShaders);
+#endif
+
+	StaticGraphicsRootSignature.InitStaticGraphicsRootSignature(Flags);
+	StaticGraphicsWithConstantsRootSignature.InitStaticGraphicsRootSignature(Flags | EShaderBindingLayoutFlags::RootConstants);
+	StaticComputeRootSignature.InitStaticComputeRootSignatureDesc(Flags);
+	StaticComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(Flags | EShaderBindingLayoutFlags::RootConstants);
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (BindlessConfig > ERHIBindlessConfiguration::RayTracing)
+	{
+		EnumAddFlags(Flags, EShaderBindingLayoutFlags::BindlessResources);
+		EnumAddFlags(Flags, EShaderBindingLayoutFlags::BindlessSamplers);
+
+		StaticBindlessGraphicsRootSignature.InitStaticGraphicsRootSignature(Flags);
+		StaticBindlessGraphicsWithConstantsRootSignature.InitStaticGraphicsRootSignature(Flags | EShaderBindingLayoutFlags::RootConstants);
+		StaticBindlessComputeRootSignature.InitStaticComputeRootSignatureDesc(Flags);
+		StaticBindlessComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(Flags | EShaderBindingLayoutFlags::RootConstants);
+	}
+#endif
+
+#if D3D12_RHI_RAYTRACING
+	EShaderBindingLayoutFlags RayTracingFlags = GetStaticRootSignatureFlags();
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
+	{
+		EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessResources);
+		EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessSamplers);
+
+		// Also create bindless compute static root signatures because those are used by inline RT if full bindless is not enabled
+		if (BindlessConfig <= ERHIBindlessConfiguration::RayTracing)
+		{
+			EnumAddFlags(Flags, EShaderBindingLayoutFlags::BindlessResources);
+			EnumAddFlags(Flags, EShaderBindingLayoutFlags::BindlessSamplers);
+
+			StaticBindlessComputeRootSignature.InitStaticComputeRootSignatureDesc(Flags);
+			StaticBindlessComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(Flags | EShaderBindingLayoutFlags::RootConstants);
+		}
+	}
+#endif
+
+	if (RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
+	{
+		check(EnumHasAllFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessResources | EShaderBindingLayoutFlags::BindlessSamplers))
+		EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::ShaderBindingLayoutUsed);
+	}
+
+	StaticRayTracingGlobalRootSignature.InitStaticRayTracingGlobalRootSignatureDesc(RayTracingFlags);
+	StaticRayTracingLocalRootSignature.InitStaticRayTracingLocalRootSignatureDesc(RayTracingFlags);
+#endif
 }
 void FD3D12Adapter::InitializeExplicitDescriptorHeap()
 {

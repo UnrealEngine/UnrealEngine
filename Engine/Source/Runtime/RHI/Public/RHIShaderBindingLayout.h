@@ -58,6 +58,8 @@ enum class EShaderBindingLayoutFlags : uint8
 	BindlessSamplers = 1 << 3,
 	RootConstants = 1 << 4,
 	ShaderBindingLayoutUsed = 1 << 5,
+	StaticSamplers = 1 << 6,
+	RootCBVPerStage = 1 << 7,
 };
 ENUM_CLASS_FLAGS(EShaderBindingLayoutFlags)
 

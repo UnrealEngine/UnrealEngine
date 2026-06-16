@@ -494,7 +494,14 @@ void FD3D12RootSignature::InitStaticGraphicsRootSignature(EShaderBindingLayoutFl
 {
 	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
 	D3D12ShaderUtils::CreateGfxRootSignature(Creator, InFlags);
-	Init(Creator.Finalize(), RS_Raster);
+	if (EnumHasAnyFlags(InFlags, EShaderBindingLayoutFlags::StaticSamplers))
+	{
+		Init(Creator.Finalize(UE_ARRAY_COUNT(StaticSamplerDescs), StaticSamplerDescs), RS_Raster);
+	}
+	else
+	{
+		Init(Creator.Finalize(), RS_Raster);
+	}
 
 	for (int32 ParameterSlot = 0; ParameterSlot < Creator.Parameters.Num(); ++ParameterSlot)
 	{
@@ -772,7 +779,9 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 				check(CurrentParameter.DescriptorTable.NumDescriptorRanges == 1);	// Code currently assumes a single descriptor range.
 				{
 					const auto& CurrentRange = CurrentParameter.DescriptorTable.pDescriptorRanges[0];
-					check(CurrentRange.BaseShaderRegister == 0);	// Code currently assumes always starting at register 0.
+					// CBV descriptor tables may start at non-zero base register (overflow after root CBVs).
+					// SRV/UAV/Sampler tables are always expected to start at register 0.
+					check(CurrentRange.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_CBV || CurrentRange.BaseShaderRegister == 0);
 					check(CurrentRange.RegisterSpace == BindingSpace); // Parameters in other binding spaces are expected to be filtered out at this point
 
 					switch (CurrentRange.RangeType)
@@ -803,6 +812,18 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 			case D3D12_ROOT_PARAMETER_TYPE_CBV:
 			{
 				check(CurrentParameter.Descriptor.RegisterSpace == BindingSpace); // Parameters in other binding spaces are expected to be filtered out at this point
+
+				if (CurrentVisibleSF == SF_NumFrequencies)
+				{
+					for (uint32 StageIdx = SF_Vertex; StageIdx < SF_NumFrequencies; StageIdx++)
+					{
+						Stage[StageIdx].NumRootCBVs++;
+					}
+				}
+				else
+				{
+					Stage[CurrentVisibleSF].NumRootCBVs++;
+				}
 
 				IncrementMaxCBVCount(CurrentVisibleSF, 1);
 				if (CurrentParameter.Descriptor.ShaderRegister == 0)

@@ -16,5 +16,6 @@ protected:
 
 	virtual void CreateCommandSignatures() final override;
 
+	virtual EShaderBindingLayoutFlags GetStaticRootSignatureFlags() const final override;
 };
 

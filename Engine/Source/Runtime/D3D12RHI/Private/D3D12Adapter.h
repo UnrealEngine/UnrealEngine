@@ -114,6 +114,17 @@ struct FD3D12AdapterDesc
 #endif
 };
 
+// Defines what rendering types support static root signatures (can be dynamically opt in depending on usage as well)
+enum class EStaticRootSignatureMode : uint8
+{
+	None			= 0,
+	Graphics		= 1 << 0,
+	Compute			= 1 << 1,
+	RayTracing		= 1 << 2,
+	ShaderBundle	= 1 << 3,
+	All				= Graphics | Compute | RayTracing | ShaderBundle,
+};
+
 struct FD3D12MemoryInfo
 {
 	DXGI_QUERY_VIDEO_MEMORY_INFO LocalMemoryInfo{};
@@ -153,9 +164,11 @@ public:
 
 	void CleanupResources();
 
-	void InitializeDevices();
+	void InitializeDevices(EStaticRootSignatureMode InStaticRootSignatureMode);
 	void InitializeExplicitDescriptorHeap();
 	void InitializeRayTracing();
+
+	FORCEINLINE bool UsesCBVDescriptorTables() const { return StaticRootSignatureMode != EStaticRootSignatureMode::None; }
 
 	// Getters
 	FORCEINLINE const uint32 GetAdapterIndex() const { return Desc.AdapterIndex; }
@@ -535,6 +548,11 @@ protected:
 	// Creates default root and execute indirect signatures
 	virtual void CreateCommandSignatures();
 
+	// Creates the static graphics/compute/raytracing root signatures
+	virtual void InitStaticRootSignatures(ERHIBindlessConfiguration BindlessConfig);
+
+	virtual EShaderBindingLayoutFlags GetStaticRootSignatureFlags() const { return EShaderBindingLayoutFlags(); }
+
 	// LDA setups have one ID3D12Device
 	TRefCountPtr<ID3D12Device> RootDevice;
 #if D3D12_MAX_DEVICE_INTERFACE >= 1
@@ -670,7 +688,9 @@ protected:
 
 	uint32 DebugFlags = 0;
 
-#if USE_STATIC_ROOT_SIGNATURE
+	EStaticRootSignatureMode StaticRootSignatureMode = EStaticRootSignatureMode::None;
+
+	// Static root signature pool. populated by InitStaticRootSignatures()
 	FD3D12RootSignature StaticGraphicsRootSignature;
 	FD3D12RootSignature StaticGraphicsWithConstantsRootSignature;
 	FD3D12RootSignature StaticComputeRootSignature;
@@ -685,7 +705,6 @@ protected:
 
 	FD3D12RootSignature StaticRayTracingGlobalRootSignature;
 	FD3D12RootSignature StaticRayTracingLocalRootSignature;
-#endif
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12BindlessDescriptorAllocator BindlessDescriptorAllocator;

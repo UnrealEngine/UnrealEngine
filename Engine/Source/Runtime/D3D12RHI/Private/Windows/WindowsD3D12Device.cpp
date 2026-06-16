@@ -126,6 +126,16 @@ static FAutoConsoleVariableRef CVarAutoAttachPIX(
 );
 #endif // D3D12RHI_SUPPORTS_WIN_PIX
 
+TAutoConsoleVariable<int32> CVarStaticRootSignatureMode(
+	TEXT("r.D3D12.StaticRootSignatureMode"),
+	0,
+	TEXT("Controls D3D12 root signature creation strategy.\n")
+	TEXT("  0: dynamic (BSS-quantized, root descriptors for first N CBs per stage) [default]\n")
+	TEXT("  1: static root signatures are used for graphic PSOs only\n")
+	TEXT("  2: mode 1 + per-stage root CBVs (b0-b5 as root descriptors, b6+ via descriptor table)\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
 using namespace D3D12RHI;
 
 static bool bIsQuadBufferStereoEnabled = false;
@@ -1466,6 +1476,12 @@ void FD3D12DynamicRHI::Init()
 		ClearPSODriverCache();
 	}
 
+	EStaticRootSignatureMode StaticRootSignatureMode = EStaticRootSignatureMode::None;
+	if (CVarStaticRootSignatureMode.GetValueOnAnyThread() != 0)
+	{
+		StaticRootSignatureMode = EStaticRootSignatureMode::Graphics;
+	}
+
 	// Register ASD PSDBs with the D3D shader-cache runtime BEFORE adapter device creation so the
 	// runtime can consult them as it brings the device up.
 	RegisterASDApplication();
@@ -1479,7 +1495,7 @@ void FD3D12DynamicRHI::Init()
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		check(Adapter->GetDesc().IsValid());
-		Adapter->InitializeDevices();
+		Adapter->InitializeDevices(StaticRootSignatureMode);
 	}
 
 	if (GDevDisableD3DRuntimeBackgroundThreads)
@@ -2408,6 +2424,17 @@ void FWindowsD3D12Adapter::CreateCommandSignatures()
 	// Create all the generic / cross-platform command signatures
 
 	FD3D12Adapter::CreateCommandSignatures();
+}
+
+EShaderBindingLayoutFlags FWindowsD3D12Adapter::GetStaticRootSignatureFlags() const
+{
+	// Win64 static root signatures always support static samplers as well
+	EShaderBindingLayoutFlags Flags = EShaderBindingLayoutFlags::StaticSamplers;
+	if (CVarStaticRootSignatureMode.GetValueOnAnyThread() > 1)
+	{
+		Flags |= EShaderBindingLayoutFlags::RootCBVPerStage;
+	}
+	return Flags;
 }
 
 FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)

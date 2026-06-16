@@ -1297,8 +1297,6 @@ static bool IsCompatibleWithBindlessResources(const FD3D12ShaderData* ShaderData
 }
 #endif
 
-#if USE_STATIC_ROOT_SIGNATURE
-
 inline bool BSSUsesRootConstants(const FBoundShaderStateInput& BSS)
 {
 	if (!GRHISupportsShaderRootConstants)
@@ -1378,148 +1376,145 @@ inline bool BSSUsesBindless(const FBoundShaderStateInput& BSS)
 }
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
-#endif
-	
 const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FBoundShaderStateInput& BSS)
 {
-#if USE_STATIC_ROOT_SIGNATURE
-
+	if (EnumHasAnyFlags(StaticRootSignatureMode, EStaticRootSignatureMode::Graphics))
+	{
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (BSSUsesBindless(BSS))
-	{
-		if (BSSUsesRootConstants(BSS))
+		if (BSSUsesBindless(BSS))
 		{
-			return &StaticBindlessGraphicsWithConstantsRootSignature;
-		}
-		else
-		{
-			return &StaticBindlessGraphicsRootSignature;
-		}
-	}
-	else
-#endif
-	{
-		if (BSSUsesRootConstants(BSS))
-		{
-			return &StaticGraphicsWithConstantsRootSignature;
-		}
-		else
-		{
-			return &StaticGraphicsRootSignature;
-		}
-	}
-
-#else //! USE_STATIC_ROOT_SIGNATURE
-
-	// BSS quantizer. There is a 1:1 mapping of quantized bound shader state objects to root signatures.
-	// The objective is to allow a single root signature to represent many bound shader state objects.
-	// The bigger the quantization step sizes, the fewer the root signatures.
-	FD3D12QuantizedBoundShaderState QBSS{};
-
-	QBSS.bAllowIAInputLayout = BSS.VertexDeclarationRHI != nullptr;	// Does the root signature need access to vertex buffers?
-
-	const D3D12_RESOURCE_BINDING_TIER ResourceBindingTier = GetResourceBindingTier();
-
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetVertexShader()),        ResourceBindingTier, SV_Vertex, true /*bAllowUAVs*/);
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()),          ResourceBindingTier, SV_Mesh, true /*bAllowUAVs*/);
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()), ResourceBindingTier, SV_Amplification, true /*bAllowUAVs*/);
-#endif
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()),         ResourceBindingTier, SV_Pixel, true /*bAllowUAVs*/);
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetGeometryShader()),      ResourceBindingTier, SV_Geometry);
-
-#if DO_CHECK && PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (QBSS.bUseDirectlyIndexedResourceHeap || QBSS.bUseDirectlyIndexedSamplerHeap)
-	{
-		struct FGenericShaderPair
-		{
-			const FD3D12ShaderData* Data;
-			const FRHIGraphicsShader* RHI;
-		};
-		const FGenericShaderPair ShaderDatas[] =
-		{
-			{ FD3D12DynamicRHI::ResourceCast(BSS.GetVertexShader()), BSS.GetVertexShader() },
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-			{ FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()), BSS.GetMeshShader() },
-			{ FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()), BSS.GetAmplificationShader() },
-#endif
-			{ FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()), BSS.GetPixelShader() },
-			{ FD3D12DynamicRHI::ResourceCast(BSS.GetGeometryShader()), BSS.GetGeometryShader() },
-		};
-
-		for (const FGenericShaderPair& ShaderPair : ShaderDatas)
-		{
-			if (ShaderPair.RHI)
+			if (BSSUsesRootConstants(BSS))
 			{
-				if (QBSS.bUseDirectlyIndexedResourceHeap)
-				{
-					checkf(IsCompatibleWithBindlessResources(ShaderPair.Data), TEXT("Mismatched dynamic resource usage. %s doesn't support binding with stages that use dynamic resources"), ShaderPair.RHI->GetShaderName());
-				}
-				if (QBSS.bUseDirectlyIndexedSamplerHeap)
-				{
-					checkf(IsCompatibleWithBindlessSamplers(ShaderPair.Data), TEXT("Mismatched dynamic resource usage. %s doesn't support binding with stages that use dynamic samplers"), ShaderPair.RHI->GetShaderName());
-				}
+				return &StaticBindlessGraphicsWithConstantsRootSignature;
+			}
+			else
+			{
+				return &StaticBindlessGraphicsRootSignature;
+			}
+		}
+		else
+#endif
+		{
+			if (BSSUsesRootConstants(BSS))
+			{
+				return &StaticGraphicsWithConstantsRootSignature;
+			}
+			else
+			{
+				return &StaticGraphicsRootSignature;
 			}
 		}
 	}
-#endif
+	else
+	{
+		// BSS quantizer. There is a 1:1 mapping of quantized bound shader state objects to root signatures.
+		// The objective is to allow a single root signature to represent many bound shader state objects.
+		// The bigger the quantization step sizes, the fewer the root signatures.
+		FD3D12QuantizedBoundShaderState QBSS{};
 
-	return RootSignatureManager.GetRootSignature(QBSS);
+		QBSS.bAllowIAInputLayout = BSS.VertexDeclarationRHI != nullptr;	// Does the root signature need access to vertex buffers?
 
-#endif //! USE_STATIC_ROOT_SIGNATURE
+		const D3D12_RESOURCE_BINDING_TIER ResourceBindingTier = GetResourceBindingTier();
+
+		QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetVertexShader()),        ResourceBindingTier, SV_Vertex, true /*bAllowUAVs*/);
+	#if PLATFORM_SUPPORTS_MESH_SHADERS
+		QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()),          ResourceBindingTier, SV_Mesh, true /*bAllowUAVs*/);
+		QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()), ResourceBindingTier, SV_Amplification, true /*bAllowUAVs*/);
+	#endif
+		QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()),         ResourceBindingTier, SV_Pixel, true /*bAllowUAVs*/);
+		QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetGeometryShader()),      ResourceBindingTier, SV_Geometry);
+
+	#if DO_CHECK && PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (QBSS.bUseDirectlyIndexedResourceHeap || QBSS.bUseDirectlyIndexedSamplerHeap)
+		{
+			struct FGenericShaderPair
+			{
+				const FD3D12ShaderData* Data;
+				const FRHIGraphicsShader* RHI;
+			};
+			const FGenericShaderPair ShaderDatas[] =
+			{
+				{ FD3D12DynamicRHI::ResourceCast(BSS.GetVertexShader()), BSS.GetVertexShader() },
+				#if PLATFORM_SUPPORTS_MESH_SHADERS
+				{ FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()), BSS.GetMeshShader() },
+				{ FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()), BSS.GetAmplificationShader() },
+				#endif
+				{ FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()), BSS.GetPixelShader() },
+				{ FD3D12DynamicRHI::ResourceCast(BSS.GetGeometryShader()), BSS.GetGeometryShader() },
+			};
+
+			for (const FGenericShaderPair& ShaderPair : ShaderDatas)
+			{
+				if (ShaderPair.RHI)
+				{
+					if (QBSS.bUseDirectlyIndexedResourceHeap)
+					{
+						checkf(IsCompatibleWithBindlessResources(ShaderPair.Data), TEXT("Mismatched dynamic resource usage. %s doesn't support binding with stages that use dynamic resources"), ShaderPair.RHI->GetShaderName());
+					}
+					if (QBSS.bUseDirectlyIndexedSamplerHeap)
+					{
+						checkf(IsCompatibleWithBindlessSamplers(ShaderPair.Data), TEXT("Mismatched dynamic resource usage. %s doesn't support binding with stages that use dynamic samplers"), ShaderPair.RHI->GetShaderName());
+					}
+				}
+			}
+		}
+	#endif
+
+		return RootSignatureManager.GetRootSignature(QBSS);
+	}
 }
 
 const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FD3D12ComputeShader* ComputeShader)
 {
-#if USE_STATIC_ROOT_SIGNATURE
-
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (ComputeShader->UsesBindlessResources() && GRHIGlobals.bSupportsBindless)
+	if (EnumHasAnyFlags(StaticRootSignatureMode, EStaticRootSignatureMode::Compute))
 	{
-		if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (ComputeShader->UsesBindlessResources() && GRHIGlobals.bSupportsBindless)
 		{
-			return &StaticBindlessComputeWithConstantsRootSignature;
+			if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
+			{
+				return &StaticBindlessComputeWithConstantsRootSignature;
+			}
+			else
+			{
+				return &StaticBindlessComputeRootSignature;
+			}
 		}
 		else
+#endif
 		{
-			return &StaticBindlessComputeRootSignature;
+			if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
+			{
+				return &StaticComputeWithConstantsRootSignature;
+			}
+			else
+			{
+				return &StaticComputeRootSignature;
+			}
 		}
 	}
 	else
-#endif
 	{
-		if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
-		{
-			return &StaticComputeWithConstantsRootSignature;
-		}
-		else
-		{
-			return &StaticComputeRootSignature;
-		}
+		check(ComputeShader);
+
+		// BSS quantizer. There is a 1:1 mapping of quantized bound shader state objects to root signatures.
+		// The objective is to allow a single root signature to represent many bound shader state objects.
+		// The bigger the quantization step sizes, the fewer the root signatures.
+		FD3D12QuantizedBoundShaderState QBSS{};
+
+		QuantizeBoundShaderStateCommon(QBSS, ComputeShader, GetResourceBindingTier(), SV_All, true /*bAllowUAVs*/);
+
+		check(QBSS.bAllowIAInputLayout == false); // No access to vertex buffers needed
+
+		return RootSignatureManager.GetRootSignature(QBSS);
 	}
-
-#else //! USE_STATIC_ROOT_SIGNATURE
-
-	check(ComputeShader);
-
-	// BSS quantizer. There is a 1:1 mapping of quantized bound shader state objects to root signatures.
-	// The objective is to allow a single root signature to represent many bound shader state objects.
-	// The bigger the quantization step sizes, the fewer the root signatures.
-	FD3D12QuantizedBoundShaderState QBSS{};
-
-	QuantizeBoundShaderStateCommon(QBSS, ComputeShader, GetResourceBindingTier(), SV_All, true /*bAllowUAVs*/);
-
-	check(QBSS.bAllowIAInputLayout == false); // No access to vertex buffers needed
-
-	return RootSignatureManager.GetRootSignature(QBSS);
-
-#endif //! USE_STATIC_ROOT_SIGNATURE
 }
 
 const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(ERHIShaderBundleMode ShaderBundleMode, bool bBindless)
 {
-	// Determine the root signature for the bundle
-#if USE_STATIC_ROOT_SIGNATURE
+	// Shader bundles always require the static root signature pool -- no dynamic equivalent exists.
+	check(EnumHasAnyFlags(StaticRootSignatureMode, EStaticRootSignatureMode::ShaderBundle));
+
 	if (ShaderBundleMode == ERHIShaderBundleMode::CS)
 	{
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -1542,7 +1537,6 @@ const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(ERHIShaderBundleMode 
 
 		return &StaticGraphicsWithConstantsRootSignature;
 	}
-#endif // USE_STATIC_ROOT_SIGNATURE
 
 	checkNoEntry();
 	return nullptr;
@@ -1603,102 +1597,100 @@ const FD3D12RootSignature* FD3D12Adapter::GetWorkGraphGraphicsRootSignature(cons
 
 const FD3D12RootSignature* FD3D12Adapter::GetGlobalRayTracingRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout)
 {
-#if USE_STATIC_ROOT_SIGNATURE
+	if (EnumHasAnyFlags(StaticRootSignatureMode, EStaticRootSignatureMode::RayTracing))
+	{
+		return &StaticRayTracingGlobalRootSignature;
+	}
+	else
+	{
+		FD3D12QuantizedBoundShaderState QBSS{};
+		FShaderRegisterCounts& QBSSRegisterCounts = QBSS.RegisterCounts[SV_All];
 
-	return &StaticRayTracingGlobalRootSignature;
+		QBSS.ShaderBindingLayout = ShaderBindingLayout;
+		QBSS.RootSignatureType = RS_RayTracingGlobal;
+		QBSS.bUseDiagnosticBuffer = true;
+		// On NVIDIA, the NV intrinsics space is always needed for NVAPI shader extensions.
+		// On non-NVIDIA, it's still needed when the platform compiles shaders with cluster ops support
+		// (PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS=1), because hit group shaders will reference g_NvidiaExt behind a dynamic branch (UsingCLAS). 
+		// The root signature must include this space even on AMD/Intel so the D3D12 runtime accepts the shader bytecode.
+		QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA() || FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(GMaxRHIShaderPlatform);
 
-#else //!USE_STATIC_ROOT_SIGNATURE
+		#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
+		QBSS.bUseDirectlyIndexedSamplerHeap = GetBindlessDescriptorAllocator().AreSamplersBindless();
+		#endif
 
-	FD3D12QuantizedBoundShaderState QBSS{};
-	FShaderRegisterCounts& QBSSRegisterCounts = QBSS.RegisterCounts[SV_All];
+		QBSSRegisterCounts.SamplerCount = MAX_SAMPLERS;
+		QBSSRegisterCounts.ShaderResourceCount = MAX_SRVS;
+		QBSSRegisterCounts.ConstantBufferCount = MAX_CBS;
+		QBSSRegisterCounts.UnorderedAccessCount = MAX_UAVS;
 
-	QBSS.ShaderBindingLayout = ShaderBindingLayout;
-	QBSS.RootSignatureType = RS_RayTracingGlobal;
-	QBSS.bUseDiagnosticBuffer = true;
-	// On NVIDIA, the NV intrinsics space is always needed for NVAPI shader extensions.
-	// On non-NVIDIA, it's still needed when the platform compiles shaders with cluster ops support
-	// (PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS=1), because hit group shaders will reference g_NvidiaExt behind a dynamic branch (UsingCLAS). 
-	// The root signature must include this space even on AMD/Intel so the D3D12 runtime accepts the shader bytecode.
-	QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA() || FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(GMaxRHIShaderPlatform);
-
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
-	QBSS.bUseDirectlyIndexedSamplerHeap = GetBindlessDescriptorAllocator().AreSamplersBindless();
-#endif
-
-	QBSSRegisterCounts.SamplerCount = MAX_SAMPLERS;
-	QBSSRegisterCounts.ShaderResourceCount = MAX_SRVS;
-	QBSSRegisterCounts.ConstantBufferCount = MAX_CBS;
-	QBSSRegisterCounts.UnorderedAccessCount = MAX_UAVS;
-
-	return RootSignatureManager.GetRootSignature(QBSS);
-
-#endif //! USE_STATIC_ROOT_SIGNATURE
+		return RootSignatureManager.GetRootSignature(QBSS);
+	}
 }
 
 const FD3D12RootSignature* FD3D12Adapter::GetLocalRootSignature(const FD3D12RayTracingShader* RayTracingShader)
 {
-#if USE_STATIC_ROOT_SIGNATURE
-
-	switch (RayTracingShader->GetFrequency())
+	if (EnumHasAnyFlags(StaticRootSignatureMode, EStaticRootSignatureMode::RayTracing))
 	{
-	default:
-		checkNoEntry(); // Unexpected shader target frequency
-		return nullptr;
+		switch (RayTracingShader->GetFrequency())
+		{
+		default:
+			checkNoEntry(); // Unexpected shader target frequency
+			return nullptr;
 
-	case SF_RayGen:
-		return &StaticRayTracingGlobalRootSignature;
+		case SF_RayGen:
+			return &StaticRayTracingGlobalRootSignature;
 
-	case SF_RayHitGroup:
-	case SF_RayCallable:
-	case SF_RayMiss:
-		return &StaticRayTracingLocalRootSignature;
+		case SF_RayHitGroup:
+		case SF_RayCallable:
+		case SF_RayMiss:
+			return &StaticRayTracingLocalRootSignature;
+		}
 	}
-
-#else //! USE_STATIC_ROOT_SIGNATURE
-
-	FD3D12QuantizedBoundShaderState QBSS{};
-
-	FShaderRegisterCounts& QBSSRegisterCounts = QBSS.RegisterCounts[SV_All];
-
-	switch (RayTracingShader->GetFrequency())
+	else
 	{
-	case SF_RayGen:
-		// Ray gen only uses global root signature and needs the RHIShaderBindingLayout which is provided through the RTPSO initializer 
-		// and verified against hash stored in the RHIShader data
-		checkNoEntry();
-		break;
-	case SF_RayHitGroup:
-	case SF_RayCallable:
-	case SF_RayMiss:
-	{
-		// Local root signature is used for hit group shaders, using the exact number of resources to minimize shader binding table record size.
-		check(RayTracingShader);
-		const FShaderCodePackedResourceCounts& Counts = RayTracingShader->ResourceCounts;
+		FD3D12QuantizedBoundShaderState QBSS{};
 
-		QBSS.RootSignatureType = RS_RayTracingLocal;
+		FShaderRegisterCounts& QBSSRegisterCounts = QBSS.RegisterCounts[SV_All];
 
-		QBSSRegisterCounts.SamplerCount = Counts.NumSamplers;
-		QBSSRegisterCounts.ShaderResourceCount = Counts.NumSRVs;
-		QBSSRegisterCounts.ConstantBufferCount = Counts.NumCBs;
-		QBSSRegisterCounts.UnorderedAccessCount = Counts.NumUAVs;
+		switch (RayTracingShader->GetFrequency())
+		{
+			case SF_RayGen:
+				// Ray gen only uses global root signature and needs the RHIShaderBindingLayout which is provided through the RTPSO initializer 
+				// and verified against hash stored in the RHIShader data
+				checkNoEntry();
+				break;
+			case SF_RayHitGroup:
+			case SF_RayCallable:
+			case SF_RayMiss:
+			{
+				// Local root signature is used for hit group shaders, using the exact number of resources to minimize shader binding table record size.
+				check(RayTracingShader);
+				const FShaderCodePackedResourceCounts& Counts = RayTracingShader->ResourceCounts;
 
-		check(QBSSRegisterCounts.SamplerCount <= MAX_SAMPLERS);
-		check(QBSSRegisterCounts.ShaderResourceCount <= MAX_SRVS);
-		check(QBSSRegisterCounts.ConstantBufferCount <= MAX_CBS);
-		check(QBSSRegisterCounts.UnorderedAccessCount <= MAX_UAVS);
+				QBSS.RootSignatureType = RS_RayTracingLocal;
 
-		break;
+				QBSSRegisterCounts.SamplerCount = Counts.NumSamplers;
+				QBSSRegisterCounts.ShaderResourceCount = Counts.NumSRVs;
+				QBSSRegisterCounts.ConstantBufferCount = Counts.NumCBs;
+				QBSSRegisterCounts.UnorderedAccessCount = Counts.NumUAVs;
+
+				check(QBSSRegisterCounts.SamplerCount <= MAX_SAMPLERS);
+				check(QBSSRegisterCounts.ShaderResourceCount <= MAX_SRVS);
+				check(QBSSRegisterCounts.ConstantBufferCount <= MAX_CBS);
+				check(QBSSRegisterCounts.UnorderedAccessCount <= MAX_UAVS);
+
+				break;
+			}
+			default:
+				checkNoEntry(); // Unexpected shader target frequency
+		}
+
+		SetBoundShaderStateFlags(QBSS, RayTracingShader);
+
+		return RootSignatureManager.GetRootSignature(QBSS);
 	}
-	default:
-		checkNoEntry(); // Unexpected shader target frequency
-	}
-
-	SetBoundShaderStateFlags(QBSS, RayTracingShader);
-
-	return RootSignatureManager.GetRootSignature(QBSS);
-
-#endif //! USE_STATIC_ROOT_SIGNATURE
 }
 #endif // D3D12_RHI_RAYTRACING
 

@@ -1571,7 +1571,6 @@ public:
 		}
 
 		delete DescriptorCache;
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		for (FWorkerThreadData& ThisWorkerData : WorkerData)
 		{
 			for (FD3D12ConstantBufferView* CBV : ThisWorkerData.LooseParameterCBVs)
@@ -1579,7 +1578,6 @@ public:
 				delete CBV;
 			}
 		}
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	}
 
 	template <typename T>
@@ -2509,7 +2507,8 @@ public:
 	FD3D12ConstantBufferView* SetLooseParameterData(
 		uint32 WorkerIndex, 
 		uint32 RecordIndex, 
-		ERayTracingLocalShaderBindingType BindingType, 
+		ERayTracingLocalShaderBindingType BindingType,
+		bool bUseCBVDescriptorTable,
 		const void* LooseParameterData, 
 		uint32 LooseParameterDataSize, 
 		D3D12_GPU_VIRTUAL_ADDRESS& OutGPUVirtualAddress)
@@ -2539,16 +2538,17 @@ public:
 			FMemory::Memcpy(MappedData, LooseParameterData, LooseParameterDataSize);
 			OutGPUVirtualAddress = ResourceLocation.GetGPUVirtualAddress();
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-			// Not implemented for persistent SBT yet (CBV needs to be managed per record then instead of at SBT level)
-			// 
-			// CBV also has pointer to stack local ResourceLocation which it shouldn't touch anymore after creation but
-			// will still have dangling pointer - might be better to always allocate ResourceLocation as well on heap next to CBV (like persistent path)
-			check(Lifetime == ERayTracingShaderBindingTableLifetime::Transient);
-			ConstantBufferView = new FD3D12ConstantBufferView(Device, nullptr);
-			ConstantBufferView->CreateView(&ResourceLocation, 0, Align(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT));
-			WorkerData[WorkerIndex].LooseParameterCBVs.Add(ConstantBufferView);			
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+			if (bUseCBVDescriptorTable)
+			{
+				// Not implemented for persistent SBT yet (CBV needs to be managed per record then instead of at SBT level)
+				// 
+				// CBV also has pointer to stack local ResourceLocation which it shouldn't touch anymore after creation but
+				// will still have dangling pointer - might be better to always allocate ResourceLocation as well on heap next to CBV (like persistent path)
+				check(Lifetime == ERayTracingShaderBindingTableLifetime::Transient);
+				ConstantBufferView = new FD3D12ConstantBufferView(Device, nullptr);
+				ConstantBufferView->CreateView(&ResourceLocation, 0, Align(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT));
+				WorkerData[WorkerIndex].LooseParameterCBVs.Add(ConstantBufferView);
+			}
 
 			if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
 			{
@@ -2758,9 +2758,7 @@ public:
 		TArray<TRefCountPtr<FD3D12Resource>> DynamicReferencedResources;
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		TArray<FD3D12ConstantBufferView*> LooseParameterCBVs;
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	};
 
 	FWorkerThreadData WorkerData[MaxBindingWorkers];
@@ -5416,7 +5414,7 @@ struct FD3D12RayTracingGlobalResourceBinder
 		CommandContext.GraphicsCommandList()->SetComputeRootDescriptorTable(SlotIndex, DescriptorTable);
 	}
 
-	FD3D12ConstantBufferView* SetLooseParameterData(const void* Data, uint32 DataSize, D3D12_GPU_VIRTUAL_ADDRESS& OutGPUVirtualAddress)
+	FD3D12ConstantBufferView* SetLooseParameterData(bool bUseCBVDescriptorTable, const void* Data, uint32 DataSize, D3D12_GPU_VIRTUAL_ADDRESS& OutGPUVirtualAddress)
 	{
 		checkf(0, TEXT("Loose parameters are not implemented for global ray tracing shaders (raygen, miss, callable)"));
 		return nullptr;
@@ -5542,10 +5540,10 @@ struct FD3D12RayTracingLocalResourceBinder
 		}
 	}
 
-	FD3D12ConstantBufferView* SetLooseParameterData(const void* Data, uint32 DataSize, D3D12_GPU_VIRTUAL_ADDRESS& OutGPUVirtualAddress)
+	FD3D12ConstantBufferView* SetLooseParameterData(bool bUseCBVDescriptorTable, const void* Data, uint32 DataSize, D3D12_GPU_VIRTUAL_ADDRESS& OutGPUVirtualAddress)
 	{
 		bHasLooseParameterData = true;
-		return ShaderTable.SetLooseParameterData(WorkerIndex, RecordIndex, BindingType, Data, DataSize, OutGPUVirtualAddress);
+		return ShaderTable.SetLooseParameterData(WorkerIndex, RecordIndex, BindingType, bUseCBVDescriptorTable, Data, DataSize, OutGPUVirtualAddress);
 	}
 
 	void AddReferencedShaderResource(FD3D12BaseShaderResource* ShaderResource)
@@ -5631,9 +5629,7 @@ static bool SetRayTracingShaderResources(
 		const bool bBindlessSamplers;
 #endif
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		D3D12_CPU_DESCRIPTOR_HANDLE LocalCBVs[MAX_CBS];
-#endif
 		D3D12_GPU_VIRTUAL_ADDRESS RemoteCBVs[MAX_CBS];
 		FD3D12UniformBuffer* UniformBuffers[MAX_CBS] = {};
 
@@ -5641,9 +5637,7 @@ static bool SetRayTracingShaderResources(
 		D3D12_CPU_DESCRIPTOR_HANDLE LocalUAVs[MAX_UAVS];
 		D3D12_CPU_DESCRIPTOR_HANDLE LocalSamplers[MAX_SAMPLERS];
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		uint32 CBVVersions[MAX_CBS];
-#endif
 		uint32 SRVVersions[MAX_SRVS];
 		uint32 UAVVersions[MAX_SRVS];
 		uint32 SamplerVersions[MAX_SRVS];
@@ -5824,17 +5818,21 @@ static bool SetRayTracingShaderResources(
 		}
 	}
 
+	// A non-0xFF CBV table bind slot means the layout includes a CBV descriptor table for SF_Compute.
+	const bool bUseCBVDescriptorTable = RootSignature->CBVRDTBindSlot(SF_Compute) != 0xFF;
+
 	for (uint32 CBVIndex = 0; CBVIndex < InNumUniformBuffers; ++CBVIndex)
 	{
 		FRHIUniformBuffer* Resource = UniformBuffers[CBVIndex];
 		if (Resource)
 		{
 			FD3D12UniformBuffer* CBV = FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Resource, Bindings.GPUIndex);
-		#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-			FD3D12OfflineDescriptor Descriptor = CBV->View->GetOfflineCpuHandle();
-			Bindings.LocalCBVs[CBVIndex] = Descriptor;
-			Bindings.CBVVersions[CBVIndex] = Descriptor.GetVersion();
-		#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+			if (bUseCBVDescriptorTable)
+			{
+				FD3D12OfflineDescriptor Descriptor = CBV->View->GetOfflineCpuHandle();
+				Bindings.LocalCBVs[CBVIndex] = Descriptor;
+				Bindings.CBVVersions[CBVIndex] = Descriptor.GetVersion();
+			}
 			Bindings.RemoteCBVs[CBVIndex] = CBV->ResourceLocation.GetGPUVirtualAddress();
 			Bindings.BoundCBVMask |= 1ull << CBVIndex;
 
@@ -5883,11 +5881,11 @@ static bool SetRayTracingShaderResources(
 	if (InLooseParameterData && Shader->UsesGlobalUniformBuffer())
 	{
 		D3D12_GPU_VIRTUAL_ADDRESS LooseParameterGPUVirtualAddress = 0;
-		FD3D12ConstantBufferView* ConstantBufferView = Binder.SetLooseParameterData(InLooseParameterData, InLooseParameterDataSize, LooseParameterGPUVirtualAddress);
-
-	#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-		Bindings.LocalCBVs[LooseParameterCBVIndex] = ConstantBufferView->GetOfflineCpuHandle();
-	#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+		FD3D12ConstantBufferView* ConstantBufferView = Binder.SetLooseParameterData(bUseCBVDescriptorTable, InLooseParameterData, InLooseParameterDataSize, LooseParameterGPUVirtualAddress);
+		if (bUseCBVDescriptorTable)
+		{
+			Bindings.LocalCBVs[LooseParameterCBVIndex] = ConstantBufferView->GetOfflineCpuHandle();
+		}
 		Bindings.RemoteCBVs[LooseParameterCBVIndex] = LooseParameterGPUVirtualAddress;
 
 		Bindings.BoundCBVMask |= 1ull << LooseParameterCBVIndex;
@@ -5946,8 +5944,7 @@ static bool SetRayTracingShaderResources(
 	const uint32 NumCBVs = Shader->ResourceCounts.NumCBs;
 	if (Shader->ResourceCounts.NumCBs)
 	{
-	#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-		if (!EnumHasAllFlags(Shader->ResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources))
+		if (bUseCBVDescriptorTable && !EnumHasAllFlags(Shader->ResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources))
 		{
 			const uint32 DescriptorTableBaseIndex = DescriptorCache.AllocateDeduplicated(Bindings.CBVVersions, Bindings.LocalCBVs, NumCBVs, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, WorkerIndex);
 			const uint32 BindSlot = RootSignature->CBVRDTBindSlot(SF_Compute);
@@ -5957,7 +5954,6 @@ static bool SetRayTracingShaderResources(
 			Binder.SetRootDescriptorTable(BindSlot, ResourceDescriptorTableBaseGPU);
 		}
 		else
-	#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		{
 			checkf(RootSignature->CBVRDTBindSlot(SF_Compute) == 0xFF, TEXT("Root CBV descriptor tables are not implemented for ray tracing shaders."));
 

@@ -660,15 +660,11 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 	// Determine what resource bind slots are dirty for the current shaders and how many descriptor table slots we need.
 	// We only set dirty resources that can be used for the upcoming Draw/Dispatch.
 	SRVSlotMask CurrentShaderDirtySRVSlots[SF_NumStandardFrequencies] = {};
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	CBVSlotMask CurrentShaderDirtyCBVSlots[SF_NumStandardFrequencies] = {};
-#endif
 	UAVSlotMask CurrentShaderDirtyUAVSlots[SF_NumStandardFrequencies] = {};
 	uint32 NumUAVs[SF_NumStandardFrequencies] = {};
 	uint32 NumSRVs[SF_NumStandardFrequencies] = {};
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	uint32 NumCBVs[SF_NumStandardFrequencies] = {};
-#endif
 	uint32 NumViews = 0;
 
 	for (uint32 iTries = 0; iTries < 2; ++iTries)
@@ -725,7 +721,6 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 				}
 			}
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 			if (bCBVs)
 			{
 				const CBVSlotMask CurrentShaderCBVRegisterMask = BitMask<CBVSlotMask>(PipelineState.Common.CurrentShaderCBCounts[Stage]);
@@ -745,9 +740,7 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 					check(NumCBVs[Stage] > 0 && NumCBVs[Stage] <= MAX_CBS);
 					NumViews += NumCBVs[Stage];
 				}
-			}
-#endif
-			// Note: CBVs don't currently use descriptor tables but we still need to know what resource point slots are dirty.
+			}			
 		}
 
 		// See if the descriptor slots will fit
@@ -802,7 +795,6 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 		}
 	}
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	// Constant buffers
 	if (bCBVs)
 	{
@@ -817,7 +809,6 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 			}
 		}
 	}
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 }
 
 void FD3D12StateCache::ApplyBindlessResources(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage)
@@ -834,7 +825,6 @@ void FD3D12StateCache::ApplyBindlessResources(const FD3D12RootSignature* const p
 		PipelineState.Common.QueuedBindlessUAVs[Index].Reset();
 	}
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	if (pRootSignature && pRootSignature->HasCBVs())
 	{
 		FD3D12ConstantBufferCache& CBVCache = PipelineState.Common.CBVCache;
@@ -864,7 +854,6 @@ void FD3D12StateCache::ApplyBindlessResources(const FD3D12RootSignature* const p
 					NumCBVs[Stage] = ConstantBufferCount;
 					NumViews += ConstantBufferCount;
 				}
-				// Note: CBVs don't currently use descriptor tables but we still need to know what resource point slots are dirty.
 			}
 
 			// See if the descriptor slots will fit
@@ -889,14 +878,18 @@ void FD3D12StateCache::ApplyBindlessResources(const FD3D12RootSignature* const p
 			}
 		}
 	}
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 }
 
 void FD3D12StateCache::ApplyConstants(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage)
 {
-#if !D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+	// Skip entirely when the bound root signature has no root CBVs anywhere -- nothing to bind via this path.
+	if (!pRootSignature || !pRootSignature->HasRootCBs())
+	{
+		return;
+	}
+
 	// Determine what resource bind slots are dirty for the current shaders and how many descriptor table slots we need.
 	// We only set dirty resources that can be used for the upcoming Draw/Dispatch.
 	CBVSlotMask CurrentShaderDirtyCBVSlots[SF_NumStandardFrequencies] = {};
@@ -910,7 +903,6 @@ void FD3D12StateCache::ApplyConstants(const FD3D12RootSignature* const pRootSign
 
 		const CBVSlotMask CurrentShaderCBVRegisterMask = BitMask<CBVSlotMask>(PipelineState.Common.CurrentShaderCBCounts[Stage]);
 		CurrentShaderDirtyCBVSlots[Stage] = CurrentShaderCBVRegisterMask & PipelineState.Common.CBVCache.DirtySlotMask[Stage];
-		// Note: CBVs don't currently use descriptor tables but we still need to know what resource point slots are dirty.
 	}
 
 	// Constant buffers
@@ -920,13 +912,12 @@ void FD3D12StateCache::ApplyConstants(const FD3D12RootSignature* const pRootSign
 
 		for (uint32 Index = StartStage; Index < EndStage; Index++)
 		{
-			if (CurrentShaderDirtyCBVSlots[Index])
+			if (CurrentShaderDirtyCBVSlots[Index] && pRootSignature->NumRootCBVs(Index) > 0)
 			{
 				DescriptorCache.SetRootConstantBuffers(static_cast<EShaderFrequency>(Index), pRootSignature, CBVCache, CurrentShaderDirtyCBVSlots[Index], this);
 			}
 		}
 	}
-#endif // !D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 }
 
 

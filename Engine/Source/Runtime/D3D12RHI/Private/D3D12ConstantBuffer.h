@@ -3,9 +3,7 @@
 #pragma once
 
 #include "D3D12RHICommon.h"
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 #include "D3D12View.h"
-#endif
 
 class FD3D12FastConstantAllocator;
 class FD3D12ResourceLocation;
@@ -49,14 +47,10 @@ public:
 
 	bool Version(FD3D12ResourceLocation& BufferOut, bool bDiscardSharedConstants);
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-	inline D3D12_CPU_DESCRIPTOR_HANDLE GetOfflineCpuHandle() const { return View->GetOfflineCpuHandle(); }
-#endif
+	inline D3D12_CPU_DESCRIPTOR_HANDLE GetOfflineCpuHandle() const { return View ? View->GetOfflineCpuHandle() : D3D12_CPU_DESCRIPTOR_HANDLE{}; }
 
 protected:
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	FD3D12ConstantBufferView* View = nullptr;
-#endif
 
 	TArray<uint8> ShadowData;
 	

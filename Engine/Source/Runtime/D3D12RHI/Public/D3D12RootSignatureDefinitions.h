@@ -183,7 +183,7 @@ namespace D3D12ShaderUtils
 		virtual void AddConstantBufferViewParameter(uint32 Register, uint32 Space, ERootSignatureVisibility Visibility = ERootSignatureVisibility::All) = 0;
 		virtual void AddShaderResourceViewParameter(uint32 Register, uint32 Space, ERootSignatureVisibility Visibility = ERootSignatureVisibility::All) = 0;
 		virtual void AddUnorderedAccessViewParameter(uint32 Register, uint32 Space, ERootSignatureVisibility Visibility = ERootSignatureVisibility::All) = 0;
-		virtual void AddTable(ERootSignatureVisibility Visibility, ERootSignatureRangeType Type, int32 NumDescriptors, D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride = D3D12_DESCRIPTOR_RANGE_FLAG_NONE) = 0;
+		virtual void AddTable(ERootSignatureVisibility Visibility, ERootSignatureRangeType Type, int32 NumDescriptors, D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride = D3D12_DESCRIPTOR_RANGE_FLAG_NONE, uint32 InBaseRegister = 0) = 0;
 		virtual void AddConstantsParameter(uint32 Num32BitValues, uint32 Register, uint32 Space) = 0;
 
 		void SetFlags(EShaderBindingLayoutFlags InFlags)
@@ -250,6 +250,7 @@ namespace D3D12ShaderUtils
 			ERootSignatureRangeType Type;
 			int32 NumDescriptors;
 			D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride;
+			uint32 BaseRegister = 0;
 		};
 		TArray<FPendingTable> PendingTables;
 
@@ -282,16 +283,16 @@ namespace D3D12ShaderUtils
 			Parameter.InitAsConstants(Num32BitValues, Register, Space);
 		}
 
-		void AddTable(ERootSignatureVisibility Visibility, ERootSignatureRangeType Type, int32 NumDescriptors, D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride = D3D12_DESCRIPTOR_RANGE_FLAG_NONE) override
+		void AddTable(ERootSignatureVisibility Visibility, ERootSignatureRangeType Type, int32 NumDescriptors, D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride = D3D12_DESCRIPTOR_RANGE_FLAG_NONE, uint32 InBaseRegister = 0) override
 		{
 			if (!ShouldSkipType(Type))
 			{
-				const FPendingTable NewTable{ Visibility, Type, NumDescriptors, FlagsOverride };
+				const FPendingTable NewTable{ Visibility, Type, NumDescriptors, FlagsOverride, InBaseRegister };
 				PendingTables.Emplace(NewTable);
 			}
 		}
 
-		const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Finalize()
+		const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Finalize(int32 NumStaticSamplers = 0, const D3D12_STATIC_SAMPLER_DESC* StaticSamplers = nullptr)
 		{
 #if !defined(D3D12RHI_TOOLS_RAYTRACING_SHADERS_UNSUPPORTED)
 			if (RootFlags & D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE)
@@ -309,13 +310,13 @@ namespace D3D12ShaderUtils
 
 				const D3D12_DESCRIPTOR_RANGE_FLAGS RangeFlags = PendingTable.FlagsOverride ? PendingTable.FlagsOverride : GetD3D12DescriptorRangeFlags(PendingTable.Type);
 
-				DescriptorRanges[Index].Init(GetD3D12DescriptorRangeType(PendingTable.Type), PendingTable.NumDescriptors, 0, RegisterSpace, RangeFlags);
+				DescriptorRanges[Index].Init(GetD3D12DescriptorRangeType(PendingTable.Type), PendingTable.NumDescriptors, PendingTable.BaseRegister, RegisterSpace, RangeFlags);
 
 				CD3DX12_ROOT_PARAMETER1& Parameter = Parameters.AddZeroed_GetRef();
 				Parameter.InitAsDescriptorTable(1, &DescriptorRanges[Index], GetD3D12ShaderVisibility(PendingTable.Visibility));
 			}
 
-			RootDesc.Init_1_1(Parameters.Num(), Parameters.GetData(), 0, nullptr, RootFlags);
+			RootDesc.Init_1_1(Parameters.Num(), Parameters.GetData(), NumStaticSamplers, StaticSamplers, RootFlags);
 
 			return RootDesc;
 		}
@@ -373,12 +374,12 @@ namespace D3D12ShaderUtils
 			Table += Line;
 		}
 
-		void AddTable(ERootSignatureVisibility Visibility, ERootSignatureRangeType Type, int32 NumDescriptors, D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride = D3D12_DESCRIPTOR_RANGE_FLAG_NONE) override
+		void AddTable(ERootSignatureVisibility Visibility, ERootSignatureRangeType Type, int32 NumDescriptors, D3D12_DESCRIPTOR_RANGE_FLAGS FlagsOverride = D3D12_DESCRIPTOR_RANGE_FLAG_NONE, uint32 InBaseRegister = 0) override
 		{
 			if (!ShouldSkipType(Type))
 			{
-				FString Line = FString::Printf(TEXT("DescriptorTable(visibility=%s, %s0, space=%d, numDescriptors=%d))"),
-					GetVisibilityFlag(Visibility), GetTypePrefix(Type), RegisterSpace, NumDescriptors
+				FString Line = FString::Printf(TEXT("DescriptorTable(visibility=%s, %s%d, space=%d, numDescriptors=%d))"),
+					GetVisibilityFlag(Visibility), GetTypePrefix(Type), InBaseRegister, RegisterSpace, NumDescriptors
 				);
 				if (Table.Len() > 0)
 				{
@@ -423,15 +424,46 @@ namespace D3D12ShaderUtils
 
 		// Tables must be added only after other parameters
 
-		AddAllStandardTablesForVisibility(Creator, ERootSignatureVisibility::Pixel);
-		AddAllStandardTablesForVisibility(Creator, ERootSignatureVisibility::Vertex);
-		AddAllStandardTablesForVisibility(Creator, ERootSignatureVisibility::Geometry);
+		constexpr uint32 NumRootCBVs = 6;
+		const bool bUseRootCBVs = EnumHasAnyFlags(InFlags, EShaderBindingLayoutFlags::RootCBVPerStage);
+
+		// Emit a full stage's descriptor layout: SRV table, CBV handling, Sampler table.
+		// For VS/PS with RootCBVPerStage, CBVs use root descriptors (b0..b5) + overflow table (b6+).
+		// Other stages always use a CBV descriptor table from b0.
+		auto AddStageTables = [&](ERootSignatureVisibility Visibility, bool bAllowRootCBVs)
+		{
+			Creator.AddTable(Visibility, ERootSignatureRangeType::SRV, MAX_SRVS);
+
+			if (bAllowRootCBVs && bUseRootCBVs)
+			{
+				// Root CBVs b0..b5: direct GPUVA, no descriptor table indirection
+				for (uint32 Reg = 0; Reg < NumRootCBVs; Reg++)
+				{
+					Creator.AddConstantBufferViewParameter(Reg, Creator.RegisterSpace, Visibility);
+				}
+				// Overflow CBV table starting at b6
+				Creator.AddTable(Visibility, ERootSignatureRangeType::CBV, MAX_CBS - NumRootCBVs,
+					D3D12_DESCRIPTOR_RANGE_FLAG_NONE, NumRootCBVs);
+			}
+			else
+			{
+				// CBV descriptor table from b0 (original behaviour)
+				Creator.AddTable(Visibility, ERootSignatureRangeType::CBV, MAX_CBS);
+			}
+
+			Creator.AddTable(Visibility, ERootSignatureRangeType::Sampler, MAX_SAMPLERS);
+		};
+
+		// VS and PS may use root CBVs; GS/MS/AS always use descriptor tables
+		AddStageTables(ERootSignatureVisibility::Pixel,  true);
+		AddStageTables(ERootSignatureVisibility::Vertex, true);
+		AddStageTables(ERootSignatureVisibility::Geometry, false);
 
 #if !defined(D3D12RHI_TOOLS_MESH_SHADERS_UNSUPPORTED)
 		if (EnumHasAnyFlags(InFlags, EShaderBindingLayoutFlags::AllowMeshShaders))
 		{
-			AddAllStandardTablesForVisibility(Creator, ERootSignatureVisibility::Mesh);
-			AddAllStandardTablesForVisibility(Creator, ERootSignatureVisibility::Amplification);
+			AddStageTables(ERootSignatureVisibility::Mesh, false);
+			AddStageTables(ERootSignatureVisibility::Amplification, false);
 		}
 #endif
 

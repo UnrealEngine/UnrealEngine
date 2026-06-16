@@ -81,6 +81,7 @@ private:
 	{
 		// TODO: Make these arrays and index into them by type instead of individual variables.
 		uint8 MaxCBVCount = 0;
+		uint8 NumRootCBVs = 0;
 		uint8 MaxSRVCount = 0;
 		uint8 MaxSamplerCount = 0;
 		uint8 MaxUAVCount = 0;
@@ -240,6 +241,7 @@ public:
 	inline uint32 MaxSamplerCount(uint32 ShaderStage) const { check(ShaderStage != SF_NumFrequencies); return Stage[ShaderStage].MaxSamplerCount; }
 	inline uint32 MaxSRVCount(uint32 ShaderStage) const { check(ShaderStage != SF_NumFrequencies); return Stage[ShaderStage].MaxSRVCount; }
 	inline uint32 MaxCBVCount(uint32 ShaderStage) const { check(ShaderStage != SF_NumFrequencies); return Stage[ShaderStage].MaxCBVCount; }
+	inline uint32 NumRootCBVs(uint32 ShaderStage) const { check(ShaderStage != SF_NumFrequencies); return Stage[ShaderStage].NumRootCBVs; }
 	inline uint32 MaxUAVCount(uint32 ShaderStage) const { check(ShaderStage != SF_NumFrequencies); return Stage[ShaderStage].MaxUAVCount; }
 	inline CBVSlotMask CBVRegisterMask(uint32 ShaderStage) const { check(ShaderStage != SF_NumFrequencies); return Stage[ShaderStage].CBVRegisterMask; }
 

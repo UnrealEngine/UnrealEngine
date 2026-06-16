@@ -60,15 +60,17 @@ FUniformBufferRHIRef FD3D12DynamicRHI::RHICreateUniformBuffer(const void* Conten
 			check(Align(Contents, 16) == Contents);
 			check(NumBytesActualData <= D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16);
 
+			// Create an offline CBV descriptor only when it will actually be consumed:
+			//   - The adapter uses CBV descriptor tables (static RS mode is on), OR
+			//   - This uniform buffer needs a bindless CBV handle (BindlessAccessible layout flag).
+			// In root-CBV-only mode without bindless, constant buffers are bound as raw GPU virtual
+			// addresses via Set*RootConstantBufferView and the offline descriptor is dead weight.
 			const bool bCreateBindlessHandle = DoesUniformBufferNeedBindlessHandle(Device, Layout);
-#if !D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-			if (bCreateBindlessHandle)
-#endif
+			if (Device->GetParentAdapter()->UsesCBVDescriptorTables() || bCreateBindlessHandle)
 			{
-				// Create an offline CBV descriptor
 				NewUniformBuffer->View = new FD3D12ConstantBufferView(Device, FirstLinkedObject ? FirstLinkedObject->View : nullptr, bCreateBindlessHandle ? ERHIDescriptorType::CBV : ERHIDescriptorType::Invalid);
 			}
-
+			
 			// Uniform buffers can be created without contents and updated later.
 			if (Contents)
 			{

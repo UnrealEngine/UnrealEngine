@@ -138,7 +138,8 @@ void FD3D12BindlessDescriptorAllocator::Init()
 	if (BindlessConfiguration != ERHIBindlessConfiguration::Disabled)
 	{
 		uint32 NumResourceDescriptors = FMath::Max<int32>(GBindlessResourceDescriptorHeapSize, 1);
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+#if D3D12RHI_CUSTOM_BINDLESS_RESOURCE_MANAGER
+		// On the custom-bindless path the per-pipeline view heap lives inside this bindless heap, so reserve extra block space for CBV descriptor tables.
 		NumResourceDescriptors += GBindlessOnlineDescriptorHeapBlockSize;
 #endif
 
@@ -950,7 +951,7 @@ FD3D12DescriptorHeapPair FD3D12BindlessDescriptorManager::GetExplicitHeapsForCon
 	return Result;
 }
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+#if D3D12RHI_CUSTOM_BINDLESS_RESOURCE_MANAGER
 TRHIPipelineArray<FD3D12DescriptorHeapPtr> FD3D12BindlessDescriptorManager::AllocateResourceHeapsForAllPipelines(int32 InSize)
 {
 	if (ResourceManager)
@@ -962,6 +963,6 @@ TRHIPipelineArray<FD3D12DescriptorHeapPtr> FD3D12BindlessDescriptorManager::Allo
 	checkNoEntry();
 	return TRHIPipelineArray<FD3D12DescriptorHeapPtr>();
 }
-#endif // D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+#endif // D3D12RHI_CUSTOM_BINDLESS_RESOURCE_MANAGER
 
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING

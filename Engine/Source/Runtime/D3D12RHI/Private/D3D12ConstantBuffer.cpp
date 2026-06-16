@@ -13,16 +13,18 @@ FD3D12ConstantBuffer::FD3D12ConstantBuffer(FD3D12Device* InParent, FD3D12FastCon
 	bIsDirty(false),
 	Allocator(InAllocator)
 {
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-	View = new FD3D12ConstantBufferView(InParent, nullptr);
-#endif
+	// Only allocate the offline CBV descriptor when a code path may actually consume it via a
+	// CBV descriptor table. Under dynamic root signatures (the default on PC) all constant buffers
+	// are bound as root CBVs via raw GPU virtual addresses, so the offline descriptor is dead weight.
+	if (InParent->GetParentAdapter()->UsesCBVDescriptorTables())
+	{
+		View = new FD3D12ConstantBufferView(InParent, nullptr);
+	}
 }
 
 FD3D12ConstantBuffer::~FD3D12ConstantBuffer()
 {
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	delete View;
-#endif
 }
 
 bool FD3D12ConstantBuffer::Version(FD3D12ResourceLocation& BufferOut, bool bDiscardSharedConstants)
@@ -46,10 +48,7 @@ bool FD3D12ConstantBuffer::Version(FD3D12ResourceLocation& BufferOut, bool bDisc
 		TotalUpdateSize = FMath::Max(CurrentUpdateSize, TotalUpdateSize);
 	}
 
-	FD3D12ConstantBufferView* ViewToUse = nullptr;
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-	ViewToUse = View;
-#endif
+	FD3D12ConstantBufferView* ViewToUse = View;
 
 	// Get the next constant buffer
 	void* Data = Allocator.Allocate(TotalUpdateSize, BufferOut, ViewToUse);

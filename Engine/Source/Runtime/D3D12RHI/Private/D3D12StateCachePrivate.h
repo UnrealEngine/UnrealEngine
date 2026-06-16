@@ -181,14 +181,10 @@ struct FD3D12ConstantBufferCache : public FD3D12ResourceCache<CBVSlotMask>
 
 		FMemory::Memzero(CurrentGPUVirtualAddress, sizeof(CurrentGPUVirtualAddress));
 		FMemory::Memzero(Resources, sizeof(Resources));
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		FMemory::Memzero(CBHandles, sizeof(CBHandles));
-#endif
 	}
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	D3D12_CPU_DESCRIPTOR_HANDLE CBHandles[SF_NumStandardFrequencies][MAX_CBS];
-#endif
 	D3D12_GPU_VIRTUAL_ADDRESS CurrentGPUVirtualAddress[SF_NumStandardFrequencies][MAX_CBS];
 	FD3D12Resource* Resources[SF_NumStandardFrequencies][MAX_CBS];
 };
@@ -548,24 +544,21 @@ public:
 				FD3D12ConstantBufferCache::DirtySlot(CBVCache.DirtySlotMask[ShaderFrequency], SlotIndex);
 			}
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-			CBVCache.CBHandles[ShaderFrequency][SlotIndex] = UniformBuffer->View->GetOfflineCpuHandle();
-#endif
+			// View is only allocated when the adapter uses CBV descriptor tables or when this uniform
+			// buffer needs a bindless CBV handle (see RHICreateUniformBuffer). In root-CBV-only mode
+			// View is null; CBHandles is unused on that path so the zero sentinel is fine.
+			CBVCache.CBHandles[ShaderFrequency][SlotIndex] = UniformBuffer->View ? UniformBuffer->View->GetOfflineCpuHandle() : D3D12_CPU_DESCRIPTOR_HANDLE{};
 		}
 		else if (CurrentGPUVirtualAddress != 0)
 		{
 			CurrentGPUVirtualAddress = 0;
 			CBVCache.Resources[ShaderFrequency][SlotIndex] = {};
 			FD3D12ConstantBufferCache::DirtySlot(CBVCache.DirtySlotMask[ShaderFrequency], SlotIndex);
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 			CBVCache.CBHandles[ShaderFrequency][SlotIndex].ptr = 0;
-#endif
 		}
 		else
 		{
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 			CBVCache.CBHandles[ShaderFrequency][SlotIndex].ptr = 0;
-#endif
 		}
 	}
 
@@ -585,9 +578,7 @@ public:
 			CBVCache.Resources[ShaderFrequency][SlotIndex] = Location.GetResource();
 			FD3D12ConstantBufferCache::DirtySlot(CBVCache.DirtySlotMask[ShaderFrequency], SlotIndex);
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 			CBVCache.CBHandles[ShaderFrequency][SlotIndex] = Buffer.GetOfflineCpuHandle();
-#endif
 		}
 	}
 

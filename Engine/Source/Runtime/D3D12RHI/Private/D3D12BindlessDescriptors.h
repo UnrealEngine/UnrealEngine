@@ -310,7 +310,7 @@ public:
 
 	FD3D12DescriptorHeapPair GetExplicitHeapsForContext(FD3D12CommandContext& Context, ERHIBindlessConfiguration InConfiguration);
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+#if D3D12RHI_CUSTOM_BINDLESS_RESOURCE_MANAGER
 	TRHIPipelineArray<FD3D12DescriptorHeapPtr> AllocateResourceHeapsForAllPipelines(int32 InSize);
 #endif
 
