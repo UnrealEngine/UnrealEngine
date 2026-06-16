@@ -25,6 +25,8 @@ enum EPlainPropsMarker : uint32
 	Close	= 0x726d726d,
 };
 
+static const FPackageOffsetTable::FFourCc PacketSpotFourCc("ness");
+
 ////////////////////////////////////////////////////////////////////////////////
 FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts)
 {
@@ -102,7 +104,7 @@ void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
 int64 FindUObjectPacket(const FLinkerLoad& Linker)
 {
 	const FPackageOffsetTable& OffsetTable = Linker.OffsetTable;
-	FPackageOffsetTable::FSpan AuxSpan = OffsetTable.Find("ness");
+	FPackageOffsetTable::FSpan AuxSpan = OffsetTable.Find(PacketSpotFourCc);
 	if (!AuxSpan)
 	{
 		return -1;
