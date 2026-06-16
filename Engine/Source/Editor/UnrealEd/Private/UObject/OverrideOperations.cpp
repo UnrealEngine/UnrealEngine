@@ -365,22 +365,22 @@ static void ReplaceReferences(TNotNull<UObject*> Root, const TMap<TNotNull<UObje
 	// Go top to bottom, so we prepare the most outer objects first.
 	for (auto It = PropertiesToModify.begin(); It != PropertiesToModify.end(); ++It)
 	{
-		FEditPropertyChain Chain(It->Path.ToPropertyChain());
+		FEditPropertyChain Chain((*It).Path.ToPropertyChain());
 		It->Owner->PreEditChange(Chain);
 	}
 	
 	for (auto It = PropertiesToModify.begin(); It != PropertiesToModify.end(); ++It)
 	{
-		const FObjectPropertyBase* Property = static_cast<const FObjectPropertyBase*>(It->Path.Top().Property);
-		Property->SetObjectPropertyValue(It->Data, It->NewValue);
+		const FObjectPropertyBase* Property = static_cast<const FObjectPropertyBase*>((*It).Path.Top().Property);
+		Property->SetObjectPropertyValue((*It).Data, (*It).NewValue);
 	}
 	
 	// Go backwards on the way out, so we close the bottom subobjects first.
 	for (auto It = PropertiesToModify.rbegin(); It != PropertiesToModify.rend(); ++It)
 	{
-		FEditPropertyChain Chain(It->Path.ToPropertyChain());
+		FEditPropertyChain Chain((*It).Path.ToPropertyChain());
 		
-		const FPropertyVisitorInfo& TopInfo = It->Path.Top();
+		const FPropertyVisitorInfo& TopInfo = (*It).Path.Top();
 		FProperty* Property = const_cast<FProperty*>(TopInfo.Property);
 		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::Unspecified);
 		TMap<FPropertyChangeEventContainerKey, int32> Keys;
@@ -391,7 +391,7 @@ static void ReplaceReferences(TNotNull<UObject*> Root, const TMap<TNotNull<UObje
 		}
 
 		FPropertyChangedChainEvent PropertyChangedChainEvent(Chain, PropertyChangedEvent);
-		It->Owner->PostEditChangeChainProperty(PropertyChangedChainEvent);
+		(*It).Owner->PostEditChangeChainProperty(PropertyChangedChainEvent);
 	}
 }
 
