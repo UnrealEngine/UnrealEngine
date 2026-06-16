@@ -106,7 +106,7 @@ static FDualStructId MakeParametricId(FDualStructId Id, TConstArrayView<FInnerPr
 
 static FInnerPropertyId MakeInnerProperty(FType InnerType)
 {
-	const FConcreteTypenameId ConcreteName = InnerType.Name.IsParametric() 
+	const FConcreteTypenameId ConcreteName = InnerType.Name.IsParametric()
 		? GUE.Names.Resolve(InnerType.Name.AsParametric()).Name.Get()
 		: InnerType.Name.AsConcrete();
 
@@ -1003,26 +1003,31 @@ FDualStructId FFieldBindings::Bind(const FField* Property)
 			const FEnumProperty* EnumProp = static_cast<const FEnumProperty*>(Property);
 			return BindEnum(MakeInnerProperty(EnumProp->*_UnderlyingProp));
 		}
+		// All container properties can contain a parametric inner property (e.g an enum property)
 		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
 		{
 			const FArrayProperty* ArrayProp = static_cast<const FArrayProperty*>(Property);
-			FDualStructId InnerId = Bind(ArrayProp->Inner); // Array properties can be nested
+			FDualStructId InnerId = Bind(ArrayProp->Inner);
 			return BindArray(MakeInnerProperty(ArrayProp->Inner, InnerId));
 		}
 		if (HasAny<CASTCLASS_FSetProperty>(Flags))
 		{
 			const FSetProperty* SetProp = static_cast<const FSetProperty*>(Property);
-			return BindSet(MakeInnerProperty(SetProp->ElementProp));
+			FDualStructId ElementId = Bind(SetProp->ElementProp);
+			return BindSet(MakeInnerProperty(SetProp->ElementProp, ElementId));
 		}
 		if (HasAny<CASTCLASS_FMapProperty>(Flags))
 		{
 			const FMapProperty* MapProp = static_cast<const FMapProperty*>(Property);
-			return BindMap(MakeInnerProperty(MapProp->KeyProp), MakeInnerProperty(MapProp->ValueProp));
+			FDualStructId KeyId = Bind(MapProp->KeyProp);
+			FDualStructId ValueId = Bind(MapProp->ValueProp);
+			return BindMap(MakeInnerProperty(MapProp->KeyProp, KeyId), MakeInnerProperty(MapProp->ValueProp, ValueId));
 		}
 		checkSlow(HasAny<CASTCLASS_FOptionalProperty>(Flags));
 		{
 			const FOptionalProperty* OptProp = static_cast<const FOptionalProperty*>(Property);
-			return BindOptional(MakeInnerProperty(OptProp->GetValueProperty()));
+			FDualStructId ValueId = Bind(OptProp->GetValueProperty());
+			return BindOptional(MakeInnerProperty(OptProp->GetValueProperty(), ValueId));
 		}
 	}
 	return GetPrimitivePropertyBindId(Property);
@@ -1040,18 +1045,28 @@ void FFieldBindings::BindFromSchema(FDualStructId Id)
 
 	const FParametricTypeView ParametricType = GUE.Names.Resolve(Type.Name.AsParametric());
 	check(ParametricType.Name);
-	const TConstArrayView<FType> ParameterTypes(ParametricType.GetParameters());
-
+	const TConstArrayView<FType> ParameterTypesView(ParametricType.GetParameters());
 	const FDualStructId ContainerId(GUE.Names.IndexStruct({ Type.Scope, FTypenameId(ParametricType.Name.Get()) }));
+
+	if (ContainerId == GUE.Properties.EnumProperty)
+	{
+		check(ParameterTypesView.Num() == 1);
+		BindEnum(MakeInnerProperty(ParameterTypesView[0]));
+		return;
+	}
+
+	// All container properties can contain a parametric inner property (e.g an enum property).
+	// The ParameterTypesView may be invalidated by the BindFromSchema/MakeParametricType calls.
+	const TArray<FType, TInlineAllocator<2>> ParameterTypes(ParameterTypesView);
+	for (FType Parameter : ParameterTypes)
+	{
+		BindFromSchema(FDualStructId(GUE.Names.IndexStruct(Parameter)));
+	}
+
 	if (ContainerId == GUE.Properties.ArrayProperty)
 	{
 		check(ParameterTypes.Num() == 1);
-		
-		// FParametricTypeView::Parameters is invalidated by later MakeParametricType (Index) calls,
-		// so copy the parameter type out before binding anything.
-		const FType ParameterType = ParameterTypes[0];
-		BindFromSchema(FDualStructId(GUE.Names.IndexStruct(ParameterType))); // Array properties can be nested
-		BindArray(MakeInnerProperty(ParameterType));
+		BindArray(MakeInnerProperty(ParameterTypes[0]));
 	}
 	else if (ContainerId == GUE.Properties.SetProperty)
 	{
@@ -1063,15 +1078,11 @@ void FFieldBindings::BindFromSchema(FDualStructId Id)
 		check(ParameterTypes.Num() == 2);
 		BindMap(MakeInnerProperty(ParameterTypes[0]), MakeInnerProperty(ParameterTypes[1]));
 	}
-	else if (ContainerId == GUE.Properties.OptionalProperty)
+	else
 	{
+		check(ContainerId == GUE.Properties.OptionalProperty);
 		check(ParameterTypes.Num() == 1);
 		BindOptional(MakeInnerProperty(ParameterTypes[0]));
-	}
-	else if (ContainerId == GUE.Properties.EnumProperty)
-	{
-		check(ParameterTypes.Num() == 1);
-		BindEnum(MakeInnerProperty(ParameterTypes[0]));
 	}
 }
 
