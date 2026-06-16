@@ -1724,7 +1724,7 @@ void FOnDemandIoBackendStats::OnHttpCompleted(
 	bool bCanceled)
 {
 	const uint8 Index	= (uint8)Type;
-	const bool bHttpOk	= StatusCode >= 200 && StatusCode < 300;
+	const bool bHttpOk	= (StatusCode >= 200 && StatusCode < 300) || (StatusCode == 304);
 
 	--GHttpNumConcurrentRequests;
 	GHttpInflightCount[Index].Decrement();

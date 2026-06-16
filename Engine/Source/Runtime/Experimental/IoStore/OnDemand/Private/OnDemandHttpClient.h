@@ -34,7 +34,7 @@ FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded);
 /** Returns if a Http status code is okay (2XX) or not */
 inline bool IsHttpStatusOk(uint32 StatusCode)
 {
-	return StatusCode >= 200 && StatusCode < 300;
+	return (StatusCode >= 200 && StatusCode < 300) || (StatusCode == 304);
 }
 
 /** Returns if a Http status code indicates a server error (5XX) or not */

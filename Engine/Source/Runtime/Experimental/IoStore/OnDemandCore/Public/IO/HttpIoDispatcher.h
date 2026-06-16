@@ -42,13 +42,15 @@ class IIoHttpRequestHandle;
 enum class EIoHttpFlags
 {
 	/** No additional flags. */
-	None			= 0,
+	None								= 0,
 	/** Whether to read from the HTTP cache. */
-	ReadCache		= (1 << 0),
+	ReadCache							= (1 << 0),
 	/** Whether to include response headers. */
-	ResponseHeaders	= (1 << 1),
+	ResponseHeaders						= (1 << 1),
+	/** Whether to allow stripping 'if-none-match' and 'if-modified-since' on cache miss. */
+	StripConditionalHeadersOnCacheMiss	= (1 << 2),
 	/** Default flags. */
-	Default			= ReadCache
+	Default								= ReadCache
 };
 ENUM_CLASS_FLAGS(EIoHttpFlags);
 
@@ -241,6 +243,7 @@ public:
 	UE_API FIoHttpHeaders&			Add(FAnsiStringView HeaderName, FAnsiStringView HeaderValue);
 	UE_API FAnsiStringView			Get(FAnsiStringView Key) const;
 	UE_API FAnsiStringView			Get(const FAnsiString& Key) const;
+	UE_API bool						Remove(FAnsiStringView Key);
 	UE_API TArray<FAnsiString>		ToArray() &&;
 	TConstArrayView<FAnsiString>	ToArrayView() const { return Headers; }
 
@@ -345,7 +348,7 @@ public:
 	EIoErrorCode			GetErrorCode()	const { return ErrorCode; }
 	uint32					GetStatusCode()	const { return StatusCode; }
 	EIoHttpResponseFlags	GetFlags()		const { return Flags; }
-	bool					IsOk()			const { return ErrorCode == EIoErrorCode::Ok && StatusCode > 199 && StatusCode < 300; }
+	bool					IsOk()			const { return ErrorCode == EIoErrorCode::Ok && ((StatusCode > 199 && StatusCode < 300) || StatusCode == 304); }
 	bool					IsCancelled()	const { return ErrorCode == EIoErrorCode::Cancelled; }
 	bool					IsCached()		const { return EnumHasAnyFlags(Flags, EIoHttpResponseFlags::Cached); } 
 
@@ -456,6 +459,7 @@ public:
 
 	[[nodiscard]] UE_API static FIoStatus		CacheResponse(const FIoHttpResponse& Response);
 	[[nodiscard]] UE_API static FIoStatus		EvictFromCache(const FIoHttpResponse& Response);
+	[[nodiscard]] UE_API static FIoStatus		EvictFromCache(const FIoHash& CacheKey);
 
 	/**
 	 * Register an IIoDispatcherPrioritizer to drive HTTP request priorities.

@@ -65,6 +65,20 @@ FAnsiStringView FIoHttpHeaders::Get(const FAnsiString& Key) const
 	return Get(KeyView);
 }
 
+bool FIoHttpHeaders::Remove(FAnsiStringView Key)
+{
+	for (int32 Idx = 0, Count = Headers.Num(); Idx < Count; Idx += 2)
+	{
+		if (FAnsiStringView(Headers[Idx]).Equals(Key, ESearchCase::IgnoreCase))
+		{
+			Headers.RemoveAt(Idx, 2);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 TArray<FAnsiString> FIoHttpHeaders::ToArray() &&
 {
 	return MoveTemp(Headers);
@@ -332,6 +346,12 @@ FIoStatus FHttpIoDispatcher::EvictFromCache(const FIoHttpResponse& Response)
 {
 	check(GHttpIoDispatcher.IsValid());
 	return GHttpIoDispatcher->EvictFromCache(Response);
+}
+
+FIoStatus FHttpIoDispatcher::EvictFromCache(const FIoHash& CacheKey)
+{
+	check(GHttpIoDispatcher.IsValid());
+	return GHttpIoDispatcher->EvictFromCache(FIoHttpResponse(CacheKey, FIoBuffer(), EIoErrorCode::Ok, 200, EIoHttpResponseFlags::Cached));
 }
 
 FHttpIoDispatcher::FHostGroupRegistered& FHttpIoDispatcher::OnHostGroupRegistered()

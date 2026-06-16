@@ -1699,6 +1699,8 @@ private:
 
 	void							SubscribeToBandwidthManager();
 	bool							ShouldSimulateError(EHttpRequestType RequestType);
+	static bool						HasConditionalHeaders(FHttpRequest& Request);
+	static void						TryStripConditionalHeaders(FHttpRequest& Request);
 
 #if UE_ALLOW_HTTP_PAUSE
 	void							OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
@@ -2389,13 +2391,24 @@ FIoStatus FHttpDispatcher::EvictFromCache(const FIoHttpResponse& Response)
 
 bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 {
+	// NOTE: Conditional headers such as 'If-None-Match' or 'If-Modified-Since'
+	// control whether a locally cached response is still valid. When any of these
+	// headers are present and there's a valid cached response, the payload is stored
+	// in the request and we enqueue an HTTP request by returning false.
+	// If the headers are present but the response is missing from the local cache,
+	// we conditionally strip them to prevent a 304 response.
+
 	if (!GHttpCacheEnabled || !Cache.IsValid())
 	{
+		TryStripConditionalHeaders(*Request);
+		Request->CacheStatus = EIoErrorCode::NotFound;
 		return false;
 	}
 
 	if (EnumHasAnyFlags(Request->Options.GetFlags(), EIoHttpFlags::ReadCache) == false)
 	{
+		TryStripConditionalHeaders(*Request);
+		Request->CacheStatus = EIoErrorCode::NotFound;
 		return false;
 	}
 
@@ -2403,6 +2416,12 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	const EIoErrorCode CacheStatus = Cache->Get(Request->Options.GetCacheKey(), Request->Buffer);
 	if (CacheStatus == EIoErrorCode::Ok)
 	{
+		Request->CacheStatus = EIoErrorCode::Ok;
+		if (HasConditionalHeaders(*Request))
+		{
+			return false;
+		}
+
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
 
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
@@ -2420,7 +2439,7 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 
 		Launch(UE_SOURCE_LOCATION, [this, Request]
 		{
-			if (Request->CacheStatus == EIoErrorCode::Ok)
+			if (Request->CacheStatus == EIoErrorCode::Ok && !HasConditionalHeaders(*Request))
 			{
 				CompleteRequest(*Request, Request->Buffer, 200, true);
 			}
@@ -2435,6 +2454,11 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 					FOnDemandIoBackendStats::Get()->OnCacheError();
 				}
 
+				if (Request->CacheStatus != EIoErrorCode::Ok)
+				{
+					TryStripConditionalHeaders(*Request);
+				}
+
 				ensure(InflightRequestCount.fetch_sub(1, std::memory_order_relaxed) > 0);
 				HttpQueue.Enqueue(Request);
 				WakeUp->Trigger();
@@ -2446,6 +2470,7 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 		return true;
 	}
 
+	TryStripConditionalHeaders(*Request);
 	return false;
 }
 
@@ -2658,32 +2683,36 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 		NextRequest					= ToComplete->Next;
 		ToComplete->Next			= nullptr;
 
-		uint32 RequestStatusCode = StatusCode; // The status code may be modified per request, so take a copy.
-
 		ensure(!ToComplete->Flags.HasAny(EHttpRequestFlags::Completing | EHttpRequestFlags::Completed));
 		ToComplete->Flags.Add(EHttpRequestFlags::Completing);
 		ToComplete->Flags.Remove(EHttpRequestFlags::CacheInflight | EHttpRequestFlags::HttpInflight);
 
-		const FIoHttpRange& Range		= ToComplete->Options.GetRange();
-		EIoErrorCode CompletionStatus	= IsHttpStatusOk(StatusCode) ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
+		uint32 ResponseStatusCode			= StatusCode; // The status code may be modified per request, so take a copy.
+		EIoHttpResponseFlags ResponseFlags	= bCached ? EIoHttpResponseFlags::Cached : EIoHttpResponseFlags::None;
+		EIoErrorCode ResponseStatus			= IsHttpStatusOk(StatusCode) ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
+		const FIoHttpRange& Range			= ToComplete->Options.GetRange();
 		
 		FIoBuffer Body;
 
 		if (ToComplete->Flags.HasAny(EHttpRequestFlags::CancelRequested))
 		{
-			CompletionStatus	= EIoErrorCode::Cancelled;
-			RequestStatusCode = 0; // Mark as a none http response related error
+			ResponseStatus		= EIoErrorCode::Cancelled;
+			ResponseStatusCode	= 0; // Mark as a none http response related error
 		}
 		else if (bCached)
 		{
 			Body = ResponseBody.GetData(FIoOffsetAndLength());
+		}
+		else if (StatusCode == 304 && ToComplete->CacheStatus == EIoErrorCode::Ok)
+		{
+			Body			= ToComplete->Buffer;
+			ResponseFlags	= EIoHttpResponseFlags::Cached;
 		}
 		else
 		{
 			Body = ResponseBody.GetData(Range.ToOffsetAndLength());
 		}
 
-		const EIoHttpResponseFlags Flags	= bCached ? EIoHttpResponseFlags::Cached : EIoHttpResponseFlags::None;
 		FIoHttpRequestCompleted OnCompleted = MoveTemp(ToComplete->OnCompleted);
 		TArray<FAnsiString> HeadersCopy		= Headers; // TODO: Only used for generic HTTP request but still bad 
 
@@ -2691,12 +2720,12 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 			ToComplete->Options.GetCacheKey(),
 			FIoHttpHeaders::Create(MoveTemp(HeadersCopy)),
 			MoveTemp(Body),
-			CompletionStatus,
-			RequestStatusCode,
-			Flags));
+			ResponseStatus,
+			ResponseStatusCode,
+			ResponseFlags));
 
 		ToComplete->Flags.Add(EHttpRequestFlags::Completed);
-		ToComplete->CompletionStatus.store(CompletionStatus, std::memory_order_seq_cst);
+		ToComplete->CompletionStatus.store(ResponseStatus, std::memory_order_seq_cst);
 		ToComplete->Release();
 	}
 
@@ -2789,6 +2818,22 @@ bool FHttpDispatcher::ShouldSimulateError(EHttpRequestType RequestType)
 	return false;
 #endif
 }
+
+bool FHttpDispatcher::HasConditionalHeaders(FHttpRequest& Request)
+{
+	return !Request.Headers.Get(ANSITEXTVIEW("if-none-match")).IsEmpty() ||
+		!Request.Headers.Get(ANSITEXTVIEW("if-modified-since")).IsEmpty();
+}
+
+void FHttpDispatcher::TryStripConditionalHeaders(FHttpRequest& Request)
+{
+	if (EnumHasAnyFlags(Request.Options.GetFlags(), EIoHttpFlags::StripConditionalHeadersOnCacheMiss))
+	{
+		Request.Headers.Remove(ANSITEXTVIEW("if-none-match"));
+		Request.Headers.Remove(ANSITEXTVIEW("if-modified-since"));
+	}
+}
+
 void FHttpDispatcher::ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId)
 {
 	TUniqueLock _(CancellationMutex);
