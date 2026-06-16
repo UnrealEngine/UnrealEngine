@@ -11,8 +11,18 @@
 
 class SWidget;
 
+class SConstrainedBox;
+
+template <>
+struct TWidgetTypeTraits<SConstrainedBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SConstrainedBox : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET(SConstrainedBox, SCompoundWidget)
+
 public:
 	SLATE_BEGIN_ARGS(SConstrainedBox)
 		: _MinWidth()
@@ -23,10 +33,12 @@ public:
 		SLATE_ATTRIBUTE(TOptional<float>, MaxWidth)
 	SLATE_END_ARGS()
 
+	SConstrainedBox();
+
 	void Construct(const FArguments& InArgs);
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
 private:
-	TAttribute< TOptional<float> > MinWidth;
-	TAttribute< TOptional<float> > MaxWidth;
+	TSlateAttribute<TOptional<float>> MinWidth;
+	TSlateAttribute<TOptional<float>> MaxWidth;
 };

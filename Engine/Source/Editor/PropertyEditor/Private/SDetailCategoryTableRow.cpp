@@ -18,7 +18,6 @@
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SSeparator.h"
-#include "Brushes/SlateColorBrush.h"
 #include "ToolMenus.h"
 
 void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDetailTreeNode> InOwnerTreeNode, const TSharedRef<STableViewBase>& InOwnerTableView)
@@ -186,7 +185,7 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 			.HAlign(HAlign_Right)
 			[
 			SNew(SBorder)
-			.BorderImage(new FSlateColorBrush(FLinearColor::Transparent))
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Transparent"))
 			.Visibility(EVisibility::Visible)
 			.Padding_Lambda([this]
 			{

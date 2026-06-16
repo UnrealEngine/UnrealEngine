@@ -7,10 +7,23 @@
 #include "Math/UnrealMathUtility.h"
 #include "Widgets/SWidget.h"
 
+SLATE_IMPLEMENT_WIDGET(SConstrainedBox)
+void SConstrainedBox::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "MinWidth", MinWidth, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "MaxWidth", MaxWidth, EInvalidateWidgetReason::Layout);
+}
+
+SConstrainedBox::SConstrainedBox()
+	: MinWidth(*this)
+	, MaxWidth(*this)
+{
+}
+
 void SConstrainedBox::Construct(const FArguments& InArgs)
 {
-	MinWidth = InArgs._MinWidth;
-	MaxWidth = InArgs._MaxWidth;
+	MinWidth.Assign(*this, InArgs._MinWidth);
+	MaxWidth.Assign(*this, InArgs._MaxWidth);
 
 	ChildSlot
 	[
