@@ -2099,11 +2099,7 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 
 	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
 
-	IFileManager& FileManager = IFileManager::Get();
-
-	bDidSave = SavePackageResult.IsSuccessful() && FileManager.FileExists(*Filename);
-
-	return bDidSave;
+	return SavePackageResult.IsSuccessful();
 }
 
 int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
@@ -2182,6 +2178,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Standalone;
+	SaveArgs.SaveFlags = SAVE_Async;
 
 	int32 NumSaved = 0;
 	for (UPackage* Package : Packages)
@@ -2202,6 +2199,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 #endif // PP_WITH_ENGINE_HOOKS
 	}
 
+	UPackage::WaitForAsyncFileWrites();
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saved {Num}/{Total} packages.", NumSaved, Packages.Num());
 	return 0;
 }
