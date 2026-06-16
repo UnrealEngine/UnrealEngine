@@ -530,7 +530,7 @@ private:
 
 	bool bUsingHighPrecisionMouseInput;
 	bool bCachedUseWorkerThreadForRawInput;
-	bool bCachedUseRawInputKeyboardDuringHighPrecisionMouse;
+	bool bRawInputKeyboardActive;
 	HWND HighPrecisionMouseInputWindowHandle;
 	HWND CaptureWindowHandle;
 
@@ -567,6 +567,8 @@ private:
 	};
 	/** Cached state of the modifier keys. True if the modifier key is pressed (or toggled in the case of caps lock), false otherwise */
 	bool ModifierKeyState[EModifierKey::Count];
+
+	bool bRawKeyDown[255]{};
 
 	int32 bAllowedToDeferMessageProcessing;
 	

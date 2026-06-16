@@ -1208,7 +1208,7 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	, bMinimized( false )
 	, bUsingHighPrecisionMouseInput( false )
 	, bCachedUseWorkerThreadForRawInput( false )
-	, bCachedUseRawInputKeyboardDuringHighPrecisionMouse( false )
+	, bRawInputKeyboardActive( false )
 	, HighPrecisionMouseInputWindowHandle( NULL )
 	, bIsMouseAttached( false )
 	, bForceActivateByMouse( false )
@@ -1706,12 +1706,12 @@ void FWindowsApplication::RegisterHighPrecisionMouseMode()
 	}
 
 	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
-	bCachedUseRawInputKeyboardDuringHighPrecisionMouse = bUseRawInputKeyboardDuringHighPrecisionMouse;
+	bRawInputKeyboardActive = bUseRawInputKeyboardDuringHighPrecisionMouse;
 }
 
 void FWindowsApplication::UnregisterHighPrecisionMouseMode()
 {
-	if (bCachedUseRawInputKeyboardDuringHighPrecisionMouse)
+	if (bRawInputKeyboardActive)
 	{
 		RAWINPUTDEVICE RawInputDevice;
 		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
@@ -1719,6 +1719,7 @@ void FWindowsApplication::UnregisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = RIDEV_REMOVE;
 		RawInputDevice.hwndTarget = NULL;
 		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+		bRawInputKeyboardActive = false;
 	}
 
 	if (bCachedUseWorkerThreadForRawInput)
@@ -2507,7 +2508,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 						else if (Raw->header.dwType == RIM_TYPEKEYBOARD)
 						{
 							const RAWKEYBOARD& Keyboard = Raw->data.keyboard;
-							DeferMessage(CurrentNativeEventWindowPtr, hwnd, WM_UE_RAWINPUT_KEYBOARD, Keyboard.MakeCode, Keyboard.VKey, 0, 0, Keyboard.Flags);
+							if ((Keyboard.MakeCode != KEYBOARD_OVERRUN_MAKE_CODE) && (Keyboard.VKey != 0xFF))
+							{
+								DeferMessage(CurrentNativeEventWindowPtr, hwnd, WM_UE_RAWINPUT_KEYBOARD, Keyboard.MakeCode, Keyboard.VKey, 0, 0, Keyboard.Flags);
+							}
 						}
 					}
 				}
@@ -3348,6 +3352,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const bool Result = MessageHandler->OnKeyDown( ActualKey, CharCode, bIsRepeat );
 
+				if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+				{
+					bRawKeyDown[ActualKey] = true;
+				}
+
 				// Always return 0 to handle the message or else windows will beep
 				if( Result || msg != WM_SYSKEYDOWN )
 				{
@@ -3428,6 +3437,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const bool Result = MessageHandler->OnKeyUp( ActualKey, CharCode, bIsRepeat );
+
+				if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+				{
+					bRawKeyDown[ActualKey] = false;
+				}
 
 				// Note that we allow system keys to pass through to DefWndProc here, so that core features
 				// like Alt+F4 to close a window work.
@@ -3535,23 +3549,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case WM_UE_RAWINPUT_KEYBOARD:
 			{
 				const USHORT Flags = IntCastChecked<USHORT>(DeferredMessage.RawInputFlags);
-				const UINT LegacyKey = IntCastChecked<UINT>(lParam);
-				int32 ActualKey = LegacyKey;
-				// For VK_NUMPAD0 through VK_NUMPAD9, the legacy key matches existing behavior
-				if (LegacyKey < VK_NUMPAD0 || LegacyKey > VK_NUMPAD9)
+				const USHORT Win32Key = IntCastChecked<USHORT>(lParam);
+				int32 ActualKey = Win32Key;
+				switch (Win32Key)
 				{
-					UINT ExtendedKey = IntCastChecked<UINT>(wParam);
-					if (Flags & RI_KEY_E1)
-					{
-						ExtendedKey |= 0xE100;
-					}
-					else if (Flags & RI_KEY_E0)
-					{
-						ExtendedKey |= 0xE000;
-					}
-					ActualKey = ::MapVirtualKeyW(ExtendedKey, MAPVK_VSC_TO_VK_EX);
+				case VK_MENU:
+					ActualKey = (Flags & RI_KEY_E0) ? VK_RMENU : VK_LMENU;
+					break;
+				case VK_CONTROL:
+					ActualKey = (Flags & RI_KEY_E0) ? VK_RCONTROL : VK_LCONTROL;
+					break;
+				case VK_SHIFT:
+					ActualKey = (IntCastChecked<USHORT>(wParam) == 0x36) ? VK_RSHIFT : VK_LSHIFT;
+					break;
+				default:
+					// No translation needed
+					break;
 				}
-				const uint32 UndeadCharCode = ::MapVirtualKeyW(LegacyKey, MAPVK_VK_TO_CHAR) & 0x7FFFFFFF;
+				const uint32 UndeadCharCode = ::MapVirtualKeyW(Win32Key, MAPVK_VK_TO_CHAR) & 0x7FFFFFFF;
 				const bool bKeyDown = !(Flags & RI_KEY_BREAK);
 				switch (ActualKey)
 				{
@@ -3574,29 +3589,42 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					ModifierKeyState[EModifierKey::RightShift] = bKeyDown;
 					break;
 				case VK_CAPITAL:
-					ModifierKeyState[EModifierKey::CapsLock] = (::GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+					if (bKeyDown)
+					{
+						ModifierKeyState[EModifierKey::CapsLock] = !ModifierKeyState[EModifierKey::CapsLock];
+					}
 					break;
 				default:
 					// No translation needed
 					break;
 				}
 
+				if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
 				{
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 					FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 					if (bKeyDown)
 					{
-						MessageHandler->OnKeyDown(ActualKey, UndeadCharCode, false);
-						if (UndeadCharCode)
+						if (!bRawKeyDown[ActualKey])
 						{
-							MessageHandler->OnKeyChar(IntCastChecked<TCHAR>(UndeadCharCode), false);
+							MessageHandler->OnKeyDown(ActualKey, UndeadCharCode, false);
+							if (UndeadCharCode)
+							{
+								MessageHandler->OnKeyChar(IntCastChecked<TCHAR>(UndeadCharCode), false);
+							}
 						}
 					}
 					else
 					{
 						MessageHandler->OnKeyUp(ActualKey, UndeadCharCode, false);
 					}
+
+					bRawKeyDown[ActualKey] = bKeyDown;
+				}
+				else
+				{
+					checkNoEntry();
 				}
 
 				// Close the window for Alt+F4
@@ -3605,6 +3633,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					!ModifierKeyState[EModifierKey::LeftControl] &&
 					!ModifierKeyState[EModifierKey::RightControl])
 				{
+					UE_LOGF(LogWindowsDesktop, Log, "Alt-F4 pressed during WM_UE_RAWINPUT_KEYBOARD!");
 					::PostMessageW(hwnd, WM_CLOSE, 0, 0);
 				}
 
@@ -3966,6 +3995,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				bForceActivateByMouse = false;
 
 				UpdateAllModifierKeyStates();
+				FMemory::Memzero(bRawKeyDown);
 
 				if ( CurrentNativeEventWindowPtr.IsValid() )
 				{
@@ -4324,7 +4354,7 @@ void FWindowsApplication::ProcessDeferredEvents( const float TimeDelta )
 			ProcessDeferredMessage( DeferredMessage );
 		}
 
-		if (!bUsingHighPrecisionMouseInput || !bCachedUseRawInputKeyboardDuringHighPrecisionMouse)
+		if (!bRawInputKeyboardActive)
 		{
 			CheckForShiftUpEvents(VK_LSHIFT);
 			CheckForShiftUpEvents(VK_RSHIFT);
