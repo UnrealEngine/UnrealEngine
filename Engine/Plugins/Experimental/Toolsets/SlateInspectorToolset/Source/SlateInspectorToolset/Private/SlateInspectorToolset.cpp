@@ -90,21 +90,7 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 		return false;
 	}
 
-	// Find the window containing this widget by walking up its parent chain
-	// to the nearest SWindow. FindWidgetWindow can return the wrong window
-	// for some widget types, and LocateWindowUnderMouse depends on z-order.
-	TSharedPtr<SWindow> Window;
-	TSharedPtr<SWidget> Current = Widget;
-	static const FName WindowType(TEXT("SWindow"));
-	while (Current.IsValid())
-	{
-		if (Current->GetType() == WindowType)
-		{
-			Window = StaticCastSharedPtr<SWindow>(Current);
-			break;
-		}
-		Current = Current->GetParentWidget();
-	}
+	const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Widget);
 	if (!Window.IsValid())
 	{
 		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find window containing widget");
@@ -463,82 +449,69 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 		return false;
 	}
 
-	// Capture the set of windows before opening, so we can identify the new dropdown popup.
 	TArray<TSharedRef<SWindow>> WindowsBefore;
 	FSlateApplication::Get().GetAllVisibleWindowsOrdered(WindowsBefore);
 
-	// Click to open the combobox dropdown.
 	if (!SimulateClick(Widget.ToSharedRef(), EKeys::LeftMouseButton, false))
 	{
 		return false;
 	}
 
-	// Pump Slate twice: first tick creates the popup window, second tick
-	// lays out and materializes the list view items inside it.
-	// Guard against reentrancy if we're already inside a Slate tick.
-	if (!ensure(!FSlateApplication::Get().IsProcessingInput()))
-	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: SelectOption called during input processing, cannot tick");
-		return false;
-	}
-	FSlateApplication::Get().Tick();
-	FSlateApplication::Get().Tick();
-
+	// Poll: the first tick typically creates the popup window and the second materializes its `SListView` items,
+	// but large lists can spill item generation across additional ticks.
 	static const FName TextBlockType(TEXT("STextBlock"));
+	const TSet<TSharedRef<SWindow>> WindowsBeforeSet(WindowsBefore);
 	TSharedPtr<SWidget> MatchingTextBlock;
-	TArray<TSharedRef<SWindow>> VisibleWindows;
-	FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
 
-	// Search newly appeared windows first (the dropdown popup), then fall back
-	// to all windows. This avoids matching text in the combobox's own label.
-	TSet<TSharedRef<SWindow>> WindowsBeforeSet(WindowsBefore);
-	VisibleWindows.Sort([&WindowsBeforeSet](const TSharedRef<SWindow>& A, const TSharedRef<SWindow>& B)
+	constexpr int32 MaxPollTicks = 4;
+	for (int32 Iteration = 0; Iteration < MaxPollTicks && !MatchingTextBlock.IsValid(); ++Iteration)
 	{
-		bool bAIsNew = !WindowsBeforeSet.Contains(A);
-		bool bBIsNew = !WindowsBeforeSet.Contains(B);
-		return bAIsNew > bBIsNew;
-	});
+		FSlateApplication::Get().Tick();
 
-	for (const TSharedRef<SWindow>& Window : VisibleWindows)
-	{
-		TArray<TSharedRef<SWidget>> Queue;
-		FChildren* WindowChildren = Window->GetChildren();
-		for (int32 ChildIndex = 0; ChildIndex < WindowChildren->Num(); ++ChildIndex)
+		TArray<TSharedRef<SWindow>> VisibleWindows;
+		FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
+
+		for (const TSharedRef<SWindow>& Window : VisibleWindows)
 		{
-			Queue.Add(WindowChildren->GetChildAt(ChildIndex));
-		}
-
-		int32 QueueIndex = 0;
-		while (QueueIndex < Queue.Num())
-		{
-			TSharedRef<SWidget> Current = Queue[QueueIndex++];
-
-			if (Current->GetType() == TextBlockType)
+			if (WindowsBeforeSet.Contains(Window))
 			{
-				FText WidgetText = StaticCastSharedRef<STextBlock>(Current)->GetText();
-				if (WidgetText.ToString() == Value)
+				continue;
+			}
+
+			TArray<TSharedRef<SWidget>> Queue;
+			FChildren* WindowChildren = Window->GetChildren();
+			for (int32 ChildIndex = 0; ChildIndex < WindowChildren->Num(); ++ChildIndex)
+			{
+				Queue.Add(WindowChildren->GetChildAt(ChildIndex));
+			}
+
+			int32 QueueIndex = 0;
+			while (QueueIndex < Queue.Num())
+			{
+				TSharedRef<SWidget> Current = Queue[QueueIndex++];
+				if (Current->GetType() == TextBlockType
+					&& StaticCastSharedRef<STextBlock>(Current)->GetText().ToString() == Value)
 				{
 					MatchingTextBlock = Current;
 					break;
 				}
+				FChildren* CurrentChildren = Current->GetChildren();
+				for (int32 ChildIndex = 0; ChildIndex < CurrentChildren->Num(); ++ChildIndex)
+				{
+					Queue.Add(CurrentChildren->GetChildAt(ChildIndex));
+				}
 			}
 
-			FChildren* CurrentChildren = Current->GetChildren();
-			for (int32 ChildIndex = 0; ChildIndex < CurrentChildren->Num(); ++ChildIndex)
+			if (MatchingTextBlock.IsValid())
 			{
-				Queue.Add(CurrentChildren->GetChildAt(ChildIndex));
+				break;
 			}
-		}
-
-		if (MatchingTextBlock.IsValid())
-		{
-			break;
 		}
 	}
 
 	if (!MatchingTextBlock.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find option '{Value}'", Value);
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: SelectOption could not find option '{Value}'", Value);
 		return false;
 	}
 
@@ -559,19 +532,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		return false;
 	}
 
-	// Walk parent chain to find the containing SWindow (same approach as SimulateClick).
-	TSharedPtr<SWindow> StartWindow;
-	TSharedPtr<SWidget> WalkCurrent = StartWidget;
-	static const FName WindowType(TEXT("SWindow"));
-	while (WalkCurrent.IsValid())
-	{
-		if (WalkCurrent->GetType() == WindowType)
-		{
-			StartWindow = StaticCastSharedPtr<SWindow>(WalkCurrent);
-			break;
-		}
-		WalkCurrent = WalkCurrent->GetParentWidget();
-	}
+	const TSharedPtr<SWindow> StartWindow = FSlateApplication::Get().FindWidgetWindow(StartWidget.ToSharedRef());
 	if (!StartWindow.IsValid())
 	{
 		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find window for drag source");
