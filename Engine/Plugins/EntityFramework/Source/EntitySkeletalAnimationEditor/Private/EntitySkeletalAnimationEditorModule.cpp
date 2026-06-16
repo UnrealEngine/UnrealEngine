@@ -30,12 +30,19 @@ class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 		PropertyModule.RegisterCustomPropertyTypeLayout(SkeletalAnimationClassName,
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FSkeletalAnimationCustomization>(); }));
 		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
-		PersonaModule.GetCustomizeMeshDetailsDelegates().Add(
-			FPersonaModule::FOnCustomizeMeshDetails::CreateStatic(&FSkeletalMeshDefaultModifiersCustomization::OnCustomizeMeshDetails));
+		FPersonaModule::FOnCustomizeMeshDetails MeshDetailsDelegate = FPersonaModule::FOnCustomizeMeshDetails::CreateStatic(&FSkeletalMeshDefaultModifiersCustomization::OnCustomizeMeshDetails);
+		MeshDetailsDelegateHandle = MeshDetailsDelegate.GetHandle();
+		PersonaModule.GetCustomizeMeshDetailsDelegates().Add(MeshDetailsDelegate);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		if (FPersonaModule* PersonaModule = FModuleManager::GetModulePtr<FPersonaModule>("Persona"))
+		{
+			PersonaModule->GetCustomizeMeshDetailsDelegates().RemoveAll(
+				[this](const FPersonaModule::FOnCustomizeMeshDetails& Delegate){ return Delegate.GetHandle() == MeshDetailsDelegateHandle; });
+		}
+
 		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			PropertyModule->UnregisterCustomClassLayout(ModifierStackClassName);
@@ -47,6 +54,7 @@ class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 	FName ModifierStackClassName;
 	FName ModifierStackEntryClassName;
 	FName SkeletalAnimationClassName;
+	FDelegateHandle MeshDetailsDelegateHandle;
 };
 
 IMPLEMENT_MODULE(FEntitySkeletalAnimationEditorModule, EntitySkeletalAnimationEditor);

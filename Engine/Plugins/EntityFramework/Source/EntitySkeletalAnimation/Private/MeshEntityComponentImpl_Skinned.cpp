@@ -2,6 +2,11 @@
 
 #include "MeshEntityComponentImpl_Skinned.h"
 
+#include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshDefaultModifierStackUserData.h"
+#include "VerseModifierStack.h"
+#include "HAL/IConsoleManager.h"
+
 #include "AnimationRuntime.h"
 #include "EntityMassHelper.h"
 #include "MassExecutionContext.h"
@@ -193,6 +198,26 @@ void UMeshEntityComponentImpl_Skinned::RegisterRenderProxyUpdate()
 	{
 		ModifierStackImpl->MeshImpl = this;
 		ModifierStackImpl->OnAddedToWorld();
+
+		// TEMPORARY BRIDGE until constructor-seeded state is the override baseline (virtual_class):
+		// seed the mesh asset's authored default modifiers onto the stack.
+		static const IConsoleVariable* CVarEnable =
+			IConsoleManager::Get().FindConsoleVariable(TEXT("Valkyrie.EnableSkeletalMeshDefaultModifiers"));
+		if (CVarEnable != nullptr && CVarEnable->GetBool())
+		{
+			verse::modifier_stack* Stack = ModifierStackImpl->GetStack();
+			if (Stack != nullptr && Stack->GetNumStackEntries() == 0 && verse::SkeletalAnimation::IsOutputObservable(Stack))
+			{
+				if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GetSkinnedAsset()))
+				{
+					if (const USkeletalMeshDefaultModifierStackUserData* Defaults =
+							SkeletalMesh->GetAssetUserData<USkeletalMeshDefaultModifierStackUserData>())
+					{
+						Defaults->WriteToStack(Stack);
+					}
+				}
+			}
+		}
 	}
 }
 

@@ -123,7 +123,8 @@ void modifier_stack::AddModifierByClass(UClass* ModifierClass, FVerseRational co
 	// NOT a general-purpose way to add modifiers, do not reuse this! It exists solely for the
 	// temporary skeletal-mesh default-modifier seeding bridge, which rebuilds a stack from persisted
 	// descriptor data. Expected to be made editor-only once virtual_class removes the runtime seeding bridge.
-	if (ModifierClass == nullptr)
+	if (!ensureMsgf(ModifierClass != nullptr && ModifierClass->ImplementsInterface(verse::modifier::StaticClass()),
+			TEXT("AddModifierByClass: '%s' is null or does not implement verse::modifier"), *GetNameSafe(ModifierClass)))
 	{
 		return;
 	}

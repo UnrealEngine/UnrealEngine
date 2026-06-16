@@ -14,6 +14,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Animation/Skeleton.h"
+#include "Engine/AssetUserData.h"
+#include "UObject/SoftObjectPath.h"
+#include "VerseVM/VVMNativeRational.h"
 #include "VerseAssetReflection.h"
 #include "VerseAssetsModule.h"
 
@@ -30,6 +33,14 @@ FAutoConsoleVariableRef CVarEnablePresentationOriginReflection(
 	TEXT("Valkyrie.EnableSkeletalMeshPresentationOriginReflection"),
 	bEnablePresentationOriginReflection,
 	TEXT("Reflect skeletal mesh bones and sockets as presentation_origin fields in the asset digest (default: 0)\n - 1: Bones.\n - 2: Sockets.\n - 3: Bones and Sockets. ")
+);
+
+// Single switch for the skeletal-mesh default-modifiers feature: gates the digest emission here and the authoring UI in EntitySkeletalAnimationEditor (looked up there by name).
+bool bEnableSkeletalMeshDefaultModifiers = false;
+FAutoConsoleVariableRef CVarEnableSkeletalMeshDefaultModifiers(
+	TEXT("Valkyrie.EnableSkeletalMeshDefaultModifiers"),
+	bEnableSkeletalMeshDefaultModifiers,
+	TEXT("Enable skeletal mesh default modifiers: authoring UI in the mesh editor and digest reflection of the authored data as block: constructor seeding (default: false)")
 );
 
 bool bEnableVerseParameterizedSkeletalMeshReflection = true;
@@ -181,6 +192,85 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 	Property.bIsReplicated = false;
 	Property.bIsEditable   = true;
 	Output.ParametersFound.Add(Property);
+
+	// Default modifiers: emit the mesh's authored default modifiers into the generated class's block constructor.
+	if (const USkeletalMesh* Mesh = bEnableSkeletalMeshDefaultModifiers ? Cast<USkeletalMesh>(Input.AssetData->GetAsset()) : nullptr)
+	{
+		TArray<uLang::CUTF8String> ModifierAddLines;
+		if (const TArray<UAssetUserData*>* UserDataArray = Mesh->GetAssetUserDataArray())
+		{
+			static const FString UserDataClassPath = TEXT("/Script/EntitySkeletalAnimation.SkeletalMeshDefaultModifierStackUserData");
+			for (const UAssetUserData* UserData : *UserDataArray)
+			{
+				if (UserData == nullptr || UserData->GetClass()->GetPathName() != UserDataClassPath)
+				{
+					continue;
+				}
+
+				const FArrayProperty* ArrayProp = FindFProperty<FArrayProperty>(UserData->GetClass(), TEXT("PersistedModifiers"));
+				const FStructProperty* ElemProp = ArrayProp ? CastField<FStructProperty>(ArrayProp->Inner) : nullptr;
+				if (ElemProp == nullptr)
+				{
+					break;
+				}
+
+				const FStructProperty* AnimProp = CastField<FStructProperty>(ElemProp->Struct->FindPropertyByName(TEXT("AnimationAsset")));
+				const FStructProperty* PosProp  = CastField<FStructProperty>(ElemProp->Struct->FindPropertyByName(TEXT("Position")));
+				if (AnimProp == nullptr || PosProp == nullptr)
+				{
+					break;
+				}
+
+				FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(UserData));
+				for (int32 ModIndex = 0; ModIndex < ArrayHelper.Num(); ++ModIndex)
+				{
+					const void* ElemPtr = ArrayHelper.GetRawPtr(ModIndex);
+					const FSoftObjectPath* AnimPath = AnimProp->ContainerPtrToValuePtr<FSoftObjectPath>(ElemPtr);
+					if (AnimPath == nullptr || AnimPath->IsNull())
+					{
+						continue;
+					}
+
+					// Resolve to the generated skeletal_animation class.
+					uLang::CUTF8String AnimDecl;
+					if (Input.RootModule)
+					{
+						AnimDecl = Input.RootModule->FindVerseAssetDecl(Input.AssetAccessLevel, *AnimPath);
+					}
+					if (!AnimDecl.IsFilled())
+					{
+						// The runtime seeding path resolves classes directly and still works when this digest-side lookup fails, so a silent skip here would be confusing.
+						UE_LOG(LogVerseAssets, Warning,
+							TEXT("SkeletalMeshReflection: '%s': default modifier animation '%s' does not resolve to a Verse asset declaration and will NOT be seeded in the asset digest. Is the animation inside Verse-enabled content reachable from this module?"),
+							*Input.AssetData->AssetName.ToString(), *AnimPath->ToString());
+						continue;
+					}
+
+					const FVerseRational* Position = PosProp->ContainerPtrToValuePtr<FVerseRational>(ElemPtr);
+					const int64 Num = Position ? Position->Numerator : 0;
+					const int64 Den = Position ? Position->Denominator : 1;
+					const uLang::CUTF8String PositionStr = (Den == 1)
+						? uLang::CUTF8String("%lld", Num)
+						: uLang::CUTF8String("%lld/%lld", Num, Den);
+
+					ModifierAddLines.Add(uLang::CUTF8String(
+						"SkeletalAnimation.AddModifier(%s{}, %s)", *AnimDecl, *PositionStr));
+				}
+				break;
+			}
+		}
+
+		if (!ModifierAddLines.IsEmpty())
+		{
+			uLang::CUTF8StringBuilder BlockBuilder;
+			BlockBuilder.AppendFormat("%sblock:\n", *Input.Indent[1]);
+			for (const uLang::CUTF8String& Line : ModifierAddLines)
+			{
+				BlockBuilder.AppendFormat("%s%s\n", *Input.Indent[2], *Line);
+			}
+			Output.ClassBodyBlocks.Add(BlockBuilder.MoveToString());
+		}
+	}
 
 	// The generated class inherits from has_skeletal_animation, which is @available{:=4100}.
 	// Mirror that constraint on the class itself; the property above inherits the constraint
