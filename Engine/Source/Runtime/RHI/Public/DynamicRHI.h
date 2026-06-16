@@ -939,6 +939,12 @@ public:
 		return {};
 	}
 
+	virtual FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer)
+	{
+		checkNoEntry();
+		return {};
+	}
+
 	virtual FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)
 	{
 		checkNoEntry();
@@ -952,6 +958,12 @@ public:
 	}
 
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer)
+	{
+		checkNoEntry();
+		return nullptr;
+	}
+
+	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer)
 	{
 		checkNoEntry();
 		return nullptr;

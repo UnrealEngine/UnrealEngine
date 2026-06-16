@@ -65,6 +65,7 @@ class FRHIGraphicsPipelineState;
 class FRHIMeshShader;
 class FRHIPixelShader;
 class FRHIRasterizerState;
+class FRHIOpacityMicromapArray;
 class FRHIRayTracingGeometry;
 class FRHIRayTracingPipelineState;
 class FRHIRayTracingScene;
@@ -112,6 +113,7 @@ using FGraphicsPipelineStateRHIRef     = TRefCountPtr<FRHIGraphicsPipelineState>
 using FMeshShaderRHIRef                = TRefCountPtr<FRHIMeshShader>;
 using FPixelShaderRHIRef               = TRefCountPtr<FRHIPixelShader>;
 using FRasterizerStateRHIRef           = TRefCountPtr<FRHIRasterizerState>;
+using FOpacityMicromapArrayRHIRef      = TRefCountPtr<FRHIOpacityMicromapArray>;
 using FRayTracingGeometryRHIRef        = TRefCountPtr<FRHIRayTracingGeometry>;
 using FRayTracingPipelineStateRHIRef   = TRefCountPtr<FRHIRayTracingPipelineState>;
 using FRayTracingSceneRHIRef           = TRefCountPtr<FRHIRayTracingScene>;

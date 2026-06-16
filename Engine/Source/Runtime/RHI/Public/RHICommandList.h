@@ -953,6 +953,11 @@ public:
 		return GDynamicRHI->RHICreateRayTracingGeometry(*this, Initializer);
 	}
 
+	inline FOpacityMicromapArrayRHIRef CreateOpacityMicromapArray(const FRHIOpacityMicromapArrayDesc& Initializer)
+	{
+		return GDynamicRHI->RHICreateOpacityMicromapArray(*this, Initializer);
+	}
+
 	inline FShaderBindingTableRHIRef CreateRayTracingShaderBindingTable(const FRayTracingShaderBindingTableInitializer& Initializer)
 	{
 		return GDynamicRHI->RHICreateShaderBindingTable(*this, Initializer);
@@ -2345,6 +2350,19 @@ FRHICOMMAND_UNNAMED(FRHICommandBuildAccelerationStructures)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_UNNAMED(FRHICommandBuildOpacityMicromapArrays)
+{
+	TConstArrayView<FRHIOpacityMicromapBuildParams> Params;
+	FRHIBufferRange ScratchBufferRange;
+
+	explicit FRHICommandBuildOpacityMicromapArrays(TConstArrayView<FRHIOpacityMicromapBuildParams> InParams, const FRHIBufferRange& ScratchBufferRange)
+		: Params(InParams)
+		, ScratchBufferRange(ScratchBufferRange)
+	{}
+
+	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
+};
+
 FRHICOMMAND_UNNAMED(FRHICommandExecuteMultiIndirectClusterOperation)
 {
 	FRayTracingClusterOperationParams Params;
@@ -3503,6 +3521,32 @@ public:
 				}
 			}
 			ALLOC_COMMAND(FRHICommandBuildAccelerationStructures)(MakeArrayView(InlineParams, Params.Num()), ScratchBufferRange);
+
+			RHIThreadFence(true);
+		}
+	}
+
+	inline void BuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHIBuildAccelerationStructures(Params, ScratchBufferRange);
+		}
+		else
+		{
+			// Copy the params themselves as well their segment lists, if there are any.
+			// AllocArray() can't be used here directly, as we have to modify the params after copy.
+			size_t DataSize = sizeof(FRHIOpacityMicromapBuildParams) * Params.Num();
+			FRHIOpacityMicromapBuildParams* InlineParams = (FRHIOpacityMicromapBuildParams*)Alloc(DataSize, alignof(FRHIOpacityMicromapBuildParams));
+			FMemory::Memcpy(InlineParams, Params.GetData(), DataSize);
+			for (int32 Index = 0; Index < Params.Num(); ++Index)
+			{
+				if (Params[Index].Descs.Num())
+				{
+					InlineParams[Index].Descs = AllocArray(Params[Index].Descs);
+				}
+			}
+			ALLOC_COMMAND(FRHICommandBuildOpacityMicromapArrays)(MakeArrayView(InlineParams, Params.Num()), ScratchBufferRange);
 
 			RHIThreadFence(true);
 		}
@@ -5512,6 +5556,16 @@ inline FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(const FRayTracingGe
 inline FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
 	return GDynamicRHI->RHICalcRayTracingGeometrySize(Initializer);
+}
+
+inline FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(const FRHIOpacityMicromapArrayDesc& Initializer)
+{
+	return FRHICommandListExecutor::GetImmediateCommandList().CreateOpacityMicromapArray(Initializer);
+}
+
+inline FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer)
+{
+	return GDynamicRHI->RHICalcOpacityMicromapArraySize(Initializer);
 }
 
 FORCEINLINE FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)

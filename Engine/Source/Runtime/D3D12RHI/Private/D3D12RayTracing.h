@@ -15,6 +15,66 @@ class FD3D12RayTracingShaderBindingTable;
 
 class FD3D12RayTracingGeometry;
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+class FD3D12OpacityMicromapArray : public FRHIOpacityMicromapArray, public FD3D12AdapterChild, public FNoncopyable
+{
+public:
+
+	FD3D12OpacityMicromapArray(FRHICommandListBase& RHICmdList, FD3D12Adapter* Adapter, const FRHIOpacityMicromapArrayDesc& InInitializer);
+	~FD3D12OpacityMicromapArray();
+
+	void ReleaseUnderlyingResource();
+	void UpdateResidency(FD3D12CommandContext& CommandContext);
+
+	void CreateOpacityMicromapArrayDesc(
+		uint32 GPUIndex,
+		const FD3D12Buffer* InputBuffer,
+		const FD3D12ResourceLocation& DescsResourceLocation,
+		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS BuildFlags,
+		D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
+		TArray<D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY>& OutOmmHistogram,
+		D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC* const OpacityMicromapArrayDesc,
+		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutAccelDesc);
+
+	D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress(uint32 GPUIndex) const
+	{
+		checkf(PerGPUData[GPUIndex].ArrayDataBuffer, TEXT("Trying to get address of micromap array '%s' without allocated memory."), *DebugName.ToString());
+		return PerGPUData[GPUIndex].ArrayDataBuffer->ResourceLocation.GetGPUVirtualAddress();
+	}
+
+	FD3D12Buffer* GetArrayDataBuffer(uint32 GPUIndex) const
+	{
+		return PerGPUData[GPUIndex].ArrayDataBuffer.GetReference();
+	}
+
+	void SetDirty(FRHIGPUMask GPUMask, bool bState)
+	{
+		for (uint32 GPUIndex : GPUMask)
+		{
+			PerGPUData[GPUIndex].bIsDirty = bState;
+		}
+	}
+	bool IsDirty(uint32 GPUIndex) const
+	{
+		return PerGPUData[GPUIndex].bIsDirty;
+	}
+
+	using FRHIOpacityMicromapArray::SizeInfo;
+
+	FRHIOpacityMicromapArrayDesc Initializer;
+
+	FDebugName DebugName;
+	FName OwnerName;		// Store the path name of the owner object for resource tracking
+
+	struct FPerGPUState
+	{
+		TRefCountPtr<FD3D12Buffer> ArrayDataBuffer;
+		bool bIsDirty = true;
+	};
+	TArray<FPerGPUState, TInlineAllocator<1>> PerGPUData;
+};
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
 /** Persistent SBT needs to be notified about hit group parameter changes because those are cached in the SBT - if persistent bindless handles are used then this could be removed */
 struct ID3D12RayTracingGeometryUpdateListener
 {
@@ -155,6 +215,17 @@ public:
 #if WITH_NVAPI
 	void CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
 		NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const;
+#endif
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	void CreateLocalGeometryDescOmm(const uint32 GPUIndex,
+		TConstArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC> TriangleDescs,
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> GeometryDescs,
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC> OmmLinkageDescs) const;
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
+#if DO_CHECK
+	void ValidateAccelerationStructureSize(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& InAccelerationStructureInputs) const;
 #endif
 
 	// Implement FD3D12ShaderResourceRenameListener interface

@@ -491,6 +491,11 @@ public:
 	virtual FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer) final override;
 	virtual FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer) final override;
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	virtual FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer) final override;
+	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer) final override;
+#endif
+
 	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader) final override;
 
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer) final override;

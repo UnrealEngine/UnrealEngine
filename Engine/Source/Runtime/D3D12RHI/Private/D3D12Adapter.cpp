@@ -1372,6 +1372,10 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 			GRHIRayTracingShaderTableAlignment = uint32(D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
 			GRHIRayTracingInstanceDescriptorSize = uint32(sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
 
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+			GRHIGlobals.RayTracing.OpacityMicromapAlignment = uint32(D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_BYTE_ALIGNMENT);
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+
 #endif // D3D12_RHI_RAYTRACING
 
 #if PLATFORM_WINDOWS

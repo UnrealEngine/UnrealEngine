@@ -32,6 +32,7 @@ class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
 
 #if D3D12_RHI_RAYTRACING
+class FD3D12OpacityMicromapArray;
 class FD3D12RayTracingGeometry;
 class FD3D12RayTracingScene;
 class FD3D12RayTracingPipelineState;
@@ -1178,6 +1179,11 @@ struct TD3D12ResourceTraits<FRHIShaderBundle>
 };
 
 #if D3D12_RHI_RAYTRACING
+template<>
+struct TD3D12ResourceTraits<FRHIOpacityMicromapArray>
+{
+	typedef FD3D12OpacityMicromapArray TConcreteType;
+};
 template<>
 struct TD3D12ResourceTraits<FRHIRayTracingScene>
 {

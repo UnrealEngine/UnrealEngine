@@ -1059,6 +1059,7 @@ enum ERHIResourceType : uint8
 	RRT_RayTracingAccelerationStructure UE_DEPRECATED(5.7, "RRT_RayTracingAccelerationStructure is deprecated. Use RRT_RayTracingGeometry or RRT_RayTracingScene instead."),
 	RRT_RayTracingGeometry,
 	RRT_RayTracingScene,
+	RRT_RayTracingOpacityMicromapArray,
 	RRT_RayTracingShaderBindingTable,
 	RRT_StagingBuffer,
 	RRT_CustomPresent,

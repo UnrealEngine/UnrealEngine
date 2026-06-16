@@ -491,6 +491,9 @@ struct FRHIGlobals
 		/** Required alignment for ray tracing cluster-level acceleration structure templates. */
 		uint32 ClusterAccelerationStructureTemplateAlignment = 0;
 
+		/** Required alignment for opacity micromaps. */
+		uint32 OpacityMicromapAlignment = 0;
+
 		/** Required alignment for ray tracing scratch buffers. */
 		uint32 ScratchBufferAlignment = 0;
 
