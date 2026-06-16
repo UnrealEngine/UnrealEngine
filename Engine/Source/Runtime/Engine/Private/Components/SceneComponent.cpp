@@ -4126,7 +4126,13 @@ bool USceneComponent::CanEditChange( const FProperty* Property ) const
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void USceneComponent::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {
+	// UpdatePhysicsVolume runs in OnRegister and we do not need to update our physics volume since we have not moved
+	const bool bRestoreShouldUpdatePhysicsVolume = bShouldUpdatePhysicsVolume;
+	bShouldUpdatePhysicsVolume = false;
+
 	Super::PostMigrate(MigrationContext);
+
+	bShouldUpdatePhysicsVolume = bRestoreShouldUpdatePhysicsVolume;
 
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
