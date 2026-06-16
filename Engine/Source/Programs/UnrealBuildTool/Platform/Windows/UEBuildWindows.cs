@@ -1515,6 +1515,12 @@ namespace UnrealBuildTool
 					Logger.LogInformation("Compiler does not support combining header units and ltcg. Header units disabled (Reported to microsoft)");
 					Target.bUseHeaderUnitsForPch = false;
 				}
+
+				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Compiler.IsClang())
+				{
+					Logger.LogInformation("HeaderUnits can only be used with msvc toolchain. Disabled");
+					Target.bUseHeaderUnitsForPch = false;
+				}
 			}
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
