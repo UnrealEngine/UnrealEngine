@@ -18,6 +18,7 @@
 #include "Containers/SparseArray.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
@@ -37,6 +38,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Hash/xxhash.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveAdapters.h"
@@ -56,6 +58,25 @@ CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogConfig, Log, All);
 // Server builds should be tweakable even in Shipping
 #define ALLOW_INI_OVERRIDE_FROM_COMMANDLINE			(UE_SERVER || !(UE_BUILD_SHIPPING))
 #define CONFIG_CAN_SAVE_COMMENTS (WITH_EDITOR)
+
+///////////////////////////////////////////////////////////////////////////////
+// FConfigValue value storage representation.
+//
+// When UE_CONFIG_VALUE_USE_UTF8 is enabled, the value text of every config entry (FConfigValue::SavedValue) is stored as UTF-8 (FUtf8String) instead of UTF-16 (FString).
+// Since .ini content is almost entirely ASCII, this roughly halves the character payload of the config cache
+//
+// The public interface is preserved with one exception: GetSavedValue() and GetSavedValueForWriting() return FString *by value* instead of const FString&
+// when this is enabled (the stored bytes are no longer an FString, so a reference to one cannot be handed out). Conversions to/from FString are performed on demand.
+///////////////////////////////////////////////////////////////////////////////
+#ifndef UE_CONFIG_VALUE_USE_UTF8
+#	define UE_CONFIG_VALUE_USE_UTF8 0
+#endif
+
+#if UE_CONFIG_VALUE_USE_UTF8
+	using FConfigStoredString = FUtf8String;
+#else
+	using FConfigStoredString = FString;
+#endif
 
 
 using FConfigSystemMutex = UE::FTransactionallySafeSharedRecursiveMutex;
@@ -180,7 +201,7 @@ public:
 		, ValueName(InValueName)
 #endif
 	{
-		SavedValueHash = FTextLocalizationResource::HashString(SavedValue);
+		SavedValueHash = HashSavedValue();
 		bExpandOnDemand = NeedsToExpandValue();
 	}
 
@@ -189,14 +210,14 @@ public:
 	{}
 
 	FConfigValue(const FConfigSection* InSection, FName InValueName, const FString& InValue, EValueType Type = EValueType::Combined)
-		: SavedValue(InValue)
+		: SavedValue(ToStored(InValue))
 		, ValueType(Type)
 #if UE_WITH_CONFIG_TRACKING
 		, SectionAccess(GetSectionAccess(InSection))
 		, ValueName(InValueName)
 #endif
 	{
-		SavedValueHash = FTextLocalizationResource::HashString(SavedValue);
+		SavedValueHash = HashSavedValue();
 		bExpandOnDemand = NeedsToExpandValue();
 	}
 
@@ -205,14 +226,14 @@ public:
 	{}
 
 	FConfigValue(const FConfigSection* InSection, FName InValueName, FString&& InValue, EValueType Type = EValueType::Combined)
-		: SavedValue(MoveTemp(InValue))
-		, ValueType(Type)
+		: ValueType(Type)
 #if UE_WITH_CONFIG_TRACKING
 		, SectionAccess(GetSectionAccess(InSection))
 		, ValueName(InValueName)
 #endif
 	{
-		SavedValueHash = FTextLocalizationResource::HashString(SavedValue);
+		SavedValue = ToStored(MoveTemp(InValue));
+		SavedValueHash = HashSavedValue();
 		bExpandOnDemand = NeedsToExpandValue();
 	}
 
@@ -282,8 +303,8 @@ public:
 	}
 	FConfigValue& operator=(FString&& RHS)
 	{
-		SavedValue = MoveTemp(RHS);
-		SavedValueHash = FTextLocalizationResource::HashString(SavedValue);
+		SavedValue = ToStored(MoveTemp(RHS));
+		SavedValueHash = HashSavedValue();
 		bExpandOnDemand = NeedsToExpandValue();
 		return *this;
 	}
@@ -294,10 +315,25 @@ public:
 #if UE_WITH_CONFIG_TRACKING
 		UE::ConfigAccessTracking::Private::OnConfigValueRead(SectionAccess, ValueName, *this);
 #endif
+#if UE_CONFIG_VALUE_USE_UTF8
+		FString WideValue = FromStored(SavedValue);
+		return bExpandOnDemand ? ExpandValue(WideValue) : MoveTemp(WideValue);
+#else
 		return bExpandOnDemand ? ExpandValue(SavedValue) : SavedValue;
+#endif
 	}
 
 	// Returns the original ini setting without macro expansion
+#if UE_CONFIG_VALUE_USE_UTF8
+	// NOTE: returns by value (see UE_CONFIG_VALUE_USE_UTF8) - the value is stored as UTF-8, so a const FString& cannot be returned
+	FString GetSavedValue() const
+	{
+#if UE_WITH_CONFIG_TRACKING
+		UE::ConfigAccessTracking::Private::OnConfigValueRead(SectionAccess, ValueName, *this);
+#endif
+		return FromStored(SavedValue);
+	}
+#else
 	const FString& GetSavedValue() const
 	{
 #if UE_WITH_CONFIG_TRACKING
@@ -305,6 +341,8 @@ public:
 #endif
 		return SavedValue;
 	}
+#endif
+
 #if UE_WITH_CONFIG_TRACKING
 	void SetSectionAccess(UE::ConfigAccessTracking::FSection* InSectionAccess)
 	{
@@ -323,12 +361,40 @@ public:
 
 	friend void operator<<(FStructuredArchive::FSlot Slot, FConfigValue& ConfigValue)
 	{
+#if UE_CONFIG_VALUE_USE_UTF8
+		FArchive& UnderlyingAr = Slot.GetUnderlyingArchive();
+		if (UnderlyingAr.IsCountingMemory())
+		{
+			// Report the real in-memory footprint of the UTF-8 storage rather than a converted FString copy.
+			// Enter the slot with an empty string to keep the structured archive valid, then count the actual bytes.
+			FString Unused;
+			Slot << Unused;
+			ConfigValue.SavedValue.CountBytes(UnderlyingAr);
+		}
+		else
+		{
+			// Always serialize as FString so the on-disk/bootstrap (binary config) format is identical
+			// regardless of the in-memory storage type, keeping UTF-8 and non-UTF-8 builds wire-compatible.
+			FString SerializedValue;
+			if (UnderlyingAr.IsSaving())
+			{
+				SerializedValue = FConfigValue::FromStored(ConfigValue.SavedValue);
+			}
+			Slot << SerializedValue;
+			if (UnderlyingAr.IsLoading())
+			{
+				ConfigValue.SavedValue = FConfigValue::ToStored(MoveTemp(SerializedValue));
+				ConfigValue.bExpandOnDemand = ConfigValue.NeedsToExpandValue();
+			}
+		}
+#else
 		Slot << ConfigValue.SavedValue;
 
 		if (Slot.GetUnderlyingArchive().IsLoading())
 		{
 			ConfigValue.bExpandOnDemand = ConfigValue.NeedsToExpandValue();
 		}
+#endif
 	}
 
 	/**
@@ -376,7 +442,12 @@ public:
 	/** Gets the expanded value (GetValue) without marking it as having been accessed for e.g. writing out to a ConfigFile to disk */
 	UE_FORCEINLINE_HINT FString GetValueForWriting() const
 	{
+#if UE_CONFIG_VALUE_USE_UTF8
+		FString WideValue = FromStored(SavedValue);
+		return bExpandOnDemand ? ExpandValue(WideValue) : MoveTemp(WideValue);
+#else
 		return bExpandOnDemand ? ExpandValue(SavedValue) : SavedValue;
+#endif
 	};
 
 	/** Gets the SavedValue without marking it as having been accessed for e.g. writing out to a ConfigFile to disk */
@@ -384,16 +455,62 @@ public:
 	friend class FConfigFile;
 	friend class FConfigBranch;
 	friend struct FDetailedConfigMemUsage;
+#if UE_CONFIG_VALUE_USE_UTF8
+	// NOTE: returns by value (see UE_CONFIG_VALUE_USE_UTF8) - the value is stored as UTF-8, so a const FString& cannot be returned
+	FString GetSavedValueForWriting() const
+	{
+		return FromStored(SavedValue);
+	};
+#else
 	const FString& GetSavedValueForWriting() const
 	{
 		return SavedValue;
 	};
+#endif
 
 private:
 	/** Internal version of ExpandValue that expands SavedValue into ExpandedValue, or produces an empty ExpandedValue if no expansion occurred. */
 	CORE_API bool NeedsToExpandValue();
 
-	FString SavedValue;
+	/** Convert an incoming wide string into the stored representation. In the default (FString) build these are no-ops/moves. */
+	UE_FORCEINLINE_HINT static FConfigStoredString ToStored(const FString& InValue)
+	{
+#if UE_CONFIG_VALUE_USE_UTF8
+		return FConfigStoredString(*InValue);
+#else
+		return InValue;
+#endif
+	}
+
+	UE_FORCEINLINE_HINT static FConfigStoredString ToStored(FString&& InValue)
+	{
+#if UE_CONFIG_VALUE_USE_UTF8
+		return FConfigStoredString(*InValue);
+#else
+		return MoveTemp(InValue);
+#endif
+	}
+
+	/** Convert the stored representation back into a wide FString. */
+	UE_FORCEINLINE_HINT static FString FromStored(const FConfigStoredString& InValue)
+	{
+#if UE_CONFIG_VALUE_USE_UTF8
+		return FString(*InValue);
+#else
+		return InValue;
+#endif
+	}
+
+	uint32 HashSavedValue()
+	{
+#if	UE_CONFIG_VALUE_USE_UTF8
+		return (uint32)FXxHash64::HashBuffer(*SavedValue, SavedValue.NumBytesWithoutNull()).Hash;
+#else
+		return FTextLocalizationResource::HashString(SavedValue);
+#endif
+	}
+
+	FConfigStoredString SavedValue;
 	uint32 SavedValueHash;
 public:
 	// Add, subtract, stc

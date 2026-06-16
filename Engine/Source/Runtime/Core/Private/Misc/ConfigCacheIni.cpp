@@ -4,6 +4,7 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/ConfigHierarchy.h"
 #include "Misc/ConfigUtilities.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Misc/DateTime.h"
 #include "Misc/MessageDialog.h"
@@ -216,7 +217,8 @@ static FString GetApplicationSettingsDirNormalized()
 	return Dir;
 }
 
-static const FConfigExpansion* MatchExpansions(const TCHAR* PotentialVariable)
+// Returns the (lazily allocated, allocated-once) table of config value expansions, shared by all widths.
+static TConstArrayView<FConfigExpansion> GetConfigExpansions()
 {
 	// the value is almost never used, only when the variable is actually in a config value, which is infequently
 	// so we use lambdas to avoid any issues with caching, say, ProjectDir and then having it change later
@@ -231,7 +233,12 @@ static const FConfigExpansion* MatchExpansions(const TCHAR* PotentialVariable)
 		FConfigExpansion(TEXT("%GAMESAVEDDIR%"),                 []() { return FPaths::ProjectSavedDir(); }),
 	};
 
-	for (const FConfigExpansion& Expansion : Expansions)
+	return MakeArrayView(Expansions);
+}
+
+static const FConfigExpansion* MatchExpansions(const TCHAR* PotentialVariable)
+{
+	for (const FConfigExpansion& Expansion : GetConfigExpansions())
 	{
 		if (FCString::Strncmp(Expansion.Variable, PotentialVariable, Expansion.VariableLen) == 0)
 		{
@@ -255,6 +262,53 @@ static const FConfigExpansion* FindNextExpansion(const TCHAR* Str, const TCHAR*&
 
 	return nullptr;
 }
+
+#if UE_CONFIG_VALUE_USE_UTF8
+// UTF-8 overloads used when FConfigValue stores its value as UTF-8 (see UE_CONFIG_VALUE_USE_UTF8). The expansion
+// variable names (%GAME%, %GAMEDIR%, etc) are pure ASCII, and '%' (0x25) can never occur as a byte inside a
+// multi-byte UTF-8 sequence, so they can be matched directly against UTF-8 bytes without transcoding the
+// (potentially large) value to wide first.
+static const FConfigExpansion* MatchExpansions(const UTF8CHAR* PotentialVariable)
+{
+	for (const FConfigExpansion& Expansion : GetConfigExpansions())
+	{
+		int32 CharIndex = 0;
+		for (; CharIndex < Expansion.VariableLen; ++CharIndex)
+		{
+			// Variable is ASCII, so each character equals its UTF-8 byte; a mismatch (including hitting the
+			// candidate's null terminator early, which compares unequal to a non-zero ASCII char) ends the match.
+			if ((UTF8CHAR)Expansion.Variable[CharIndex] != PotentialVariable[CharIndex])
+			{
+				break;
+			}
+		}
+
+		if (CharIndex == Expansion.VariableLen)
+		{
+			return &Expansion;
+		}
+	}
+
+	return nullptr;
+}
+
+static const FConfigExpansion* FindNextExpansion(const UTF8CHAR* Str, const UTF8CHAR*& OutMatch)
+{
+	for (const UTF8CHAR* It = Str; *It; ++It)
+	{
+		if (*It == (UTF8CHAR)'%')
+		{
+			if (const FConfigExpansion* Expansion = MatchExpansions(It))
+			{
+				OutMatch = It;
+				return Expansion;
+			}
+		}
+	}
+
+	return nullptr;
+}
+#endif // UE_CONFIG_VALUE_USE_UTF8
 
 bool FConfigValue::ExpandValue(const FString& InCollapsedValue, FString& OutExpandedValue)
 {
@@ -320,8 +374,14 @@ FString FConfigValue::ExpandValue(const FString& InCollapsedValue)
 
 bool FConfigValue::NeedsToExpandValue()
 {
+#if UE_CONFIG_VALUE_USE_UTF8
+	// Scan the UTF-8 bytes directly - no transcode to wide needed (expansion tokens are ASCII).
+	const UTF8CHAR* Dummy;
+	return FindNextExpansion(*SavedValue, Dummy) != nullptr;
+#else
 	const TCHAR* Dummy;
 	return FindNextExpansion(*SavedValue, Dummy) != nullptr;
+#endif
 }
 
 bool FConfigValue::CollapseValue(const FString& InExpandedValue, FString& OutCollapsedValue)
