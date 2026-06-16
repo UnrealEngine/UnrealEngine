@@ -33,10 +33,10 @@ struct FNiagaraStatelessSpaceTransforms
 	const FTransform3f& GetWorldToLocal() const { return Transforms[WorldToLocalIndex]; }
 	const FTransform3f& GetTransform(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace) const;
 
-	FQuat4f   TransformRotation(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FQuat4f Rotation) const;
-	FVector3f TransformPosition(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Position) const;
-	FVector3f TransformVector(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Vector) const;
-	FVector3f TransformVectorNoScale(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Vector) const;
+	NIAGARA_API FQuat4f TransformRotation(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FQuat4f Rotation) const;
+	NIAGARA_API FVector3f TransformPosition(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Position) const;
+	NIAGARA_API FVector3f TransformVector(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Vector) const;
+	NIAGARA_API FVector3f TransformVectorNoScale(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Vector) const;
 
 	FQuat4f   TransformRotation(ENiagaraCoordinateSpace SourceSpace, FQuat4f Rotation) const { return TransformRotation(SourceSpace, ENiagaraCoordinateSpace::Simulation, Rotation); }
 	FVector3f TransformPosition(ENiagaraCoordinateSpace SourceSpace, FVector3f Position) const { return TransformPosition(SourceSpace, ENiagaraCoordinateSpace::Simulation, Position); }

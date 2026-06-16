@@ -308,14 +308,14 @@ DECLARE_DELEGATE_OneParam(FOnComputeKernelCompilationComplete, FComputeKernelRes
 class FComputeKernelResource
 {
 public:
-	FComputeKernelResource();
-	virtual ~FComputeKernelResource();
+	COMPUTEFRAMEWORK_API FComputeKernelResource();
+	COMPUTEFRAMEWORK_API virtual ~FComputeKernelResource();
 
 	/**
 	 * Caches the shaders for this kernel with no static parameters on the given platform.
 	 * This is used by UComputeKernel
 	 */
-	bool CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
+	COMPUTEFRAMEWORK_API bool CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 	bool CacheShaders(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 	bool CacheInlineShaders(EShaderPlatform InPlatform);
 
@@ -329,7 +329,7 @@ public:
 	 */
 	virtual bool ShouldCache(EShaderPlatform InPlatform, const FShaderType* InShaderType) const;
 
-	void SerializeShaderMap(FArchive& Ar);
+	COMPUTEFRAMEWORK_API void SerializeShaderMap(FArchive& Ar);
 
 	/** Releases this kernel's shader map.  Must only be called on ComputeKernels not exposed to the rendering thread! */
 	void ReleaseShaderMap();
@@ -356,7 +356,7 @@ public:
 	/**
 	 * Cancels all outstanding compilation jobs
 	 */
-	void CancelCompilation();
+	COMPUTEFRAMEWORK_API void CancelCompilation();
 
 	/**
 	 * Blocks until compilation has completed. Returns immediately if a compilation is not outstanding.
@@ -369,7 +369,7 @@ public:
 	 *
 	 * @return returns true if compilation is complete false otherwise
 	 */
-	bool IsCompilationFinished() const;
+	COMPUTEFRAMEWORK_API bool IsCompilationFinished() const;
 
 	// Accessors.
 	FComputeKernelCompileResults const& GetCompilationResults() const { return CompilationResults; }
@@ -448,7 +448,7 @@ public:
 
 	int32 GetNumPermutations() const;
 
-	void SetupResource(
+	COMPUTEFRAMEWORK_API void SetupResource(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		FString const& InFriendlyName,
 		FString const& InShaderEntryPoint,
@@ -472,8 +472,8 @@ public:
 		return ShaderParameterMetadata;
 	}
 	
-	TShaderRef<FComputeKernelShader> GetShader(int32 PermutationId) const;
-	TShaderRef<FComputeKernelShader> GetShaderGameThread(int32 PermutationId) const;
+	COMPUTEFRAMEWORK_API TShaderRef<FComputeKernelShader> GetShader(int32 PermutationId) const;
+	COMPUTEFRAMEWORK_API TShaderRef<FComputeKernelShader> GetShaderGameThread(int32 PermutationId) const;
 	
 	bool IsSame(const FComputeKernelShaderMapId& InId) const;
 

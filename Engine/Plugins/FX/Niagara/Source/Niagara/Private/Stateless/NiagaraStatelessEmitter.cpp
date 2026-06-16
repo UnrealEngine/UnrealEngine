@@ -435,7 +435,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		}
 	}
 
-	if (!StatelessEmitterData->GetShader().IsValid())
+	if (!StatelessEmitterData->HasComputeShader())
 	{
 		// No GPU shader we can only execute on the CPU path
 		StatelessEmitterData->FeatureMask &= ~ENiagaraStatelessFeatureMask::ExecuteGPU;

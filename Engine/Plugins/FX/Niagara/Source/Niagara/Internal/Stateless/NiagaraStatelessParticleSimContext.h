@@ -233,10 +233,10 @@ public:
 	FUintVector3	RandomUInt3(uint32 iInstance, uint32 RandomSeedOffset) const;
 	FUintVector4	RandomUInt4(uint32 iInstance, uint32 RandomSeedOffset) const;
 
-	float			RandomFloat(uint32 iInstance, uint32 RandomSeedOffset) const;
-	FVector2f		RandomFloat2(uint32 iInstance, uint32 RandomSeedOffset) const;
-	FVector3f		RandomFloat3(uint32 iInstance, uint32 RandomSeedOffset) const;
-	FVector4f		RandomFloat4(uint32 iInstance, uint32 RandomSeedOffset) const;
+	NIAGARA_API float			RandomFloat(uint32 iInstance, uint32 RandomSeedOffset) const;
+	NIAGARA_API FVector2f		RandomFloat2(uint32 iInstance, uint32 RandomSeedOffset) const;
+	NIAGARA_API FVector3f		RandomFloat3(uint32 iInstance, uint32 RandomSeedOffset) const;
+	NIAGARA_API FVector4f		RandomFloat4(uint32 iInstance, uint32 RandomSeedOffset) const;
 
 	float			RandomScaleBiasFloat(uint32 iInstance, uint32 RandomSeedOffset, const float Scale, const float Bias) const { return Bias + (RandomFloat(iInstance, RandomSeedOffset) * Scale); }
 	FVector2f		RandomScaleBiasFloat(uint32 iInstance, uint32 RandomSeedOffset, const FVector2f& Scale, const FVector2f& Bias) const { return Bias + (RandomFloat2(iInstance, RandomSeedOffset) * Scale); }

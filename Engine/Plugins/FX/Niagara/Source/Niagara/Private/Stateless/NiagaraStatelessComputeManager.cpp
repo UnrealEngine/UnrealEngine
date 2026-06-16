@@ -68,7 +68,8 @@ namespace NiagaraStatelessComputeManagerPrivate
 		}
 		if (bAllowGPUExec)
 		{
-			check(EmitterData->GetShader().IsValid());
+			check(EmitterData->EmitterTemplate);
+			check(EmitterData->HasComputeShader());
 			return EComputeExecutionPath::GPU;
 		}
 		return EComputeExecutionPath::None;
@@ -184,15 +185,12 @@ namespace NiagaraStatelessComputeManagerPrivate
 			ShaderParameters->Common_StaticDataBuffer = EmitterData->StaticDataBufferGpu.SRV;
 			ShaderParameters->Common_DynamicDataBuffer = FNiagaraRenderer::GetSrvOrDefaultByteAddress(EmitterInstance->BindingBuffer.SRV);
 
-			// Execute the simulation
-			TShaderRef<NiagaraStateless::FSimulationShader> ComputeShader = EmitterData->GetShader();
-			FRHIComputeShader* ComputeShaderRHI = ComputeShader.GetComputeShader();
+			// Execute the simulation via the template, which dispatches the appropriate shader path.
 			const uint32 NumThreadGroups = FMath::DivideAndRoundUp<uint32>(GenerationRequest.ActiveParticles, NiagaraStateless::FSimulationShader::ThreadGroupSize);
-
 			const FIntVector NumWrappedThreadGroups = FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups);
 
 			FNiagaraGpuProfileScope GpuProfileScope(RHICmdList, ComputeInterface, FNiagaraGpuProfileEvent(EmitterInstance->WeakOwnerComponent.Get(), true));
-			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, EmitterData->GetShaderParametersMetadata(), *ShaderParameters, NumWrappedThreadGroups);
+			EmitterData->EmitterTemplate->DispatchCompute(RHICmdList, EmitterData->GetShaderParametersMetadata(), ShaderParameters, NumWrappedThreadGroups);
 		}
 		RHICmdList.EndUAVOverlap(CountBufferUAV);
 

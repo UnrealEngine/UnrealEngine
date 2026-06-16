@@ -9,6 +9,8 @@
 #include "NiagaraModule.h"
 #include "NiagaraSystem.h"
 
+#include "RenderGraphUtils.h"
+
 #include "Modules/ModuleManager.h"
 
 #include "Stateless/Modules/NiagaraStatelessModule_AddVelocity.h"
@@ -72,7 +74,6 @@ void UNiagaraStatelessEmitterTemplate::PostInitProperties()
 		else
 		{
 			InitModulesAndAttributes();
-			checkf(Modules.Num() != 0, TEXT("StatelessTemplate(%s) has no modules, this is likely a code error"), *GetNameSafe(this));
 		}
 	}
 }
@@ -100,7 +101,6 @@ void UNiagaraStatelessEmitterTemplate::InitCDOPropertiesAfterModuleStartup()
 		if (UNiagaraStatelessEmitterTemplate* EmitterObject = WeakObject.Get())
 		{
 			EmitterObject->InitModulesAndAttributes();
-			checkf(EmitterObject->Modules.Num() != 0, TEXT("StatelessTemplate(%s) has no modules, this is likely a code error"), *GetNameSafe(EmitterObject));
 		}
 	}
 	NiagaraStatelessEmitterTemplatePrivate::ObjectsToDeferredInit.Empty();
@@ -166,16 +166,19 @@ bool UNiagaraStatelessEmitterTemplate::IsExposedToLibrary(const FAssetData& Asse
 
 void UNiagaraStatelessEmitterTemplate::SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const
 {
-	const TShaderRef<NiagaraStateless::FSimulationShader> Shader = GetSimulationShader();
-	if (!Shader.IsValid())
-	{
-		return;
-	}
-
-	const int32 ByteOffset = Shader->GetParticleOutputComponentsByteOffset();
+	int32 ByteOffset = ParticleOutputComponentsByteOffset;
 	if (ByteOffset == INDEX_NONE)
 	{
-		return;
+		const TShaderRef<NiagaraStateless::FSimulationShader> Shader = GetSimulationShader();
+		if (!Shader.IsValid())
+		{
+			return;
+		}
+		ByteOffset = Shader->GetParticleOutputComponentsByteOffset();
+		if (ByteOffset == INDEX_NONE)
+		{
+			return;
+		}
 	}
 
 	ensureMsgf(ShaderOutputVariableOffsets.Num() == NumShaderOutputVariables, TEXT("Stateless emitter template '%s' offset count %d != metadata reserved %d."), *GetPathName(), ShaderOutputVariableOffsets.Num(), NumShaderOutputVariables);
@@ -186,6 +189,16 @@ void UNiagaraStatelessEmitterTemplate::SetShaderParameters(uint8* ShaderParamete
 	{
 		ComponentArray[i] = ShaderOutputVariableOffsets[i];
 	}
+}
+
+void UNiagaraStatelessEmitterTemplate::DispatchCompute(FRHIComputeCommandList& RHICmdList, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, FIntVector GroupCount) const
+{
+	const TShaderRef<NiagaraStateless::FSimulationShader> Shader = GetSimulationShader();
+	if (!Shader.IsValid())
+	{
+		return;
+	}
+	FComputeShaderUtils::Dispatch(RHICmdList, Shader, ParametersMetadata, *reinterpret_cast<const NiagaraStateless::FSimulationShader::FParameters*>(ParametersData), GroupCount);
 }
 
 void UNiagaraStatelessEmitterTemplate::BuildVariables()
@@ -242,6 +255,16 @@ void UNiagaraStatelessEmitterTemplate::BuildShaderParameters()
 	ShaderParametersBuilder.AddOutputComponentsArray(NumShaderOutputVariables);
 
 	ShaderParametersMetadata = MakeShareable<FShaderParametersMetadata>(ShaderMetadataBuilder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("NiagaraStatelessEmitterTemplate")));
+
+	ParticleOutputComponentsByteOffset = INDEX_NONE;
+	for (const FShaderParametersMetadata::FMember& Member : ShaderParametersMetadata->GetMembers())
+	{
+		if (FCString::Strcmp(Member.GetName(), TEXT("ParticleOutputComponents")) == 0)
+		{
+			ParticleOutputComponentsByteOffset = Member.GetOffset();
+			break;
+		}
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

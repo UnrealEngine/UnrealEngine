@@ -125,7 +125,7 @@ namespace NiagaraStateless
 	//-TODO: Examine structure padding, FQuat4f / UObject*
 	struct FPhysicsBuildData
 	{
-		static FName GetName();
+		static NIAGARA_API FName GetName();
 
 		FNiagaraStatelessRangeFloat		MassRange = FNiagaraStatelessRangeFloat(1.0f);
 		FNiagaraStatelessRangeFloat		DragRange = FNiagaraStatelessRangeFloat(0.0f);
@@ -166,5 +166,5 @@ namespace NiagaraStateless
 		FNiagaraStatelessRangeVector3	NoiseFieldOffset = FNiagaraStatelessRangeVector3(FVector3f::ZeroVector);
 	};
 
-	extern FQuat4f DirectionToQuat(FVector3f Direction);
+	extern NIAGARA_API FQuat4f DirectionToQuat(FVector3f Direction);
 }

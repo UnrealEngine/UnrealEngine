@@ -70,6 +70,7 @@ struct FNiagaraStatelessEmitterData
 	void InitRenderResources();
 
 	TShaderRef<NiagaraStateless::FSimulationShader>	GetShader() const;
+	bool HasComputeShader() const;
 	const FShaderParametersMetadata* GetShaderParametersMetadata() const;
 
 	// Calculates the completion age based on the spawn infos / maximum potential lifetime

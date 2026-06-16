@@ -26,7 +26,7 @@ public:
 	//~End: UObject Interface
 
 	static void InitCDOPropertiesAfterModuleStartup();
-	virtual void InitModulesAndAttributes();
+	NIAGARA_API virtual void InitModulesAndAttributes();
 #if WITH_EDITOR
 	NIAGARA_API void ModifyTemplate(UNiagaraStatelessEmitterTemplate* FromTemplate);
 
@@ -35,6 +35,10 @@ public:
 #endif
 
 	TConstArrayView<TObjectPtr<UClass>> GetModules() const { return Modules; }
+#if WITH_EDITOR
+	// Editor mutation hook for asset-backed templates; callers own Modify()/notification + re-init.
+	TArray<TObjectPtr<UClass>>& GetMutableModules() { return Modules; }
+#endif
 #if WITH_EDITORONLY_DATA
 	TConstArrayView<FNiagaraVariableBase> GetImplicitVariables() const { return ImplicitVariables; }
 	TConstArrayView<FNiagaraVariableBase> GetModuleVariables() const { return ModuleVariables; }
@@ -44,6 +48,12 @@ public:
 	virtual const FShaderParametersMetadata* GetShaderParametersMetadata() const { check(ShaderParametersMetadata.IsValid()); return ShaderParametersMetadata.Get(); }
 	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const { return TShaderRef<NiagaraStateless::FSimulationShader>(); }
 	NIAGARA_API virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ShaderOutputVariableOffsets) const;
+
+	virtual bool HasComputeShader() const { return !GetSimulationShader().IsNull(); }
+
+	virtual FRHIComputeShader* GetComputeShaderRHI() const { return nullptr; }
+
+	NIAGARA_API virtual void DispatchCompute(FRHIComputeCommandList& RHICmdList, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, FIntVector GroupCount) const;
 
 protected:
 	NIAGARA_API void BuildVariables();
@@ -67,6 +77,8 @@ protected:
 	int32 NumShaderOutputVariables = 0;
 
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
+
+	int32 ParticleOutputComponentsByteOffset = INDEX_NONE;
 };
 
 UCLASS(Category = "Statless", DisplayName = "Default Template")
