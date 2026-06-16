@@ -77,6 +77,10 @@ void UMassNetGenericProxy::Reset()
 	EntityNetID = FMassNetworkID();
 	BindingGeneration = INDEX_NONE;
 	bReplicatedStateDirty = false;
+	// Drop the spawn-time initial-only blob so a reused proxy never re-applies a prior entity's
+	// values. Client proxies are not pooled today (created fresh per spawn), but clearing here keeps
+	// Reset() complete if that ever changes.
+	InitialFieldBlob.Reset();
 }
 
 void UMassNetGenericProxy::CommitStateForReplication()

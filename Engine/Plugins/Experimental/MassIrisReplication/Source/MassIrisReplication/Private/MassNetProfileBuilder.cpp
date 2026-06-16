@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassNetProfileBuilder.h"
+#include "MassIrisReplicationSettings.h"
 #include "MassNetTypes.h"
 #include "MassNetFragmentSerializer.h"
 #include "MassEntityTypes.h"
 #include "UObject/UnrealType.h"
 
 TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposition(
-	const FMassArchetypeCompositionDescriptor& Composition)
+	const FMassArchetypeCompositionDescriptor& Composition
+	, const FMassNetReplicationExclusions& Exclusions)
 {
 	const FMassFragmentBitSet FragmentBits = Composition.Get<FMassFragmentBitSet>();
 
@@ -26,10 +28,25 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	TArray<FMassNetFragmentFieldDesc> ReplicatedFragments;
 	ReplicatedFragments.Reserve(FragmentTypes.Num());
 
+	// Exclusions is one snapshot for the whole build (passed in; defaults to the project snapshot),
+	// so every fragment in this profile is classified against the same INI state.
 	for (const UScriptStruct* FragmentType : FragmentTypes)
 	{
-		FMassNetFragmentFieldDesc Desc = ScanFragment(FragmentType);
-		const bool bHasPayload = Desc.Properties.Num() > 0 || Desc.Serializer != nullptr;
+		// Whole-fragment exclusion (server-only): an excluded fragment never enters the profile, so
+		// it is absent from FragmentTypePaths and the client never receives it. Logged distinctly
+		// from the no-UPROPERTY-fields path below so the two reasons are not conflated.
+		if (Exclusions.IsFragmentExcluded(FragmentType))
+		{
+			UE_LOG(LogMassIrisReplication, Log
+				, TEXT("[ProfileBuilder]   Fragment '%s': excluded by INI (whole-fragment exclusion)")
+				, *FragmentType->GetName());
+			continue;
+		}
+
+		FMassNetFragmentFieldDesc Desc = ScanFragment(FragmentType, Exclusions);
+		const bool bHasPayload = Desc.Properties.Num() > 0
+			|| Desc.InitialOnlyProperties.Num() > 0
+			|| Desc.Serializer != nullptr;
 		if (bHasPayload)
 		{
 			LogReplicatedFragmentSummary(TEXT("ProfileBuilder"), FragmentType, Desc);
@@ -68,6 +85,22 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 
 	BuildSlotLayout(*Profile);
 
+	// Reject an over-cap initial-only blob here, at build time, rather than letting it reach the
+	// header serializer's checkf. A profile whose ReplicateOnce fields exceed the wire cap is
+	// unrepresentable: shipping it would checkf-crash the server in Dev and, with checkf compiled
+	// out in Shipping, ship a length the client's cap-check rejects - making the entity permanently
+	// unreplicable. Failing the build returns null, which the registration path already handles as
+	// "this archetype does not replicate", surfaced loudly here.
+	if (Profile->InitialOnlySize > UE::MassNetWireLimits::MaxInitialBlobBytes)
+	{
+		UE_LOG(LogMassIrisReplication, Error
+			, TEXT("[ProfileBuilder] Profile SchemaId=0x%08X has %u bytes of ReplicateOnce (initial-only) fields, "
+				 "exceeding the wire cap of %u. Profile rejected - reduce the ReplicateOnceProperties set for this "
+				 "archetype. No entity of this archetype will replicate.")
+			, Profile->SchemaId, Profile->InitialOnlySize, UE::MassNetWireLimits::MaxInitialBlobBytes);
+		return nullptr;
+	}
+
 	UE_LOG(LogMassIrisReplication, Log
 		, TEXT("[ProfileBuilder] Built profile: SchemaId=0x%08X, %d fragments, SlotSize=%u bytes, TotalReplicatedSize=%u bytes")
 		, Profile->SchemaId, Profile->Fragments.Num(), Profile->SlotSize, Profile->TotalReplicatedSize);
@@ -75,7 +108,8 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	return Profile;
 }
 
-FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStruct* FragmentType)
+FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStruct* FragmentType
+	, const FMassNetReplicationExclusions& Exclusions)
 {
 	FMassNetFragmentFieldDesc Desc;
 	Desc.FragmentType = FragmentType;
@@ -96,6 +130,20 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		UE_LOG(LogMassIrisReplication, Log
 			, TEXT("[ProfileBuilder]     Fragment '%s' uses custom serializer (slot=%u bytes, version=%s).")
 			, *FragmentType->GetName(), Desc.TotalFieldSize, *CustomSerializer->GetVersionTag().ToString());
+
+		// Per-property INI lists do not apply to a custom-serialized fragment - its slot is opaque,
+		// so individual fields can be neither dropped nor marked ReplicateOnce. Warn (and ignore) if
+		// the config names such a property, so the author learns the entry is inert rather than
+		// silently mis-believing the field is excluded / shipped-once.
+		if (Exclusions.ExcludedPropsByFragment.Contains(FragmentType->GetFName())
+			|| Exclusions.ReplicateOnceByFragment.Contains(FragmentType->GetFName()))
+		{
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[ProfileBuilder]     Fragment '%s' has a custom serializer; per-property INI exclusion / "
+					 "ReplicateOnce entries for it are ignored (the serialized slot is opaque). Use whole-fragment "
+					 "exclusion (ExcludedFragments) if you want to drop it entirely.")
+				, *FragmentType->GetName());
+		}
 		return Desc;
 	}
 
@@ -109,6 +157,17 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		{
 			UE_LOG(LogMassIrisReplication, Verbose
 				, TEXT("[ProfileBuilder]     Property '%s::%s' has CPF_RepSkip - excluded")
+				, *FragmentType->GetName(), *Property->GetName());
+			continue;
+		}
+
+		// Per-property NotReplicated (INI): additive to CPF_RepSkip, reaches engine fragments the
+		// licensee cannot annotate. Load-bearing on the client: both sides run the same scan with the
+		// same exclusions snapshot, so dropping the same property keeps the SchemaId in agreement.
+		if (Exclusions.IsPropertyExcluded(FragmentType, Property))
+		{
+			UE_LOG(LogMassIrisReplication, Verbose
+				, TEXT("[ProfileBuilder]     Property '%s::%s' excluded (INI)")
 				, *FragmentType->GetName(), *Property->GetName());
 			continue;
 		}
@@ -143,12 +202,26 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 			continue;
 		}
 
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("[ProfileBuilder]     Property '%s::%s' size=%d - INCLUDED (POD)")
-			, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
-
-		Desc.Properties.Add(Property);
-		FieldSizeAccum += static_cast<uint32>(Property->GetSize());
+		// ReplicateOnce (INI): partitions a POD field into the initial-only set - shipped once in
+		// the creation header at spawn, never in the per-frame state slot. Initial-only bytes go to
+		// InitialOnlyFieldSize, never FieldSizeAccum / TotalFieldSize, so the per-frame absent-fragment
+		// buffer advance in sync/apply stays correct.
+		if (Exclusions.IsPropertyReplicateOnce(FragmentType, Property))
+		{
+			Desc.InitialOnlyProperties.Add(Property);
+			Desc.InitialOnlyFieldSize += static_cast<uint32>(Property->GetSize());
+			UE_LOG(LogMassIrisReplication, Verbose
+				, TEXT("[ProfileBuilder]     Property '%s::%s' size=%d - INITIAL-ONLY (ReplicateOnce, creation header)")
+				, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
+		}
+		else
+		{
+			Desc.Properties.Add(Property);
+			FieldSizeAccum += static_cast<uint32>(Property->GetSize());
+			UE_LOG(LogMassIrisReplication, Verbose
+				, TEXT("[ProfileBuilder]     Property '%s::%s' size=%d - INCLUDED (POD)")
+				, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
+		}
 	}
 
 	Desc.TotalFieldSize = FieldSizeAccum;
@@ -171,7 +244,18 @@ FMassNetSchemaId FMassNetProfileBuilder::ComputeSchemaId(const TArray<FMassNetFr
 
 	SortedIndices.Sort([&Fragments](const int32 IdxA, const int32 IdxB)
 	{
-		return Fragments[IdxA].FragmentType->GetFName().LexicalLess(Fragments[IdxB].FragmentType->GetFName());
+		// Primary key is the FName, but two distinct fragment types from different modules can share
+		// a short FName. FName::LexicalLess alone would then be an unstable tie - the relative order
+		// of the colliding pair could differ between server and client, changing the SchemaId and
+		// producing a hard connection reject between otherwise-identical builds. Break the tie on the
+		// module-qualified path name (the same key the hash below folds in) for a total order.
+		const FName NameA = Fragments[IdxA].FragmentType->GetFName();
+		const FName NameB = Fragments[IdxB].FragmentType->GetFName();
+		if (NameA != NameB)
+		{
+			return NameA.LexicalLess(NameB);
+		}
+		return Fragments[IdxA].FragmentType->GetPathName() < Fragments[IdxB].FragmentType->GetPathName();
 	});
 
 	uint32 Hash = 0;
@@ -219,6 +303,34 @@ FMassNetSchemaId FMassNetProfileBuilder::ComputeSchemaId(const TArray<FMassNetFr
 				Hash = FCrc::StrCrc32(*CppType,  Hash);
 				Hash = HashCombineFast(Hash, GetTypeHash(PropSize));
 				Hash = HashCombineFast(Hash, GetTypeHash(Ordinal));
+				++Ordinal;
+			}
+
+			// Fold the initial-only (ReplicateOnce) fields into the same hash with the Ordinal
+			// continuing (not reset), so a server/client disagreement on which fields are
+			// initial-only yields a distinct SchemaId (hard reject) rather than a silent mis-apply.
+			//
+			// A per-field partition discriminator is mixed in so that moving a field between the
+			// per-frame and initial-only sets changes the hash. Without it the two loops fold the
+			// identical (name, type, size, Ordinal) tuple, so a field at a given Ordinal hashes the
+			// same in either set - the partition boundary would be invisible to the SchemaId and a
+			// config/non-config skew between server and client would pass the handshake and then
+			// mis-align the per-frame buffer.
+			//
+			// This constant feeds the SchemaId hash: changing its value is a wire-format break
+			// (every profile with initial-only fields gets a new SchemaId), so bump
+			// MassNetProtocolVersion at the same time if it ever changes.
+			static constexpr uint32 InitialOnlyPartitionTag = 0x1U;
+			for (const FProperty* Property : Desc.InitialOnlyProperties)
+			{
+				const FString PropName = Property->GetName();
+				const FString CppType  = Property->GetCPPType();
+				const int32   PropSize = Property->GetSize();
+				Hash = FCrc::StrCrc32(*PropName, Hash);
+				Hash = FCrc::StrCrc32(*CppType,  Hash);
+				Hash = HashCombineFast(Hash, GetTypeHash(PropSize));
+				Hash = HashCombineFast(Hash, GetTypeHash(Ordinal));
+				Hash = HashCombineFast(Hash, GetTypeHash(InitialOnlyPartitionTag));
 				++Ordinal;
 			}
 		}
@@ -270,15 +382,34 @@ void FMassNetProfileBuilder::LogReplicatedFragmentSummary(
 			, Property->GetSize());
 	}
 
+	// Enumerate the initial-only (ReplicateOnce) fields with a [once] tag. These contribute to the
+	// SchemaId (see ComputeSchemaId) but live outside the per-frame slot, so the log must list
+	// them too or a SchemaId mismatch could not be diagnosed from the log line alone.
+	FString InitialOnlyList;
+	for (int32 Idx = 0; Idx < Desc.InitialOnlyProperties.Num(); ++Idx)
+	{
+		if (Idx > 0 || !PropertyList.IsEmpty())
+		{
+			InitialOnlyList += TEXT(", ");
+		}
+		const FProperty* Property = Desc.InitialOnlyProperties[Idx];
+		InitialOnlyList += FString::Printf(TEXT("%s (%s, %d bytes) [once]")
+			, *Property->GetName()
+			, *Property->GetCPPType()
+			, Property->GetSize());
+	}
+
 	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[%s]   Fragment '%s': %d UPROPERTY%s on the wire = { %s }, total %u bytes. "
+		, TEXT("[%s]   Fragment '%s': %d UPROPERTY%s on the wire = { %s%s }, total %u bytes (+%u initial-only). "
 			 "Mark fields UPROPERTY(NotReplicated) to exclude (UE struct-replication convention).")
 		, Label
 		, *FragmentType->GetName()
 		, Desc.Properties.Num()
 		, Desc.Properties.Num() == 1 ? TEXT("") : TEXT("s")
 		, *PropertyList
-		, Desc.TotalFieldSize);
+		, *InitialOnlyList
+		, Desc.TotalFieldSize
+		, Desc.InitialOnlyFieldSize);
 }
 
 void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile)
@@ -293,7 +424,15 @@ void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile
 	{
 		const FName NameA = FragA.FragmentType ? FragA.FragmentType->GetFName() : NAME_None;
 		const FName NameB = FragB.FragmentType ? FragB.FragmentType->GetFName() : NAME_None;
-		return NameA.LexicalLess(NameB);
+		if (NameA != NameB)
+		{
+			return NameA.LexicalLess(NameB);
+		}
+		// Same FName-collision tiebreaker as ComputeSchemaId, so the layout order matches the hashed
+		// order exactly. Guard the path-name access: a null FragmentType maps to an empty string.
+		const FString PathA = FragA.FragmentType ? FragA.FragmentType->GetPathName() : FString();
+		const FString PathB = FragB.FragmentType ? FragB.FragmentType->GetPathName() : FString();
+		return PathA < PathB;
 	});
 
 	Profile.SlotFieldOffsets.Reset();
@@ -320,4 +459,25 @@ void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile
 	}
 
 	Profile.SlotSize = CurrentOffset;
+
+	// Second pass: sum the initial-only (ReplicateOnce, INI-classified) fields across all fragments
+	// into a single contiguous header-blob region. The FName sort above already made the order
+	// deterministic; pack/apply recompute per-field offsets inline in the same order.
+	//
+	// INVARIANT: unlike the per-frame slot, the initial-only blob stores NO per-field offset table -
+	// CreateAndFillHeader (pack) and PostInstantiation (apply) both walk Profile.Fragments in this
+	// exact order and accumulate offsets on the fly. Correctness therefore depends entirely on both
+	// sides having run BuildSlotLayout to produce the identical Fragments order. A future path that
+	// constructs a profile WITHOUT calling this (e.g. rehydrating from a cached schema) would
+	// misalign the blob with no SchemaId to catch it, since SchemaId hashes field identity, not the
+	// blob's byte layout. If such a path is ever added, store explicit initial-only offsets here.
+	uint32 InitialOnlyOffset = 0;
+	for (const FMassNetFragmentFieldDesc& Desc : Profile.Fragments)
+	{
+		for (const FProperty* Property : Desc.InitialOnlyProperties)
+		{
+			InitialOnlyOffset += static_cast<uint32>(Property->GetSize());
+		}
+	}
+	Profile.InitialOnlySize = InitialOnlyOffset;
 }

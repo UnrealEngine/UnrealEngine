@@ -22,6 +22,19 @@ using FMassNetSchemaId = uint32;
 /** Invalid schema ID sentinel */
 inline constexpr FMassNetSchemaId InvalidMassNetSchemaId = 0;
 
+namespace UE::MassNetWireLimits
+{
+	// Wire-supplied counts are clamped before allocation to prevent hostile or buggy peers
+	// from triggering large reservations. Real archetypes seen in AIProject have ~31
+	// fragments; engine-side fragment paths are ~80 chars at most. The caps below leave
+	// ~8x / ~13x headroom. These same caps gate the profile at build time (the initial-only
+	// blob is rejected at FMassNetProfileBuilder::BuildFromComposition), so an over-cap
+	// profile never reaches the wire serializer.
+	static constexpr uint32 MaxFragmentTypesPerHeader = 256;
+	static constexpr uint32 MaxFragmentTypePathBytes  = 1024;
+	static constexpr uint32 MaxInitialBlobBytes       = 64 * 1024;
+}
+
 /**
  * Per-trait Iris replication policy. Routed through FMassNetSchemaFragment (const shared
  * fragment, CRC-deduped) to UMassNetGenericProxy, then applied at registration time:

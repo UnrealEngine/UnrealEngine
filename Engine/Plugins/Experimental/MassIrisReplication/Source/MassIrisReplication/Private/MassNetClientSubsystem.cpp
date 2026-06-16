@@ -197,6 +197,12 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 	TArray<FMassNetFragmentFieldDesc> ReplicatedFragments;
 	ReplicatedFragments.Reserve(FragmentTypePaths.Num());
 
+	// Same exclusions snapshot the server uses, so per-property NotReplicated / ReplicateOnce
+	// classification matches and the rebuilt SchemaId agrees by construction (a divergent INI is
+	// caught by the SchemaId reject below, not silently mis-applied). No whole-fragment skip here:
+	// the server already filtered FragmentTypePaths, so a whole-excluded fragment's path is absent.
+	const FMassNetReplicationExclusions& Exclusions = FMassNetReplicationExclusions::GetProjectDefault();
+
 	for (const FString& Path : FragmentTypePaths)
 	{
 		UScriptStruct* FragmentType = FindObject<UScriptStruct>(nullptr, *Path);
@@ -221,8 +227,8 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 		// Scan fragment payload the same way the server does (POD UPROPERTYs minus CPF_RepSkip,
 		// matching UE's FRepLayout convention for struct members; or a custom serializer).
-		FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FragmentType);
-		if (Desc.Properties.Num() > 0 || Desc.Serializer != nullptr)
+		FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FragmentType, Exclusions);
+		if (Desc.Properties.Num() > 0 || Desc.InitialOnlyProperties.Num() > 0 || Desc.Serializer != nullptr)
 		{
 			// Share the per-fragment audit-log format with the server build path so client-
 			// and server-side diagnostics carry the same (name, CPP type, size) triple.

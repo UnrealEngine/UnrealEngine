@@ -22,7 +22,7 @@ namespace UE::Net
  * changes in a way an older receiver would mis-deserialize. SchemaId covers fragment-
  * layout drift; this constant covers the header itself.
  */
-inline constexpr uint32 MassNetProtocolVersion = 1;
+inline constexpr uint32 MassNetProtocolVersion = 2;
 
 /**
  * Creation header for Mass Iris replication.
@@ -42,6 +42,21 @@ public:
 
 	/** Fragment type paths for client-side profile reconstruction. */
 	TArray<FString> FragmentTypePaths;
+
+	/**
+	 * Packed initial-only (ReplicateOnce) field bytes, in fragment-sorted then property-iteration
+	 * order. Applied once on the client at spawn.
+	 *
+	 * Sizing has three cases, distinguished by the client's exact-size gate in PostInstantiation:
+	 *  - Normal: sized to the profile's InitialOnlySize and filled with live entity data.
+	 *  - Pack abort (mid-pack overrun, see CreateAndFillHeader): emptied via Reset(), so the size no
+	 *    longer matches InitialOnlySize and the client REJECTS the apply, leaving spawn defaults.
+	 *  - Invalid source entity at pack time: a full-size, all-zero blob is shipped (SetNumZeroed,
+	 *    never filled). Its size DOES equal InitialOnlySize, so the client ACCEPTS it and applies the
+	 *    zeros over the template-spawn values (see the PostInstantiation NOTE). A ReplicateOnce field
+	 *    on a fragment with a meaningful non-zero default therefore lands at zero in this edge case.
+	 */
+	TArray<uint8> InitialFieldBlob;
 
 	/**
 	 * Template ID components for client-side template-based entity spawning.

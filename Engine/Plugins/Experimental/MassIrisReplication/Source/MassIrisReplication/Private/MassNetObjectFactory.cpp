@@ -8,6 +8,7 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassEntitySubsystem.h"
 #include "MassEntityManager.h"
+#include "MassEntityView.h"
 #include "MassElement.h"
 #include "MassLODFragments.h"
 #include "MassNetSimulationTagRegistry.h"
@@ -21,16 +22,6 @@
 #include "Engine/NetDriver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetObjectFactory)
-
-namespace UE::MassNetWireLimits
-{
-	// Wire-supplied counts are clamped before allocation to prevent hostile or buggy peers
-	// from triggering large reservations. Real archetypes seen in AIProject have ~31
-	// fragments; engine-side fragment paths are ~80 chars at most. The caps below leave
-	// ~8x / ~13x headroom.
-	static constexpr uint32 MaxFragmentTypesPerHeader = 256;
-	static constexpr uint32 MaxFragmentTypePathBytes  = 1024;
-}
 
 namespace UE::MassNetSimTagCache
 {
@@ -153,6 +144,99 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 		}
 	}
 
+	// Pack the initial-only (ReplicateOnce) fields once into the creation header.
+	//
+	// Reads live entity fragment data on the game thread. CreateAndFillHeader is invoked from the
+	// Iris creation path, which runs on the GT, and Mass entity destruction also resolves on the GT
+	// - so the IsEntityValid check below stays valid through the subsequent fragment reads. If
+	// either path ever moves off the GT this read would need its own synchronization.
+	if (Proxy->Profile.IsValid() && Proxy->Profile->InitialOnlySize > 0)
+	{
+		Header->InitialFieldBlob.SetNumZeroed(static_cast<int32>(Proxy->Profile->InitialOnlySize));
+
+		// Resolve the world to read live entity fragment data. The factory's cached ServerSubsystem
+		// can be null here: the factory instance Iris uses to pack headers is not guaranteed to be the
+		// one whose OnInit resolved the subsystem. Fall back to the bridge's net-driver world - the
+		// same resolution InstantiateReplicatedObjectFromHeader uses on the client side - and lazily
+		// cache ServerSubsystem off it for later calls. Without this, every header packs a zeroed blob
+		// and ReplicateOnce fields arrive at their zero-initialized value instead of the spawn value.
+		UWorld* World = ServerSubsystem ? ServerSubsystem->GetWorld() : nullptr;
+		if (!World)
+		{
+			if (UEngineReplicationBridge* EngineBridge = Cast<UEngineReplicationBridge>(Bridge))
+			{
+				if (UNetDriver* NetDriver = EngineBridge->GetNetDriver())
+				{
+					World = NetDriver->GetWorld();
+				}
+			}
+			if (!World)
+			{
+				World = GetWorld();
+			}
+			if (World && !ServerSubsystem)
+			{
+				ServerSubsystem = UWorld::GetSubsystem<UMassNetServerSubsystem>(World);
+			}
+		}
+		UMassEntitySubsystem* MassSub = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+		if (MassSub && MassSub->GetEntityManager().IsEntityValid(Proxy->EntityHandle))
+		{
+			const FMassEntityManager& EM = MassSub->GetEntityManager();
+			const FMassEntityView EntityView(EM, Proxy->EntityHandle);
+			uint8* BlobData = Header->InitialFieldBlob.GetData();
+			uint32 BlobOffset = 0;
+			bool bAbortPack = false;
+			for (const FMassNetFragmentFieldDesc& FragDesc : Proxy->Profile->Fragments)
+			{
+				if (bAbortPack)
+				{
+					break;   // outer-loop abort: matches the sync processor's bAbortPack pattern
+				}
+				// Guard FragmentType before GetFragmentDataStruct (which check()s it), matching the
+				// defensive pattern used elsewhere in this file. A null-type desc carries no
+				// InitialOnlyProperties, so the inner loop simply does not run.
+				const uint8* FragmentData = FragDesc.FragmentType
+					? EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory()
+					: nullptr;
+				for (const FProperty* Prop : FragDesc.InitialOnlyProperties)
+				{
+					const uint32 Size = static_cast<uint32>(Prop->GetSize());
+					if (BlobOffset + Size > Proxy->Profile->InitialOnlySize)
+					{
+						UE_LOG(LogMassIrisReplication, Warning
+							, TEXT("[Factory] CreateAndFillHeader: initial-blob overrun at %u (size %u, blob %u). Aborting pack.")
+							, BlobOffset, Size, Proxy->Profile->InitialOnlySize);
+						bAbortPack = true;
+						break;
+					}
+					if (FragmentData)
+					{
+						const void* Src = Prop->ContainerPtrToValuePtr<void>(FragmentData);
+						FMemory::Memcpy(BlobData + BlobOffset, Src, Size);
+					}
+					// else: absent fragment -> leave the zeroed bytes (SetNumZeroed above).
+					BlobOffset += Size;
+				}
+			}
+
+			if (bAbortPack)
+			{
+				// The blob was pre-sized to the full InitialOnlySize; an aborted pack has only
+				// partial data and the rest is zero-padding. Empty it so the client's exact-size
+				// guard in PostInstantiation rejects the whole apply rather than writing a
+				// half-packed (and zero-tailed) blob over the entity's initial-only fields.
+				Header->InitialFieldBlob.Reset();
+			}
+		}
+		else
+		{
+			UE_LOG(LogMassIrisReplication, Warning
+				, TEXT("[Factory] CreateAndFillHeader: entity %s invalid; shipping zeroed initial blob.")
+				, *Proxy->EntityHandle.DebugGetDescription());
+		}
+	}
+
 	return Header;
 }
 
@@ -210,6 +294,18 @@ bool UMassNetObjectFactory::SerializeHeader(
 		{
 			Writer->WriteBits(static_cast<uint8>(Utf8.Get()[ByteIdx]), 8);
 		}
+	}
+
+	// Write the initial-only field blob (ReplicateOnce bytes shipped once at spawn) at the END.
+	const int32 BlobLenSigned = MassHeader->InitialFieldBlob.Num();
+	checkf(BlobLenSigned >= 0 && BlobLenSigned <= int32(UE::MassNetWireLimits::MaxInitialBlobBytes)
+		, TEXT("Initial-field blob is %d bytes; wire-format cap is %u.")
+		, BlobLenSigned, UE::MassNetWireLimits::MaxInitialBlobBytes);
+	const uint32 BlobLen = static_cast<uint32>(BlobLenSigned);
+	Writer->WriteBits(BlobLen, 32);   // 32-bit: blobs can exceed 16-bit
+	for (uint32 ByteIdx = 0; ByteIdx < BlobLen; ++ByteIdx)
+	{
+		Writer->WriteBits(MassHeader->InitialFieldBlob[ByteIdx], 8);
 	}
 
 	return !Writer->IsOverflown();
@@ -283,6 +379,24 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndDe
 			Utf8Bytes[ByteIdx] = static_cast<uint8>(Reader->ReadBits(8));
 		}
 		Header->FragmentTypePaths.Add(FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Utf8Bytes.GetData()), Len)));
+	}
+
+	// Read the initial-only field blob. This MUST stay BEFORE the trailing IsOverflown() check
+	// below: that check then covers a truncated blob (a stream that runs dry mid-read returns
+	// nullptr, so a partial InitialFieldBlob is never applied to the entity). The cap check here
+	// rejects an oversized declared length before allocation.
+	const uint32 BlobLen = Reader->ReadBits(32);
+	if (BlobLen > UE::MassNetWireLimits::MaxInitialBlobBytes)
+	{
+		UE_LOG(LogMassIrisReplication, Warning
+			, TEXT("[Factory] Header rejected: InitialFieldBlob len=%u exceeds cap %u.")
+			, BlobLen, UE::MassNetWireLimits::MaxInitialBlobBytes);
+		return nullptr;
+	}
+	Header->InitialFieldBlob.SetNumUninitialized(static_cast<int32>(BlobLen));
+	for (uint32 ByteIdx = 0; ByteIdx < BlobLen; ++ByteIdx)
+	{
+		Header->InitialFieldBlob[ByteIdx] = static_cast<uint8>(Reader->ReadBits(8));
 	}
 
 	if (Reader->IsOverflown())
@@ -433,6 +547,7 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 	Proxy->TemplateConfigGuid = MassHeader->TemplateConfigGuid;
 	Proxy->TemplateFlavorHash = MassHeader->TemplateFlavorHash;
 	Proxy->EntityNetID = MassHeader->EntityNetID;
+	Proxy->InitialFieldBlob = MassHeader->InitialFieldBlob;
 
 	UE_LOG(LogMassIrisReplication, Verbose
 		, TEXT("UMassNetObjectFactory: Created client proxy for Handle=%s "
@@ -590,6 +705,80 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 
 	if (Proxy->ClientEntityHandle.IsValid())
 	{
+		// Apply the initial-only (ReplicateOnce) fields once, from the creation header. Header data is
+		// already deserialized (unlike the per-frame ReplicatedStateBuffer), so this is safe here.
+		//
+		// The size-equality check gates the apply, NOT a blob-non-empty test. An aborted/truncated
+		// server pack ships an EMPTY blob (see CreateAndFillHeader's bAbortPack reset) while the
+		// client profile still expects InitialOnlySize > 0; gating on Num() > 0 would silently skip
+		// that case with no diagnostic. Checking size-equality first logs both directions and only
+		// then admits the apply.
+		//
+		// NOTE: when the server packs a blob for an entity that was invalid at pack time, the blob is
+		// all zeros (SetNumZeroed, no live data copied). Those zeros are applied over whatever the
+		// template spawn wrote into the initial-only fields - so a ReplicateOnce property on a
+		// fragment with a meaningful non-zero default lands at zero on the client in that edge case.
+		// Anyone adding a ReplicateOnce field to such a fragment should be aware the wire value wins.
+		if (Proxy->Profile.IsValid())
+		{
+			if (Proxy->InitialFieldBlob.Num() != static_cast<int32>(Proxy->Profile->InitialOnlySize))
+			{
+				// Covers both a truncated/aborted server pack (short or empty blob vs nonzero expected)
+				// and any other size disagreement. Applying a partial blob would leave initial-only
+				// fields half-written, so reject the whole apply. The per-property bounds check below
+				// stays as defense in depth.
+				UE_LOG(LogMassIrisReplication, Warning
+					, TEXT("[Factory] PostInstantiation: initial-blob size mismatch - blob %d bytes, profile expects %u. "
+						 "Skipping initial-only apply for TemplateId=%u SchemaId=0x%08X.")
+					, Proxy->InitialFieldBlob.Num(), Proxy->Profile->InitialOnlySize
+					, Proxy->TemplateId, Proxy->Profile->SchemaId);
+			}
+			else if (Proxy->Profile->InitialOnlySize > 0)
+			{
+				UWorld* World = ClientSubsystem->GetWorld();
+				UMassEntitySubsystem* MassSub = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+				if (MassSub && MassSub->GetEntityManager().IsEntityValid(Proxy->ClientEntityHandle))
+				{
+					FMassEntityManager& EM = MassSub->GetMutableEntityManager();
+					const FMassEntityView EntityView(EM, Proxy->ClientEntityHandle);
+					const uint8* BlobData = Proxy->InitialFieldBlob.GetData();
+					const int32 BlobNum = Proxy->InitialFieldBlob.Num();
+					uint32 BlobOffset = 0;
+					bool bAbortApply = false;
+					for (const FMassNetFragmentFieldDesc& FragDesc : Proxy->Profile->Fragments)
+					{
+						if (bAbortApply)
+						{
+							break;   // outer-loop abort, mirrors the server pack guard
+						}
+						// Guard FragmentType before GetFragmentDataStruct (which check()s it). A null-type
+						// desc carries no InitialOnlyProperties, so the inner loop does not run.
+						uint8* FragmentData = FragDesc.FragmentType
+							? EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory()
+							: nullptr;
+						for (const FProperty* Prop : FragDesc.InitialOnlyProperties)
+						{
+							const uint32 Size = static_cast<uint32>(Prop->GetSize());
+							if (BlobOffset + Size > static_cast<uint32>(BlobNum))
+							{
+								UE_LOG(LogMassIrisReplication, Warning
+									, TEXT("[Factory] PostInstantiation: initial-blob overrun at %u (size %u, blob %d). Aborting apply.")
+									, BlobOffset, Size, BlobNum);
+								bAbortApply = true;
+								break;
+							}
+							if (FragmentData)
+							{
+								void* Dst = Prop->ContainerPtrToValuePtr<void>(FragmentData);
+								FMemory::Memcpy(Dst, BlobData + BlobOffset, Size);
+							}
+							BlobOffset += Size;
+						}
+					}
+				}
+			}
+		}
+
 		// Do NOT apply state here - Iris has not yet deserialized ReplicatedStateBuffer.
 		// PostInstantiation fires BEFORE Iris applies the initial state.
 		// The first real state will be applied by TickClientProxies on the next frame.

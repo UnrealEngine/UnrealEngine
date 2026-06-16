@@ -143,6 +143,9 @@ public:
 	/** Server entity's NetID - carried in creation header for client-side actor binding. */
 	FMassNetworkID EntityNetID;
 
+	/** Initial-only field bytes from the creation header, applied once at spawn. Client-only. */
+	TArray<uint8> InitialFieldBlob;
+
 	/** Per-client monotonically-increasing counter assigned at the moment this proxy was
 	 *  bound to its NetID. Purely a log-readability aid - the staleness gate on UnbindNetID
 	 *  matches the proxy's ClientEntityHandle, not this counter. NOT replicated. */

@@ -68,16 +68,28 @@ struct FMassNetSchemaFragment : public FMassConstSharedFragment
 	 * Template GUID from the FMassEntityTemplateID that this entity config produces.
 	 * Set by the replication trait during BuildTemplate so the registration processor
 	 * can pass it through to the creation header for client-side template-based spawning.
+	 *
+	 * Replicated once at spawn, but NOT via the ReplicateOnce initial-only blob path:
+	 * FMassNetSchemaFragment is a const-shared fragment, which FMassNetProfileBuilder does not
+	 * scan (it scans FMassFragmentBitSet only). This GUID is carried by a dedicated field on
+	 * FMassNetCreationHeader instead (see CreateAndFillHeader / SerializeHeader).
 	 */
 	UPROPERTY()
 	FGuid TemplateConfigGuid;
 
-	/** Flavor hash portion of FMassEntityTemplateID. */
+	/**
+	 * Flavor hash portion of FMassEntityTemplateID.
+	 *
+	 * Carried by a dedicated FMassNetCreationHeader field, same as TemplateConfigGuid above
+	 * (not the ReplicateOnce blob path - const-shared fragments are not scanned by the builder).
+	 */
 	UPROPERTY()
 	uint32 TemplateFlavorHash = 0;
 
-	/** Per-trait Iris replication policy (cull distance, static priority, prioritizer profile).
-	 *  Set by UMassNetReplicationTrait::BuildTemplate; read by the registration processor. */
+	/**
+	 * Per-trait Iris replication policy (cull distance, static priority, prioritizer profile).
+	 * Set by UMassNetReplicationTrait::BuildTemplate; read by the registration processor.
+	 */
 	UPROPERTY()
 	FMassNetReplicationConfig ReplicationConfig;
 };
