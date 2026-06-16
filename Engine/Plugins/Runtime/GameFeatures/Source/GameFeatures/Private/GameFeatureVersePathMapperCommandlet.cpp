@@ -207,38 +207,21 @@ namespace GameFeatureVersePathMapper
 
 		FString Resolve(const FStringView& PluginName, const FString& ChunkPattern)
 		{
-			return Resolve(PluginName, MakeArrayView(&ChunkPattern, 1));
-		}
-
-		// Tries each candidate chunk pattern in order and returns the first install bundle it matches.
-		// Named chunks supply more than one candidate so a name written with or without the wrapping
-		// delimiter both resolve.
-		FString Resolve(const FStringView& PluginName, TConstArrayView<FString> ChunkPatterns)
-		{
 			FString InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginName);
-			if (!InstallBundleName.IsEmpty())
+			if (InstallBundleName.IsEmpty() && !ChunkPattern.IsEmpty())
 			{
-				return InstallBundleName;
-			}
-
-			for (const FString& ChunkPattern : ChunkPatterns)
-			{
-				if (ChunkPattern.IsEmpty())
-				{
-					continue;
-				}
 				{
 					UE::TReadScopeLock ReadLock(CachedRegexMatchLock);
 					if (FString* CachedInstallBundleName = RegexMatchCache.Find(ChunkPattern))
 					{
-						return *CachedInstallBundleName;
+						InstallBundleName = *CachedInstallBundleName;
+						return InstallBundleName;
 					}
 				}
 				if (InstallBundleUtil::MatchBundleRegex(BundleRegexList, ChunkPattern, InstallBundleName))
 				{
 					UE::TWriteScopeLock WriteLock(CachedRegexMatchLock);
 					RegexMatchCache.Add(ChunkPattern, InstallBundleName);
-					return InstallBundleName;
 				}
 			}
 
@@ -294,11 +277,6 @@ namespace GameFeatureVersePathMapper
 		}
 
 		return ChunkPatternFormat;
-	}
-
-	static FString GetNamedChunkPatternFormat()
-	{
-		return FString::Printf(TEXT("chunk%c{Chunk}%c.pak"), NAMED_PAK_CHUNK_DELIMITER_CHAR, NAMED_PAK_CHUNK_DELIMITER_CHAR);
 	}
 
 	static FString GetChunkPattern(const FString& ChunkPatternFormat, const FString& ChunkName)
@@ -750,7 +728,6 @@ namespace GameFeatureVersePathMapper
 
 		TMap<int32, FString> ChunkIdStringOverride;
 		UAssetManager::Get().GetPakChunkIdToStringMapping(IniPlatformName, ChunkIdStringOverride);
-		const FString NamedChunkPatternFormat = GetNamedChunkPatternFormat();
 
 		FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformMisc::GetUBTPlatform();
 		if (TargetPlatformName.Equals(TEXT("Windows"), ESearchCase::IgnoreCase))
@@ -810,7 +787,7 @@ namespace GameFeatureVersePathMapper
 
 		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		const UGameFeaturesProjectPolicies& Policy = GameFeaturesSubsystem.GetPolicy();
-		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, NamedChunkPatternFormat, ChunkPatternFormat, bPlatformChunksAreAlwaysResident, bHasCookedData](int32 Index)
+		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, ChunkPatternFormat, bPlatformChunksAreAlwaysResident, bHasCookedData](int32 Index)
 			{
 				TPair<FString, FGFPBundleInfo>& PluginGFPInfoPair = GFPToChunkOrBundle.Get(FSetElementId::FromInteger(Index));
 				const FString& PluginName = PluginGFPInfoPair.Key;
@@ -859,10 +836,10 @@ namespace GameFeatureVersePathMapper
 				else
 				{
 					const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident;
-					TArray<FString, TInlineAllocator<2>> ChunkPatterns;
+					FString ChunkPattern;
 					if (bIsChunkAlwaysResident)
 					{
-						// pass. ChunkPatterns is empty.
+						// pass. ChunkPattern is empty.
 					}
 					else if (ChunkIdStringOverride.Contains(ChunkOrBundle.ChunkOrBundle.Get<int32>()))
 					{
@@ -884,17 +861,16 @@ namespace GameFeatureVersePathMapper
 							}
 						}
 
-						// A named chunk's filename no longer has to wrap the name in the delimiter, so try
-						// the undelimited form (chunk<Name>.pak) alongside the legacy wrapped form
-						// (chunk-<Name>-.pak); whichever the install-bundle config uses will match.
-						ChunkPatterns.Add(GetChunkPattern(NamedChunkPatternFormat, NamedChunkStr));
-						ChunkPatterns.Add(GetChunkPattern(ChunkPatternFormat, NamedChunkStr));
+						// Named chunks "chunk<Name>.pak" form; the staged pak filename
+						// is pakchunk<Name>-<platform>... and GetPakchunkIndexFromPakFile resolves it by
+						// reverse name->id lookup.
+						ChunkPattern = GetChunkPattern(ChunkPatternFormat, NamedChunkStr);
 					}
 					else
 					{
-						ChunkPatterns.Add(GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.ChunkOrBundle.Get<int32>()));
+						ChunkPattern = GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.ChunkOrBundle.Get<int32>());
 					}
-					InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPatterns);
+					InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
 				}
 
 				const FString DescriptorFileName = FPaths::CreateStandardFilename(Plugin->GetDescriptorFileName());

@@ -1216,7 +1216,7 @@ FString FAssetRegistryGenerator::GetPakChunkNameForId(const int32 PakChunkId)
 FString FAssetRegistryGenerator::GetPakChunkNameForId(const TMap<int32, FString>& ChunkIdToStringOveride, const int32 PakChunkId)
 {
 	return ChunkIdToStringOveride.Contains(PakChunkId) ?
-		FString::Printf(TEXT("%c%s%c"), NAMED_PAK_CHUNK_DELIMITER_CHAR, *ChunkIdToStringOveride[PakChunkId], NAMED_PAK_CHUNK_DELIMITER_CHAR) :
+		ChunkIdToStringOveride[PakChunkId] :
 		FString::Printf(TEXT("%d"), PakChunkId);
 }
 

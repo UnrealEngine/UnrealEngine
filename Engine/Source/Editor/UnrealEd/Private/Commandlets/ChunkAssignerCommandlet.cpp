@@ -13,6 +13,7 @@
 #include "Async/ParallelFor.h"
 #include "CookedPackageStore.h"
 #include "CookMetadata.h"
+#include "Engine/AssetManager.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -81,13 +82,42 @@ static TMap<FString, TArray<FName>> ToChunkPackageMap(const UE::IoStore::Private
 	return Result;
 }
 
+static int32 ResolveContainerChunkId(const FString& ContainerName, const TMap<FString, int32>& NamedChunkNameToId)
+{
+	const FString Identifier = ContainerName.RightChop(8); // strip "pakchunk" prefix
+	if (Identifier.Len() > 0 && FChar::IsDigit(Identifier[0]))
+	{
+		return FCString::Atoi(*Identifier);
+	}
+	if (const int32* Found = NamedChunkNameToId.Find(Identifier))
+	{
+		return *Found;
+	}
+	for (const TCHAR* Marker : { TEXT("ondemand"), TEXT("optional") })
+	{
+		if (Identifier.EndsWith(Marker))
+		{
+			if (const int32* Found = NamedChunkNameToId.Find(Identifier.LeftChop(FCString::Strlen(Marker))))
+			{
+				return *Found;
+			}
+		}
+	}
+	UE_LOGF(LogUnrealChunkAssigner, Warning, "Could not resolve a chunk id for container '%ls'; skipping.", *ContainerName);
+	return INDEX_NONE;
+}
+
 // Inverts ReadChunkAssignmentsFromManifestFiles output from chunk→packages into package→sorted ChunkIds.
-static TMap<FName, TArray<int32>> BuildPackageToChunkMap(const TMap<FString, TArray<FName>>& ChunkPackages)
+static TMap<FName, TArray<int32>> BuildPackageToChunkMap(const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId)
 {
 	TMap<FName, TArray<int32>> Result;
 	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
 	{
-		const int32 ChunkId = FCString::Atoi(*Entry.Key.Mid(8)); // strip "pakchunk" prefix
+		const int32 ChunkId = ResolveContainerChunkId(Entry.Key, NamedChunkNameToId);
+		if (ChunkId == INDEX_NONE)
+		{
+			continue;
+		}
 		for (const FName& PackageName : Entry.Value)
 		{
 			Result.FindOrAdd(PackageName).AddUnique(ChunkId);
@@ -417,7 +447,7 @@ static int32 UpdateAssetRegistry(
 	return 0;
 }
 
-static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITargetPlatform* TargetPlatform, const TMap<FString, TArray<FName>>& ChunkPackages)
+static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITargetPlatform* TargetPlatform, const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId)
 {
 	GetMutableDefault<UProjectPackagingSettings>()->ReloadConfig();
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
@@ -475,7 +505,11 @@ static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITa
 	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(LocalizationTargetsToChunk), MoveTemp(AllCulturesToCook));
 	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
 	{
-		const int32 ChunkId = FCString::Atoi(*Entry.Key.Mid(8)); // strip "pakchunk"
+		const int32 ChunkId = ResolveContainerChunkId(Entry.Key, NamedChunkNameToId);
+		if (ChunkId == INDEX_NONE)
+		{
+			continue;
+		}
 		const TSet<FName> PackageSet(Entry.Value);
 		TArray<FString> OutFiles;
 		Generator.GenerateChunkDataFilesForPaths(ChunkId, PackageSet, TargetPlatform, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
@@ -548,7 +582,19 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		return 0;
 	}
 
-	const TMap<FName, TArray<int32>> PackageChunks = BuildPackageToChunkMap(ChunkPackages);
+	// Named pak chunks support
+	TMap<FString, int32> NamedChunkNameToId;
+	if (UAssetManager* AssetManager = UAssetManager::GetIfInitialized())
+	{
+		TMap<int32, FString> ChunkIdToName;
+		AssetManager->GetPakChunkIdToStringMapping(TargetPlatform->IniPlatformName(), ChunkIdToName);
+		for (const TPair<int32, FString>& Pair : ChunkIdToName)
+		{
+			NamedChunkNameToId.Add(Pair.Value, Pair.Key);
+		}
+	}
+
+	const TMap<FName, TArray<int32>> PackageChunks = BuildPackageToChunkMap(ChunkPackages, NamedChunkNameToId);
 
 	FString AssetRegistryFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AssetRegistryFile="), AssetRegistryFile))
@@ -594,7 +640,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("GenerateLocalization")))
 	{
-		if (int32 Ret = GenerateLocalizationByChunk(CookDir, TargetPlatform, ChunkPackages))
+		if (int32 Ret = GenerateLocalizationByChunk(CookDir, TargetPlatform, ChunkPackages, NamedChunkNameToId))
 		{
 			return Ret;
 		}
