@@ -9,7 +9,7 @@ public class TP_VehicleAdvTarget : TargetRules
 	{
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.V9;
-		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal6_0;
 		ExtraModuleNames.Add("TP_VehicleAdv");
 	}
 }
