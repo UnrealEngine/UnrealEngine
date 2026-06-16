@@ -85,11 +85,6 @@ void FUAFLayeringEditorModule::ShutdownModule()
 {
 	FUAFAnimNodeDataFactory::UnregisterAsset(LayerStackClassAssetPath);
 
-	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
-	{
-		PropertyEditorModule->UnregisterCustomClassLayout(UUAFLayer::StaticClass()->GetFName());
-	}
-
 #if UAF_TRACE_ENABLED
 	// Rewind Debugger
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GLayeringTraceModule);
@@ -98,6 +93,11 @@ void FUAFLayeringEditorModule::ShutdownModule()
 	
 	if (UObjectInitialized())
 	{
+		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			PropertyEditorModule->UnregisterCustomClassLayout(UUAFLayer::StaticClass()->GetFName());
+		}
+		
 		// Unregister document type for layer stack class from workspace 
 		if (UE::Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = FModuleManager::Get().GetModulePtr<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor"))
 		{
