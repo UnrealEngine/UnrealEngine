@@ -27,6 +27,8 @@
 	<Option Name="DDCVerifyDefaultRate" Restrict="\d*" DefaultValue="1" Description="The default verification rate in percent"/>
 	<Option Name="DDCVerifyCustomBucketRates" DefaultValue="" Description="Bucket names and associated custom verification rates that differ from the default rate.  Uses plus or comma as separators."/>
 	<Option Name="DDCVerifyArtifactStoragePath" DefaultValue="" Description="Folder to store verify artifacts as a zip archive."/>
+	<Option Name="LocalDDCOnly" Restrict="true|false" DefaultValue="false" Description="Run with a local DDC only, isolated to this workspace."/>
+	<Option Name="WithPrimingCook" Restrict="true|false" DefaultValue="false" Description="Perform a priming cook to populate the DDC before the DDC-Verify run."/>
 
 	<Property Name="DDCVerifyArgs" Value="-DDC-Verify"/>
 	<Property Name="DDCVerifyArgs" Value="$(DDCVerifyArgs)=$(DDCVerifyCustomBucketRates)" If="'$(DDCVerifyCustomBucketRates)' != ''"/>
@@ -36,9 +38,16 @@
 	<Property Name="DDCGraphArgs" Value=""/>
 	<Property Name="DDCGraphArgs" Value="-ddc=$(DDCGraph)" If="'$(DDCGraph)' != ''"/>
 
+	<Property Name="LocalDDCArgs" Value=""/>
+	<Property Name="LocalDDCArgs" Value="-LocalDataCachePath=$(RootDir)/LocalDDC -ZenSharedDataCacheHost=None -CloudDataCacheHost=None" If="$(LocalDDCOnly)"/>
+
 	<!--========================================-->
 	<Property Name="EditorPlatform" Value="Win64"/>
-	<Property Name="CommonCookArgs" Value="-targetplatform=$(TargetPlatform) $(DDCVerifyArgs) $(DDCGraphArgs) -skiponlyeditoronly=true"/>
+	<!-- Base cook args shared by the (optional) priming cook and the verify cook. -->
+	<Property Name="BaseCookArgs" Value="-targetplatform=$(TargetPlatform) $(DDCGraphArgs) $(LocalDDCArgs) -skiponlyeditoronly=true"/>
+	<Property Name="DDCVerifyCookArgs" Value="$(DDCVerifyArgs) $(BaseCookArgs)"/>
+	<!-- Priming cook populates the DDC without performing verification. -->
+	<Property Name="PrimingCookArgs" Value="$(BaseCookArgs)"/>
 
 	<Property Name="CompileNodeName" Value="Compile $(EditorPlatform) $(ProjectName)"/>
 
@@ -52,8 +61,16 @@
 			<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 		</Node>
 
-		<Node Name="DDC Verify" Requires="$(CompileNodeName)">
-			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs)"/>
+		<Property Name="DDCVerifyRequires" Value="$(CompileNodeName)"/>
+		<Do If="$(WithPrimingCook)">
+			<Node Name="DDC Priming Cook" Requires="$(CompileNodeName)">
+				<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(PrimingCookArgs)"/>
+			</Node>
+			<Property Name="DDCVerifyRequires" Value="$(DDCVerifyRequires);DDC Priming Cook"/>
+		</Do>
+
+		<Node Name="DDC Verify" Requires="$(DDCVerifyRequires)">
+			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(DDCVerifyCookArgs)"/>
 		</Node>
 
 		<Node Name="DDC Verify Archive Storage">
