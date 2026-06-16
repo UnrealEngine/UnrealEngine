@@ -12,7 +12,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDNAImporterLibrary, Log, All);
 
 #define LOCTEXT_NAMESPACE "RigLogicEditor"
 
-void UDNAImporterLibrary::ImportSkeletalMeshDNA(const FString FileName, UObject* Mesh)
+void UDNAImporterLibrary::ImportSkeletalMeshDNA(const FString& FileName, UObject* Mesh)
 {
 	// Clean the path if needed
 	FString CleanedFileName = FileName.TrimStartAndEnd();
@@ -25,7 +25,7 @@ void UDNAImporterLibrary::ImportSkeletalMeshDNA(const FString FileName, UObject*
 		return;
 	}
 
-	TStrongObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
+	TObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
 
 	if (!DNAImporter->ImportDNAAutomated(CleanedFileName, Cast<USkeletalMesh>(Mesh)))
 	{
@@ -34,7 +34,7 @@ void UDNAImporterLibrary::ImportSkeletalMeshDNA(const FString FileName, UObject*
 
 }
 
-void UDNAImporterLibrary::ImportAndAttachDNA(const FString FileName, USkeletalMesh* Mesh, bool bReplaceExisting)
+void UDNAImporterLibrary::ImportAndAttachDNA(const FString& FileName, USkeletalMesh* Mesh, bool bReplaceExisting)
 {
 	// Clean the path if needed
 	FString CleanedFileName = FileName.TrimStartAndEnd();
@@ -47,12 +47,35 @@ void UDNAImporterLibrary::ImportAndAttachDNA(const FString FileName, USkeletalMe
 		return;
 	}
 
-	TStrongObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
+	TObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
 
 	if (!DNAImporter->ImportDNAAutomated(CleanedFileName, Mesh, bReplaceExisting))
 	{
 		UE_LOGF(LogDNAImporterLibrary, Error, "Importing of DNA failed.");
 	}
+}
+
+void UDNAImporterLibrary::ExportDNA(UDNA* DNAToExport, const FString& FolderToExportTo)
+{
+	if (!DNAToExport)
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "DNA asset provided for export isn't valid.");
+		return;
+	}
+
+	// Clean the folder path if needed
+	FString CleanedFolder = FolderToExportTo.TrimStartAndEnd();
+	FPaths::MakeStandardFilename(CleanedFolder);
+	CleanedFolder = FPaths::ConvertRelativePathToFull(CleanedFolder);
+
+	if (!IFileManager::Get().DirectoryExists(*CleanedFolder))
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "Export folder doesn't exist.");
+		return;
+	}
+
+	TObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
+	DNAImporter->ExportDNA(DNAToExport, CleanedFolder);
 }
 
 #undef LOCTEXT_NAMESPACE

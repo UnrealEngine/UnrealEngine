@@ -8,6 +8,8 @@
 
 #define UE_API RIGLOGICEDITOR_API
 
+class UDNA;
+
 /**
  * 
  */
@@ -19,11 +21,15 @@ class UDNAImporterLibrary : public UBlueprintFunctionLibrary
 	/** Import a DNA file onto the specified mesh asset.*/
 	UE_DEPRECATED(5.8, "This function is deprecated, please use ImportAndAttachDNA.")
 	UFUNCTION(CallInEditor, BlueprintCallable, meta = (DisplayName = "Import Skeletal Mesh DNA File", Keywords = "DNA Importer Skeletal Mesh"), Category = "DNA")
-	static UE_API void ImportSkeletalMeshDNA(const FString FileName, UObject* Mesh);
+	static UE_API void ImportSkeletalMeshDNA(const FString& FileName, UObject* Mesh);
 
 	/** Import a DNA file onto the specified mesh asset.*/
 	UFUNCTION(CallInEditor, BlueprintCallable, meta = (DisplayName = "Import Skeletal Mesh DNA File", Keywords = "DNA Importer Skeletal Mesh"), Category = "DNA")
-	static UE_API void ImportAndAttachDNA(const FString FileName, USkeletalMesh* Mesh, bool bReplaceExisting);
+	static UE_API void ImportAndAttachDNA(const FString& FileName, USkeletalMesh* Mesh, bool bReplaceExisting);
+
+	/** Export a DNA asset to the specified folder on disk as a .dna file. */
+	UFUNCTION(CallInEditor, BlueprintCallable, meta = (DisplayName = "Export DNA File", Keywords = "DNA Exporter"), Category = "DNA")
+	static UE_API void ExportDNA(UDNA* DNAToExport, const FString& FolderToExportTo);
 
 	
 };
