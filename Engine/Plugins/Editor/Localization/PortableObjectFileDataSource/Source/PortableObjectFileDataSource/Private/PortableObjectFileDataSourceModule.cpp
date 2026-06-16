@@ -4,6 +4,7 @@
 
 #include "ContentBrowserFileDataCore.h"
 #include "ContentBrowserFileDataSource.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "LocalizationDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -133,7 +134,10 @@ private:
 		{
 			const FString LocalizationTargetFolder = InFilesystemPath / TEXT("Localization");
 			const FString VirtualMountPath = InAssetPath / TEXT("Localization");
-			if (FPaths::DirectoryExists(LocalizationTargetFolder) && !PoFileDataSource->HasFileMount(*VirtualMountPath))
+			// PO files are never cooked, so query the physical file system directly; FPaths::DirectoryExists
+			// can pass for folders that only exist within mounted pak files (eg, when running against cooked
+			// data), and the directory watcher used by the file mount requires a physical directory
+			if (IPlatformFile::GetPlatformPhysical().DirectoryExists(*LocalizationTargetFolder) && !PoFileDataSource->HasFileMount(*VirtualMountPath))
 			{
 				PoFileDataSource->AddFileMount(*VirtualMountPath, LocalizationTargetFolder);
 			}
@@ -156,7 +160,7 @@ private:
 			const FString LocalizationTargetFolder = FPaths::GetPath(InLocalizationTargetPath);
 
 			FString LocalizationTargetAssetPath;
-			if (FPaths::DirectoryExists(LocalizationTargetFolder) && FPackageName::TryConvertFilenameToLongPackageName(LocalizationTargetFolder, LocalizationTargetAssetPath))
+			if (IPlatformFile::GetPlatformPhysical().DirectoryExists(*LocalizationTargetFolder) && FPackageName::TryConvertFilenameToLongPackageName(LocalizationTargetFolder, LocalizationTargetAssetPath))
 			{
 				// Updating this target may have added a "Localization" folder that we're not currently monitoring
 				// If so, add that mount now (any existing mounts will be updated via the directory watcher)
