@@ -52,6 +52,14 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
+// Defined in MetaHumanCharacterExportBlueprintLibrary.cpp -- shared so both DNA export paths
+// (UMetaHumanCharacterExportBlueprintLibrary::ExportDNA and ExportCharacterForDCC) emit
+// .dna files in the same coordinate space. See the comment block on the definition for the
+// UEMHC Legacy rationale.
+namespace UE::MetaHuman::DNAExportInternal
+{
+	TSharedPtr<IDNAReader> NormalizeReaderForLegacyUEMHCExport(const TSharedPtr<IDNAReader>& InReader, const FDNAConfig& TargetConfig);
+}
 
 namespace UE::MetaHuman
 {
@@ -266,24 +274,43 @@ namespace UE::MetaHuman
 		{
 			TArray<uint8> FaceDNABuffer = InMetaHumanCharacter->GetFaceDNABuffer();
 			bool bFaceWritten = false;
-			if (ArchiveWriter)
+
+			// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig.
+			// DCC consumers expect the .dna to be in Source (Maya) coordinate space, so round-trip the
+			// stored buffer through a reader and re-serialize with the Source target config applied.
+			if (TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer))
 			{
-				ArchiveWriter->AddFile(*HeadDNAFile, FaceDNABuffer, FDateTime::Now());
-				bFaceWritten = true;
-			}
-			else
-			{
-				FString FullPath = OutputFolder / HeadDNAFile;
-				if (FFileHelper::SaveArrayToFile(FaceDNABuffer, *FullPath))
+				const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+				const TSharedPtr<IDNAReader> ExportReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(FaceDNAReader, TargetConfig);
+
+				TArray<uint8> NormalizedFaceDNABuffer;
+				SaveDNAToBuffer(ExportReader.Get(), EDNADataLayer::All, NormalizedFaceDNABuffer);
+
+				if (ArchiveWriter)
 				{
+					ArchiveWriter->AddFile(*HeadDNAFile, NormalizedFaceDNABuffer, FDateTime::Now());
 					bFaceWritten = true;
 				}
 				else
 				{
-					FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_FaceDNANotSaved", "Character asset face DNA could not be saved."))
-						->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
-					bResult = false;
+					FString FullPath = OutputFolder / HeadDNAFile;
+					if (FFileHelper::SaveArrayToFile(NormalizedFaceDNABuffer, *FullPath))
+					{
+						bFaceWritten = true;
+					}
+					else
+					{
+						FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_FaceDNANotSaved", "Character asset face DNA could not be saved."))
+							->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
+						bResult = false;
+					}
 				}
+			}
+			else
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_FaceDNAUnreadable", "Character asset face DNA buffer could not be read."))
+					->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
+				bResult = false;
 			}
 
 			if (bFaceWritten)
@@ -308,8 +335,14 @@ namespace UE::MetaHuman
 			if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
 			{
 				TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
+
+				// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig.
+				// Force the body DNA into Source space to match the face DNA above.
+				const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+				const TSharedPtr<IDNAReader> ExportBodyReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReader.ToSharedPtr(), TargetConfig);
+
 				TArray<uint8> BodyDnaBuffer;
-				SaveDNAToBuffer(&BodyDnaReader.Get(), EDNADataLayer::All, BodyDnaBuffer);
+				SaveDNAToBuffer(ExportBodyReader.Get(), EDNADataLayer::All, BodyDnaBuffer);
 				bool bBodyWritten = false;
 				if (ArchiveWriter)
 				{
