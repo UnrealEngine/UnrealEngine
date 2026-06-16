@@ -51,6 +51,7 @@ namespace UnrealBuildTool.Rules
 					// AudioExtensions is always a public dep because UGameInputHapticEndpointSettings (UCLASS)
 					// must not be inside preprocessor blocks per UHT requirements.
 					"AudioExtensions",
+					"GameInputUtilities",
 				}
 			);
 			

@@ -4,7 +4,7 @@
 
 #if GAME_INPUT_SUPPORT
 
-#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 
 #if PLATFORM_WINDOWS
@@ -82,6 +82,6 @@ THIRD_PARTY_INCLUDES_START
 
 
 THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 #endif	// GAME_INPUT_SUPPORT
