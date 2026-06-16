@@ -236,11 +236,11 @@ public:
 	*		(if RespectsSKMInstantiations==false then GetCustomAlignSkeletalMeshInScene is used.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	UE_DEPRECATED(5.9, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
+	UE_DEPRECATED(5.9, "Post 5.9, the only Interchange behaviour will be RespectsSKMInstantiations==true")
 	INTERCHANGECORE_API bool GetCustomRespectsSKMInstantiations(bool& RespectsSKMInstantiations) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	UE_DEPRECATED(5.9, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
+	UE_DEPRECATED(5.9, "Post 5.9, the only Interchange behaviour will be RespectsSKMInstantiations==true")
 	INTERCHANGECORE_API bool SetCustomRespectsSKMInstantiations(const bool& RespectsSKMInstantiations);
 
 
