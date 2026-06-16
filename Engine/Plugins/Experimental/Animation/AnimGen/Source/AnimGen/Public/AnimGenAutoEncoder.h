@@ -835,7 +835,7 @@ public:
 };
 
 /** Debug Draw class for drawing attributes and their reproductions */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes Debug Draw"))
 class UAnimGenAutoEncoderDebugDraw_Attributes : public UAnimGenAutoEncoderDebugDraw
 {
 	GENERATED_BODY()

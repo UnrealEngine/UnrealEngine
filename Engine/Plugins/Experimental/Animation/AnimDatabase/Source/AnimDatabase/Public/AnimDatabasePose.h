@@ -166,7 +166,9 @@ namespace UE::AnimDatabase
 		UE_API int32 GetFrameNum() const;
 		UE_API int32 GetBoneNum() const;
 
+		UE_API FPoseGlobalBoneDataConstView ConstView() const;
 		UE_API FPoseGlobalBoneDataView Slice(const int32 FrameStart, const int32 FrameNum) const;
+		UE_API FPoseGlobalBoneDataConstView ConstSlice(const int32 FrameStart, const int32 FrameNum) const;
 
 		TLearningArrayView<2, FVector> BoneLocations;
 		TLearningArrayView<2, FQuat4f> BoneRotations;
@@ -217,6 +219,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
 
+		UE_API int32 FindAttribute(const FName AttributeName) const;
+
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -253,6 +257,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
+
+		UE_API int32 FindAttribute(const FName AttributeName) const;
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -311,6 +317,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
+
+		UE_API int32 FindAttribute(const FName AttributeName) const;
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -417,6 +425,9 @@ namespace UE::AnimDatabase
 
 		/** Copy one pose to another */
 		UE_API void Copy(const FPoseDataView& OutPoseData, const FPoseDataConstView& InPoseData);
+
+		/** Copy global pose data */
+		UE_API void Copy(const FPoseGlobalBoneDataView& OutPoseGlobalBoneData, const FPoseGlobalBoneDataConstView& InPoseGlobalBoneData);
 
 		/**
 		 * Compute Forward Kinematics on a subset of bones to produce global transforms from local transforms.
@@ -804,6 +815,28 @@ namespace UE::AnimDatabase
 			const FPoseAttributeDataConstView& InTargetAttributes,
 			const float DeltaTime,
 			const float SmoothingTime);
+
+		/** Removes Foot sliding */
+		UE_API void RemoveFootSliding(
+			const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+			const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+			const FPoseRootDataConstView& InPoseRootData,
+			const FPoseAttributeDataConstView& InPoseAttributeData,
+			const TArrayView<const FName> ContactAttributeNames,
+			const TArrayView<const int32> InBoneParents,
+			const TArrayView<const int32> PelvisBoneIndices,
+			const TArrayView<const int32> HipBoneIndices,
+			const TArrayView<const int32> KneeBoneIndices,
+			const TArrayView<const int32> AnkleBoneIndices,
+			const TArrayView<const int32> ToeBoneIndices,
+			const TArrayView<const FVector3f> KneeSideVectors,
+			const TArrayView<const FVector3f> ToeForwardVectors,
+			const float MinToeHeight = 0.0f,
+			const float MinAnkleHeight = 7.0f,
+			const float ToeLength = 5.0f,
+			const float HyperExtensionLimit = 0.5f,
+			const int32 Iterations = 10000,
+			const float Stiffness = 0.25f);
 
 		/** Helper functions for performing contact pinning */
 		namespace ContactPinning

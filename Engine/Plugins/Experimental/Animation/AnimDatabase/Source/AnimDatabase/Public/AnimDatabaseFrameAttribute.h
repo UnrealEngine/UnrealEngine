@@ -453,6 +453,22 @@ public:
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const float RelativeTime = 0.0f);
 
+	/**
+	 * Integrates the given root-local linear and angular velocity frame attributes into world-space location and rotation
+	 * frame attributes. The local velocities are rotated by the current root rotation each frame before being integrated.
+	 * The initial location and rotation for each range are taken from the corresponding entry in InitialLocations and
+	 * InitialRotations, and the velocities are integrated forwards from there.
+	 */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void MakeRootLocationAndRotationFromVelocityFrameAttributes(
+		FAnimDatabaseFrameAttribute& OutRootLocationFrameAttribute,
+		FAnimDatabaseFrameAttribute& OutRootRotationFrameAttribute,
+		const FAnimDatabaseFrameAttribute& LocalLinearVelocityFrameAttribute,
+		const FAnimDatabaseFrameAttribute& LocalAngularVelocityFrameAttribute,
+		const TArray<FVector>& InitialLocations,
+		const TArray<FQuat>& InitialRotations,
+		const FFrameRate& FrameRate);
+
 	/** Makes a location and direction frame attribute from the root location and direction of the character at the given frame ranges */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 4))
 	static UE_API void MakeRootLocationAndDirectionFrameAttribute(
@@ -1055,6 +1071,16 @@ public:
 	/** Sample the given FrameAttribute at the provide Sequence and Frame as an angle in radians. Returns false if sequence and frame is not within Frame Attribute Ranges. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API bool FrameAttributeAngleAtFrameRadians(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const int32 FrameIdx);
+
+	/** Outputs the location at the first frame of each range in the given location FrameAttribute, in range order. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void FrameAttributeLocationsAtRangeStarts(TArray<FVector>& OutLocations, const FAnimDatabaseFrameAttribute& LocationFrameAttribute);
+	static UE_API void FrameAttributeLocationsAtRangeStartsToArrayView(const TArrayView<FVector> OutLocations, const FAnimDatabaseFrameAttribute& LocationFrameAttribute);
+
+	/** Outputs the rotation (as quaternion) at the first frame of each range in the given rotation FrameAttribute, in range order. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void FrameAttributeRotationsAtRangeStartsAsQuat(TArray<FQuat>& OutRotations, const FAnimDatabaseFrameAttribute& RotationFrameAttribute);
+	static UE_API void FrameAttributeRotationsAtRangeStartsAsQuatToArrayView(const TArrayView<FQuat> OutRotations, const FAnimDatabaseFrameAttribute& RotationFrameAttribute);
 
 
 public:
@@ -2551,6 +2577,90 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float Threshold = 10.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given float frame attribute is above some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Attribute Above Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_FrameAttributeAboveThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Float frame attribute function whose output is compared against the threshold */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttributeFunction;
+
+	/** Threshold the attribute value must exceed for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given float frame attribute is below some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Attribute Below Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_FrameAttributeBelowThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Float frame attribute function whose output is compared against the threshold */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttributeFunction;
+
+	/** Threshold the attribute value must fall below for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given curve value is above some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Curve Above Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_CurveAboveThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the curve whose value is compared against the threshold */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName CurveName = NAME_None;
+
+	/** Threshold the curve value must exceed for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the given curve value is below some threshold */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Curve Below Threshold Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_CurveBelowThreshold : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the curve whose value is compared against the threshold */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName CurveName = NAME_None;
+
+	/** Threshold the curve value must fall below for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float Threshold = 0.0f;
 
 public:
 

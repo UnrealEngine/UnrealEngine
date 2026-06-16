@@ -1608,6 +1608,68 @@ void UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndRotationFrameAttribu
 	UE::Learning::Array::Check(OutRootRotationFrameAttribute.FrameAttribute->AttributeData);
 }
 
+void UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndRotationFromVelocityFrameAttributes(
+	FAnimDatabaseFrameAttribute& OutRootLocationFrameAttribute,
+	FAnimDatabaseFrameAttribute& OutRootRotationFrameAttribute,
+	const FAnimDatabaseFrameAttribute& LocalLinearVelocityFrameAttribute,
+	const FAnimDatabaseFrameAttribute& LocalAngularVelocityFrameAttribute,
+	const TArray<FVector>& InitialLocations,
+	const TArray<FQuat>& InitialRotations,
+	const FFrameRate& FrameRate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndRotationFromVelocityFrameAttributes);
+
+	if (!LocalLinearVelocityFrameAttribute.IsValid() ||
+		!LocalAngularVelocityFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRootLocationAndRotationFromVelocityFrameAttributes: Invalid FrameAttribute.");
+		OutRootLocationFrameAttribute = FAnimDatabaseFrameAttribute();
+		OutRootRotationFrameAttribute = FAnimDatabaseFrameAttribute();
+		return;
+	}
+
+	if (LocalLinearVelocityFrameAttribute.Type != EAnimDatabaseAttributeType::LinearVelocity ||
+		LocalAngularVelocityFrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRootLocationAndRotationFromVelocityFrameAttributes: Invalid FrameAttribute Types. Got {Type0}, {Type1}. Expected LinearVelocity, AngularVelocity.",
+			AttributeTypeNameInternal(LocalLinearVelocityFrameAttribute.Type),
+			AttributeTypeNameInternal(LocalAngularVelocityFrameAttribute.Type));
+		OutRootLocationFrameAttribute = FAnimDatabaseFrameAttribute();
+		OutRootRotationFrameAttribute = FAnimDatabaseFrameAttribute();
+		return;
+	}
+
+	const int32 TotalRangeNum = LocalLinearVelocityFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum();
+
+	if (InitialLocations.Num() != TotalRangeNum || InitialRotations.Num() != TotalRangeNum)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRootLocationAndRotationFromVelocityFrameAttributes: InitialLocations and InitialRotations must contain one entry per range. Got {Locs} locations, {Rots} rotations, expected {Ranges}.", InitialLocations.Num(), InitialRotations.Num(), TotalRangeNum);
+		OutRootLocationFrameAttribute = FAnimDatabaseFrameAttribute();
+		OutRootRotationFrameAttribute = FAnimDatabaseFrameAttribute();
+		return;
+	}
+
+	OutRootLocationFrameAttribute = MakeEmptyFrameAttribute();
+	OutRootLocationFrameAttribute.Type = EAnimDatabaseAttributeType::Location;
+
+	OutRootRotationFrameAttribute = MakeEmptyFrameAttribute();
+	OutRootRotationFrameAttribute.Type = EAnimDatabaseAttributeType::Rotation;
+
+	const float DeltaTime = 1.0f / FMath::Max((float)FrameRate.AsDecimal(), UE_SMALL_NUMBER);
+
+	UE::Learning::FrameAttribute::IntegrateRootLocationAndRotationFromVelocity(
+		*OutRootLocationFrameAttribute.FrameAttribute,
+		*OutRootRotationFrameAttribute.FrameAttribute,
+		*LocalLinearVelocityFrameAttribute.FrameAttribute,
+		*LocalAngularVelocityFrameAttribute.FrameAttribute,
+		InitialLocations,
+		InitialRotations,
+		DeltaTime);
+
+	UE::Learning::Array::Check(OutRootLocationFrameAttribute.FrameAttribute->AttributeData);
+	UE::Learning::Array::Check(OutRootRotationFrameAttribute.FrameAttribute->AttributeData);
+}
+
 void  UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndDirectionFrameAttribute(
 	FAnimDatabaseFrameAttribute& OutRootLocationFrameAttribute,
 	FAnimDatabaseFrameAttribute& OutRootDirectionFrameAttribute,
@@ -4893,6 +4955,97 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAtFrameRadians(float
 
 	OutValue = FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset];
 	return true;
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationsAtRangeStarts(TArray<FVector>& OutLocations, const FAnimDatabaseFrameAttribute& LocationFrameAttribute)
+{
+	if (!LocationFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationsAtRangeStarts: Invalid FrameAttribute.");
+		OutLocations.Reset();
+		return;
+	}
+
+	OutLocations.SetNumUninitialized(LocationFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum());
+	FrameAttributeLocationsAtRangeStartsToArrayView(OutLocations, LocationFrameAttribute);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationsAtRangeStartsToArrayView(const TArrayView<FVector> OutLocations, const FAnimDatabaseFrameAttribute& LocationFrameAttribute)
+{
+	if (!LocationFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationsAtRangeStartsToArrayView: Invalid FrameAttribute.");
+		UE::Learning::Array::Set<1, FVector>(OutLocations, FVector::ZeroVector);
+		return;
+	}
+
+	if (LocationFrameAttribute.Type != EAnimDatabaseAttributeType::Location)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationsAtRangeStartsToArrayView: FrameAttribute Type doesn't match. Got {Type}. Expected Location.", AttributeTypeNameInternal(LocationFrameAttribute.Type));
+		UE::Learning::Array::Set<1, FVector>(OutLocations, FVector::ZeroVector);
+		return;
+	}
+
+	const int32 TotalRangeNum = LocationFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum();
+	check(OutLocations.Num() == TotalRangeNum);
+
+	TLearningArray<2, float, TInlineAllocator<128>> RangeStartValues;
+	RangeStartValues.SetNumUninitialized({ TotalRangeNum, 3 });
+	UE::Learning::FrameAttribute::ValuesAtRangeStarts(RangeStartValues, *LocationFrameAttribute.FrameAttribute);
+
+	for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
+	{
+		OutLocations[RangeIdx] = FVector(
+			RangeStartValues[RangeIdx][0],
+			RangeStartValues[RangeIdx][1],
+			RangeStartValues[RangeIdx][2]);
+	}
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationsAtRangeStartsAsQuat(TArray<FQuat>& OutRotations, const FAnimDatabaseFrameAttribute& RotationFrameAttribute)
+{
+	if (!RotationFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationsAtRangeStartsAsQuat: Invalid FrameAttribute.");
+		OutRotations.Reset();
+		return;
+	}
+
+	OutRotations.SetNumUninitialized(RotationFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum());
+	FrameAttributeRotationsAtRangeStartsAsQuatToArrayView(OutRotations, RotationFrameAttribute);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationsAtRangeStartsAsQuatToArrayView(const TArrayView<FQuat> OutRotations, const FAnimDatabaseFrameAttribute& RotationFrameAttribute)
+{
+	if (!RotationFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationsAtRangeStartsAsQuatToArrayView: Invalid FrameAttribute.");
+		UE::Learning::Array::Set<1, FQuat>(OutRotations, FQuat::Identity);
+		return;
+	}
+
+	if (RotationFrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationsAtRangeStartsAsQuatToArrayView: FrameAttribute Type doesn't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(RotationFrameAttribute.Type));
+		UE::Learning::Array::Set<1, FQuat>(OutRotations, FQuat::Identity);
+		return;
+	}
+
+	const int32 TotalRangeNum = RotationFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum();
+	check(OutRotations.Num() == TotalRangeNum);
+
+	TLearningArray<2, float, TInlineAllocator<128>> RangeStartValues;
+	RangeStartValues.SetNumUninitialized({ TotalRangeNum, 4 });
+	UE::Learning::FrameAttribute::ValuesAtRangeStarts(RangeStartValues, *RotationFrameAttribute.FrameAttribute);
+
+	for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
+	{
+		OutRotations[RangeIdx] = FQuat(
+			RangeStartValues[RangeIdx][0],
+			RangeStartValues[RangeIdx][1],
+			RangeStartValues[RangeIdx][2],
+			RangeStartValues[RangeIdx][3]);
+	}
 }
 
 bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationsAtFrame(TArray<FVector>& OutLocations, const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes, const int32 SequenceIdx, const int32 FrameIdx)
@@ -10679,6 +10832,58 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_RootLinearVelocityAbov
 {
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(
 		UAnimDatabaseFrameAttributeLibrary::FrameAttributeLength(UAnimDatabaseFrameAttributeLibrary::MakeRootLinearVelocityFrameAttribute(Database, FrameRanges)), Threshold));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_FrameAttributeAboveThreshold::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	const FAnimDatabaseFrameAttribute FrameAttribute = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, FrameRanges, FrameAttributeFunction);
+
+	if (!FrameAttribute.IsValid())
+	{
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAboveThreshold: FrameAttribute Type is not Float. Got {Type}.", UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(FrameAttribute.Type));
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(FrameAttribute, Threshold));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_FrameAttributeBelowThreshold::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	const FAnimDatabaseFrameAttribute FrameAttribute = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, FrameRanges, FrameAttributeFunction);
+
+	if (!FrameAttribute.IsValid())
+	{
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBelowThreshold: FrameAttribute Type is not Float. Got {Type}.", UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(FrameAttribute.Type));
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(FrameAttribute, Threshold));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_CurveAboveThreshold::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(
+			UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromCurve(Database, FrameRanges, CurveName), Threshold));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_CurveBelowThreshold::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(
+			UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromCurve(Database, FrameRanges, CurveName), Threshold));
 }
 
 #undef UE_ANIMDATABASE_ISPC

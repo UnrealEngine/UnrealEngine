@@ -4110,6 +4110,15 @@ void UAnimDatabaseFunction::Run_Implementation(UAnimDatabase* InDatabase, const 
 
 #endif
 
+void UAnimDatabaseLibrary::ExposePythonClass(UClass* Class)
+{
+	if (Class)
+	{
+		Class->ClassFlags |= CLASS_EditInlineNew;
+		Class->ClassFlags |= CLASS_CollapseCategories;
+	}
+}
+
 void UAnimDatabaseLibrary::GetAnimSequenceAnimNotifyClasses(TArray<TSubclassOf<UAnimNotify>>& OutClasses, UAnimSequence* AnimSequence)
 {
 #if WITH_EDITOR
@@ -6913,22 +6922,29 @@ void UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(UAnimDatabase* Database
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact)
+void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const TArrayView<const FName> AttributeNames, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact)
 {
 #if WITH_EDITOR
 	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
-	
+
 	// Sample and modify pose data
 
 	const int32 TotalFrameNum = FilteredFrameRanges.FrameRangeSet->GetTotalFrameNum();
 	const int32 BoneNum = Database->GetBoneNum();
 
+	TArray<EAnimDatabaseAttributeType, TInlineAllocator<16>> AttributeTypes;
+	AttributeTypes.SetNumUninitialized(FrameAttributes.Num());
+	for (int32 AttributeIdx = 0; AttributeIdx < FrameAttributes.Num(); AttributeIdx++)
+	{
+		AttributeTypes[AttributeIdx] = FrameAttributes[AttributeIdx].Type;
+	}
+
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, BoneNum, {}, {});
+	PoseData.Resize(TotalFrameNum, BoneNum, AttributeTypes, AttributeNames);
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FilteredFrameRanges.FrameRangeSet->GetEntrySequences());
 
-	UE::Learning::FrameRangeSet::ParallelForEachRange(*FilteredFrameRanges.FrameRangeSet, [&FilteredFrameRanges, &PoseData, &Database, &Function](
+	UE::Learning::FrameRangeSet::ParallelForEachRange(*FilteredFrameRanges.FrameRangeSet, [&FilteredFrameRanges, &PoseData, &Database, &FrameAttributes, &Function](
 		const int32 TotalRangeIdx,
 		const int32 EntryIdx,
 		const int32 RangeIdx) {
@@ -6940,7 +6956,7 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 			const int32 SequenceIdx = FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
 			const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx);
 
-			Database->GetPoseData(PoseData.Slice(FrameOffset, FrameNum), SequenceIdx, StartFrame);
+			Database->GetPoseData(PoseData.Slice(FrameOffset, FrameNum), SequenceIdx, StartFrame, FrameAttributes);
 
 			Function(PoseData.Slice(FrameOffset, FrameNum));
 		});
@@ -7003,7 +7019,7 @@ void UAnimDatabaseLibrary::DatabaseMakeLooped(UAnimDatabase* Database, const FAn
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseMakeLooped);
 
-	DatabaseModifyPoseData(Database, FrameRanges, [Database, BlendInTime, BlendOutTime, StartEndRatio](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
+	DatabaseModifyPoseData(Database, FrameRanges, {}, {}, [Database, BlendInTime, BlendOutTime, StartEndRatio](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
 		{
 			UE::AnimDatabase::PoseData::MakeLooped(InOutPoseData, Database->GetFrameRate(), StartEndRatio, BlendInTime, BlendOutTime);
 
@@ -7018,7 +7034,7 @@ void UAnimDatabaseLibrary::DatabasePatchRanges(UAnimDatabase* Database, const FA
 
 	if (!Database) { return; }
 
-	DatabaseModifyPoseData(Database, FrameRanges, [Database, bApplyToRoot , &BoneIndices](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
+	DatabaseModifyPoseData(Database, FrameRanges, {}, {}, [Database, bApplyToRoot , &BoneIndices](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
 		{
 			UE::AnimDatabase::PoseData::PatchInterpolate(InOutPoseData, Database->GetFrameRate(), bApplyToRoot, BoneIndices);
 
@@ -7033,7 +7049,7 @@ void UAnimDatabaseLibrary::DatabaseSetToReferencePose(UAnimDatabase* Database, c
 
 	if (!Database || !Database->GetSkeleton()) { return; }
 
-	DatabaseModifyPoseData(Database, FrameRanges, [Database, bApplyToRoot, &IgnoreBoneIndices](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
+	DatabaseModifyPoseData(Database, FrameRanges, {}, {}, [Database, bApplyToRoot, &IgnoreBoneIndices](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
 		{
 			UE::AnimDatabase::PoseData::Reset(InOutPoseData.AttributeData);
 			UE::AnimDatabase::PoseData::Reset(InOutPoseData.LocalBoneData, Database->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose(), IgnoreBoneIndices);
@@ -7084,8 +7100,8 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(UAnimDatabase* Da
 	BoneParents.SetNumUninitialized({ Database->GetBoneNum() });
 	Database->GetBoneParentsToArrayView(BoneParents);
 
-	DatabaseModifyPoseData(Database, FrameRanges, [
-		Database, 
+	DatabaseModifyPoseData(Database, FrameRanges, {}, {}, [
+		Database,
 		PelvisHeightAdjustment,
 		LeftPelvisBoneIndex,
 		RightPelvisBoneIndex,
@@ -7137,6 +7153,103 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(UAnimDatabase* Da
 				ContactSettings);
 
 		}, bShouldTransact);
+#endif
+}
+
+void UAnimDatabaseLibrary::DatabaseRemoveFootSliding(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseFrameRanges& LeftContactRanges, const FAnimDatabaseFrameRanges& RightContactRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment, const FVector LeftKneeSideVector, const FVector RightKneeSideVector, const FVector LeftToeForwardVector, const FVector RightToeForwardVector, const int32 Iterations, const float Stiffness, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+	if (!Database || !Database->GetSkeleton()) { return; }
+
+	const int32 LeftToeBoneIndex = Database->FindBoneIndex(LeftToeBone);
+	const int32 LeftHeelBoneIndex = Database->GetBoneParent(LeftToeBoneIndex);
+	const int32 LeftKneeBoneIndex = Database->GetBoneParent(LeftHeelBoneIndex);
+	const int32 LeftHipBoneIndex = Database->GetBoneParent(LeftKneeBoneIndex);
+	const int32 LeftPelvisBoneIndex = Database->GetBoneParent(LeftHipBoneIndex);
+
+	const int32 RightToeBoneIndex = Database->FindBoneIndex(RightToeBone);
+	const int32 RightHeelBoneIndex = Database->GetBoneParent(RightToeBoneIndex);
+	const int32 RightKneeBoneIndex = Database->GetBoneParent(RightHeelBoneIndex);
+	const int32 RightHipBoneIndex = Database->GetBoneParent(RightKneeBoneIndex);
+	const int32 RightPelvisBoneIndex = Database->GetBoneParent(RightHipBoneIndex);
+
+	if (LeftToeBoneIndex == INDEX_NONE || RightToeBoneIndex == INDEX_NONE ||
+		LeftHeelBoneIndex == INDEX_NONE || RightHeelBoneIndex == INDEX_NONE ||
+		LeftKneeBoneIndex == INDEX_NONE || RightKneeBoneIndex == INDEX_NONE ||
+		LeftHipBoneIndex == INDEX_NONE || RightHipBoneIndex == INDEX_NONE ||
+		LeftPelvisBoneIndex == INDEX_NONE || RightPelvisBoneIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	const float MinToeHeight = Database->GetSkeleton()->GetReferenceSkeleton().GetBoneAbsoluteTransform(LeftToeBoneIndex).GetLocation().Z;
+	const float MinAnkleHeight = Database->GetSkeleton()->GetReferenceSkeleton().GetBoneAbsoluteTransform(LeftHeelBoneIndex).GetLocation().Z;
+
+	TLearningArray<1, int32> BoneParents;
+	BoneParents.SetNumUninitialized({ Database->GetBoneNum() });
+	Database->GetBoneParentsToArrayView(BoneParents);
+
+	const FAnimDatabaseFrameAttribute LeftContactFrameAttribute = UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(LeftContactRanges, FrameRanges);
+	const FAnimDatabaseFrameAttribute RightContactFrameAttribute = UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(RightContactRanges, FrameRanges);
+
+	DatabaseModifyPoseData(Database, FrameRanges, { LeftContactFrameAttribute, RightContactFrameAttribute }, { TEXT("LeftContact"), TEXT("RightContact") }, [
+		Database,
+		PelvisHeightAdjustment,
+		LeftPelvisBoneIndex,
+		RightPelvisBoneIndex,
+		LeftHipBoneIndex,
+		RightHipBoneIndex,
+		LeftKneeBoneIndex,
+		RightKneeBoneIndex,
+		LeftHeelBoneIndex,
+		RightHeelBoneIndex,
+		LeftToeBoneIndex,
+		RightToeBoneIndex,
+		LeftKneeSideVector,
+		RightKneeSideVector,
+		LeftToeForwardVector,
+		RightToeForwardVector,
+		&BoneParents,
+		ToeBoneLength,
+		MinToeHeight,
+		MinAnkleHeight,
+		Iterations,
+		Stiffness
+	](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
+	{
+		const int32 FrameNum = InOutPoseData.GetFrameNum();
+		const int32 BoneNum = InOutPoseData.GetBoneNum();
+
+		for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+		{
+			InOutPoseData.LocalBoneData.BoneLocations[FrameIdx][LeftPelvisBoneIndex] += FVector3f(0.0f, 0.0f, PelvisHeightAdjustment);
+		}
+
+		UE::AnimDatabase::FPoseGlobalBoneData GlobalData;
+		GlobalData.Resize(FrameNum, BoneNum);
+
+		UE::AnimDatabase::PoseData::RemoveFootSliding(
+			InOutPoseData.LocalBoneData,
+			GlobalData.View(),
+			InOutPoseData.RootData.ConstView(),
+			InOutPoseData.AttributeData.ConstView(),
+			{ TEXT("LeftContact"), TEXT("RightContact") },
+			BoneParents,
+			{ LeftPelvisBoneIndex, RightPelvisBoneIndex },
+			{ LeftHipBoneIndex, RightHipBoneIndex },
+			{ LeftKneeBoneIndex, RightKneeBoneIndex },
+			{ LeftHeelBoneIndex, RightHeelBoneIndex },
+			{ LeftToeBoneIndex, RightToeBoneIndex },
+			{ (FVector3f)(LeftKneeSideVector), (FVector3f)RightKneeSideVector },
+			{ (FVector3f)(LeftToeForwardVector), (FVector3f)RightToeForwardVector },
+			MinToeHeight,
+			MinAnkleHeight,
+			ToeBoneLength,
+			0.0f,
+			Iterations,
+			Stiffness);
+
+	}, bShouldTransact);
 #endif
 }
 
@@ -7765,6 +7878,48 @@ void UAnimDatabaseFunction_RemoveFootGroundPenetration::Run_Implementation(UAnim
 	UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(InDatabase, InFrameRanges, LeftToeBone, RightToeBone, ToeBoneLength, PelvisHeightAdjustment, LeftKneeSideVector, RightKneeSideVector, LeftToeForwardVector, RightToeForwardVector, bShouldTransact);
 }
 
+void UAnimDatabaseFunction_RemoveFootSliding::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	const FAnimDatabaseFrameRanges LeftContactFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, LeftContactRanges);
+	const FAnimDatabaseFrameRanges RightContactFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, RightContactRanges);
+
+	UAnimDatabaseLibrary::DatabaseRemoveFootSliding(InDatabase, InFrameRanges, LeftContactFrameRanges, RightContactFrameRanges, LeftToeBone, RightToeBone, ToeBoneLength, PelvisHeightAdjustment, LeftKneeSideVector, RightKneeSideVector, LeftToeForwardVector, RightToeForwardVector, Iterations, Stiffness, bShouldTransact);
+}
+
+void UAnimDatabaseFunction_ScaleRootMotion::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	if (!InDatabase || !InDatabase->GetSkeleton()) { return; }
+
+	const FAnimDatabaseFrameAttribute WorldLinearVelocity = UAnimDatabaseFrameAttributeLibrary::MakeRootLinearVelocityFrameAttribute(InDatabase, InFrameRanges);
+	const FAnimDatabaseFrameAttribute WorldAngularVelocity = UAnimDatabaseFrameAttributeLibrary::MakeRootAngularVelocityFrameAttribute(InDatabase, InFrameRanges);
+
+	FAnimDatabaseFrameAttribute OriginalRootLocation;
+	FAnimDatabaseFrameAttribute OriginalRootRotation;
+	UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndRotationFrameAttribute(OriginalRootLocation, OriginalRootRotation, InDatabase, InFrameRanges);
+
+	const FAnimDatabaseFrameAttribute LocalLinearVelocity = UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyFloat(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeUnrotate(OriginalRootRotation, WorldLinearVelocity), LinearVelocityScale);
+	const FAnimDatabaseFrameAttribute LocalAngularVelocity = UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyFloat(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeUnrotate(OriginalRootRotation, WorldAngularVelocity), AngularVelocityScale);
+
+	TArray<FVector> InitialLocations;
+	TArray<FQuat> InitialRotations;
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationsAtRangeStarts(InitialLocations, OriginalRootLocation);
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationsAtRangeStartsAsQuat(InitialRotations, OriginalRootRotation);
+
+	FAnimDatabaseFrameAttribute NewRootLocation;
+	FAnimDatabaseFrameAttribute NewRootRotation;
+	UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndRotationFromVelocityFrameAttributes(
+		NewRootLocation, NewRootRotation,
+		LocalLinearVelocity, LocalAngularVelocity,
+		InitialLocations, InitialRotations,
+		InDatabase->GetFrameRate());
+
+	const FAnimDatabaseFrameAttribute NewRootTransform = UAnimDatabaseFrameAttributeLibrary::MakeTransformFrameAttributeNoScale(NewRootLocation, NewRootRotation);
+
+	UAnimDatabaseLibrary::DatabaseSetLocalBoneTransform(InDatabase, RootBone, NewRootTransform, bShouldTransact);
+}
+
 void UAnimDatabaseFunction_Statistics::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	UAnimDatabaseFrameRangesLibrary::FrameRangesStatistics(Statistics, InDatabase, InFrameRanges);
@@ -7882,7 +8037,7 @@ void UAnimDatabaseDebugDraw_ContactCurves::DrawDebug_Implementation(
 
 	float LeftBoneContactCurveValue = 0.0f;
 
-	if (LeftToeBoneIndex != INDEX_NONE && UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(LeftBoneContactCurveValue, LeftContactCurve, SequenceIdx, SequenceTime, InDatabase->GetFrameRate()))
+	if (LeftToeBoneIndex != INDEX_NONE && LeftContactCurve.IsValid() && UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(LeftBoneContactCurveValue, LeftContactCurve, SequenceIdx, SequenceTime, InDatabase->GetFrameRate()))
 	{
 		UDrawDebugLibrary::DrawDebugCircle(
 			Drawer,
@@ -7904,7 +8059,7 @@ void UAnimDatabaseDebugDraw_ContactCurves::DrawDebug_Implementation(
 
 	float RightBoneContactCurveValue = 0.0f;
 
-	if (RightToeBoneIndex != INDEX_NONE && UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(RightBoneContactCurveValue, RightContactCurve, SequenceIdx, SequenceTime, InDatabase->GetFrameRate()))
+	if (RightToeBoneIndex != INDEX_NONE && RightContactCurve.IsValid() && UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(RightBoneContactCurveValue, RightContactCurve, SequenceIdx, SequenceTime, InDatabase->GetFrameRate()))
 	{
 		UDrawDebugLibrary::DrawDebugCircle(
 			Drawer,
@@ -7920,6 +8075,101 @@ void UAnimDatabaseDebugDraw_ContactCurves::DrawDebug_Implementation(
 			UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLocation(InPoseState, RightToeBoneIndex) + FVector(20.0f, 0.0f, 20.0f), 
 			FRotator(0.0f, -90.0f, 0.0f),
 			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor));
+	}
+}
+
+void UAnimDatabaseDebugDraw_FootSliding::InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges)
+{
+	LeftContactRangesAttribute = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, LeftContactRanges);
+	RightContactRangesAttribute = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, RightContactRanges);
+
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<2>> OutBoneLocations;
+	OutBoneLocations.SetNum(2);
+
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(OutBoneLocations, InDatabase, InFrameRanges, { LeftToeBoneName, RightToeBoneName });
+	LeftToeLocation = OutBoneLocations[0];
+	RightToeLocation = OutBoneLocations[1];
+}
+
+void UAnimDatabaseDebugDraw_FootSliding::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	const int32 LeftToeBoneIndex = InDatabase->FindBoneIndex(LeftToeBoneName);
+	const int32 RightToeBoneIndex = InDatabase->FindBoneIndex(RightToeBoneName);
+
+	FVector LeftBoneLocation = FVector::ZeroVector;
+	FVector RightBoneLocation = FVector::ZeroVector;
+
+	for (int32 RangeFrame = RangeStart; RangeFrame < RangeStart + RangeLength; RangeFrame++)
+	{
+		const float RangeTime = RangeFrame / FMath::Max(InDatabase->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+		if (LeftToeBoneIndex != INDEX_NONE && 
+			LeftContactRangesAttribute.IsValid() &&
+			LeftToeLocation.IsValid() &&
+			UAnimDatabaseFrameRangesLibrary::FrameRangesContains(LeftContactRangesAttribute, SequenceIdx, RangeFrame) &&
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocation(LeftBoneLocation, LeftToeLocation, SequenceIdx, RangeTime, InDatabase->GetFrameRate()))
+		{
+			UDrawDebugLibrary::DrawDebugCircle(
+				Drawer,
+				RangeViewportTransform.TransformPosition(LeftBoneLocation),
+				FRotator::ZeroRotator,
+				UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor),
+				true,
+				ContactCircleRadius);
+		}
+
+		if (RightToeBoneIndex != INDEX_NONE && 
+			RightContactRangesAttribute.IsValid() &&
+			RightToeLocation.IsValid() &&
+			UAnimDatabaseFrameRangesLibrary::FrameRangesContains(RightContactRangesAttribute, SequenceIdx, RangeFrame) &&
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocation(RightBoneLocation, RightToeLocation, SequenceIdx, RangeTime, InDatabase->GetFrameRate()))
+		{
+			UDrawDebugLibrary::DrawDebugCircle(
+				Drawer,
+				RangeViewportTransform.TransformPosition(RightBoneLocation),
+				FRotator::ZeroRotator,
+				UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor),
+				true,
+				ContactCircleRadius);
+		}
+	}
+
+	if (LeftToeBoneIndex != INDEX_NONE && 
+		LeftContactRangesAttribute.IsValid() && 
+		UAnimDatabaseFrameRangesLibrary::FrameRangesContainsTime(LeftContactRangesAttribute, SequenceIdx, SequenceTime, InDatabase->GetFrameRate()))
+	{
+		UDrawDebugLibrary::DrawDebugCross(
+			Drawer,
+			UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLocation(InPoseState, LeftToeBoneIndex),
+			FRotator::ZeroRotator,
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor),
+			true,
+			ContactCircleRadius * 0.5f * FMath::Sqrt(2.0f));
+	}
+
+	if (RightToeBoneIndex != INDEX_NONE && 
+		RightContactRangesAttribute.IsValid() && 
+		UAnimDatabaseFrameRangesLibrary::FrameRangesContainsTime(RightContactRangesAttribute, SequenceIdx, SequenceTime, InDatabase->GetFrameRate()))
+	{
+		UDrawDebugLibrary::DrawDebugCross(
+			Drawer,
+			UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLocation(InPoseState, RightToeBoneIndex),
+			FRotator::ZeroRotator,
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor),
+			true,
+			ContactCircleRadius * 0.5f * FMath::Sqrt(2.0f));
 	}
 }
 

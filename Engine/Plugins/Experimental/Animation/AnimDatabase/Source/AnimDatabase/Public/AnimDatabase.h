@@ -855,6 +855,10 @@ class UAnimDatabaseLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
+	/** Makes a python class exposed to AnimDatabase and related systems by setting the appropriate class flags */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
+	static UE_API void ExposePythonClass(UClass* Class);
+
 public:
 
 	/** Gets all the AnimNotify classes present in a given AnimSequence */
@@ -1062,7 +1066,7 @@ public:
 	static UE_API void DatabaseStripUnusedBoneTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
 
 	/** Uses the provided function to modify the database pose data */
-	static UE_API void DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact = false);
+	static UE_API void DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const TArrayView<const FName> AttributeNames, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact = false);
 
 	/** Makes the given ranges looped in the database */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
@@ -1079,6 +1083,10 @@ public:
 	/** Removes foot ground penetration in the database */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseRemoveFootGroundPenetration(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment = -1.0f, const FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const bool bShouldTransact = false);
+
+	/** Removes foot sliding in the database */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveFootSliding(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseFrameRanges& LeftContactRanges, const FAnimDatabaseFrameRanges& RightContactRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment = -1.0f, const FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const int32 Iterations = 10000, const float Stiffness = 0.25f, const bool bShouldTransact = false);
 
 private:
 
@@ -2335,6 +2343,108 @@ public:
 #endif
 };
 
+/** Function to remove foot sliding */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Foot Sliding Function"))
+class UAnimDatabaseFunction_RemoveFootSliding : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Frame ranges during which the left foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> LeftContactRanges;
+
+	/** Frame ranges during which the right foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> RightContactRanges;
+
+	/** Name of the left toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftToeBone = TEXT("ball_l");
+
+	/** Name of the right toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightToeBone = TEXT("ball_r");
+
+	/** Length of the toe joint */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float ToeBoneLength = 7.0f;
+
+	/** Side Vector of the Left Knee */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f);
+
+	/** Side Vector of the Right Knee */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f);
+
+	/** Forward Vector of the Left Toe */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f);
+
+	/** Forward Vector of the Right Toe */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f);
+
+	/** Adjustment to apply to the pelvis height */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float PelvisHeightAdjustment = 0.0f;
+
+	/** Number of iterations to apply. Increase this if foot sliding is not being entirely removed. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "0", ClampMin = "0"))
+	int32 Iterations = 10000;
+
+	/** How strongly to apply the constraints. Increasing this will reduce the number of iterations required but may reduce the pose quality. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "0", ClampMin = "0"))
+	float Stiffness = 0.25f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function to scale the root motion of the animation by independent linear and angular factors */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Scale Root Motion Function"))
+class UAnimDatabaseFunction_ScaleRootMotion : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the root bone */
+	UPROPERTY(EditAnywhere, Category = "Bones")
+	FName RootBone = TEXT("root");
+
+	/** Scale applied to the root linear velocity before re-integrating root motion */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float LinearVelocityScale = 1.0f;
+
+	/** Scale applied to the root angular velocity before re-integrating root motion */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float AngularVelocityScale = 1.0f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Computes various statistics about the provided ranges */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Statistics Function"))
 class UAnimDatabaseFunction_Statistics : public UAnimDatabaseFunction
@@ -2514,7 +2624,7 @@ public:
 };
 
 /** Debug Draw class for drawing attributes */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes Debug Draw"))
 class UAnimDatabaseDebugDraw_Attributes : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2591,6 +2701,76 @@ protected:
 
 	/** Right contact curve attribute */
 	FAnimDatabaseFrameAttribute RightContactCurve;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+
+/** Debug Draw class for visualizing foot sliding */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Foot Sliding Debug Draw"))
+class UAnimDatabaseDebugDraw_FootSliding : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the left toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftToeBoneName = TEXT("ball_l");
+
+	/** Name of the right toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightToeBoneName = TEXT("ball_r");
+
+	/** Frame ranges during which the left foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> LeftContactRanges;
+
+	/** Frame ranges during which the right foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> RightContactRanges;
+
+	/** Radius for the circle to display to show contacts */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float ContactCircleRadius = 15.0f;
+
+protected:
+
+	/** Left contact ranges attribute */
+	FAnimDatabaseFrameRanges LeftContactRangesAttribute;
+
+	/** Right contact ranges attribute */
+	FAnimDatabaseFrameRanges RightContactRangesAttribute;
+
+	/** Left toe location attribute */
+	FAnimDatabaseFrameAttribute LeftToeLocation;
+
+	/** Right toe location attribute */
+	FAnimDatabaseFrameAttribute RightToeLocation;
 
 #endif
 

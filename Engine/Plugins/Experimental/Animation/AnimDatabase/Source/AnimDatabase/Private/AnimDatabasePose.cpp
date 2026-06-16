@@ -280,6 +280,30 @@ namespace UE::AnimDatabase
 		return View;
 	}
 
+	FPoseGlobalBoneDataConstView FPoseGlobalBoneDataView::ConstView() const
+	{
+		FPoseGlobalBoneDataConstView View;
+		View.BoneLocations = BoneLocations;
+		View.BoneRotations = BoneRotations;
+		View.BoneScales = BoneScales;
+		View.BoneLinearVelocities = BoneLinearVelocities;
+		View.BoneAngularVelocities = BoneAngularVelocities;
+		View.BoneScalarVelocities = BoneScalarVelocities;
+		return View;
+	}
+
+	FPoseGlobalBoneDataConstView FPoseGlobalBoneDataView::ConstSlice(const int32 FrameStart, const int32 FrameNum) const
+	{
+		FPoseGlobalBoneDataConstView View;
+		View.BoneLocations = BoneLocations.Slice(FrameStart, FrameNum);
+		View.BoneRotations = BoneRotations.Slice(FrameStart, FrameNum);
+		View.BoneScales = BoneScales.Slice(FrameStart, FrameNum);
+		View.BoneLinearVelocities = BoneLinearVelocities.Slice(FrameStart, FrameNum);
+		View.BoneAngularVelocities = BoneAngularVelocities.Slice(FrameStart, FrameNum);
+		View.BoneScalarVelocities = BoneScalarVelocities.Slice(FrameStart, FrameNum);
+		return View;
+	}
+
 	int32 FPoseGlobalBoneDataConstView::GetFrameNum() const { return BoneLocations.Num<0>(); }
 	int32 FPoseGlobalBoneDataConstView::GetBoneNum() const { return BoneLocations.Num<1>(); }
 
@@ -478,6 +502,11 @@ namespace UE::AnimDatabase
 		return AttributeActive[FrameIdx][AttributeIdx];
 	}
 
+	int32 FPoseAttributeDataConstView::FindAttribute(const FName AttributeName) const
+	{
+		return AttributeNames.ArrayView().Find(AttributeName);
+	}
+
 	bool FPoseAttributeDataConstView::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const
 	{
 		check(AttributeTypes[AttributeIdx] == EAnimDatabaseAttributeType::Bool);
@@ -615,6 +644,7 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeDataView::GetAttributeOffset(const int32 AttributeIdx) const { return ConstView().GetAttributeOffset(AttributeIdx); }
 	int32 FPoseAttributeDataView::GetAttributeSize(const int32 AttributeIdx) const { return ConstView().GetAttributeSize(AttributeIdx); }
 	bool FPoseAttributeDataView::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
+	int32 FPoseAttributeDataView::FindAttribute(const FName AttributeName) const { return ConstView().FindAttribute(AttributeName); }
 	bool FPoseAttributeDataView::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetBool(FrameIdx, AttributeIdx); }
 	float FPoseAttributeDataView::GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetFloat(FrameIdx, AttributeIdx); }
 	float FPoseAttributeDataView::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAngle(FrameIdx, AttributeIdx); }
@@ -723,6 +753,7 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeData::GetAttributeOffset(const int32 AttributeIdx) const { return ConstView().GetAttributeOffset(AttributeIdx); }
 	int32 FPoseAttributeData::GetAttributeSize(const int32 AttributeIdx) const { return ConstView().GetAttributeSize(AttributeIdx); }
 	bool FPoseAttributeData::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
+	int32 FPoseAttributeData::FindAttribute(const FName AttributeName) const { return ConstView().FindAttribute(AttributeName); }
 	bool FPoseAttributeData::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetBool(FrameIdx, AttributeIdx); }
 	float FPoseAttributeData::GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetFloat(FrameIdx, AttributeIdx); }
 	float FPoseAttributeData::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAngle(FrameIdx, AttributeIdx); }
@@ -890,6 +921,16 @@ namespace UE::AnimDatabase
 			Learning::Array::Copy(OutPoseLocalBoneData.BoneLinearVelocities, InPoseLocalBoneData.BoneLinearVelocities);
 			Learning::Array::Copy(OutPoseLocalBoneData.BoneAngularVelocities, InPoseLocalBoneData.BoneAngularVelocities);
 			Learning::Array::Copy(OutPoseLocalBoneData.BoneScalarVelocities, InPoseLocalBoneData.BoneScalarVelocities);
+		}
+
+		void Copy(const FPoseGlobalBoneDataView& OutPoseGlobalBoneData, const FPoseGlobalBoneDataConstView& InPoseGlobalBoneData)
+		{
+			Learning::Array::Copy(OutPoseGlobalBoneData.BoneLocations, InPoseGlobalBoneData.BoneLocations);
+			Learning::Array::Copy(OutPoseGlobalBoneData.BoneRotations, InPoseGlobalBoneData.BoneRotations);
+			Learning::Array::Copy(OutPoseGlobalBoneData.BoneScales, InPoseGlobalBoneData.BoneScales);
+			Learning::Array::Copy(OutPoseGlobalBoneData.BoneLinearVelocities, InPoseGlobalBoneData.BoneLinearVelocities);
+			Learning::Array::Copy(OutPoseGlobalBoneData.BoneAngularVelocities, InPoseGlobalBoneData.BoneAngularVelocities);
+			Learning::Array::Copy(OutPoseGlobalBoneData.BoneScalarVelocities, InPoseGlobalBoneData.BoneScalarVelocities);
 		}
 
 		void Copy(const FPoseAttributeDataView& OutAttributeData, const FPoseAttributeDataConstView& InAttributeData)
@@ -3650,6 +3691,241 @@ namespace UE::AnimDatabase
 								InTargetAttributes.GetAttributeOffset(AttributeIdx),
 								InTargetAttributes.GetAttributeSize(AttributeIdx)));
 					}
+				}
+			}
+		}
+
+		void RemoveFootSliding(
+			const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+			const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+			const FPoseRootDataConstView& InPoseRootData,
+			const FPoseAttributeDataConstView& InPoseAttributeData,
+			const TArrayView<const FName> ContactAttributeNames,
+			const TArrayView<const int32> InBoneParents,
+			const TArrayView<const int32> PelvisBoneIndices,
+			const TArrayView<const int32> HipBoneIndices,
+			const TArrayView<const int32> KneeBoneIndices,
+			const TArrayView<const int32> AnkleBoneIndices,
+			const TArrayView<const int32> ToeBoneIndices,
+			const TArrayView<const FVector3f> KneeSideVectors,
+			const TArrayView<const FVector3f> ToeForwardVectors,
+			const float MinToeHeight,
+			const float MinAnkleHeight,
+			const float ToeLength,
+			const float HyperExtensionLimit,
+			const int32 Iterations,
+			const float Stiffness)
+		{
+			const int32 FrameNum = InOutPoseLocalBoneData.GetFrameNum();
+			const int32 BoneNum = InOutPoseLocalBoneData.GetBoneNum();
+			const int32 ContactNum = ContactAttributeNames.Num();
+
+			TArray<int32, TInlineAllocator<16>> ContactAttributeIndices;
+			ContactAttributeIndices.SetNumUninitialized(ContactNum);
+			for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+			{
+				ContactAttributeIndices[ContactIdx] = InPoseAttributeData.FindAttribute(ContactAttributeNames[ContactIdx]);
+				check(ContactAttributeIndices[ContactIdx] != INDEX_NONE);
+			}
+
+			TArray<int32, TInlineAllocator<32>> RequiredBones;
+			TArray<int32, TInlineAllocator<32>> Lhs;
+			TArray<int32, TInlineAllocator<32>> Rhs;
+			for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+			{
+				Lhs = RequiredBones;
+				Rhs.SetNumUninitialized(Math::BoneAscendantsInclusiveNum(ToeBoneIndices[ContactIdx], InBoneParents));
+				Math::BoneAscendantsInclusive(Rhs, ToeBoneIndices[ContactIdx], InBoneParents);
+				RequiredBones.SetNumUninitialized(Math::BoneUnionNum(Lhs, Rhs));
+				Math::BoneUnion(RequiredBones, Lhs, Rhs);
+
+				Lhs = RequiredBones;
+				Rhs.SetNumUninitialized(Math::BoneAscendantsInclusiveNum(PelvisBoneIndices[ContactIdx], InBoneParents));
+				Math::BoneAscendantsInclusive(Rhs, PelvisBoneIndices[ContactIdx], InBoneParents);
+				RequiredBones.SetNumUninitialized(Math::BoneUnionNum(Lhs, Rhs));
+				Math::BoneUnion(RequiredBones, Lhs, Rhs);
+			}
+
+			PoseData::ForwardKinematicsPartial(
+				InOutPoseGlobalBoneData,
+				InOutPoseLocalBoneData.ConstView(),
+				InPoseRootData,
+				InBoneParents,
+				UE::Learning::FIndexSet(0, InBoneParents.Num()),
+				RequiredBones);
+
+			FPoseGlobalBoneData AdjustedGlobalBoneData;
+			AdjustedGlobalBoneData.Resize(FrameNum, BoneNum);
+			PoseData::Copy(AdjustedGlobalBoneData.View(), InOutPoseGlobalBoneData.ConstView());
+
+			const float SoftFactor = FMath::Clamp(Stiffness * 0.01f, 0.0f, 1.0f);
+			const float HardFactor = FMath::Clamp(Stiffness * 0.1f, 0.0f, 1.0f);
+
+			for (int32 Iteration = 0; Iteration < Iterations; Iteration++)
+			{
+				for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+				{
+					for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+					{
+						// Solver Inter-Frame Constraints
+
+						if (FrameIdx > 0)
+						{
+							const bool bPrevContactActive = InPoseAttributeData.GetBool(FrameIdx - 1, ContactAttributeIndices[ContactIdx]);
+							const bool bCurrContactActive = InPoseAttributeData.GetBool(FrameIdx - 0, ContactAttributeIndices[ContactIdx]);
+
+							const FVector RestPrevToe = InOutPoseGlobalBoneData.BoneLocations[FrameIdx - 1][ToeBoneIndices[ContactIdx]];
+							const FVector RestCurrToe = InOutPoseGlobalBoneData.BoneLocations[FrameIdx - 0][ToeBoneIndices[ContactIdx]];
+							const FVector RestPrevHip = InOutPoseGlobalBoneData.BoneLocations[FrameIdx - 1][PelvisBoneIndices[ContactIdx]];
+							const FVector RestCurrHip = InOutPoseGlobalBoneData.BoneLocations[FrameIdx - 0][PelvisBoneIndices[ContactIdx]];
+
+							const FVector ConsPrevToe = AdjustedGlobalBoneData.BoneLocations[FrameIdx - 1][ToeBoneIndices[ContactIdx]];
+							const FVector ConsCurrToe = AdjustedGlobalBoneData.BoneLocations[FrameIdx - 0][ToeBoneIndices[ContactIdx]];
+							const FVector ConsPrevHip = AdjustedGlobalBoneData.BoneLocations[FrameIdx - 1][PelvisBoneIndices[ContactIdx]];
+							const FVector ConsCurrHip = AdjustedGlobalBoneData.BoneLocations[FrameIdx - 0][PelvisBoneIndices[ContactIdx]];
+
+							if (bPrevContactActive && bCurrContactActive)
+							{
+								FVector ToeTarget = (ConsPrevToe + ConsCurrToe) / 2.0f;
+								ToeTarget.Z = MinToeHeight;
+
+								AdjustedGlobalBoneData.BoneLocations[FrameIdx - 1][ToeBoneIndices[ContactIdx]] = FMath::Lerp(ConsPrevToe, ToeTarget, HardFactor);
+								AdjustedGlobalBoneData.BoneLocations[FrameIdx - 0][ToeBoneIndices[ContactIdx]] = FMath::Lerp(ConsCurrToe, ToeTarget, HardFactor);
+							}
+							else
+							{
+								FVector PrevToeTarget = ConsCurrToe + (RestPrevToe - RestCurrToe);
+								FVector CurrToeTarget = ConsPrevToe + (RestCurrToe - RestPrevToe);
+								PrevToeTarget.Z = FMath::Max(PrevToeTarget.Z, MinToeHeight);
+								CurrToeTarget.Z = FMath::Max(CurrToeTarget.Z, MinToeHeight);
+
+								AdjustedGlobalBoneData.BoneLocations[FrameIdx - 1][ToeBoneIndices[ContactIdx]] = FMath::Lerp(ConsPrevToe, PrevToeTarget, SoftFactor);
+								AdjustedGlobalBoneData.BoneLocations[FrameIdx - 0][ToeBoneIndices[ContactIdx]] = FMath::Lerp(ConsCurrToe, CurrToeTarget, SoftFactor);
+							}
+
+							AdjustedGlobalBoneData.BoneLocations[FrameIdx - 1][PelvisBoneIndices[ContactIdx]] = FMath::Lerp(ConsPrevHip, ConsCurrHip + (RestPrevHip - RestCurrHip), SoftFactor);
+							AdjustedGlobalBoneData.BoneLocations[FrameIdx - 0][PelvisBoneIndices[ContactIdx]] = FMath::Lerp(ConsCurrHip, ConsPrevHip + (RestCurrHip - RestPrevHip), SoftFactor);
+						}
+
+						// Solver In-Frame Constraints
+
+						const FVector RestHip = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]];
+						const FVector RestToe = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]];
+						const float RestLength = (RestHip - RestToe).Length();
+
+						const FVector CurrHip = AdjustedGlobalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]];
+						const FVector CurrToe = AdjustedGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]];
+						const float CurrLength = (CurrHip - CurrToe).Length();
+						const FVector CurrDirection = (CurrHip - CurrToe).GetSafeNormal();
+
+						const FVector HipTarget = CurrToe + RestLength * CurrDirection;
+						AdjustedGlobalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]] = FMath::Lerp(CurrHip, HipTarget, HardFactor);
+					}
+				}
+			}
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+				{
+					const int32 RootBoneIdx = InBoneParents[PelvisBoneIndices[ContactIdx]];
+					check(RootBoneIdx != INDEX_NONE);
+					
+					const FVector RootLocation = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][RootBoneIdx];
+					const FQuat4f RootRotation = InOutPoseGlobalBoneData.BoneRotations[FrameIdx][RootBoneIdx];
+
+					const FVector PelvisLocation = AdjustedGlobalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]];
+					const FQuat4f PelvisRotation = AdjustedGlobalBoneData.BoneRotations[FrameIdx][PelvisBoneIndices[ContactIdx]];
+
+					InOutPoseLocalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]] = RootRotation.UnrotateVector((FVector3f)(PelvisLocation - RootLocation));
+					InOutPoseLocalBoneData.BoneRotations[FrameIdx][PelvisBoneIndices[ContactIdx]] = RootRotation.Inverse() * PelvisRotation;
+				}
+			}
+
+			PoseData::ForwardKinematicsPartial(
+				InOutPoseGlobalBoneData,
+				InOutPoseLocalBoneData.ConstView(),
+				InPoseRootData,
+				InBoneParents,
+				UE::Learning::FIndexSet(0, InBoneParents.Num()),
+				RequiredBones);
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+				{
+					const FVector RestAnkle = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][AnkleBoneIndices[ContactIdx]];
+					const FVector RestToe = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]];
+
+					FVector AnklePosition = AdjustedGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]] + (RestAnkle - RestToe);
+					AnklePosition.Z = FMath::Max(AnklePosition.Z, MinAnkleHeight);
+
+					ContactPinning::ContactTwoBoneIK(
+						InOutPoseLocalBoneData.BoneRotations[FrameIdx][HipBoneIndices[ContactIdx]],
+						InOutPoseLocalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][HipBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][KneeBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][AnkleBoneIndices[ContactIdx]],
+						AnklePosition,
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[ContactIdx]].RotateVector(KneeSideVectors[ContactIdx]),
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][HipBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][PelvisBoneIndices[ContactIdx]],
+						HyperExtensionLimit);
+				}
+			}
+
+			PoseData::ForwardKinematicsPartial(
+				InOutPoseGlobalBoneData,
+				InOutPoseLocalBoneData.ConstView(),
+				InPoseRootData,
+				InBoneParents,
+				UE::Learning::FIndexSet(0, InBoneParents.Num()),
+				RequiredBones);
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+				{
+					FVector ToePosition = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]];
+					ToePosition.Z = FMath::Max(ToePosition.Z, MinToeHeight);
+
+					ContactPinning::ContactLookAtIK(
+						InOutPoseLocalBoneData.BoneRotations[FrameIdx][AnkleBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][KneeBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][AnkleBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][AnkleBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]],
+						ToePosition);
+				}
+			}
+
+			PoseData::ForwardKinematicsPartial(
+				InOutPoseGlobalBoneData,
+				InOutPoseLocalBoneData.ConstView(),
+				InPoseRootData,
+				InBoneParents,
+				UE::Learning::FIndexSet(0, InBoneParents.Num()),
+				RequiredBones);
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				for (int32 ContactIdx = 0; ContactIdx < ContactNum; ContactIdx++)
+				{
+					const FVector ToeEndCurr =
+						(FVector)InOutPoseGlobalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[ContactIdx]].RotateVector(ToeLength * ToeForwardVectors[ContactIdx]) +
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]];
+
+					FVector ToeEndTarg = ToeEndCurr;
+					ToeEndTarg.Z = FMath::Max(ToeEndTarg.Z, MinToeHeight);
+
+					ContactPinning::ContactLookAtIK(
+						InOutPoseLocalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][AnkleBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneRotations[FrameIdx][ToeBoneIndices[ContactIdx]],
+						InOutPoseGlobalBoneData.BoneLocations[FrameIdx][ToeBoneIndices[ContactIdx]],
+						ToeEndCurr,
+						ToeEndTarg);
 				}
 			}
 		}
