@@ -400,6 +400,8 @@ protected:
 
 	const FClusterUnionReplicatedData& GetReplicatedRigidState() const { return ReplicatedRigidState; }
 
+	void SetGravityGroupIndexOverride(int32 GravityGroupIndex) { GravityGroupIndexOverride = GravityGroupIndex; }
+
 private:
 	// These are the statically clustered components. These should
 	// be specified in the editor and never change.
