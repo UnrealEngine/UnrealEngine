@@ -1289,7 +1289,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 
 		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags, ExclusionFlags);
 
-		// Re-add the garbage that must still travel. Only a Loan's garbage may stay behind (this server keeps and serves
+		// Re-add the garbage that must still travel. A Loan's garbage may stay behind (this server keeps and serves
 		// it upon demand only); garbage whose ownership leaves with the migration would be stranded under a Remote root
 		// (Outermost), so it rides along with the requested object itself. Include those Outer chains up to the root.
 		if (bExcludeGarbage)
@@ -1309,8 +1309,10 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 			GetObjectsWithOuter(Ar.GetRootObject(), AllSubobjects, GetObjectsFlags);
 			for (UObject* Sub : AllSubobjects)
 			{
-				if (Sub->HasAnyFlags(ExclusionFlags)
-					&& MigrationContext->GetObjectMigrationSendType(Sub) != EObjectMigrationSendType::Loan)
+				// Default subobjects are reconstructed by the owner's constructor on the receiver, so re-add any to ensure
+				// stable RemoteId: pruning would reconstruct with a fresh id that collides with the garbage object.
+				if (Sub->HasAnyFlags(ExclusionFlags) && (Sub->IsDefaultSubobject() || 
+					(MigrationContext->GetObjectMigrationSendType(Sub) != EObjectMigrationSendType::Loan)))
 				{
 					AddWithOuterChain(Sub);
 				}
