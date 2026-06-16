@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using AutomationTool;
+using EpicGames.Core;
 using Newtonsoft.Json;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -8,6 +9,7 @@ using OpenQA.Selenium.Appium.iOS;
 using OpenQA.Selenium.Appium.Service;
 using OpenQA.Selenium.Support.UI;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -99,6 +101,7 @@ namespace Gauntlet
 				Capabilities.AddAdditionalAppiumOption("udid", UUID);
 				Capabilities.AddAdditionalAppiumOption("bundleId", PackageName);
 				Capabilities.AddAdditionalAppiumOption("autoAcceptAlerts", true);
+				Capabilities.AddAdditionalAppiumOption("defaultAlertAction", "accept");
 				Capabilities.AddAdditionalAppiumOption("xcodeOrgId", OrgId);
 				Capabilities.AddAdditionalAppiumOption("xcodeSigningId", SigningId);
 				Capabilities.AddAdditionalAppiumOption("autoLaunch", false);
@@ -191,6 +194,10 @@ namespace Gauntlet
 				{
 					throw new AutomationException(Ex, "Failed to derserialize AppiumConfig at {0}", AppiumConfigPath);
 				}
+			}
+			else
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "AppiumConfig not found at {0}; Appium features will be disabled.", AppiumConfigPath);
 			}
 		}
 
@@ -374,11 +381,9 @@ namespace Gauntlet
 		/// </summary>
 		public void StartMonitorThread()
 		{
-			if (!Globals.Params.ParseParam("NoAppiumScreenshots") && AppiumConfig.ScreenshotPeriod > 0)
-			{
-				MonitorThread = new Thread(StartMonitorLoop);
-				MonitorThread.Start();
-			}
+			Log.Info("Starting Appium monitor thread");
+			MonitorThread = new Thread(StartMonitorLoop);
+			MonitorThread.Start();
 		}
 
 		public void Stop()
@@ -542,28 +547,23 @@ namespace Gauntlet
 		/// </summary>
 		private void CheckAndDismissAlert(string ScreenshotDirectory)
 		{
-			var WebDriverWait = new WebDriverWait(new SystemClock(), Driver, TimeSpan.FromMilliseconds(5000), TimeSpan.FromMilliseconds(250));
+			IAlert FoundAlert = null;
+			try
+			{
+				FoundAlert = Driver.SwitchTo().Alert();
+			}
+			catch (NoAlertPresentException)
+			{
+				// No in-app alert present
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Alert switch not available ({0}); will rely on view-based popup check", Ex.GetType().Name);
+			}
 
 			try
 			{
-				var alert = WebDriverWait.Until(drv =>
-				{
-					try
-					{
-						return drv.SwitchTo().Alert();
-					}
-					catch (NoAlertPresentException)
-					{
-						return null;
-					}
-					catch (Exception ex)
-					{
-						Log.Verbose("Alert switch attempt failed: {0}", ex.GetType().Name);
-						return null;  // Return null to keep polling
-					}
-				});
-
-				if (alert != null)
+				if (FoundAlert != null)
 				{
 					Log.Info("Found Alert, trying to dismiss");
 
@@ -588,34 +588,34 @@ namespace Gauntlet
 						Log.Verbose("Failed to capture alert screenshot: {0}", Ex.Message);
 					}
 
-					// Now dismiss the alert
+					// Now accept the alert
 					// Retry find+click operation to handle stale elements
-					bool clicked = false;
-					for (int attempt = 0; attempt < 3 && !clicked; attempt++)
+					bool bClicked = false;
+					for (int Attempt = 0; Attempt < 3 && !bClicked; Attempt++)
 					{
 						try
 						{
-							var cancelButton = Driver.FindElement(By.XPath("//XCUIElementTypeButton[@name='Cancel']"));
-							Log.Info("Found Cancel Button, clicking (attempt {0})", attempt + 1);
-							cancelButton.Click();
-							clicked = true;
-							Log.Info("Successfully clicked Cancel button");
+							IWebElement AllowButton = Driver.FindElement(By.XPath("//XCUIElementTypeButton[@name='Allow']"));
+							Log.Info("Found Allow Button, clicking (attempt {0})", Attempt + 1);
+							AllowButton.Click();
+							bClicked = true;
+							Log.Info("Successfully clicked Allow button");
 						}
 						catch (NoSuchElementException)
 						{
-							Log.Info("Cancel button not found on attempt {0}", attempt + 1);
+							Log.Info("Allow button not found on attempt {0}", Attempt + 1);
 							break; // Button doesn't exist, don't retry
 						}
 						catch (StaleElementReferenceException)
 						{
-							Log.Verbose("Button became stale on attempt {0}, retrying...", attempt + 1);
+							Log.Verbose("Button became stale on attempt {0}, retrying...", Attempt + 1);
 							Thread.Sleep(100); // Brief delay before retry
 						}
 					}
 
-					if (clicked)
+					if (bClicked)
 					{
-						Log.Info("Monitor thread dismissed an alert.");
+						Log.Info("Monitor thread accepted an alert.");
 						if (!string.IsNullOrEmpty(PackageName))
 						{
 							Thread.Sleep(300);
@@ -624,40 +624,35 @@ namespace Gauntlet
 					}
 				}
 			}
-			catch (WebDriverTimeoutException)
-			{
-				// No alert present, this is normal
-			}
 			catch (UnhandledAlertException)
 			{
 				// Alert handling already in progress
 			}
-			catch (Exception ex)
+			catch (Exception Ex)
 			{
-				Log.Info("Alert check exception: {0}", ex.Message);
+				Log.Info("Alert check exception: {0}", Ex.Message);
 			}
 		}
 
 		/// <summary>
 		/// Checks for view-based popups that aren't detected as system alerts.
-		/// Looks for common dismiss buttons like Cancel, Try Again, etc.
+		/// Looks for the Allow button used by iOS permission prompts (e.g. Local Network).
 		/// </summary>
-		private bool CheckAndDismissViewPopup(string ScreenshotDirectory)
+		private bool CheckAndAcceptViewPopup(string ScreenshotDirectory)
 		{
 			try
 			{
-				// Look for common popup button combinations
-				// This catches popups that aren't system alerts but are view elements
-				// NOTE: Intentionally excludes 'OK' buttons to avoid accidentally confirming dialogs
-				var popupButtons = Driver.FindElements(By.XPath(
-					"//XCUIElementTypeButton[@name='Cancel' or @name='Try Again' or @name='Close' or @name='Dismiss']"
+				// Look for the Allow button used by iOS permission prompts.
+				// This catches popups (e.g. Local Network privacy) that aren't surfaced as system alerts but are view elements.
+				IReadOnlyCollection<IWebElement> PopupButtons = Driver.FindElements(By.XPath(
+					"//XCUIElementTypeButton[@name='Allow']"
 				));
 
-				if (popupButtons.Count >= 2) // Likely a popup if multiple buttons present
+				if (PopupButtons.Count >= 1)
 				{
-					Log.Info("Found view-based popup with {0} buttons", popupButtons.Count);
+					Log.Info("Found view-based popup with {0} Allow button(s)", PopupButtons.Count);
 
-					// Take screenshot before dismissing
+					// Take screenshot before accepting
 					try
 					{
 						if (!string.IsNullOrEmpty(ScreenshotDirectory) && DirectoryExists(ScreenshotDirectory))
@@ -673,20 +668,16 @@ namespace Gauntlet
 						Log.Verbose("Failed to capture popup screenshot: {0}", Ex.Message);
 					}
 
-					// Click Cancel/Dismiss button if present
-					foreach (var button in popupButtons)
+					foreach (IWebElement Button in PopupButtons)
 					{
-						string buttonName = button.GetAttribute("name");
-						// Use case-insensitive comparison and trim whitespace for robustness
-						if (!string.IsNullOrEmpty(buttonName))
+						string ButtonName = Button.GetAttribute("name");
+						if (!string.IsNullOrEmpty(ButtonName))
 						{
-							string trimmedName = buttonName.Trim();
-							if (trimmedName.Equals("Cancel", StringComparison.OrdinalIgnoreCase) ||
-								trimmedName.Equals("Dismiss", StringComparison.OrdinalIgnoreCase) ||
-								trimmedName.Equals("Close", StringComparison.OrdinalIgnoreCase))
+							string TrimmedName = ButtonName.Trim();
+							if (TrimmedName.Equals("Allow", StringComparison.OrdinalIgnoreCase))
 							{
-								Log.Info("Clicking dismiss button on popup: {0}", buttonName);
-								button.Click();
+								Log.Info("Clicking accept button on popup: {0}", ButtonName);
+								Button.Click();
 								if (!string.IsNullOrEmpty(PackageName))
 								{
 									Thread.Sleep(300);
@@ -697,14 +688,13 @@ namespace Gauntlet
 						}
 					}
 
-					// No safe dismiss button found - log and don't click anything
-					Log.Warning("Found popup with {0} buttons but no Cancel/Dismiss/Close button. Not clicking to avoid confirming dialog.", popupButtons.Count);
+					Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Found popup with {0} button(s) but no Allow button matched. Not clicking to avoid confirming an unintended dialog.", PopupButtons.Count);
 					return false;
 				}
 			}
-			catch (Exception ex)
+			catch (Exception Ex)
 			{
-				Log.Verbose("View popup check failed: {0}", ex.Message);
+				Log.Verbose("View popup check failed: {0}", Ex.Message);
 			}
 
 			return false;
@@ -764,23 +754,46 @@ namespace Gauntlet
 		{
 			// Alert check runs frequently (every 10 seconds)
 			TimeSpan AlertCheckPeriod = TimeSpan.FromSeconds(10);
+			bool bScreenshotsEnabled = !Globals.Params.ParseParam("NoAppiumScreenshots") && (AppiumConfig?.ScreenshotPeriod ?? 0) > 0;
+			int ScreenshotCheckCount = 0;
+			string ScreenshotDirectory = null;
 
-			// Calculate how many alert checks happen per screenshot
-			// e.g., if ScreenshotPeriod = 30 seconds, and AlertCheckPeriod = 10 seconds
-			// then screenshotCheckCount = 30 / 10 = 3 iterations
-			int screenshotCheckCount = (int)Math.Max(1, AppiumConfig.ScreenshotPeriod / AlertCheckPeriod.TotalSeconds);
-			int iterationCounter = 0;
-
-			MonitorTrigger = new AutoResetEvent(false);
-			string ScreenshotDirectory = GetScreenshotDirectory();
-
-			if (DirectoryExists(ScreenshotDirectory))
+			// Set MonitorTrigger up-front so StopMonitorLoop can signal us even if the
+			// rest of the initialization throws. Previously, an exception here would
+			// leave MonitorTrigger==null and the stop call would silently no-op.
+			try
 			{
-				DeleteDirectory_NoExceptions(ScreenshotDirectory);
+				MonitorTrigger = new AutoResetEvent(false);
+
+				if (bScreenshotsEnabled)
+				{
+					// Calculate how many alert checks happen per screenshot
+					// e.g., if ScreenshotPeriod = 30 seconds, and AlertCheckPeriod = 10 seconds
+					// then ScreenshotCheckCount = 30 / 10 = 3 iterations
+					ScreenshotCheckCount = (int)Math.Max(1, AppiumConfig.ScreenshotPeriod / AlertCheckPeriod.TotalSeconds);
+					ScreenshotDirectory = GetScreenshotDirectory();
+
+					if (DirectoryExists(ScreenshotDirectory))
+					{
+						DeleteDirectory_NoExceptions(ScreenshotDirectory);
+					}
+
+					Log.Info("Monitor loop started: Alert checks every {0}s, Screenshots every {1}s ({2} iterations)",
+						AlertCheckPeriod.TotalSeconds, AppiumConfig.ScreenshotPeriod, ScreenshotCheckCount);
+				}
+				else
+				{
+					Log.Info("Monitor loop started: Alert checks every {0}s, screenshots disabled",
+						AlertCheckPeriod.TotalSeconds);
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "Monitor loop initialization failed: {0}", Ex);
+				return;
 			}
 
-			Log.Verbose("Monitor loop: Alert checks every {0}s, Screenshots every {1}s ({2} iterations)",
-				AlertCheckPeriod.TotalSeconds, AppiumConfig.ScreenshotPeriod, screenshotCheckCount);
+			int IterationCounter = 0;
 
 			while (!MonitorTrigger.WaitOne(AlertCheckPeriod))
 			{
@@ -794,22 +807,25 @@ namespace Gauntlet
 					Log.Verbose("Alert check failed: {0}", Ex.Message);
 				}
 
-				// Fallback: Check for view-based popups
+				// Fallback: Check for view-based popups (e.g. Local Network permission prompt)
 				try
 				{
-					CheckAndDismissViewPopup(ScreenshotDirectory);
+					CheckAndAcceptViewPopup(ScreenshotDirectory);
 				}
 				catch (Exception Ex)
 				{
 					Log.Verbose("Popup check failed: {0}", Ex.Message);
 				}
 
-				// Only take screenshot every N iterations
-				iterationCounter++;
-				if (iterationCounter >= screenshotCheckCount)
+				// Periodic screenshot capture is independent of alert handling
+				if (bScreenshotsEnabled)
 				{
-					TakeScreenshot(ScreenshotDirectory, string.Empty);
-					iterationCounter = 0;
+					IterationCounter++;
+					if (IterationCounter >= ScreenshotCheckCount)
+					{
+						TakeScreenshot(ScreenshotDirectory, string.Empty);
+						IterationCounter = 0;
+					}
 				}
 			}
 		}
