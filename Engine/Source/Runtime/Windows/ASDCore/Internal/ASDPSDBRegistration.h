@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Templates/UniquePtr.h"
 #include "Delegates/Delegate.h"
+#include "ASDUtils.h"
 
 // Forward declarations of D3D shader-cache COM interfaces. Full definitions in
 // <d3dshadercacheregistration.h>; pulled in by ASDPSDBRegistration.cpp only.
@@ -16,17 +17,6 @@ namespace ASDCore
 {
 
 class FShaderCacheInstallerClient;
-
-/** Mirrors the fields D3D_SHADER_CACHE_APPLICATION_DESC carries. */
-struct FApplicationDesc
-{
-	FString AppName;
-	FString ExeFilename;
-	FString ExePath;
-	FString EngineName;
-	uint64  AppVersion    = 0;
-	uint64  EngineVersion = 0;
-};
 
 /** Result of GetLocalAdapter. Carries everything the install-time selector needs to pick a PSDB
  *  compatible with the locally installed adapter + driver for a specific application identity:

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System.IO;
 
 public class ASDTool : ModuleRules
 {
@@ -26,7 +27,9 @@ public class ASDTool : ModuleRules
 			"PakFileUtilities",
 			"SQLiteCore",
 			"ASDCore",
-			"DerivedDataCache"
+			"DerivedDataCache",
+			"DistributedBuildInterface",
+			"UbaController"
 		});
 
 		bEnableExceptions = true;

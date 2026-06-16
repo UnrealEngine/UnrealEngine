@@ -2,7 +2,6 @@
 
 #include "ASDCompileJobList.h"
 
-#include "ASDCompression.h"  // MinCompressChunkSizeMB / MaxCompressChunkSizeMB
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
@@ -23,12 +22,13 @@ namespace JsonFields
 	static const TCHAR* Common  = TEXT("Common");
 	static const TCHAR* Jobs    = TEXT("Jobs");
 
-	// Common
-	static const TCHAR* AppName              = TEXT("AppName");
-	static const TCHAR* ExeFilename          = TEXT("ExeFilename");
-	static const TCHAR* EngineName           = TEXT("EngineName");
-	static const TCHAR* CompressChunkSizeMB  = TEXT("CompressChunkSizeMB");
-	static const TCHAR* bUseDDCCache         = TEXT("bUseDDCCache");
+	// Common (application identity -- ASDCore::FApplicationDesc)
+	static const TCHAR* AppName       = TEXT("AppName");
+	static const TCHAR* ExeFilename   = TEXT("ExeFilename");
+	static const TCHAR* ExePath       = TEXT("ExePath");
+	static const TCHAR* EngineName    = TEXT("EngineName");
+	static const TCHAR* AppVersion    = TEXT("AppVersion");
+	static const TCHAR* EngineVersion = TEXT("EngineVersion");
 
 	// Per job
 	static const TCHAR* AdapterFamily   = TEXT("AdapterFamily");
@@ -51,11 +51,13 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	Root->SetNumberField(JsonFields::Version, ASDCompileJobListVersion);
 
 	const TSharedRef<FJsonObject> CommonObj = MakeShared<FJsonObject>();
-	CommonObj->SetStringField(JsonFields::AppName,     List.Common.AppName);
-	CommonObj->SetStringField(JsonFields::ExeFilename, List.Common.ExeFilename);
-	CommonObj->SetStringField(JsonFields::EngineName,  List.Common.EngineName);
-	CommonObj->SetNumberField(JsonFields::CompressChunkSizeMB, List.Common.CompressChunkSizeMB);
-	CommonObj->SetBoolField  (JsonFields::bUseDDCCache,        List.Common.bUseDDCCache);
+	// uint64 versions are serialized as decimal strings (JSON numbers are doubles -- lossy at 64 bits).
+	CommonObj->SetStringField(JsonFields::AppName,       List.AppDesc.AppName);
+	CommonObj->SetStringField(JsonFields::ExeFilename,   List.AppDesc.ExeFilename);
+	CommonObj->SetStringField(JsonFields::ExePath,       List.AppDesc.ExePath);
+	CommonObj->SetStringField(JsonFields::EngineName,    List.AppDesc.EngineName);
+	CommonObj->SetStringField(JsonFields::AppVersion,    FString::Printf(TEXT("%llu"), List.AppDesc.AppVersion));
+	CommonObj->SetStringField(JsonFields::EngineVersion, FString::Printf(TEXT("%llu"), List.AppDesc.EngineVersion));
 	Root->SetObjectField(JsonFields::Common, CommonObj);
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
@@ -146,38 +148,32 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 			*FilePath, JsonFields::Common);
 		return false;
 	}
-	(*CommonObj)->TryGetStringField(JsonFields::AppName,     OutList.Common.AppName);
-	(*CommonObj)->TryGetStringField(JsonFields::ExeFilename, OutList.Common.ExeFilename);
-	(*CommonObj)->TryGetStringField(JsonFields::EngineName,  OutList.Common.EngineName);
+	(*CommonObj)->TryGetStringField(JsonFields::AppName,     OutList.AppDesc.AppName);
+	(*CommonObj)->TryGetStringField(JsonFields::ExeFilename, OutList.AppDesc.ExeFilename);
+	(*CommonObj)->TryGetStringField(JsonFields::ExePath,     OutList.AppDesc.ExePath);
+	(*CommonObj)->TryGetStringField(JsonFields::EngineName,  OutList.AppDesc.EngineName);
 
-	// Missing field falls through to the C++ default in FASDCompileJobCommon.
-	double ChunkSizeField = 0.0;
-	if ((*CommonObj)->TryGetNumberField(JsonFields::CompressChunkSizeMB, ChunkSizeField))
+	// uint64 versions are serialized as decimal strings. Missing -> C++ default (0).
+	auto ReadU64 = [&](const TCHAR* Field, uint64& Out)
 	{
-		if (!FMath::IsFinite(ChunkSizeField)
-			|| ChunkSizeField < (double)MinCompressChunkSizeMB
-			|| ChunkSizeField > (double)MaxCompressChunkSizeMB)
+		FString Str;
+		if ((*CommonObj)->TryGetStringField(Field, Str) && !Str.IsEmpty())
 		{
-			OutError = FString::Printf(
-				TEXT("Compile job list '%s': Common.%s (%.0f) is out of range [%d, %d] MB"),
-				*FilePath, JsonFields::CompressChunkSizeMB, ChunkSizeField,
-				MinCompressChunkSizeMB, MaxCompressChunkSizeMB);
-			return false;
+			Out = FCString::Strtoui64(*Str, nullptr, 10);
 		}
-		OutList.Common.CompressChunkSizeMB = static_cast<int32>(ChunkSizeField);
-	}
+	};
+	ReadU64(JsonFields::AppVersion,    OutList.AppDesc.AppVersion);
+	ReadU64(JsonFields::EngineVersion, OutList.AppDesc.EngineVersion);
 
-	// Missing field falls through to the C++ default (false) in FASDCompileJobCommon.
-	(*CommonObj)->TryGetBoolField(JsonFields::bUseDDCCache, OutList.Common.bUseDDCCache);
-
-	// Embedded-quote check on Common fields. These are interpolated into quoted command-line
+	// Embedded-quote check on AppDesc fields. These are interpolated into quoted command-line
 	// arguments downstream; an embedded '"' would produce a malformed worker invocation.
 	struct FCommonField { const TCHAR* Name; const FString& Value; };
 	const FCommonField CommonFields[] =
 	{
-		{ JsonFields::AppName,     OutList.Common.AppName     },
-		{ JsonFields::ExeFilename, OutList.Common.ExeFilename },
-		{ JsonFields::EngineName,  OutList.Common.EngineName  },
+		{ JsonFields::AppName,     OutList.AppDesc.AppName     },
+		{ JsonFields::ExeFilename, OutList.AppDesc.ExeFilename },
+		{ JsonFields::ExePath,     OutList.AppDesc.ExePath     },
+		{ JsonFields::EngineName,  OutList.AppDesc.EngineName  },
 	};
 	for (const FCommonField& F : CommonFields)
 	{

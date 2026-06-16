@@ -1,0 +1,358 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CompilerContext.h"
+
+#include "Commands/ASDToolCommands.h"   // LogASDTool
+#include "Utils/ASDToolUtil.h"          // FindAgilitySDKFile
+#include "ASDFiles/SODBFile.h"          // FSODBEntry (for FArrayItemSource)
+#include "ASDCompileJobList.h"          // ASDCore::FASDCompileJobItem / FApplicationDesc (compiler setup)
+
+#include "HAL/FileManager.h"            // IFileManager::MakeDirectory
+#include "Misc/Paths.h"                 // FPaths::GetPath
+
+namespace ASDTool
+{
+	
+// FCompilerContext -- self-contained holder for the in-process IHV compile pipeline
+// (D3D12StateObjectCompiler.dll + factory + session + ID3D12Compiler). RAII; Initialize()
+// is single-shot. Used by the compile kernel (RunCompileLoop), which the worker and debug command drive.
+
+class FCompilerContext
+{
+public:
+	FCompilerContext() = default;
+	~FCompilerContext() { Shutdown(); }
+
+	FCompilerContext(const FCompilerContext&)            = delete;
+	FCompilerContext& operator=(const FCompilerContext&) = delete;
+
+	/** Load the compiler DLL, bind to the plugin, target (Family, ABI), open a session
+	 *  writing to OutputPSDBPath. On failure, all partial resources are released and
+	 *  OutError is populated. AdapterFamilyName matches EnumerateAdapterFamilies output. */
+	bool Initialize(
+		const FString&                CompilerDllPath,
+		const FString&                PluginDllPath,
+		const FString&                AdapterFamilyName,
+		uint64                        ABIVersion,
+		const FString&                OutputPSDBPath,
+		const D3D12_APPLICATION_DESC& AppDesc,
+		FString&                      OutError);
+
+	/** Release in reverse order. Idempotent; safe to call multiple times. */
+	void Shutdown();
+
+	bool IsValid() const { return Compiler != nullptr; }
+
+	// Public for the hot loop -- callers pass Compiler->CompilePipelineState() directly.
+	ID3D12Compiler* Compiler = nullptr;
+
+private:
+	/** Phase A: Load the compiler DLL and create the ID3D12CompilerFactory. */
+	bool CreateFactory(
+		const FString& CompilerDllPath,
+		const FString& PluginDllPath,
+		FString& OutError);
+
+	/** Phase B: Enumerate adapter families, create the compiler cache session, and
+	 *  create the ID3D12Compiler. Requires Factory to have been created by CreateFactory. */
+	bool CreateSession(
+		const FString& AdapterFamilyName,
+		uint64         ABIVersion,
+		const FString& OutputPSDBPath,
+		const D3D12_APPLICATION_DESC& AppDesc,
+		FString& OutError);
+
+	HMODULE                           CompilerModule    = nullptr;
+	PFN_D3D12_COMPILER_CREATE_FACTORY CreateFactoryFunc = nullptr;
+	ID3D12CompilerFactory*            Factory           = nullptr;
+	ID3D12CompilerCacheSession*       Session           = nullptr;
+};
+
+bool FCompilerContext::Initialize(
+	const FString&                CompilerDllPath,
+	const FString&                PluginDllPath,
+	const FString&                AdapterFamilyName,
+	uint64                        ABIVersion,
+	const FString&                OutputPSDBPath,
+	const D3D12_APPLICATION_DESC& AppDesc,
+	FString&                      OutError)
+{
+	OutError.Reset();
+
+	if (CompilerModule || Compiler)
+	{
+		OutError = TEXT("FCompilerContext::Initialize called twice on the same context.");
+		return false;
+	}
+
+	if (!CreateFactory(CompilerDllPath, PluginDllPath, OutError))
+	{
+		return false;
+	}
+
+	if (!CreateSession(AdapterFamilyName, ABIVersion, OutputPSDBPath, AppDesc, OutError))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+// CreateFactory -- Phase A: load the compiler DLL and create the ID3D12CompilerFactory.
+//--------------------------------------------------------------------------------------------------
+
+bool FCompilerContext::CreateFactory(
+	const FString& CompilerDllPath,
+	const FString& PluginDllPath,
+	FString& OutError)
+{
+	CompilerModule = LoadLibrary(*CompilerDllPath);
+	if (!CompilerModule)
+	{
+		OutError = FString::Printf(TEXT("LoadLibrary failed for: %ls"), *CompilerDllPath);
+		Shutdown();
+		return false;
+	}
+
+	CreateFactoryFunc = reinterpret_cast<PFN_D3D12_COMPILER_CREATE_FACTORY>(
+		reinterpret_cast<void*>(GetProcAddress(CompilerModule, "D3D12CompilerCreateFactory")));
+	if (!CreateFactoryFunc)
+	{
+		OutError = FString::Printf(TEXT("D3D12CompilerCreateFactory not exported from: %ls"), *CompilerDllPath);
+		Shutdown();
+		return false;
+	}
+
+	{
+		const HRESULT Hr = CreateFactoryFunc(*PluginDllPath, IID_PPV_ARGS(&Factory));
+		if (FAILED(Hr) || !Factory)
+		{
+			OutError = FString::Printf(TEXT("D3D12CompilerCreateFactory failed for plugin '%ls': 0x%08X"),
+				*PluginDllPath, Hr);
+			Shutdown();
+			return false;
+		}
+	}
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+// CreateSession -- Phase B: enumerate adapter families, open a compiler cache session, and
+// create the ID3D12Compiler. Factory must have been created by CreateFactory first.
+//--------------------------------------------------------------------------------------------------
+
+bool FCompilerContext::CreateSession(
+	const FString& AdapterFamilyName,
+	uint64         ABIVersion,
+	const FString& OutputPSDBPath,
+	const D3D12_APPLICATION_DESC& AppDesc,
+	FString& OutError)
+{
+	UINT AdapterFamilyIndex = UINT_MAX;
+	for (UINT i = 0; ; ++i)
+	{
+		D3D12_ADAPTER_FAMILY AdapterFamily = {};
+		if (FAILED(Factory->EnumerateAdapterFamilies(i, &AdapterFamily)))
+		{
+			break;
+		}
+		if (FString(AdapterFamily.szAdapterFamily) == AdapterFamilyName)
+		{
+			AdapterFamilyIndex = i;
+			break;
+		}
+	}
+	if (AdapterFamilyIndex == UINT_MAX)
+	{
+		OutError = FString::Printf(TEXT("Adapter family '%ls' not found in the plugin."),
+			*AdapterFamilyName);
+		Shutdown();
+		return false;
+	}
+
+	D3D12_COMPILER_DATABASE_PATH DbPath = {};
+	DbPath.Types = D3D12_COMPILER_VALUE_TYPE_FLAGS_OBJECT_CODE | D3D12_COMPILER_VALUE_TYPE_FLAGS_METADATA;
+	DbPath.pPath = *OutputPSDBPath;
+
+	D3D12_COMPILER_TARGET Target = {};
+	Target.AdapterFamilyIndex = AdapterFamilyIndex;
+	Target.ABIVersion         = ABIVersion;
+
+	{
+		const HRESULT Hr = Factory->CreateCompilerCacheSession(&DbPath, 1, &Target, &AppDesc, IID_PPV_ARGS(&Session));
+		if (FAILED(Hr) || !Session)
+		{
+			OutError = FString::Printf(TEXT("CreateCompilerCacheSession failed: 0x%08X"), Hr);
+			Shutdown();
+			return false;
+		}
+	}
+
+	{
+		const HRESULT Hr = Factory->CreateCompiler(Session, IID_PPV_ARGS(&Compiler));
+		if (FAILED(Hr) || !Compiler)
+		{
+			OutError = FString::Printf(TEXT("CreateCompiler failed: 0x%08X"), Hr);
+			Shutdown();
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FCompilerContext::Shutdown()
+{
+	if (Compiler) { Compiler->Release(); Compiler = nullptr; }
+	if (Session)  { Session->Release();  Session  = nullptr; }
+	if (Factory)  { Factory->Release();  Factory  = nullptr; }
+	if (CompilerModule)
+	{
+		FreeLibrary(CompilerModule);
+		CompilerModule = nullptr;
+	}
+	CreateFactoryFunc = nullptr;
+}
+
+//--------------------------------------------------------------------------------------------------
+// SetupCompilerContext (internal) -- locate the AgilitySDK compiler DLL, fill
+// D3D12_APPLICATION_DESC from AppDesc, and initialize the compiler context.
+//--------------------------------------------------------------------------------------------------
+
+static bool SetupCompilerContext(
+	FCompilerContext&                     Ctx,
+	const ASDCore::FASDCompileJobItem&    Job,
+	const ASDCore::FApplicationDesc&      AppDesc,
+	const FString&                        OutputPSDBPath,
+	FString&                              OutError)
+{
+	const FString CompilerDllPath = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
+	if (CompilerDllPath.IsEmpty())
+	{
+		OutError = TEXT("D3D12StateObjectCompiler.dll not found in AgilitySDK directories.");
+		return false;
+	}
+
+	D3D12_APPLICATION_DESC D3D12AppDesc = {};
+	D3D12AppDesc.pExeFilename = *AppDesc.ExeFilename;
+	D3D12AppDesc.pName        = *AppDesc.AppName;
+	D3D12AppDesc.pEngineName  = *AppDesc.EngineName;
+
+	return Ctx.Initialize(CompilerDllPath, Job.PluginDLL, Job.AdapterFamily, Job.ABI,
+		OutputPSDBPath, D3D12AppDesc, OutError);
+}
+
+//--------------------------------------------------------------------------------------------------
+// FArrayItemSource
+//--------------------------------------------------------------------------------------------------
+
+FArrayItemSource::FArrayItemSource(const TArray<FSODBEntry>& InEntries, TConstArrayView<int32> InIndices)
+	: Entries(InEntries)
+	, Indices(InIndices)
+{
+}
+
+bool FArrayItemSource::Next(FCompileItem& Out)
+{
+	if (Cursor >= Indices.Num())
+	{
+		return false;
+	}
+
+	const int32       EntryIndex = Indices[Cursor];
+	const FSODBEntry& Entry      = Entries[EntryIndex];
+
+	++Cursor;
+
+	Out.SourceIndex = EntryIndex;
+	Out.Version     = Entry.Version;
+	Out.GroupKey    = {};
+	Out.GroupKey.pKey    = Entry.Key.GetData();
+	Out.GroupKey.KeySize = Entry.Key.Num();
+	Out.StreamDesc       = Entry.GetDesc();
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+// RunCompileLoop
+//--------------------------------------------------------------------------------------------------
+
+FCompileLoopStats RunCompileLoop(
+	ICompileItemSource&                           Source,
+	const ASDCore::FASDCompileJobItem&            Job,
+	const ASDCore::FApplicationDesc&              AppDesc,
+	const FString&                                OutputPSDBPath,
+	TFunctionRef<void(int32, HRESULT)>            OnResult,
+	bool                                          bDebug,
+	FString&                                      OutError)
+{
+	FCompileLoopStats Stats;
+
+	// Ensure the directory the compiler session writes its PSDB into exists.
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutputPSDBPath), /*Tree=*/true);
+
+	// Set up the in-process compiler session. On failure OutError is populated and the
+	// caller decides how to surface it (in-process log vs cross-process .err sentinel).
+	FCompilerContext Ctx;
+	if (!SetupCompilerContext(Ctx, Job, AppDesc, OutputPSDBPath, OutError))
+	{
+		return Stats;
+	}
+
+	// Optional D3D12 debug layer pass per PSO (repro/debugging workflows).
+	FPSODebugCompiler DebugCompiler;
+	if (bDebug && !DebugCompiler.Init())
+	{
+		UE_LOGF(LogASDTool, Warning, "  [CompileKernel] Debug layer init failed; continuing without it.");
+	}
+	const bool bDebugReady = bDebug && DebugCompiler.IsReady();
+
+	FCompileItem Item;
+	while (Source.Next(Item))
+	{
+		HRESULT CompileHr = E_FAIL;
+
+		if (Item.StreamDesc.SizeInBytes == 0 || Item.StreamDesc.pPipelineStateSubobjectStream == nullptr)
+		{
+			// Empty/malformed stream (SharedView BuildStreamForCompile returned false).
+			CompileHr = E_INVALIDARG;
+		}
+		else
+		{
+			CompileHr = Ctx.Compiler->CompilePipelineState(
+				&Item.GroupKey, Item.Version, &Item.StreamDesc);
+		}
+
+		OnResult(Item.SourceIndex, CompileHr);
+
+		if (SUCCEEDED(CompileHr))
+		{
+			++Stats.NumOk;
+		}
+		else
+		{
+			++Stats.NumFailed;
+		}
+
+		if (bDebugReady)
+		{
+			// Reconstruct a TArray<uint8> from the stream pointer+size for the debug layer
+			// API. The copy happens only in debug mode, which is slow already.
+			const uint8* Bytes = static_cast<const uint8*>(Item.StreamDesc.pPipelineStateSubobjectStream);
+			const int32  Len   = static_cast<int32>(Item.StreamDesc.SizeInBytes);
+			TArray<uint8> StreamBuf(Bytes, Len);
+			DebugCompiler.Compile(StreamBuf,
+				FString::Printf(TEXT("PSO_%d"), Item.SourceIndex));
+		}
+	}
+
+	// Close the session so the PSDB is finalized on disk before the caller reads it back.
+	Ctx.Shutdown();
+
+	return Stats;
+}
+
+} // namespace ASDTool

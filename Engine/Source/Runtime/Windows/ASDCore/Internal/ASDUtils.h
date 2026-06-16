@@ -7,6 +7,19 @@
 namespace ASDCore
 {
 
+/** Mirrors the fields D3D_SHADER_CACHE_APPLICATION_DESC carries. The canonical application-identity
+ *  tuple shared across compile (SODB stamp), the job list, and the registration / D3D12RHI
+ *  auto-register paths. Fill unspecified fields from the GetDefault* helpers below. */
+struct FApplicationDesc
+{
+	FString AppName;
+	FString ExeFilename;
+	FString ExePath;
+	FString EngineName;
+	uint64  AppVersion    = 0;
+	uint64  EngineVersion = 0;
+};
+
 //--------------------------------------------------------------------------------------------------
 // Engine / application identity helpers
 //

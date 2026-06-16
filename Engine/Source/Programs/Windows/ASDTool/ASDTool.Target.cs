@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms(UnrealPlatformClass.Editor)]
+[SupportedPlatforms("Win64")]
 public class ASDToolTarget : TargetRules
 {
 	public ASDToolTarget(TargetInfo Target) : base(Target)
@@ -11,6 +11,7 @@ public class ASDToolTarget : TargetRules
 		LinkType = TargetLinkType.Monolithic;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LaunchModuleName = "ASDTool";
+		EnablePlugins.Add("UbaController");
 
 		bBuildDeveloperTools = false;
 

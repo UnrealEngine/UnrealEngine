@@ -1,0 +1,182 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Commands/ASDToolCommands.h"
+
+#include "Compile/CompilePipeline.h"   // RunCompilePSDBPipeline, FCompilePSDBPipelineConfig, EDispatchMode, ECompileBackend, ParseCompileBackend
+#include "Setup/CompileJobBuilder.h"   // ASDTool::BuildCompileJobList, FBuildCompileJobListParams
+
+#include "ASDCompileJobList.h"  // ASDCore::FASDCompileJobList, ReadASDCompileJobList
+#include "Utils/ASDToolUtil.h"        // FindAgilitySDKFile
+#include "ASDFiles/SODBFile.h"  // ReadSODBEntries
+#include "ASDFiles/PSDBFile.h"  // WritePSDBEntries, FPSDBMetadata, EPSDBBackend
+
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+
+namespace ASDTool
+{	
+
+//--------------------------------------------------------------------------------------------------
+// Shared helper: parse command-line args into FBuildCompileJobListParams.
+// Returns false on missing required fields (SODBPath, OutputDir, PluginDir) and logs an error
+// prefixed with CommandLabel.
+//--------------------------------------------------------------------------------------------------
+static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListParams& OutParams,
+	const ASDCore::FApplicationDesc& AppDesc, const TCHAR* CommandLabel)
+{
+	OutParams.AppDesc = AppDesc;
+
+	FParse::Value(CmdLine, TEXT("-SODBPath="),           OutParams.SODBPath);
+	FParse::Value(CmdLine, TEXT("-OutputDir="),          OutParams.OutputDir);
+	FParse::Value(CmdLine, TEXT("-PluginDir="),          OutParams.PluginDir);
+	FParse::Value(CmdLine, TEXT("-AdapterFamily="),      OutParams.AdapterFamily);
+	FParse::Value(CmdLine, TEXT("-ABI="),                OutParams.ABI);
+	FParse::Value(CmdLine, TEXT("-CompileProfileFile="), OutParams.CompileProfileFile);
+	FParse::Value(CmdLine, TEXT("-Profile="),            OutParams.ProfileName);
+	OutParams.bLocalAdapter = FParse::Param(CmdLine, TEXT("LocalAdapter"));
+
+	if (OutParams.SODBPath.IsEmpty() || OutParams.OutputDir.IsEmpty() || OutParams.PluginDir.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: -SODBPath, -OutputDir and -PluginDir are required", CommandLabel);
+		return false;
+	}
+	return true;
+}
+
+// ================================================================================================
+// setupcompilejobs -- discover plugins + adapters, build a job list, write it as JSON to disk.
+//
+// Useful as a pipeline debugging step: inspect what jobs the pipeline would create before
+// running them. JSON output is compatible with compilepsdbs and compilepso.
+//
+// Usage: ASDTool setupcompilejobs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
+//          [-AdapterFamily=<name>] [-ABI=<uint64>]
+//          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
+// ================================================================================================
+int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
+{
+	const TCHAR* CmdLine = FCommandLine::Get();
+
+	FBuildCompileJobListParams Setup;
+	if (!ParseBuildJobListParams(CmdLine, Setup, AppDesc, TEXT("setupcompilejobs")))
+	{
+		return 1;
+	}
+
+	ASDCore::FASDCompileJobList JobList;
+	FString BuildError;
+	if (!BuildCompileJobList(Setup, JobList, BuildError))
+	{
+		UE_LOGF(LogASDTool, Error, "setupcompilejobs: %ls", *BuildError);
+		return 1;
+	}
+
+	// Write the job list to a JSON file alongside the output directory for debugging/inspection.
+	const FString JsonPath = FPaths::Combine(Setup.OutputDir, TEXT("compile_jobs.json"));
+	FString WriteError;
+	if (!ASDCore::WriteASDCompileJobList(JsonPath, JobList, WriteError))
+	{
+		UE_LOGF(LogASDTool, Error, "setupcompilejobs: failed to write job list: %ls", *WriteError);
+		return 1;
+	}
+
+	UE_LOGF(LogASDTool, Display, "setupcompilejobs: wrote %d job(s) to %ls", JobList.Jobs.Num(), *JsonPath);
+	return 0;
+}
+
+// ================================================================================================
+// compilepsdbs -- build a job list or read one from JSON, then run the pipeline.
+//
+// Two modes:
+//   1. With -JobListFile=<path>: read a pre-built job list JSON (produced by setupcompilejobs).
+//      Handy for replaying a specific job list without re-running discovery.
+//   2. Without -JobListFile: build the job list from discovery args (the standard flow).
+//
+// Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
+//          [-AdapterFamily=<name>] [-ABI=<uint64>]
+//          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
+//          [-DDCCache] [-CompressChunkSize=<MB>] [-NoCompress]
+// Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
+// Shared: [-CompileBackend=InProcess|Exe] [-MaxInFlight=<n>] [-Sequential]
+//         [-NoCompress] [-UBA] [-UBABatchSize=<n>]
+// ================================================================================================
+int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
+{
+	const TCHAR* CmdLine = FCommandLine::Get();
+
+	// Resolve the job list: either read from JSON or build from discovery args.
+	ASDCore::FASDCompileJobList JobList;
+
+	FString JobListFile;
+	FParse::Value(CmdLine, TEXT("-JobListFile="), JobListFile);
+
+	if (!JobListFile.IsEmpty())
+	{
+		// Mode 1: read pre-built job list from JSON.
+		FString LoadError;
+		if (!ASDCore::ReadASDCompileJobList(JobListFile, JobList, LoadError))
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *LoadError);
+			return 1;
+		}
+		UE_LOGF(LogASDTool, Display, "compilepsdbs: loaded %d job(s) from %ls", JobList.Jobs.Num(), *JobListFile);
+	}
+	else
+	{
+		// Mode 2: build the job list from discovery args (the standard pipeline flow).
+		FBuildCompileJobListParams Setup;
+		if (!ParseBuildJobListParams(CmdLine, Setup, AppDesc, TEXT("compilepsdbs")))
+		{
+			return 1;
+		}
+
+		FString BuildError;
+		if (!BuildCompileJobList(Setup, JobList, BuildError))
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *BuildError);
+			return 1;
+		}
+	}
+
+	FCompilePSDBPipelineConfig Config;
+
+	// Compile-time config knobs (parsed here, not in job list)
+	Config.bCompress = !FParse::Param(CmdLine, TEXT("NoCompress"));
+	Config.bSequential = FParse::Param(CmdLine, TEXT("Sequential"));
+	FParse::Value(CmdLine, TEXT("-MaxInFlight="), Config.MaxInFlight);
+
+	FString ChunkSizeStr;
+	if (FParse::Value(CmdLine, TEXT("-CompressChunkSize="), ChunkSizeStr))
+	{
+		Config.CompressChunkSizeMB = FCString::Atoi(*ChunkSizeStr);
+	}
+	Config.bUseDDCCache = FParse::Param(CmdLine, TEXT("DDCCache"));
+
+	// Dispatch mode: where the workers run (-UBA = other machines, else this machine).
+	Config.DispatchMode = FParse::Param(CmdLine, TEXT("UBA")) ? EDispatchMode::UBA : EDispatchMode::Local;
+	if (Config.DispatchMode == EDispatchMode::UBA)
+	{
+		FParse::Value(CmdLine, TEXT("-UBABatchSize="), Config.UbaBatchSize);
+	}
+
+	// Compile backend: what compiles each batch (in-process worker or the external exe). Applies to
+	// both local and UBA dispatch. Defaults to InProcess (see FCompilePSDBPipelineConfig).
+	FString BackendStr;
+	if (FParse::Value(CmdLine, TEXT("-CompileBackend="), BackendStr))
+	{
+		if (!ParseCompileBackend(BackendStr, Config.CompileBackend))
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: unknown -CompileBackend '%ls' (expected InProcess or Exe)", *BackendStr);
+			return 1;
+		}
+	}
+
+	const int32 NumFailedJobs = RunCompilePSDBPipeline(JobList, Config);
+	return (NumFailedJobs == 0) ? 0 : 1;
+}
+
+} // namespace ASDTool

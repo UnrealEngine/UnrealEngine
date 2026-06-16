@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ASDCompression.h"
+#include "ASDUtils.h"   // ASDCore::FApplicationDesc
 
 namespace ASDCore
 {
@@ -18,18 +18,10 @@ namespace ASDCore
 // fields, semantic changes).
 //--------------------------------------------------------------------------------------------------
 
-inline constexpr int32 ASDCompileJobListVersion = 1;
-
-/** Args shared by every job. Identity strings (AppName/ExeFilename/EngineName) plus worker
- *  behavior flags set once at setupcompilejobs time so all workers behave uniformly:*/
-struct FASDCompileJobCommon
-{
-	FString AppName;
-	FString ExeFilename;
-	FString EngineName;
-	int32   CompressChunkSizeMB = DefaultCompressChunkSizeMB;
-	bool    bUseDDCCache        = false;
-};
+// v2: Common is now ASDCore::FApplicationDesc directly (FASDCompileJobCommon wrapper was
+// collapsed). CompressChunkSizeMB / bUseDDCCache compile knobs moved out of the job list (they
+// are compile-time config, not part of "what to compile").
+inline constexpr int32 ASDCompileJobListVersion = 2;
 
 /** A single PSDB compile job. OutputPath is the absolute path where the worker writes its PSDB. */
 struct FASDCompileJobItem
@@ -47,7 +39,7 @@ struct FASDCompileJobItem
 /** Top-level job list. */
 struct FASDCompileJobList
 {
-	FASDCompileJobCommon       Common;
+	FApplicationDesc           AppDesc;
 	TArray<FASDCompileJobItem> Jobs;
 };
 

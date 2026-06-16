@@ -7,7 +7,7 @@
 #include "Misc/CString.h"
 #include "HAL/PlatformTime.h"
 
-#include "ASDToolCommands.h"
+#include "Commands/ASDToolCommands.h"
 
 DEFINE_LOG_CATEGORY(LogASDTool);
 
@@ -20,7 +20,29 @@ IMPLEMENT_APPLICATION(ASDTool, "ASDTool");
 // workers where 128+ concurrent log lines would drown the dispatcher's output.
 static bool IsSilentChildCommand(const TCHAR* Command)
 {
-	return !FCString::Stricmp(Command, TEXT("compilepsdbworker"));
+	return !FCString::Stricmp(Command, TEXT("compileworker"));
+}
+
+//--------------------------------------------------------------------------------------------------
+// ParseAppIdentity -- parse application identity from the command line once and thread it
+// through all producer commands. Falls back to ASDCore defaults for unspecified fields.
+//--------------------------------------------------------------------------------------------------
+static ASDCore::FApplicationDesc ParseAppIdentity(const TCHAR* CmdLine)
+{
+	ASDCore::FApplicationDesc Desc;
+	FParse::Value(CmdLine, TEXT("-Name="),        Desc.AppName);
+	FParse::Value(CmdLine, TEXT("-ExeFilename="), Desc.ExeFilename);
+	FParse::Value(CmdLine, TEXT("-ExePath="),     Desc.ExePath);
+	FParse::Value(CmdLine, TEXT("-Engine="),      Desc.EngineName);
+
+	if (Desc.EngineName.IsEmpty())
+	{
+		Desc.EngineName = ASDCore::GetDefaultEngineName();
+	}
+	Desc.AppVersion    = ASDCore::GetDefaultAppVersion();
+	Desc.EngineVersion = ASDCore::GetDefaultEngineVersion();
+
+	return Desc;
 }
 
 int32 ASDMain()
@@ -46,37 +68,40 @@ int32 ASDMain()
 		UE_LOGF(LogASDTool, Display, "  registerpsdbs     Register PSDBs with the D3D12 shader cache runtime");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
-		// compilepsdbworker is intentionally undocumented -- it's the spawned-child compile
-		// loop, only invoked by the compilepsdbs dispatcher.
+		// compileworker is intentionally undocumented -- it's the spawned-child compile
+		// loop, only invoked by the compilepsdbs dispatcher (local) and UBA dispatch.
 		return 1;
 	}
 
 	const TCHAR* Command = *Tokens[0];
 	int32 RetCode = 0;
 
+	// Parse application identity once (shared by all producer commands).
+	const ASDCore::FApplicationDesc AppDesc = ParseAppIdentity(CmdLine);
+
 	if (!FCString::Stricmp(Command, TEXT("generatesodb")))
 	{
-		RetCode = ASDTool::GenerateSODBs();
+		RetCode = ASDTool::GenerateSODBs(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("setupcompilejobs")))
 	{
-		RetCode = ASDTool::SetupCompileJobs();
+		RetCode = ASDTool::SetupCompileJobs(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("compilepsdbs")))
 	{
-		RetCode = ASDTool::CompilePSDBs();
+		RetCode = ASDTool::CompilePSDBs(AppDesc);
 	}
-	else if (!FCString::Stricmp(Command, TEXT("compilepsdbworker")))
+	else if (!FCString::Stricmp(Command, TEXT("compileworker")))
 	{
-		RetCode = ASDTool::CompilePSDBWorker();
+		RetCode = ASDTool::CompileWorker();
 	}
 	else if (!FCString::Stricmp(Command, TEXT("compilepso")))
 	{
-		RetCode = ASDTool::CompilePSO();
+		RetCode = ASDTool::CompilePSO(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("registerpsdbs")))
 	{
-		RetCode = ASDTool::RegisterPSDBs();
+		RetCode = ASDTool::RegisterPSDBs(AppDesc);
 	}
 	else
 	{
