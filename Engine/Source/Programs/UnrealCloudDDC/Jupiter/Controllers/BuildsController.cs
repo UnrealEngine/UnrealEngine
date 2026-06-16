@@ -2308,7 +2308,7 @@ namespace Jupiter.Controllers
 				int countOfBlocksFound = 0;
 				bool blocksFound = false;
 				{
-					await foreach (BlockMetadata blockMetadata in _blockStore.ListBlockIndexAsync(ns, context).Take(maxConsidered))
+					await foreach (BlockMetadata blockMetadata in _blockStore.ListBlockIndexAsync(ns, context, limit: maxConsidered))
 					{
 						blocksFound = true;
 						lock (metadataBlobs)

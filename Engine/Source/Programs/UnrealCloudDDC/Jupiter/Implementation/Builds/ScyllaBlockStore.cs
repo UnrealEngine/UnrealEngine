@@ -48,17 +48,28 @@ public class ScyllaBlockStore : IBlockStore
 		}
 	}
 
-	public async IAsyncEnumerable<BlockMetadata> ListBlockIndexAsync(NamespaceId ns, BlockContext blockContext)
+	public async IAsyncEnumerable<BlockMetadata> ListBlockIndexAsync(NamespaceId ns, BlockContext blockContext, int? limit = null)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.list_blocks");
 
+		string query = "SELECT * FROM block_context_by_time_index WHERE namespace = ? AND block_context = ? ORDER BY last_update DESC";
+
+		List<object> args =
+		[
+			ns.ToString(), blockContext.ToString()
+		];
+		
+		if (limit.HasValue)
+		{
+			query += " LIMIT ?";
+			args.Add(limit.Value);
+		}
+		
 		IEnumerable<ScyllaBlockContextEntry> entries;
 		
 		try
 		{
-			entries = await _mapper.FetchAsync<ScyllaBlockContextEntry>(
-				"SELECT * FROM block_context_by_time_index WHERE namespace = ? AND block_context = ? ORDER BY last_update DESC",
-				ns.ToString(), blockContext.ToString());
+			entries = await _mapper.FetchAsync<ScyllaBlockContextEntry>(query, args.ToArray());
 		}
 		catch (QueryExecutionException e)
 		{

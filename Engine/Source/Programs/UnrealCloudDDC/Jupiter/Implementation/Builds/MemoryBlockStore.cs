@@ -14,13 +14,19 @@ public class MemoryBlockStore : IBlockStore
 	private readonly ConcurrentDictionary<string, MemoryBlockContext> _blockContext = new();
 	private readonly ConcurrentDictionary<string, BlobId> _blockMetadata = new();
 
-	public async IAsyncEnumerable<BlockMetadata> ListBlockIndexAsync(NamespaceId ns, BlockContext blockContext)
+	public async IAsyncEnumerable<BlockMetadata> ListBlockIndexAsync(NamespaceId ns, BlockContext blockContext, int? limit = null)
 	{
 		await Task.CompletedTask;
 
 		if (_blockContext.TryGetValue(BuildKey(ns, blockContext), out MemoryBlockContext? o))
 		{
-			foreach (BlockMetadata block in o.Blocks.Values.OrderByDescending(metadata => metadata.LastUpdate))
+			IEnumerable<BlockMetadata> blocks = o.Blocks.Values.OrderByDescending(metadata => metadata.LastUpdate);
+			if (limit.HasValue)
+			{
+				blocks = blocks.Take(limit.Value);
+			}
+
+			foreach (BlockMetadata block in blocks)
 			{
 				yield return block;
 			}
