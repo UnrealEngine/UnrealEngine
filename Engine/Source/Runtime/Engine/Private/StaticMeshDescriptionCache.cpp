@@ -28,7 +28,7 @@ namespace UE::StaticMesh
 DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescriptionCacheId& CacheId)
 {
 	// Bump to orphan all existing records when the record layout changes.
-	static const FGuid SchemaVersion(TEXT("8B5A3E62-4C09-4D2A-9F1E-6D7B20C415A8"));
+	static const FGuid SchemaVersion(TEXT("D3F50A71-6C28-4E9B-8A14-2B7C9E0F5A6D"));
 
 	DerivedData::FCacheKeyBuilder KeyBuilder;
 	KeyBuilder << SchemaVersion;
@@ -41,12 +41,6 @@ DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescriptionCacheId
 const DerivedData::FValueId& GetMeshDescriptionValueId()
 {
 	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("MeshDescription"));
-	return Id;
-}
-
-const DerivedData::FValueId& GetMeshDescriptionMetaValueId()
-{
-	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("Meta"));
 	return Id;
 }
 
@@ -86,9 +80,18 @@ void PutMeshDescriptionCacheRecord(
 		return;
 	}
 
+	// All metadata about the payload — the archive versioning captured at commit time plus
+	// best-effort descriptive info (triangle/vertex counts, bounds) — is attached as record
+	// metadata, never as a value. Record metadata cannot be relied upon to survive a round trip
+	// through a build pipeline and is excluded from content addressing and determinism checks, so
+	// it is purely informational: nothing is required to read it back to consume the record. The
+	// intended consumers chain off the content identity (the cache key), not the payload bytes,
+	// and obtain any versioning they need from the live source rather than from this record.
+	// Storing the raw payload as the single value keeps the record content-addressable and
+	// reproducible regardless of what transient state happens to be resident at put time.
 	FCbWriter MetaWriter;
 	MetaWriter.BeginObject();
-	MetaWriter.AddInteger(ANSITEXTVIEW("Schema"), 1);
+	MetaWriter.AddInteger(ANSITEXTVIEW("MetaDataSchema"), 1);
 	MetaWriter.AddInteger(ANSITEXTVIEW("FileVersionUE4"), CachePayload.UEVersion.FileVersionUE4);
 	MetaWriter.AddInteger(ANSITEXTVIEW("FileVersionUE5"), CachePayload.UEVersion.FileVersionUE5);
 	MetaWriter.AddInteger(ANSITEXTVIEW("LicenseeUEVersion"), CachePayload.LicenseeUEVersion);
@@ -123,7 +126,7 @@ void PutMeshDescriptionCacheRecord(
 
 	FCacheRecordBuilder RecordBuilder(CacheKey);
 	RecordBuilder.AddValue(GetMeshDescriptionValueId(), FValue(MoveTemp(CachePayload.Payload)));
-	RecordBuilder.AddValue(GetMeshDescriptionMetaValueId(), FValue::Compress(MetaWriter.Save().GetBuffer()));
+	RecordBuilder.SetMeta(MetaWriter.Save().AsObject());
 
 	// Probe for an existing record anywhere in the cache hierarchy (Query: no fetch, no
 	// propagation) and chain the put from the completion callback on a miss, so the payload

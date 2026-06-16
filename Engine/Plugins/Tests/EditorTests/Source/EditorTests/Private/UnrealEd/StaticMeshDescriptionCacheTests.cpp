@@ -23,8 +23,10 @@
 
 /**
  * Verifies the content-addressed cache record for static mesh source mesh descriptions:
- * identity stability/sensitivity, record production, and that the cached payload round-trips
- * to the committed mesh description using only the record contents.
+ * identity stability/sensitivity, record production, and that the cached payload value round-trips
+ * to the committed mesh description (deserialized with versions sourced from the live asset, since
+ * record metadata cannot be relied upon to read back). Also confirms the producer attaches the
+ * informational metadata, which consumers must never depend on reading back from the cache.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshDescriptionCacheRecordTest, "Editor.Meshes.StaticMesh.MeshDescriptionCacheRecord", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -102,7 +104,7 @@ bool FStaticMeshDescriptionCacheRecordTest::RunTest(const FString& Parameters)
 	// Fetch the record back directly from the cache.
 	const FCacheKey CacheKey = UE::StaticMesh::MakeMeshDescriptionCacheKey(MutatedCacheId);
 	FValue PayloadValue;
-	FValue MetaValue;
+	FCbObject RecordMeta;
 	bool bFetched = false;
 	{
 		FCacheGetRequest Request;
@@ -112,48 +114,33 @@ bool FStaticMeshDescriptionCacheRecordTest::RunTest(const FString& Parameters)
 
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		GetCache().Get(MakeArrayView(&Request, 1), BlockingOwner,
-			[&bFetched, &PayloadValue, &MetaValue](FCacheGetResponse&& Response)
+			[&bFetched, &PayloadValue, &RecordMeta](FCacheGetResponse&& Response)
 			{
 				if (Response.Status == EStatus::Ok)
 				{
 					bFetched = true;
 					PayloadValue = Response.Record.GetValue(UE::StaticMesh::GetMeshDescriptionValueId());
-					MetaValue = Response.Record.GetValue(UE::StaticMesh::GetMeshDescriptionMetaValueId());
+					RecordMeta = Response.Record.GetMeta();
 				}
 			});
 		BlockingOwner.Wait();
 	}
 	UTEST_TRUE(TEXT("Cache record exists after production"), bFetched);
 	UTEST_TRUE(TEXT("Payload value has data"), PayloadValue.HasData());
-	UTEST_TRUE(TEXT("Meta value has data"), MetaValue.HasData());
 
-	// The record payload must be byte-identical to the committed bulk data payload.
+	// The record's single value (the payload) must be byte-identical to the committed bulk data payload.
 	FMeshDescriptionCachePayload CachePayload;
 	UTEST_TRUE(TEXT("Bulk data payload is accessible"), BulkData->TryGetCachePayload(CachePayload));
 	UTEST_TRUE(TEXT("Record payload hash matches the committed payload"), PayloadValue.GetRawHash() == CachePayload.Payload.GetRawHash());
 
-	// Round-trip: deserialize the payload using only information stored in the record.
-	const FCbObject MetaObject(MetaValue.GetData().Decompress());
-	UTEST_EQUAL(TEXT("Meta schema version"), MetaObject["Schema"].AsInt32(), 1);
-
-	FPackageFileVersion UEVersion(
-		MetaObject["FileVersionUE4"].AsInt32(),
-		static_cast<EUnrealEngineObjectUE5Version>(MetaObject["FileVersionUE5"].AsInt32()));
-	FCustomVersionContainer CustomVersions;
-	int32 NumCustomVersions = 0;
-	for (FCbFieldView VersionField : MetaObject["CustomVersions"])
-	{
-		const FCbObjectView VersionObject = VersionField.AsObjectView();
-		CustomVersions.SetVersion(VersionObject["Key"].AsUuid(), VersionObject["Version"].AsInt32(), NAME_None);
-		++NumCustomVersions;
-	}
-	UTEST_EQUAL(TEXT("Custom version count round-trips"), NumCustomVersions, CachePayload.CustomVersions.GetAllVersions().Num());
-
+	// Round-trip: deserialize the cached payload value. The archive versions come from the live
+	// source (CachePayload), never from the record metadata — record metadata cannot be relied
+	// upon to read back through a build pipeline, so a consumer sources versioning from the asset.
 	const FSharedBuffer PayloadBuffer = PayloadValue.GetData().Decompress();
 	FMemoryReaderView Reader(PayloadBuffer.GetView(), /*bIsPersistent=*/ true);
-	Reader.SetUEVer(UEVersion);
-	Reader.SetLicenseeUEVer(MetaObject["LicenseeUEVersion"].AsInt32());
-	Reader.SetCustomVersions(CustomVersions);
+	Reader.SetUEVer(CachePayload.UEVersion);
+	Reader.SetLicenseeUEVer(CachePayload.LicenseeUEVersion);
+	Reader.SetCustomVersions(CachePayload.CustomVersions);
 
 	FMeshDescription RoundTrippedMeshDescription;
 	Reader << RoundTrippedMeshDescription;
@@ -175,11 +162,14 @@ bool FStaticMeshDescriptionCacheRecordTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// Meta-side derived info matches the asset-side caches populated at commit time.
+	// The producer attaches informational metadata (schema + best-effort counts) as record
+	// metadata. Verified here for producer correctness only; consumers must not depend on reading
+	// it back from the cache.
+	UTEST_EQUAL(TEXT("Record metadata schema version"), RecordMeta["MetaDataSchema"].AsInt32(), 1);
 	if (SourceModel.CacheMeshDescriptionTrianglesCount != MAX_uint32)
 	{
-		UTEST_EQUAL(TEXT("Meta triangle count matches the asset-side cache"), MetaObject["Triangles"].AsUInt32(), SourceModel.CacheMeshDescriptionTrianglesCount);
-		UTEST_EQUAL(TEXT("Meta vertex count matches the asset-side cache"), MetaObject["Vertices"].AsUInt32(), SourceModel.CacheMeshDescriptionVerticesCount);
+		UTEST_EQUAL(TEXT("Record metadata triangle count matches the asset-side cache"), RecordMeta["Triangles"].AsUInt32(), SourceModel.CacheMeshDescriptionTrianglesCount);
+		UTEST_EQUAL(TEXT("Record metadata vertex count matches the asset-side cache"), RecordMeta["Vertices"].AsUInt32(), SourceModel.CacheMeshDescriptionVerticesCount);
 	}
 
 	return true;

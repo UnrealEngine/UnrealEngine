@@ -26,16 +26,19 @@ namespace UE::StaticMesh
  */
 ENGINE_API DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescriptionCacheId& CacheId);
 
-/** Value holding the serialized FMeshDescription payload, byte-identical to the committed bulk data payload. */
-ENGINE_API const DerivedData::FValueId& GetMeshDescriptionValueId();
-
 /**
- * Value holding the compact binary metadata required to deserialize the payload (archive
- * versioning captured at commit time) plus derived info (triangle/vertex counts, bounds) usable
- * without decompressing the payload. A value rather than record meta because record meta is
- * policy-skippable while this is required for correctness.
+ * The record's single value: the serialized FMeshDescription payload, byte-identical to the
+ * committed bulk data payload. This is the only content of the record — keeping it the sole value
+ * makes the record fully content-addressable and reproducible.
+ *
+ * All metadata (the archive versioning captured at commit time, plus best-effort triangle/vertex
+ * counts and bounds) is attached as record metadata via FCacheRecordBuilder::SetMeta, not as a
+ * value. Record metadata is excluded from content addressing and determinism checks and cannot be
+ * relied upon to read back through a build pipeline, so it is purely informational: consumers chain
+ * off the content identity and source any versioning they need from the live asset, never from this
+ * record's metadata.
  */
-ENGINE_API const DerivedData::FValueId& GetMeshDescriptionMetaValueId();
+ENGINE_API const DerivedData::FValueId& GetMeshDescriptionValueId();
 
 /**
  * Stores the committed source mesh description of the given source model as a content-addressed
