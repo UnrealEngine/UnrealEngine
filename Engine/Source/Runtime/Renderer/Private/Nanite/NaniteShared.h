@@ -860,6 +860,11 @@ private:
 	};
 
 	TArray<FFixedFunctionBin, TInlineAllocator<6u>> FixedFunctionBins;
+
+	// UE-306466: set while ReleaseFixedFunctionBins() is intentionally unregistering the FF bins
+	// during teardown. The Unregister-side ensure uses this to avoid false-positiving on the
+	// legitimate teardown path (the only sanctioned way to drive an FF entry's refcount to zero).
+	bool bReleasingFixedFunctionBins = false;
 };
 
 struct FNaniteShadingBin

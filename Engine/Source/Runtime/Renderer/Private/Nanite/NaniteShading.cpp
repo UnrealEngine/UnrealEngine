@@ -22,6 +22,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "LightMapRendering.h"
+#include "LogRenderer.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenSceneCardCapture.h"
 #include "MaterialDomain.h"
@@ -2738,6 +2739,10 @@ void FNaniteRasterPipelines::AllocateFixedFunctionBins()
 
 void FNaniteRasterPipelines::ReleaseFixedFunctionBins()
 {
+	// UE-306466: mark the intentional teardown so the Unregister-side ensure doesn't trip on the
+	// FF entries we are deliberately releasing here. Restored via guard in case Unregister throws.
+	TGuardValue<bool> ReleaseGuard(bReleasingFixedFunctionBins, true);
+
 	for (const FFixedFunctionBin& FixedFunctionBin : FixedFunctionBins)
 	{
 		Unregister(FixedFunctionBin.RasterBin);
@@ -2752,7 +2757,18 @@ void FNaniteRasterPipelines::ReloadFixedFunctionBins()
 	{
 		FNaniteRasterPipeline Pipeline = FNaniteRasterPipeline::GetFixedFunctionPipeline(FixedFunctionBin.BinMask);
 		FNaniteRasterEntry* RasterEntry = PipelineMap.Find(Pipeline);
-		check(RasterEntry != nullptr);
+		if (UNLIKELY(RasterEntry == nullptr))
+		{
+			// UE-306466: previously an unconditional check. The entry can go missing if some
+			// path drops the refcount on an FF bin to zero (the Unregister-side ensure above
+			// is intended to identify the culprit). Skip the reload for this bin rather than
+			// crashing; the stored FFixedFunctionBin.RasterBin is now stale and will not
+			// resolve at draw time, but that's preferable to a hard crash for end users.
+			UE_LOG(LogRenderer, Warning,
+				TEXT("FNaniteRasterPipelines::ReloadFixedFunctionBins: FF entry for BinMask=0x%02x missing from PipelineMap (UE-306466). Skipping reload."),
+				FixedFunctionBin.BinMask);
+			continue;
+		}
 		RasterEntry->RasterPipeline = Pipeline;
 	}
 
@@ -2838,6 +2854,20 @@ void FNaniteRasterPipelines::Unregister(const FNaniteRasterBin& InRasterBin)
 	--RasterEntry.ReferenceCount;
 	if (RasterEntry.ReferenceCount == 0)
 	{
+		// UE-306466: if the entry about to be released is one of the fixed-function bins, the
+		// caller has dropped its refcount below the +1 that AllocateFixedFunctionBins gave it.
+		// That should be impossible during the scene's lifetime — capture the caller's stack so we
+		// can identify the path. ReleaseFixedFunctionBins() is the one sanctioned path that drives
+		// an FF entry to zero (at teardown), so skip the check when that's who's calling us.
+		if (!bReleasingFixedFunctionBins)
+		{
+			const FFixedFunctionBin* MatchedFF = FixedFunctionBins.FindByPredicate(
+				[&InRasterBin](const FFixedFunctionBin& Bin) { return Bin.RasterBin.BinId == InRasterBin.BinId; });
+			ensureMsgf(MatchedFF == nullptr,
+				TEXT("Releasing fixed-function raster bin (BinMask=0x%02x, BinIndex=%u) — Register/Unregister imbalance against an FF entry (UE-306466)."),
+				MatchedFF ? MatchedFF->BinMask : 0, InRasterBin.BinIndex);
+		}
+
 		checkf(!ShouldBinRenderInCustomPass(InRasterBin.BinIndex), TEXT("A raster bin has dangling references to Custom Pass on final release."));
 		ReleaseBin(RasterEntry.BinIndex);
 		PipelineMap.RemoveByElementId(RasterBinId);
