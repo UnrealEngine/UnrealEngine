@@ -114,8 +114,23 @@ int64 FindUObjectPacket(const FLinkerLoad& Linker)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket ReadUObjectPacket(FArchive& Archive)
+FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* Spot)
 {
+	int64 RestorePos = -1;
+	ON_SCOPE_EXIT { if (RestorePos >= 0) Archive.Seek(RestorePos); };
+
+	if (Spot != nullptr)
+	{
+		FPackageOffsetTable::FSpan SpotSpan = Spot->Find(PacketSpotFourCc);
+		if (!SpotSpan)
+		{
+			return {};
+		}
+
+		RestorePos = Archive.Tell();
+		Archive.Seek(SpotSpan.Offset);
+	}
+
 	uint32 Marker, Size;
 
 	Archive << Marker;

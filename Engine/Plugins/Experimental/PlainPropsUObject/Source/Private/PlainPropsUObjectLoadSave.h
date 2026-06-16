@@ -10,6 +10,7 @@
 
 class FArchive;
 class FLinkerSave;
+class FPackageOffsetTable;
 class FText;
 class UClass;
 class UStruct;
@@ -37,7 +38,7 @@ inline constexpr uint32 Magics[] = {
 FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts=nullptr);
 void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
 int64			FindUObjectPacket(const FLinkerLoad&);
-FUObjectPacket	ReadUObjectPacket(FArchive&);
+FUObjectPacket	ReadUObjectPacket(FArchive&, const FPackageOffsetTable* =nullptr);
 FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 
 
