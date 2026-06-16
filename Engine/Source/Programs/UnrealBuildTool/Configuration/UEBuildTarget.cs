@@ -6805,12 +6805,7 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_PLATFORM=" + Platform.ToString()));
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_TARGET=" + TargetType.ToString()));
 #pragma warning disable CA1308 // Normalize strings to uppercase - preserve casing of compiler define
-			// We are not setting this for multi-arch builds as they will set it in the CppCompileEnvironment directly.
-			// This is the global compile environment, before we separate out per-architecture.
-			if (!Architectures.bIsMultiArch)
-			{
-				GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_ARCHITECTURE=" + Architectures.SingleArchitecture.ToString().ToLowerInvariant()));
-			}
+			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_ARCHITECTURE=" + (Architectures.bIsMultiArch ? "MULTI" : Architectures.SingleArchitecture.ToString().ToLowerInvariant()) ));
 #pragma warning restore CA1308
 
 			// Set the global app name
