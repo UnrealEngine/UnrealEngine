@@ -70,9 +70,5 @@
     <PackageReference Include="System.CodeDom" />
     <PackageReference Include="System.Management" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
-
-    <!-- Required by Ionic -->
-    <PackageReference Include="System.Security.Permissions" />
   </ItemGroup>
-
 </Project>
