@@ -1263,7 +1263,7 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 
 	// Check if the linker is instanced @todo: pass through a load flag?
 	FName PackageNameToLoad = GetPackagePath().GetPackageFName();
-	if (LinkerRoot->GetFName() != PackageNameToLoad)
+	if (LinkerRoot->GetFName() != PackageNameToLoad && PackageNameToLoad != NAME_None)
 	{
 		InstancingContext.BuildPackageMapping(PackageNameToLoad, LinkerRoot->GetFName());
 	}
