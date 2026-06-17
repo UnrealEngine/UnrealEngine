@@ -6997,7 +6997,8 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 
 			// Restore editor's shader platform in case a previous SM6 preview left it stale
 			GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel] = GMaxRHIShaderPlatform;
-			if (PreviewPlatform.bPreviewShaderPlatformActive)
+			// Map the preview feature level to its SP unless we're the same feature level.
+			if (PreviewPlatform.bPreviewShaderPlatformActive || PreviewPlatform.PreviewFeatureLevel != GMaxRHIFeatureLevel)
 			{
 				GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
 			}
