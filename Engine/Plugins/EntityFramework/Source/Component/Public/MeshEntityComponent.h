@@ -299,6 +299,13 @@ namespace verse {
 
 		UE_API void FindOverlaps(float);
 
+		TNonNullPtr<subscribable_event_intrnl> GetEntityEnteredEvent();
+		TNonNullPtr<subscribable_event_intrnl> GetEntityExitedEvent();
+
+		// Connects or disconnects the overlap update connector based on whether the component is queryable
+		// and (when gated by cvar) whether anything is listening to the overlap events.
+		void SetupOverlapConnector();
+
 		subscribable_event_intrnl* GetCollisionEnteredEvent();
 		subscribable_event_intrnl* GetCollisionExitedEvent();
 		subscribable_event_intrnl* GetCollisionEvent();
@@ -316,6 +323,18 @@ namespace verse {
 		// Listener entries in the predicts module are keyed by the ContextObject (here, PlayerPrimitiveDataTransportEvent) and reaped when that UObject is garbage-collected.
 		// PlayerPrimitiveDataTransportEvent is a sub-object of this component, so we never need an explicit Remove call.
 		FDelegateHandle OnPredictsFuncRegisteredHandle;
+
+		// Handles for the ListenersChanged callbacks registered on the entered/exited overlap events (server-side path,
+		// only used when mesh_component.OverlapUpdateConnector.UpdateOnOverlapSubscriptionChanged is enabled).
+		FDelegateHandle EntityEnteredOverlapListenerHandle;
+		FDelegateHandle EntityExitedOverlapListenerHandle;
+
+		// Handles for the client-side predicts func-cell registration listeners on the entered/exited overlap events.
+		// On a client, overlap subscriptions arrive as <predicts> func cells, so these drive SetupOverlapConnector instead
+		// of the events' ListenersChanged delegate. Removed in OnEndSimulationInternal() so a late registration can't
+		// re-register OverlapUpdateConnector after simulation ends.
+		FDelegateHandle EntityEnteredFuncRegisteredHandle;
+		FDelegateHandle EntityExitedFuncRegisteredHandle;
 
 		UE_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
 

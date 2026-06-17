@@ -62,6 +62,8 @@ public:
 };
 
 
+DECLARE_DELEGATE_OneParam(FEventListenersChanged, const class event&);
+
 class event : public event_base_intrnl
 {
 	EVENT_BODY();
@@ -80,6 +82,11 @@ public:
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	// Register a callback invoked whenever the set of listeners (awaits or subscriptions) on this
+	// event changes. Returns a handle that can be passed to RemoveListenersChangedCallback.
+	UE_API FDelegateHandle AddListenersChangedCallback(FEventListenersChanged Delegate);
+	UE_API void RemoveListenersChangedCallback(FDelegateHandle Handle);
+
 protected:
 	UE_API void SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVerseFunction<void(FVerseValue const&)> Callback);
 	UE_API void UnsubscribeInternal(TNonNullPtr<event_subscription> Subscription);
@@ -88,6 +95,12 @@ protected:
 
 private:
 	void RemoveAwaitCall(TVerseCall<FVerseValue> Awaiter);
+
+	// Notify all registered ListenersChanged callbacks that the listener set has changed.
+	void NotifyListenersChanged();
+
+	// Broadcasts whenever the set of listeners (awaits or subscriptions) on this event changes.
+	TMulticastDelegate<void(const event&)> OnListenersChanged;
 
 	// Currently tracked Await() calls
 	TArray<TVerseCall<FVerseValue>> SuspendedAwaits;

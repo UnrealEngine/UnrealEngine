@@ -54,6 +54,14 @@ namespace verse {
 
 	MESH_COMPONENT_IMPL()
 
+		namespace mesh_component_cvars {
+		TAutoConsoleVariable<bool> UpdateOverlapConnectorWhenSubscriptionChanges(
+			TEXT("mesh_component.OverlapUpdateConnector.UpdateOnOverlapSubscriptionChanged"),
+			true,
+			TEXT(""),
+			ECVF_Default);
+	}
+
 	static TMap<FName, TSubclassOf<const UMeshEntityComponentBaseImpl>> GMeshEntityComponentImplementationsMap;
 
 	template<typename TFunc>
@@ -290,11 +298,28 @@ namespace verse {
 	{
 		Super::OnBeginSimulationInternal();
 
-		if (QueryableInternal.Get() && !OverlapUpdateConnector.IsConnected())
+		if (mesh_component_cvars::UpdateOverlapConnectorWhenSubscriptionChanges.GetValueOnGameThread())
 		{
-			OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
+			// Make a lambda which calls the overlap connector setup whenever the listeners on an overlap event change
+			auto OverlapSubscriptionChangedLambda = [WeakThis = MakeWeakObjectPtr(this)](const event&)
+			{
+				if (mesh_component* Mesh = WeakThis.Get())
+				{
+					Mesh->SetupOverlapConnector();
+				}
+			};
+
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
+			EntityEnteredOverlapListenerHandle = LocalEntityEnteredEvent->AddListenersChangedCallback(
+				FEventListenersChanged::CreateLambda(OverlapSubscriptionChangedLambda));
+			EntityExitedOverlapListenerHandle = LocalEntityExitedEvent->AddListenersChangedCallback(
+				FEventListenersChanged::CreateLambda(OverlapSubscriptionChangedLambda));
 		}
-		
+
+		// Do the initial setup of the overlap connector
+		SetupOverlapConnector();
+
 		if (Impl)
 		{
 			Impl->BeginSimulation();
@@ -388,6 +413,43 @@ namespace verse {
 			return EVisitResult::Continue;
 		});
 
+		// Drive cleanup off whether the handles were actually installed, NOT off a fresh read of
+		// UpdateOverlapConnectorWhenSubscriptionChanges. That cvar is ECVF_Default (runtime-toggleable): if it
+		// was true at OnBeginSimulationInternal()/OnPredictsClientSetObjectID() but false here, gating cleanup on
+		// it would leak the installed listeners with their handles never Reset, and a late listener-change or
+		// func-cell registration could re-register OverlapUpdateConnector after we unregister it below.
+		{
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
+
+			// Server path: stop listening to the events' ListenersChanged delegate.
+			if (EntityEnteredOverlapListenerHandle.IsValid())
+			{
+				LocalEntityEnteredEvent->RemoveListenersChangedCallback(EntityEnteredOverlapListenerHandle);
+				EntityEnteredOverlapListenerHandle.Reset();
+			}
+			if (EntityExitedOverlapListenerHandle.IsValid())
+			{
+				LocalEntityExitedEvent->RemoveListenersChangedCallback(EntityExitedOverlapListenerHandle);
+				EntityExitedOverlapListenerHandle.Reset();
+			}
+
+			// Client path: stop listening to <predicts> func-cell registrations. These are reaped when the
+			// event sub-objects are garbage-collected, but GC can lag well behind EndSimulation; without an
+			// explicit removal a late-arriving func-cell registration would call SetupOverlapConnector() and
+			// re-register OverlapUpdateConnector after we unregister it below. Remove them symmetrically.
+			if (EntityEnteredFuncRegisteredHandle.IsValid())
+			{
+				VersePredicts().ClientRemovePredictsFuncRegistrationListener(LocalEntityEnteredEvent, EntityEnteredFuncRegisteredHandle);
+				EntityEnteredFuncRegisteredHandle.Reset();
+			}
+			if (EntityExitedFuncRegisteredHandle.IsValid())
+			{
+				VersePredicts().ClientRemovePredictsFuncRegistrationListener(LocalEntityExitedEvent, EntityExitedFuncRegisteredHandle);
+				EntityExitedFuncRegisteredHandle.Reset();
+			}
+		}
+
 		if (OverlapUpdateConnector.IsConnected())
 		{
 			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
@@ -400,16 +462,50 @@ namespace verse {
 	{
 		Super::OnPredictsClientSetObjectID();
 
-		if (OnPredictsFuncRegisteredHandle.IsValid())
+		// Each listener below is guarded on its own handle rather than a single shared early-return. The two have
+		// different teardown semantics: OnPredictsFuncRegisteredHandle is never explicitly removed (reaped on GC),
+		// while the overlap func handles are Reset() in OnEndSimulationInternal(). A shared early-return keyed on
+		// OnPredictsFuncRegisteredHandle would, on a re-entry after EndSimulation, skip re-registering the overlap
+		// listeners (whose handles were invalidated) and leave the client's overlap connector permanently unhooked.
+		if (!OnPredictsFuncRegisteredHandle.IsValid())
 		{
-			return;
+			// Register a delegate to get notified when something subscribes to PlayerPrimitiveDataTransportEvent on the server.
+			// mesh_component can then react by triggering ComputePlayerPrimitiveDataEvent and passing the replicated self-object (the user data)
+			// that got subscribed to PlayerPrimitiveDataTransportEvent.
+			subscribable_event_intrnl* Transport = PlayerPrimitiveDataTransportEvent.Get();
+			OnPredictsFuncRegisteredHandle = VersePredicts().ClientAddPredictsFuncRegistrationListener(Transport, FClientOnPredictsFuncRegistered::CreateUObject(this, &mesh_component::OnPredictsFuncRegistered));
 		}
 
-		// Register a delegate to get notified when something subscribes to PlayerPrimitiveDataTransportEvent on the server.
-		// mesh_component can then react by triggering ComputePlayerPrimitiveDataEvent and passing the replicated self-object (the user data)
-		// that got subscribed to PlayerPrimitiveDataTransportEvent.
-		subscribable_event_intrnl* Transport = PlayerPrimitiveDataTransportEvent.Get();
-		OnPredictsFuncRegisteredHandle = VersePredicts().ClientAddPredictsFuncRegistrationListener(Transport, FClientOnPredictsFuncRegistered::CreateUObject(this, &mesh_component::OnPredictsFuncRegistered));
+		// On a client, overlap subscriptions arrive as replicated <predicts> func cells rather than through
+		// event::SubscribeInternal, so the event's ListenersChanged delegate never fires here. Listen for the
+		// func-cell registrations directly so the overlap update connector can be (re)connected once something
+		// is subscribed on the client.
+		// NOTE: ClientAddPredictsFuncRegistrationListener only notifies on registration (add); there is currently
+		// no symmetric client-side notification when the last subscriber's func cell is unregistered/invalidated,
+		// so the connector will not be torn down on the client when subscriptions go away. Pending a VersePredicts
+		// change, client-side gating only connects-on-first-subscriber. See SetupOverlapConnector.
+		// The handles are registered and Reset() as a pair, so gating on EntityEnteredFuncRegisteredHandle is sufficient.
+		if (mesh_component_cvars::UpdateOverlapConnectorWhenSubscriptionChanges.GetValueOnGameThread()
+			&& !EntityEnteredFuncRegisteredHandle.IsValid())
+		{
+			auto OnOverlapFuncRegisteredLambda = [WeakThis = MakeWeakObjectPtr(this)](const FPredictsFuncRegistration&)
+			{
+				if (mesh_component* Mesh = WeakThis.Get())
+				{
+					Mesh->SetupOverlapConnector();
+				}
+			};
+
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
+			// These are removed symmetrically in OnEndSimulationInternal(); relying on GC of the event sub-objects
+			// to reap them would leave a window after EndSimulation where a late func-cell registration could
+			// re-register OverlapUpdateConnector via SetupOverlapConnector().
+			EntityEnteredFuncRegisteredHandle = VersePredicts().ClientAddPredictsFuncRegistrationListener(
+				LocalEntityEnteredEvent, FClientOnPredictsFuncRegistered::CreateLambda(OnOverlapFuncRegisteredLambda));
+			EntityExitedFuncRegisteredHandle = VersePredicts().ClientAddPredictsFuncRegistrationListener(
+				LocalEntityExitedEvent, FClientOnPredictsFuncRegistered::CreateLambda(OnOverlapFuncRegisteredLambda));
+		}
 	}
 
 	IPhysicsBodyInstanceOwner* mesh_component::ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject)
@@ -735,14 +831,8 @@ namespace verse {
 			{
 				RigidBodyImpl->SetIsQueryable(bInQueryable);
 			}
-			if (QueryableInternal.Get() && !OverlapUpdateConnector.IsConnected())
-			{
-				OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
-			}
-			if (!QueryableInternal.Get() && OverlapUpdateConnector.IsConnected())
-			{
-				FExecutionManager::Get().Unregister(OverlapUpdateConnector);
-			}
+
+			SetupOverlapConnector();
 		}
 	}
 
@@ -803,15 +893,8 @@ namespace verse {
 		{
 			RigidBodyImpl->SetIsQueryable(QueryableInternal.Get());
 		}
-		
-		if (QueryableInternal.Get() && !OverlapUpdateConnector.IsConnected())
-		{
-			OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
-		}
-		if (!QueryableInternal.Get() && OverlapUpdateConnector.IsConnected())
-		{
-			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
-		}
+
+		SetupOverlapConnector();
 		// TODO: Notify
 	}
 	
@@ -966,6 +1049,35 @@ namespace verse {
 		OnEnabledChangedEvent.Broadcast(*this);
 	}
 
+	void mesh_component::SetupOverlapConnector()
+	{
+		// By default, we always update overlaps if the object is queryable
+		bool bShouldUpdateOverlaps = QueryableInternal.Get();
+
+		// If gating on nonzero subscription count is enabled via cvar, then this function might
+		// be getting called on a subscription change
+		if (bShouldUpdateOverlaps && mesh_component_cvars::UpdateOverlapConnectorWhenSubscriptionChanges.GetValueOnGameThread())
+		{
+			// We only need to update overlaps if we're queryable and we are listening to entered or exited events
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
+			TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
+			const bool bHasOverlapListeners = LocalEntityEnteredEvent->HasListeners() || LocalEntityExitedEvent->HasListeners();
+
+			bShouldUpdateOverlaps &= bHasOverlapListeners;
+		}
+
+		// Connect/Disconnect the overlap update connector based on bShouldUpdateOverlaps
+		if (bShouldUpdateOverlaps && !OverlapUpdateConnector.IsConnected())
+		{
+			OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
+		}
+
+		if (!bShouldUpdateOverlaps && OverlapUpdateConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
+		}
+	}
+
 	void mesh_component::FindOverlaps(float)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::FindOverlaps);
@@ -975,8 +1087,8 @@ namespace verse {
 			return;
 		}
 
-		TNotNull<subscribable_event_intrnl*> LocalEntityEnteredEvent = CastChecked<subscribable_event_intrnl>(EntityEnteredEvent.Get().GetObject().Get());
-		TNotNull<subscribable_event_intrnl*> LocalEntityExitedEvent = CastChecked<subscribable_event_intrnl>(EntityExitedEvent.Get().GetObject().Get());
+		TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
+		TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
 
 		// Avoid doing the overlap query if no one is waiting for the results
 		if (!LocalEntityEnteredEvent->HasListeners() && !LocalEntityExitedEvent->HasListeners())
@@ -1026,6 +1138,16 @@ namespace verse {
 				InRigidBody->NotifyHadContactThisFrame();
 			}
 		}
+	}
+
+	TNonNullPtr<subscribable_event_intrnl> mesh_component::GetEntityEnteredEvent()
+	{
+		return CastChecked<subscribable_event_intrnl>(EntityEnteredEvent.Get().GetObject().Get());
+	}
+
+	TNonNullPtr<subscribable_event_intrnl> mesh_component::GetEntityExitedEvent()
+	{
+		return CastChecked<subscribable_event_intrnl>(EntityExitedEvent.Get().GetObject().Get());
 	}
 
 	subscribable_event_intrnl* mesh_component::GetCollisionEnteredEvent()

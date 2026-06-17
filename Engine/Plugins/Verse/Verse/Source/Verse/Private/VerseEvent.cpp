@@ -122,6 +122,7 @@ FVerseResult event::Await(TVerseCall<FVerseValue> Call)
 
 	SuspendedAwaits.Add(Call);
 	Call.Defer(ActiveContext, [this, Call] { RemoveAwaitCall(Call); });
+	NotifyListenersChanged();
 
 	return Call.Suspend(ActiveContext);
 }
@@ -181,7 +182,11 @@ void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVer
 				}
 				WeakSubscription->Reset();
 			}
+
+			NotifyListenersChanged();
 		});
+		
+	NotifyListenersChanged();
 }
 
 void event::Unsubscribe(TNonNullPtr<event_subscription> Subscription)
@@ -218,6 +223,8 @@ void event::UnsubscribeInternal(TNonNullPtr<event_subscription> Subscription)
 			}
 		}
 		SubscribedCallbacks.RemoveAt(Subscription->InternalID);
+
+		NotifyListenersChanged();
 	}
 	Subscription->Reset();
 }
@@ -288,6 +295,23 @@ int32 event::GetSubscriptionCount() const
 	return SubscribedCallbacks.Num();
 }
 
+FDelegateHandle event::AddListenersChangedCallback(FEventListenersChanged Delegate)
+{
+	return OnListenersChanged.Add(MoveTemp(Delegate));
+}
+
+void event::RemoveListenersChangedCallback(FDelegateHandle Handle)
+{
+	OnListenersChanged.Remove(Handle);
+}
+
+void event::NotifyListenersChanged()
+{
+	// TMulticastDelegate::Broadcast is re-entrancy safe: a callback that adds or removes a listener
+	// during notification can't invalidate the iteration.
+	OnListenersChanged.Broadcast(*this);
+}
+
 void event::RemoveAwaitCall(TVerseCall<FVerseValue> Call)
 {
 	SuspendedAwaits.Remove(Call);
@@ -296,6 +320,8 @@ void event::RemoveAwaitCall(TVerseCall<FVerseValue> Call)
 	{
 		ResumingAwaits.Remove(Call);
 	}
+
+	NotifyListenersChanged();
 }
 
 void event::BeginDestroy()
