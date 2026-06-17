@@ -8,7 +8,7 @@
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
 
-#include "PrimitiveSceneInfo.h"
+#include "InstanceDataSceneProxy.h"
 #include "Engine/StaticMesh.h"
 #include "Components/PrimitiveComponent.h"
 
@@ -59,8 +59,7 @@ bool FPCGPrimitiveFactoryPISMC::IsRenderStateCreated() const
 {
 	for (int32 Index = 0; Index < GetNumPrimitives(); ++Index)
 	{
-		FPrimitiveSceneProxy* SceneProxy = GetSceneProxy(Index);
-		if (!SceneProxy || !SceneProxy->GetPrimitiveSceneInfo() || SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
+		if (!GetSceneProxy(Index))
 		{
 			return false;
 		}

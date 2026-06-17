@@ -9,7 +9,6 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Helpers/PCGActorHelpers.h"
 
-#include "PrimitiveSceneInfo.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/SkinnedAsset.h"
 
@@ -39,8 +38,7 @@ bool FPCGPrimitiveFactoryISKMC::IsRenderStateCreated() const
 {
 	for (int32 Index = 0; Index < GetNumPrimitives(); ++Index)
 	{
-		FPrimitiveSceneProxy* SceneProxy = GetSceneProxy(Index);
-		if (!SceneProxy || !SceneProxy->GetPrimitiveSceneInfo() || SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
+		if (!GetSceneProxy(Index))
 		{
 			return false;
 		}

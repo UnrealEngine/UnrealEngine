@@ -437,13 +437,6 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 				return true;
 			}
 
-			// todo_pcg: This is technically a race with the RT and we should try remove these conditions and get to the bottom of why it was needed.
-			if (!ensure(SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() >= 0))
-			{
-				UE_LOGF(LogPCG, Verbose, "Primitive instances not allocated in GPU scene, retrying next frame.");
-				return true;
-			}
-
 #if UE_BUILD_SHIPPING
 			const bool bTriggerCapture = false;
 #else

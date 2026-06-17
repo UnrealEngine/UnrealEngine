@@ -9,7 +9,7 @@
 #include "PCGModule.h"
 
 #include "FastGeoStreamingModule.h"
-#include "PrimitiveSceneInfo.h"
+#include "InstanceDataSceneProxy.h"
 #include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Engine/World.h"
@@ -29,8 +29,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < GetNumPrimitives(); ++PrimitiveIndex)
 	{
-		FPrimitiveSceneProxy* SceneProxy = GetSceneProxy(PrimitiveIndex);
-		if (!SceneProxy || !SceneProxy->GetPrimitiveSceneInfo() || SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
+		if (!GetSceneProxy(PrimitiveIndex))
 		{
 			return false;
 		}
