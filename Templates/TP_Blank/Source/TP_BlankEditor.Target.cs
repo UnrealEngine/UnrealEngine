@@ -9,7 +9,7 @@ public class TP_BlankEditorTarget : TargetRules
 	{
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V9;
-		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal6_0;
 		ExtraModuleNames.Add("TP_Blank");
 	}
 }

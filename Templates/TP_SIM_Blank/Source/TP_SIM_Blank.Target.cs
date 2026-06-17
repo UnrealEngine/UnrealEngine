@@ -9,7 +9,7 @@ public class TP_SIM_BlankTarget : TargetRules
 	{
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.V9;
-		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal6_0;
 		ExtraModuleNames.AddRange( new string[] { "TP_SIM_Blank" } );
 	}
 }

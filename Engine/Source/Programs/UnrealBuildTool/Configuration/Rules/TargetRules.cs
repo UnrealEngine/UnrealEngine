@@ -209,13 +209,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Include order used in Unreal 5.8
 		/// </summary>
-		[Obsolete("The Unreal 5.8 include order is deprecated and will be unsupported in 6.1.")]
+		[Obsolete("The Unreal 5.8 include order is deprecated and will be unsupported in 6.0.")]
 		Unreal5_8,
 
 		/// <summary>
 		/// Include order used in Unreal 5.9
 		/// </summary>
-		[Obsolete("The Unreal 5.9 include order is deprecated and will be unsupported in 6.0.")]
+		[Obsolete("The Unreal 5.9 include order is deprecated and will be unsupported in 6.1.")]
 		Unreal5_9,
 
 		/// <summary>
@@ -456,7 +456,7 @@ namespace UnrealBuildTool
 
 	/// <summary>
 	/// Utility class for EngineIncludeOrderVersion defines
-	/// </summary>version
+	/// </summary>
 	public static class EngineIncludeOrderHelper
 	{
 		private static string GetDeprecationDefine(EngineIncludeOrderVersion inVersion) => inVersion switch
