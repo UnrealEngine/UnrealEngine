@@ -46,14 +46,26 @@ namespace EpicGames.IoStore
 		}
 	}
 
+	/// <summary>
+	/// Describes a single bulk data payload: where it lives within the I/O Store, how large it is, how it was
+	/// cooked, and any associated metadata tags. Typically deserialized from the compact binary metadata that
+	/// accompanies a cooked package.
+	/// </summary>
 	public sealed class BulkDataPayloadMetaData
 	{
+		/// <summary>
+		/// Initializes an empty instance with an invalid <see cref="ChunkId"/> and no tags.
+		/// </summary>
 		public BulkDataPayloadMetaData()
 		{
 			ChunkId = new IoChunkId();
 			Tags = [];
 		}
 
+		/// <summary>
+		/// Initializes an instance by deserializing the fields from a compact binary metadata object.
+		/// </summary>
+		/// <param name="metaDataObject">The compact binary object describing the payload.</param>
 		public BulkDataPayloadMetaData(CbObject metaDataObject)
 		{
 			ChunkId = new IoChunkId(metaDataObject["chunkid"]);
@@ -69,19 +81,42 @@ namespace EpicGames.IoStore
 		}
 
 		// Basic payload meta data
+
+		/// <summary>
+		/// Gets the I/O chunk ID that identifies this payload within the I/O store.
+		/// </summary>
 		public IoChunkId ChunkId { get; }
 
+		/// <summary>
+		/// Gets the byte offset of the payload within its I/O chunk.
+		/// </summary>
 		public long Offset { get; } = 0;
 
+		/// <summary>
+		/// Gets the byte offset of the duplicate (non-optional) copy of the payload, when one exists.
+		/// </summary>
 		public long DuplicateOffset { get; } = 0;
 
+		/// <summary>
+		/// Gets the size of the payload in bytes.
+		/// </summary>
 		public long Size { get; } = 0;
 
+		/// <summary>
+		/// Gets the flags describing how the payload was cooked and how it should be loaded.
+		/// </summary>
 		public BulkDataFlags Flags { get; } = BulkDataFlags.None;
 
 		// Additional meta data
+
+		/// <summary>
+		/// Gets the name of the class that owns this payload.
+		/// </summary>
 		public string OwningClass { get; }  = "";
 
+		/// <summary>
+		/// Gets the additional key/value metadata tags associated with this payload.
+		/// </summary>
 		public Dictionary<string, string> Tags { get; }
 	}
 }

@@ -8,47 +8,99 @@ using System.Linq;
 
 namespace EpicGames.IoStore
 {
+	/// <summary>
+	/// Addressable chunk types stored in an I/O store, mirroring the C++ <c>EIoChunkType</c>.
+	/// </summary>
 	[SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "Interop: Match the original cpp enum")]
 	public enum IoChunkType : byte
 	{
+		/// <summary>Not a valid chunk type.</summary>
 		Invalid					= 0,
+
+		/// <summary>Serialized export bundle data for a package (the package's primary cooked data).</summary>
 		ExportBundleData		= 1,
-		BulkData				= 2,
-		OptionalBulkData		= 3,
-		MemoryMappedBulkData	= 4,
+
+		/// <summary>Default streaming bulkdata (.ubulk)</summary>
+		BulkData = 2,
+
+		/// <summary>Optional streaming bulkdata (.uptnl).</summary>
+		OptionalBulkData = 3,
+
+		/// <summary>Memory mapped streaming (.m.ubulk).</summary>
+		MemoryMappedBulkData = 4,
+
+		/// <summary>Serialized script (native class) objects.</summary>
 		ScriptObjects			= 5,
+
+		/// <summary>The header describing the contents of a container.</summary>
 		ContainerHeader			= 6,
+
+		/// <summary>An arbitrary external file referenced by name.</summary>
 		ExternalFile			= 7,
+
+		/// <summary>A shader code library index.</summary>
 		ShaderCodeLibrary		= 8,
+
+		/// <summary>An individual shader code entry.</summary>
 		ShaderCode				= 9,
+
+		/// <summary>A package store entry describing how to load a package.</summary>
 		PackageStoreEntry		= 10,
+
+		/// <summary>Derived data.</summary>
 		DerivedData				= 11,
+
+		/// <summary>Editor-only derived data.</summary>
 		EditorDerivedData		= 12,
+
+		/// <summary>A package resource.</summary>
 		PackageResource			= 13,
 
-		MAX = PackageResource
+		/// <summary>The highest valid chunk type value for use when iterating</summary>
+		MAX						= PackageResource
 	};
 
+	/// <summary>
+	/// The decoded components of an <see cref="IoChunkId"/> that addresses a bulk data chunk.
+	/// </summary>
+	/// <param name="PackageId">The package that owns the bulk data.</param>
+	/// <param name="MultiOutputIndexEnabled">Whether the multi-output (optional segment) index is enabled.</param>
+	/// <param name="BulkDataCookedIndex">The cooked output group the bulk data belongs to.</param>
+	/// <param name="IoChunkType">The bulk data chunk type.</param>
 	public record BulkDataIoChunkId(PackageId PackageId, bool MultiOutputIndexEnabled, BulkDataCookedIndex BulkDataCookedIndex, IoChunkType IoChunkType)
 	{
 
 	}
 
+	/// <summary>
+	/// The decoded components of an <see cref="IoChunkId"/> that addresses a package's data chunk.
+	/// </summary>
+	/// <param name="PackageId">The package the chunk belongs to.</param>
 	public record PackageDataChunkId(PackageId PackageId)
 	{
 
 	}
 
 	/// <summary>
-	/// 
+	/// Identifies a chunk of data within an I/O store, mirroring the C++ <c>FIoChunkId</c>. A chunk ID is a
+	/// 12-byte value: an 8-byte owner ID (e.g. an <see cref="IoStore.PackageId"/>), a 2-byte chunk index, a
+	/// 1-byte chunk group, and a 1-byte <see cref="IoStore.IoChunkType"/>.
 	/// </summary>
 	public sealed class IoChunkId
 	{
+		/// <summary>
+		/// Initializes an invalid (all-zero) chunk ID.
+		/// </summary>
 		public IoChunkId()
 		{
 
 		}
 
+		/// <summary>
+		/// Initializes a chunk ID from a compact binary object ID. An all-zero object ID produces an invalid chunk ID.
+		/// </summary>
+		/// <param name="objectId">The 12-byte object ID holding the chunk ID bytes.</param>
+		/// <exception cref="ArgumentException">Thrown when <paramref name="objectId"/> is not 12 bytes long.</exception>
 		public IoChunkId(CbObjectId objectId)
 		{
 			if (objectId == CbObjectId.Zero)
@@ -62,9 +114,13 @@ namespace EpicGames.IoStore
 				throw new ArgumentException("Invalid object ID", nameof(objectId));
 			}
 
-			Data = dataArray;
+			_data = dataArray;
 		}
 
+		/// <summary>
+		/// Initializes a chunk ID from a compact binary field by reading it as an object ID.
+		/// </summary>
+		/// <param name="field">The compact binary field holding the chunk ID.</param>
 		public IoChunkId(CbField field)
 			: this(field.AsObjectId())
 		{
@@ -78,7 +134,7 @@ namespace EpicGames.IoStore
 				throw new ArgumentException("Invalid chunk ID data", nameof(data));
 			}
 
-			Data = data;
+			_data = data;
 		}
 
 		/// <summary>
@@ -129,10 +185,13 @@ namespace EpicGames.IoStore
 			}
 		}
 
-		[MemberNotNullWhen(true, nameof(Data))]
+		/// <summary>
+		/// Returns a value indicating whether this chunk ID is valid, i.e. it has data and at least one non-zero byte.
+		/// </summary>
+		[MemberNotNullWhen(true, nameof(_data))]
 		public bool IsValid()
 		{
-			return Data != null && Data.Any(b => b != 0);
+			return _data != null && _data.Any(b => b != 0);
 		}
 
 		/// <summary>
@@ -140,35 +199,44 @@ namespace EpicGames.IoStore
 		/// </summary>
 		public override string ToString()
 		{
-			return Data != null ? Convert.ToHexString(Data).ToUpperInvariant() : new string('0', 24);
+			return _data != null ? Convert.ToHexString(_data).ToUpperInvariant() : new string('0', 24);
 		}
 
-		public BulkDataIoChunkId AsBulkData => new BulkDataIoChunkId(PackageId, MultiOutputIndexEnabled, BulkDataCookedIndex, IoChunkType);
+		/// <summary>
+		/// Gets the decoded bulk data components of this chunk ID. Only meaningful when this ID addresses a bulk data chunk.
+		/// </summary>
+		public BulkDataIoChunkId AsBulkData => new(PackageId, MultiOutputIndexEnabled, BulkDataCookedIndex, IoChunkType);
 
-		public PackageDataChunkId AsPackage => new PackageDataChunkId(PackageId);
+		/// <summary>
+		/// Gets the decoded package data components of this chunk ID.
+		/// </summary>
+		public PackageDataChunkId AsPackage => new(PackageId);
 
+		/// <summary>
+		/// Gets this chunk ID as a compact binary object ID, or <see cref="CbObjectId.Zero"/> if it is invalid.
+		/// </summary>
 		public CbObjectId AsObjectId =>
 			IsValid()
-				? new CbObjectId(Data)
+				? new CbObjectId(_data)
 				: CbObjectId.Zero;
 
 		private PackageId PackageId =>
 			IsValid()
-				? new PackageId(BitConverter.ToUInt64(Data, 0))
+				? new PackageId(BitConverter.ToUInt64(_data, 0))
 				: new PackageId();
 
-		private bool MultiOutputIndexEnabled => IsValid() && (Data[9] & 0x01) != 0;
+		private bool MultiOutputIndexEnabled => IsValid() && (_data[9] & 0x01) != 0;
 
 		private BulkDataCookedIndex BulkDataCookedIndex =>
 			IsValid()
-				? new BulkDataCookedIndex(Data[10])
+				? new BulkDataCookedIndex(_data[10])
 				: new BulkDataCookedIndex((byte)0);
 
 		private IoChunkType IoChunkType =>
-			IsValid() && Data[11] <= (byte)IoChunkType.MAX
-				? (IoChunkType)Data[11]
+			IsValid() && _data[11] <= (byte)IoChunkType.MAX
+				? (IoChunkType)_data[11]
 				: IoChunkType.Invalid;
 
-		private readonly Byte[]? Data;
+		private readonly Byte[]? _data;
 	}
 }
