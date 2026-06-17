@@ -915,6 +915,21 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(TestSessionId[] sessionIds, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<TestSessionDocument> filter = Builders<TestSessionDocument>.Filter.In(x => x.Id, sessionIds);
+
+			List<TestSessionDocument> results;
+
+			using (TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(TestDataCollectionV2)}.{nameof(FindTestSessionsAsync)}"))
+			{
+				results = await _testSessions.Find(filter).ToListAsync(cancellationToken);
+			}
+
+			return results.ConvertAll<ITestSession>(x => x);
+		}
+
+		/// <inheritdoc/>
 		public async Task<IReadOnlyList<ITestNameRef>> FindTestNameRefsAsync(TestId[]? testIds = null, string[]? keys = null, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<TestNameDocument> filter = FilterDefinition<TestNameDocument>.Empty;

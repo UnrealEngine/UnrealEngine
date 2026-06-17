@@ -1519,6 +1519,9 @@ namespace HordeServer.Jobs.TestData
 
 			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(chain.ToArray(), [phaseId], minCreateTime?.UtcDateTime, cancellationToken: cancellationToken);
 			List<ITestPhaseSession> sessionsByMeta = sessions.GroupBy(s => new { s.StreamId, s.Metadata }).Select(s => s.First()!).ToList();
+			TestSessionId[] sessionIds = sessionsByMeta.Select(s => s.SessionId).Distinct().ToArray();
+			IReadOnlyList<ITestSession> testSessions = await _testDataService.FindTestSessionsV2Async(sessionIds, cancellationToken: cancellationToken);
+			Dictionary<TestSessionId, ObjectId> testDataIdBySession = testSessions.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().TestDataId);
 
 			return sessionsByMeta.DistinctBy(s => s.Metadata)
 				.Select(s => new GetStreamPhaseLatestStateChainResponse()
@@ -1533,7 +1536,8 @@ namespace HordeServer.Jobs.TestData
 							StreamId = c.ToString(),
 							Outcome = sp.Outcome,
 							ErrorFingerprint = sp.ErrorFingerprint,
-							CommitId = sp.BuildCommitId.Name
+							CommitId = sp.BuildCommitId.Name,
+							TestDataId = testDataIdBySession.TryGetValue(sp.SessionId, out ObjectId dataId) ? dataId.ToString() : null
 						}).FirstOrDefault()
 						?? new GetTestPhaseLatestStateEntry() { StreamId = c.ToString(), Outcome = TestPhaseOutcome.Unknown })
 					.ToList()

@@ -229,6 +229,17 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Find test sessions by their ids
+		/// </summary>
+		/// <param name="sessionIds"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestSession>> FindTestSessionsV2Async(TestSessionId[] sessionIds, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestSessionsAsync(sessionIds, cancellationToken);
+		}
+
+		/// <summary>
 		/// Find test name references
 		/// </summary>
 		/// <param name="testIds"></param>

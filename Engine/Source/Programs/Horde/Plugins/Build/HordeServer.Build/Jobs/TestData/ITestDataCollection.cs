@@ -167,6 +167,14 @@ namespace HordeServer.Jobs.TestData
 		Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(StreamId[] streamIds, TestId[]? testIds = null, TestMetaId[]? metaIds = null, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Find test sessions by their ids
+		/// </summary>
+		/// <param name="sessionIds"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(TestSessionId[] sessionIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Find test name references
 		/// </summary>
 		/// <param name="testIds"></param>

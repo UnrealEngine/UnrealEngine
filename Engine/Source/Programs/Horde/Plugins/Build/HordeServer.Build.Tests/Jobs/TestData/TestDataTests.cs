@@ -1026,6 +1026,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(1, outcome.Chain.Count);
 			Assert.AreEqual(TestPhaseOutcome.Failed, outcome.Chain[0].Outcome);
 			Assert.AreEqual(errorFingerprint, outcome.Chain[0].ErrorFingerprint);
+			Assert.IsNotNull(outcome.Chain[0].TestDataId);
 
 			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
 			await TestDataService.TickForTestingAsync();
@@ -1040,6 +1041,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(1, outcome.Chain.Count);
 			Assert.AreEqual(TestPhaseOutcome.Success, outcome.Chain[0].Outcome);
 			Assert.IsNull(outcome.Chain[0].ErrorFingerprint);
+			Assert.IsNotNull(outcome.Chain[0].TestDataId);
 
 			await TestDataCollectionV2.AddAsync(job4, step4, data.ToArray());
 			await TestDataService.TickForTestingAsync();
@@ -1054,6 +1056,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(1, outcome.Chain.Count);
 			Assert.AreEqual(TestPhaseOutcome.Failed, outcome.Chain[0].Outcome);
 			Assert.AreEqual(errorFingerprint, outcome.Chain[0].ErrorFingerprint);
+			Assert.IsNotNull(outcome.Chain[0].TestDataId);
 		}
 
 		private readonly string[] _simpleTestDataLines =

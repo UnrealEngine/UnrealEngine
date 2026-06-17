@@ -1319,12 +1319,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Phase error fingerprint
 		/// </summary>
-		public string? ErrorFingerprint { get; set; } = String.Empty;
+		public string? ErrorFingerprint { get; set; }
 
 		/// <summary>
 		/// The commit id associated with the phase session
 		/// </summary>
 		public string CommitId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test data id associate with the phase session
+		/// </summary>
+		public string? TestDataId { get; set; }
 	}
 
 	/// <summary>
