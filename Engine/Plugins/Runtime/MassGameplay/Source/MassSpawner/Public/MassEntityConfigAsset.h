@@ -10,6 +10,24 @@ class UMassEntityConfigAsset;
 class UMassEntityTraitBase;
 struct FMassEntityTemplateBuildContext;
 
+#if WITH_EDITOR
+/**
+ * A resolved combined trait exposed for in-editor modification, paired with the config asset that
+ * owns the winning instance. Use OwningConfigAsset to Modify()/save the right package after editing
+ * Trait. OwningConfigAsset is null when the owning config is embedded on a non-asset object
+ * (e.g. a spawner actor) rather than stored in a UMassEntityConfigAsset.
+ *
+ * Do not hold on to these pointers: they are valid only for immediate, synchronous use. We make no
+ * guarantee about their lifespan - the referenced objects may be garbage collected or removed from
+ * the config at any later point. Re-fetch via GetCombinedEditableTraits when you need them again.
+ */
+struct FMassEditableTraitInstance
+{
+	UMassEntityTraitBase* Trait = nullptr;
+	UMassEntityConfigAsset* OwningConfigAsset = nullptr;
+};
+#endif // WITH_EDITOR
+
 /**
  * Describes a Mass agent to spawn. The struct can be embedded to allow last minute changes to the agent (i.e. for debugging).
  * The agent config describes a unique list of features which are used to create an entity template.
@@ -69,6 +87,9 @@ struct FMassEntityConfig
 	MASSSPAWNER_API void ForceRegenerateGUID();
 
 	MASSSPAWNER_API UMassEntityTraitBase* FindMutableTrait(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false);
+
+	/** Combined traits resolved across the parent chain, each paired with its owning asset, for editor tooling that modifies trait properties. */
+	MASSSPAWNER_API TArray<FMassEditableTraitInstance> GetCombinedEditableTraits() const;
 #endif // WITH_EDITOR
 	
 protected:

@@ -233,6 +233,23 @@ UMassEntityTraitBase* FMassEntityConfig::FindMutableTrait(TSubclassOf<UMassEntit
 {
 	return FindTraitInternal(TraitClass, bExactMatch);
 }
+
+TArray<FMassEditableTraitInstance> FMassEntityConfig::GetCombinedEditableTraits() const
+{
+	TArray<UMassEntityTraitBase*> CombinedTraits;
+	GetCombinedTraits(CombinedTraits);
+
+	TArray<FMassEditableTraitInstance> EditableTraits;
+	EditableTraits.Reserve(CombinedTraits.Num());
+	for (UMassEntityTraitBase* Trait : CombinedTraits)
+	{
+		if (Trait)
+		{
+			EditableTraits.Add(FMassEditableTraitInstance{ Trait, Trait->GetTypedOuter<UMassEntityConfigAsset>() });
+		}
+	}
+	return EditableTraits;
+}
 #endif // WITH_EDITOR
 
 //-----------------------------------------------------------------------------
