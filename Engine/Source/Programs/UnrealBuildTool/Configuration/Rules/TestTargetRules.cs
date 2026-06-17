@@ -137,7 +137,6 @@ namespace UnrealBuildTool
 		}
 		private bool bMockEngineDefaultsPrivate { get; set; }
 
-
 		/// <summary>
 		/// Test metadata, set only if it can't be set through the test module.
 		/// </summary>

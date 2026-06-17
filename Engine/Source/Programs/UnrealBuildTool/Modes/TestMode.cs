@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -78,7 +77,6 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(BuildConfiguration);
 			XmlConfig.ApplyTo(BuildConfiguration);
 
-
 			string? GenerateFor;
 			Arguments.TryGetValue("-GenerateFor=", out GenerateFor);
 			List<string> ModuleNames = [];
@@ -131,7 +129,6 @@ namespace UnrealBuildTool
 				AdditionalArgs.Add($"-SelectModules={SelectModules}");
 			}
 			TestTargetDescriptor.AdditionalArguments = new(AdditionalArgs.ToArray());
-
 
 			if (bImplicit)
 			{
