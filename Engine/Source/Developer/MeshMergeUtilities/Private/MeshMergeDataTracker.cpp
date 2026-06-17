@@ -7,6 +7,7 @@
 #include "StaticMeshAttributes.h"
 #include "TriangleTypes.h"
 #include "MaterialUtilities.h"
+#include "Materials/MaterialTexelDensity.h"
 
 FMeshMergeDataTracker::FMeshMergeDataTracker()
 	: AvailableLightMapUVChannel(INDEX_NONE), SummedLightMapPixels(0)
@@ -328,5 +329,5 @@ double FMeshMergeDataTracker::GetTextureSizeFromTargetTexelDensity(float InTarge
 		}
 	}
 
-	return FMaterialUtilities::GetTextureSizeFromTargetTexelDensity(Mesh3DArea, MeshUVArea, InTargetTexelDensity);
+	return FMaterialTexelDensity::GetTextureSizeFromTargetTexelDensity(Mesh3DArea, MeshUVArea, InTargetTexelDensity);
 }

@@ -218,7 +218,6 @@ namespace UnrealBuildTool
 			new("Engine", "Kismet"),
 			new("Engine", "Landscape"),
 			new("Engine", "MaterialShaderQualitySettings"),
-			new("Engine", "MaterialUtilities"),
 			new("Engine", "UMG"),
 			new("Engine", "UnrealEd"),
 			new("FunctionalTesting", "UnrealEd"),

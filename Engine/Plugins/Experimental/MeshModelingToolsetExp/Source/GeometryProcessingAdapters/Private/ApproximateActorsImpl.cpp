@@ -40,6 +40,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialUtilities.h"
+#include "Materials/MaterialTexelDensity.h"
 #include "ShaderCore.h"
 
 #include "MeshMerge/MeshApproximationSettings.h"
@@ -1235,7 +1236,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 	if (OverridenOptions.TextureSizePolicy == ETextureSizePolicy::TexelDensity)
 	{
 		OverridenOptions.TextureSizePolicy = ETextureSizePolicy::TextureSize;
-		OverridenOptions.TextureImageSize = FMaterialUtilities::GetTextureSizeFromTargetTexelDensity(FinalMesh, OverridenOptions.MeshTexelDensity);
+		OverridenOptions.TextureImageSize = FMaterialTexelDensity::GetTextureSizeFromTargetTexelDensity(FinalMesh, OverridenOptions.MeshTexelDensity);
 	}
 
 	if (OverridenOptions.TextureSizePolicy == ETextureSizePolicy::TextureSize)

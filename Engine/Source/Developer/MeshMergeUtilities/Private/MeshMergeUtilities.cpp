@@ -13,6 +13,7 @@
 
 #include "Misc/PackageName.h"
 #include "MaterialUtilities.h"
+#include "Materials/MaterialTexelDensity.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
@@ -1711,7 +1712,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 			Total3DArea += Mesh3DArea * NumInstances;
 		}
 
-		MaterialProxySettings.TextureSize = FMaterialUtilities::GetTextureSizeFromTargetTexelDensity(Total3DArea, 1.0f, MaterialProxySettings.TargetTexelDensityPerMeter);
+		MaterialProxySettings.TextureSize = FMaterialTexelDensity::GetTextureSizeFromTargetTexelDensity(Total3DArea, 1.0f, MaterialProxySettings.TargetTexelDensityPerMeter);
 		MaterialProxySettings.TextureSizingType = ETextureSizingType::TextureSizingType_UseSingleTextureSize;
 	}
 

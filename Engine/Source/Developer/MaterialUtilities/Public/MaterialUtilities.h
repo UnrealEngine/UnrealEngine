@@ -490,43 +490,6 @@ public:
 	/** Creates a flatten material instance and the required texture assets */
 	static UE_API UMaterialInstanceConstant* CreateFlattenMaterialInstance(UPackage* InOuter, const FMaterialProxySettings& InMaterialProxySettings, UMaterialInterface* InBaseMaterial, const FFlattenMaterial& FlattenMaterial, const FString& AssetBasePath, const FString& AssetBaseName, TArray<UObject*>& OutAssetsToSync, FMaterialUpdateContext* MaterialUpdateContext = nullptr);
 
-	/** Compute the required texel density needed to properly represent an object/objects covering the provided world space radius
-	* 
-	* @param InScreenSize		Screen size at which the objects are expected to be be shown
-	* @param InWorldSpaceRadius	World space radius of the objects
-	* @return					The required texel density per METER
-	*/
-	static UE_API float ComputeRequiredTexelDensityFromScreenSize(const float InScreenSize, float InWorldSpaceRadius);
-
-	/** Compute the required texel density needed to properly represent an object/objects covering the provided world space radius
-	*
-	* @param InDrawDistance		Draw distance at which the objects are expected to be shown
-	* @param InWorldSpaceRadius	World space radius of the objects
-	* @return					The required texel density per METER
-	*/
-	static UE_API float ComputeRequiredTexelDensityFromDrawDistance(const float InDrawDistance, float InWorldSpaceRadius);
-
-	/** Compute the required texture size to achieve a target texel density for the given mesh.
-	* @param InMesh					The mesh for which we want to create a flatten material.
-	* @param InTargetTexelDensity	The target texel density.
-	* @return The texture size needed to achieve the required texel density.
-	*/
-	static UE_API int32 GetTextureSizeFromTargetTexelDensity(const FMeshDescription& InMesh, float InTargetTexelDensity);
-
-	/** Compute the required texture size to achieve a target texel density for the given mesh.
-	* @param InMesh					The mesh for which we want to create a flatten material.
-	* @param InTargetTexelDensity	The target texel density.
-	* @return The texture size needed to achieve the required texel density.
-	*/
-	static UE_API int32 GetTextureSizeFromTargetTexelDensity(const UE::Geometry::FDynamicMesh3& Mesh, float TargetTexelDensity);
-
-	/** Compute the required texture size to achieve a target texel density, given the world to UV space ratio.
-	* @param InMesh3DArea	World space area of the mesh
-	* @param InMeshUVArea	UV space area of the mesh
-	* @return The texture size needed to achieve the required texel density.
-	*/
-	static UE_API int32 GetTextureSizeFromTargetTexelDensity(double InMesh3DArea, double InMeshUVArea, double InTargetTexelDensity);
-
 	/** Validate that the provided material has all the required parameters needed to be considered a flattening material */
 	static UE_API bool IsValidFlattenMaterial(const UMaterialInterface* InBaseMaterial);
 

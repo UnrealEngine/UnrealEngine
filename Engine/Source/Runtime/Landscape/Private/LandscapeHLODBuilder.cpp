@@ -20,6 +20,7 @@
 
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialUtilities.h"
+#include "Materials/MaterialTexelDensity.h"
 #include "LandscapeMaterialExporter.h"
 
 #include "Engine/Engine.h"
@@ -216,7 +217,7 @@ static int32 ComputeRequiredTextureSize(const ALandscapeProxy* InLandscapeProxy,
 	{
 		case ELandscapeHLODTextureSizePolicy::AutomaticSize:
 		{
-			const float TargetTexelDensityPerMeter = FMaterialUtilities::ComputeRequiredTexelDensityFromDrawDistance(InViewDistance, static_cast<float>(InMeshDescription->GetBounds().SphereRadius));
+			const float TargetTexelDensityPerMeter = FMaterialTexelDensity::ComputeRequiredTexelDensityFromDrawDistance(InViewDistance, static_cast<float>(InMeshDescription->GetBounds().SphereRadius));
 			RequiredTextureSize = GetMeshTextureSizeFromTargetTexelDensity(*InMeshDescription, TargetTexelDensityPerMeter);
 		} break;
 

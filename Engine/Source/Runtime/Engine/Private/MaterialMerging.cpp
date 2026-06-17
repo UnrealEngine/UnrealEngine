@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 #include "Components/PrimitiveComponent.h"
-#include "MaterialUtilities.h"
+#include "Materials/MaterialTexelDensity.h"
 #include "MeshDescription.h"
 #endif
 
@@ -208,12 +208,12 @@ bool FMaterialProxySettings::ResolveTexelDensity(const TArray<UPrimitiveComponen
 
 	if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromMeshScreenSize)
 	{
-		OutTexelDensity = FMaterialUtilities::ComputeRequiredTexelDensityFromScreenSize(MeshMaxScreenSizePercent, GetActorsBounds().SphereRadius);
+		OutTexelDensity = FMaterialTexelDensity::ComputeRequiredTexelDensityFromScreenSize(MeshMaxScreenSizePercent, GetActorsBounds().SphereRadius);
 		return true;
 	}
 	else if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromMeshDrawDistance)
 	{
-		OutTexelDensity = FMaterialUtilities::ComputeRequiredTexelDensityFromDrawDistance(MeshMinDrawDistance, GetActorsBounds().SphereRadius);
+		OutTexelDensity = FMaterialTexelDensity::ComputeRequiredTexelDensityFromDrawDistance(MeshMinDrawDistance, GetActorsBounds().SphereRadius);
 		return true;
 	}
 	else if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromTexelDensity)
@@ -233,14 +233,14 @@ void FMaterialProxySettings::ResolveTextureSize(const FMeshDescription& InMesh)
 	{
 		if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromMeshScreenSize)
 		{
-			TargetTexelDensityPerMeter = FMaterialUtilities::ComputeRequiredTexelDensityFromScreenSize(MeshMaxScreenSizePercent, InMesh.GetBounds().SphereRadius);
+			TargetTexelDensityPerMeter = FMaterialTexelDensity::ComputeRequiredTexelDensityFromScreenSize(MeshMaxScreenSizePercent, InMesh.GetBounds().SphereRadius);
 		}
 		else if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromMeshDrawDistance)
 		{
-			TargetTexelDensityPerMeter = FMaterialUtilities::ComputeRequiredTexelDensityFromDrawDistance(MeshMinDrawDistance, InMesh.GetBounds().SphereRadius);
+			TargetTexelDensityPerMeter = FMaterialTexelDensity::ComputeRequiredTexelDensityFromDrawDistance(MeshMinDrawDistance, InMesh.GetBounds().SphereRadius);
 		}
 
-		TextureSize = FMaterialUtilities::GetTextureSizeFromTargetTexelDensity(InMesh, TargetTexelDensityPerMeter);
+		TextureSize = FMaterialTexelDensity::GetTextureSizeFromTargetTexelDensity(InMesh, TargetTexelDensityPerMeter);
 		TextureSizingType = ETextureSizingType::TextureSizingType_UseSingleTextureSize;
 	}
 }
@@ -253,14 +253,14 @@ void FMaterialProxySettings::ResolveTextureSize(const float InWorldSpaceRadius, 
 	{
 		if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromMeshScreenSize)
 		{
-			TargetTexelDensityPerMeter = FMaterialUtilities::ComputeRequiredTexelDensityFromScreenSize(MeshMaxScreenSizePercent, InWorldSpaceRadius);
+			TargetTexelDensityPerMeter = FMaterialTexelDensity::ComputeRequiredTexelDensityFromScreenSize(MeshMaxScreenSizePercent, InWorldSpaceRadius);
 		}
 		else if (TextureSizingType == ETextureSizingType::TextureSizingType_AutomaticFromMeshDrawDistance)
 		{
-			TargetTexelDensityPerMeter = FMaterialUtilities::ComputeRequiredTexelDensityFromDrawDistance(MeshMinDrawDistance, InWorldSpaceRadius);
+			TargetTexelDensityPerMeter = FMaterialTexelDensity::ComputeRequiredTexelDensityFromDrawDistance(MeshMinDrawDistance, InWorldSpaceRadius);
 		}
 
-		TextureSize = FMaterialUtilities::GetTextureSizeFromTargetTexelDensity(InWorldSpaceArea, InUVSpaceArea, TargetTexelDensityPerMeter);
+		TextureSize = FMaterialTexelDensity::GetTextureSizeFromTargetTexelDensity(InWorldSpaceArea, InUVSpaceArea, TargetTexelDensityPerMeter);
 		TextureSizingType = ETextureSizingType::TextureSizingType_UseSingleTextureSize;
 	}
 }
