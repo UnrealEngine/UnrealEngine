@@ -3,6 +3,11 @@
 #include "CollisionAnalyzerCapture.h"
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
+#include "Collision/ICollisionAnalyzer.h"
+
+// Defined unconditionally: the CollisionAnalyzer module registers this modular feature even in
+// builds where ENABLE_COLLISION_ANALYZER is 0 for Engine's own capture code.
+const FName ICollisionAnalyzer::FeatureName(TEXT("CollisionAnalyzer"));
 
 #if ENABLE_COLLISION_ANALYZER
 
@@ -11,8 +16,6 @@
 
 bool bSkipCapture = false;
 bool GCollisionAnalyzerIsRecording = false;
-
-const FName ICollisionAnalyzer::FeatureName(TEXT("CollisionAnalyzer"));
 
 ICollisionAnalyzer* GetCollisionAnalyzer()
 {
