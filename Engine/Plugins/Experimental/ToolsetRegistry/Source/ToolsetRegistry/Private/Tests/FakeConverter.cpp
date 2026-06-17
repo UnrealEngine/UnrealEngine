@@ -4,7 +4,7 @@
 
 #include "Templates/UnrealTemplate.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::ToolsetRegistry
 {

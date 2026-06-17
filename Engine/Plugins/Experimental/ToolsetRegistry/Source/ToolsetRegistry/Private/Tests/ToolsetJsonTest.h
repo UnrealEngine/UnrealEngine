@@ -92,7 +92,6 @@ public:
 	FToolsetLibraryTestStruct Inner;
 };
 
-#if WITH_EDITOR
 /** One captured PostEditChangeChainProperty event. */
 struct FRecordedChangeEvent
 {
@@ -104,7 +103,6 @@ struct FRecordedChangeEvent
 	/** Element index per container property name, from the event's ArrayIndicesPerObject map. */
 	TMap<FString, int32> ElementIndices;
 };
-#endif
 
 /** Test UObject that records every PostEditChangeChainProperty call for inspection. */
 UCLASS()
@@ -152,11 +150,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TArray<FTransform> TransformArray;
 
-#if WITH_EDITOR
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 
 	void ResetNotifications() { RecordedNotifications.Reset(); }
 
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
-#endif
 };

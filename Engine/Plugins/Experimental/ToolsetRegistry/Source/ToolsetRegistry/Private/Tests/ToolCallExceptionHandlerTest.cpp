@@ -16,7 +16,7 @@
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FToolCallExceptionHandlerSpec,
 	"AIAssistant.ToolsetRegistry.ToolCallExceptionHandler",

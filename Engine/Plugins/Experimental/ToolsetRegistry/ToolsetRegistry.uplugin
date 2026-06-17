@@ -5,7 +5,7 @@
 	"FriendlyName": "Toolset Registry",
 	"Description": "",
 	"Category": "Other",
-	"EditorOnly": false,
+	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",
@@ -20,25 +20,23 @@
 	"Modules": [
 		{
 			"Name": "ToolsetRegistry",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [
 		{
 			"Name": "PythonScriptPlugin",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
+			"Enabled": true
 		},
 		{
 			"Name": "EditorScriptingUtilities",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
+			"Enabled": true
 		},
 		{
 			"Name": "FileSandbox",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
+			"Enabled": true
 		}
 	]
 }

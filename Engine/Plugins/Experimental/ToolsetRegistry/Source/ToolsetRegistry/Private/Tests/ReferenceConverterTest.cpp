@@ -13,7 +13,7 @@
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "Tests/ToolCallTestHelpers.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FToolsetReferenceConverterSpec, "AIAssistant.ToolsetRegistry.ReferenceConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

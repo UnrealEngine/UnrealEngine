@@ -3,11 +3,8 @@
 #include "ColorConverter.h"
 
 #include "JsonObjectConverter.h"
-#include "Kismet/KismetSystemLibrary.h"
-
-#if WITH_EDITOR
 #include "JsonSchema/JsonSchemaGenerator.h"
-#endif
+#include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
 
@@ -47,7 +44,6 @@ namespace UE::ToolsetRegistry
 		return AsColorProperty(Property) != nullptr;
 	}
 
-#if WITH_EDITOR
 	TSharedPtr<FJsonObject> FToolsetColorConverter::PropertyToJsonSchema(
 		TNotNull<const FProperty*> Property)
 	{
@@ -90,7 +86,6 @@ namespace UE::ToolsetRegistry
 			TBaseStructure<FLinearColor>::Get(), &DefaultLinearColor, DefaultObject.ToSharedRef());
 		return MakeShared<FJsonValueObject>(DefaultObject);
 	}
-#endif
 
 	TSharedPtr<FJsonValue> FToolsetColorConverter::PropertyToJsonData(
 		TNotNull<FProperty*> Property, const void* Value)

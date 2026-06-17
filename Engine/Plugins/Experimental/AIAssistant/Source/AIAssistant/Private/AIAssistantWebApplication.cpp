@@ -289,9 +289,9 @@ namespace UE::AIAssistant
 
 	UE::ToolsetRegistry::FToolsetRegistry& FWebApplication::GetToolsetRegistry()
 	{
-		check(GEngine);
+		check(GEditor);
 		UToolsetRegistrySubsystem* ToolsetRegistrySubsystem =
-			GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>();
+			GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
 		check(ToolsetRegistrySubsystem);
 		return ToolsetRegistrySubsystem->ToolsetRegistry;
 	}

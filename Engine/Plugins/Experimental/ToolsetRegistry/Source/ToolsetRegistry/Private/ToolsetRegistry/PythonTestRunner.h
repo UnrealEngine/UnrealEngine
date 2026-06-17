@@ -45,13 +45,6 @@ class FPythonAutomationTestAccessor;
 
 namespace UE::ToolsetRegistry
 {
-	class FPythonAutomationTest;
-}
-
-#if WITH_EDITOR
-
-namespace UE::ToolsetRegistry
-{
 	/// Discovers and runs Python tests.
 	///
 	/// At the moment this has the limitation that all Python tests with class or module level
@@ -134,8 +127,6 @@ namespace UE::ToolsetRegistry
 	};
 }
 
-#endif // WITH_EDITOR
-
 /// Result of a Python test.
 USTRUCT(BlueprintType, Category="PythonTestRunner")
 struct FPythonTestRunnerResult
@@ -198,9 +189,7 @@ private:
 	void Reset();
 
 private:
-#if WITH_EDITOR
 	TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> Test;
-#endif
 	// Delegate that runs a test by name, this is overridable by tests so that it's possible
 	// to test RunTests() since tests can't recursively call
 	// FAutomationTestFramework::StartTestByName().

@@ -6,13 +6,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Blueprint.h"
 #include "JsonObjectConverter.h"
+#include "JsonSchema/JsonSchemaGenerator.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
-
-#if WITH_EDITOR
-#include "JsonSchema/JsonSchemaGenerator.h"
-#endif
 
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
@@ -134,7 +131,6 @@ namespace UE::ToolsetRegistry
 		return false;
 	}
 
-#if WITH_EDITOR
 	TSharedPtr<FJsonObject> FToolsetReferenceConverter::PropertyToJsonSchema(
 		TNotNull<const FProperty*> Property)
 	{
@@ -192,7 +188,6 @@ namespace UE::ToolsetRegistry
 			return MakeShared<FJsonValueObject>(DefaultObject);
 		}
 	}
-#endif
 
 	TSharedPtr<FJsonValue> FToolsetReferenceConverter::PropertyToJsonData(
 		TNotNull<FProperty*> Property, const void* Value)

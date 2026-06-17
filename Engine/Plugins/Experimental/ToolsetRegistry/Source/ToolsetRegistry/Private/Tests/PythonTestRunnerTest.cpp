@@ -1,6 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
-
-#if WITH_EDITOR
+// Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
@@ -482,5 +480,3 @@ void FPythonTestRunnerTest::Define()
 }
 
 #endif  // WITH_AUTOMATION_TESTS
-
-#endif // WITH_EDITOR

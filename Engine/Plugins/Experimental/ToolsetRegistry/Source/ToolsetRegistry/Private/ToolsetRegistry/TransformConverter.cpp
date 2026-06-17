@@ -26,7 +26,6 @@ namespace UE::ToolsetRegistry
 		return false;
 	}
 
-#if WITH_EDITOR
 	TSharedPtr<FJsonObject> FToolsetTransformConverter::PropertyToJsonSchema(
 		TNotNull<const FProperty*> Property)
 	{
@@ -45,7 +44,6 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueObject>(
 			ToolsetStructToJsonData(FToolsetTransform::StaticStruct(), &ToolsetTransform));
 	}
-#endif
 
 	TSharedPtr<FJsonValue> FToolsetTransformConverter::PropertyToJsonData(
 		TNotNull<FProperty*> Property, const void* Value)

@@ -21,7 +21,7 @@
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
 // On destruction or when calling Validate(), validates the completion of a UToolCallAsyncResult.
 class FToolCallAsyncResultCompletionValidator

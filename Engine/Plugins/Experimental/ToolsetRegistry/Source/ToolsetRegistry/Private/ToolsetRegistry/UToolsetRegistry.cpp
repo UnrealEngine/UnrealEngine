@@ -3,20 +3,18 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "Async/Future.h"
+#include "Editor.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
-
-#if WITH_EDITOR
-#include "ToolsetRegistry/ToolsetManifestBaker.h"
-#endif
 
 bool UToolsetRegistry::IsAvailable()
 {
@@ -31,7 +29,6 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		return;
 	}
 
-#if WITH_EDITOR
 	if (auto ToolsetRegistrySubsystem =
 			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
@@ -67,7 +64,6 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 	{
 		UE_LOGF(LogToolsetRegistry, Error, "AIToolsetRegistrySubsystem unavailable");
 	}
-#endif // WITH_EDITOR
 }
 
 void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
@@ -165,13 +161,9 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 		return FString();
 	}
 
-#if WITH_EDITOR
 	const FToolsetManifestEntry Entry =
 		UE::ToolsetRegistry::BakeEntryForToolsetClass(InToolsetClass);
 	return Entry.JsonSchema;
-#else
-	return FString();
-#endif
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()

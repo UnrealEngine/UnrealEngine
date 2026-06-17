@@ -32,7 +32,6 @@ public:
 	}
 
 protected:
-#if WITH_EDITOR
 	virtual TSharedRef<FJsonObject> GetValueJsonSchemaImpl() const final override
 	{
 		return MakeJsonSchema();
@@ -41,7 +40,6 @@ protected:
 	virtual TSharedRef<FJsonObject> MakeJsonSchema() const
 		PURE_VIRTUAL(UToolCallAsyncResultJson::MakeJsonSchema,
 			return MakeShared<FJsonObject>(); );
-#endif
 
 private:
 	// Intentionally not a UPROPERTY: TSharedPtr<FJsonValue> isn't reflectable.
