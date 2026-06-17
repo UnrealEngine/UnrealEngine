@@ -283,7 +283,10 @@ public:
 	 * Access the CachedObjects map, asserting that it is up-to-date.
 	 * The collection container must be read-locked.
 	 */
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& GetCachedObjects(FCollectionScopeLock&) const;
+	const TArray<FObjectCollectionInfo>* FindCachedObject(FCollectionScopeLock&, const FSoftObjectPath& ObjectPath) const;
+
+	/** Returns the paths of every object currently in the cache. */
+	TArray<FSoftObjectPath> GetCachedObjectPaths(FCollectionScopeLock&) const;
 
 	/** 
 	 * Access the CachedHierarchy map, asserting that it is up-to-date.
@@ -312,14 +315,16 @@ public:
 	void RecursionHelper_DoWork(FCollectionScopeLock&, const FCollectionNameType& InCollectionKey, const ECollectionRecursionFlags::Flags InRecursionMode, FRecursiveWorkerFunc InWorkerFunc) const;
 
 private:
+	static constexpr int32 NumPartitions = 64;
+
 	/** Reference to the collections that are currently available in our owner collection container */
 	TMap<FCollectionNameType, TSharedRef<FCollection>>* AvailableCollections;
 
 	/** A map of collection GUIDs to their associated collection names */
 	TMap<FGuid, FCollectionNameType> CachedCollectionNamesFromGuids_Internal;
 
-	/** A map of object paths to their associated collection info - only objects that are in collections will appear in here */
-	TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>> CachedObjects_Internal;
+	/** A partitioned map of object paths to their associated collection info - only objects that are in collections will appear in here */
+	TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>> CachedObjects_Internal[NumPartitions];
 
 	/** A map of parent collection GUIDs to their child collection GUIDs - only collections that have children will appear in here */
 	TMap<FGuid, TArray<FGuid>> CachedHierarchy_Internal;
@@ -356,6 +361,8 @@ void FCollectionContainerCache::HandleCollectionChanged(FCollectionScopeLock_Wri
 
 bool FCollectionContainerCache::UpdateCaches(FCollectionScopeLock_RW& InGuard, ECollectionCacheFlags ToUpdate)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionContainerCache::UpdateCaches);
+
 	// Updating objects or hierarchy requires name mapping
 	if (EnumHasAnyFlags(ToUpdate, ECollectionCacheFlags::Hierarchy | ECollectionCacheFlags::Objects))
 	{
@@ -424,60 +431,130 @@ bool FCollectionContainerCache::UpdateCaches(FCollectionScopeLock_RW& InGuard, E
 
 	if (EnumHasAllFlags(ToUpdate, ECollectionCacheFlags::Objects))
 	{
-		CachedObjects_Internal.Reset();
+		for (auto& Partition : CachedObjects_Internal)
+		{
+			Partition.Reset();
+		}
 		EnumRemoveFlags(DirtyFlags, ECollectionCacheFlags::Objects);
 
+		TArray<const TPair<FCollectionNameType, TSharedRef<FCollection>>*> Collections;
+		Collections.Reserve(AvailableCollections->Num());
 		for (const TPair<FCollectionNameType, TSharedRef<FCollection>>& AvailableCollection : *AvailableCollections)
 		{
-			const FCollectionNameType& CollectionKey = AvailableCollection.Key;
-			const TSharedRef<FCollection>& Collection = AvailableCollection.Value;
-			const TSet<FSoftObjectPath>& ObjectsInCollection = Collection->GetObjectSet();
+			Collections.Add(&AvailableCollection);
+		}
 
-			if (ObjectsInCollection.Num() == 0)
-			{
-				continue;
-			}
+		struct FHierarchyEntry
+		{
+			FCollectionNameType CollectionKey;
+			ECollectionRecursionFlags::Flag Reason;
+		};
 
-			auto RebuildCachedObjectsWorker = [CachedObjects_Internal=&CachedObjects_Internal, &ObjectsInCollection]
-			(const FCollectionNameType& InCollectionKey, ECollectionRecursionFlags::Flag InReason) -> ERecursiveWorkerFlowControl
-			{
-				// The worker reason will tell us why this collection is being processed (eg, because it is a parent of the collection we told it to DoWork on),
-				// however, the reason this object exists in that parent collection is because a child collection contains it, and this is the reason we need
-				// to put into the FObjectCollectionInfo, since that's what we'll test against later when we do the "do my children contain this object"? test
-				// That's why we flip the reason logic here...
-				ECollectionRecursionFlags::Flag ReasonObjectInCollection = InReason;
-				switch (InReason)
+		// Build hierarchies for each collection
+		TArray<TArray<FHierarchyEntry, TInlineAllocator<8>>> AllHierarchyEntries;
+		AllHierarchyEntries.SetNum(Collections.Num());
+		for (int32 CollIdx = 0; CollIdx < Collections.Num(); ++CollIdx)
+		{
+			RecursionHelper_DoWork(InGuard, Collections[CollIdx]->Key, ECollectionRecursionFlags::All,
+				[&AllHierarchyEntries, CollIdx](const FCollectionNameType& InCollectionKey, ECollectionRecursionFlags::Flag InReason) -> ERecursiveWorkerFlowControl
 				{
-				case ECollectionRecursionFlags::Parents:
-					ReasonObjectInCollection = ECollectionRecursionFlags::Children;
-					break;
-				case ECollectionRecursionFlags::Children:
-					ReasonObjectInCollection = ECollectionRecursionFlags::Parents;
-					break;
-				default:
-					break;
-				}
-
-				for (const FSoftObjectPath& ObjectPath : ObjectsInCollection)
-				{
-					TArray<FObjectCollectionInfo>& ObjectCollectionInfos = CachedObjects_Internal->FindOrAdd(ObjectPath);
-					FObjectCollectionInfo* ObjectInfoPtr = ObjectCollectionInfos.FindByPredicate([InCollectionKey](FObjectCollectionInfo& InCollectionInfo) { return InCollectionInfo.CollectionKey == InCollectionKey; });
-					if (ObjectInfoPtr)
+					ECollectionRecursionFlags::Flag FlippedReason = InReason;
+					switch (InReason)
 					{
-						ObjectInfoPtr->Reason |= ReasonObjectInCollection;
+					case ECollectionRecursionFlags::Parents:
+						FlippedReason = ECollectionRecursionFlags::Children;
+						break;
+					case ECollectionRecursionFlags::Children:
+						FlippedReason = ECollectionRecursionFlags::Parents;
+						break;
+					default:
+						break;
+					}
+					AllHierarchyEntries[CollIdx].Add({InCollectionKey, FlippedReason});
+					return ERecursiveWorkerFlowControl::Continue;
+				});
+		}
+
+		struct FHashedObject
+		{
+			const FSoftObjectPath* ObjectPath;
+			uint32 Hash;
+		};
+
+		// Flattened [collection][partition] grid of buckets.
+		TArray<TArray<FHashedObject>> BucketedObjects;
+		BucketedObjects.SetNum(Collections.Num() * NumPartitions);
+
+		auto GetBucket = [&BucketedObjects](int32 CollIdx, int32 BucketIdx) -> TArray<FHashedObject>&
+		{
+			return BucketedObjects[CollIdx * NumPartitions + BucketIdx];
+		};
+
+		// Phase 1: hash every object once (in parallel) and scatter it into its
+		// partition's bucket, so the build below neither re-hashes nor contends.
+		ParallelFor(TEXT("CollectionCache_Scatter"), Collections.Num(), 1, [&](int32 CollIdx)
+		{
+			const TSet<FSoftObjectPath>& ObjectsInCollection = Collections[CollIdx]->Value->GetObjectSet();
+			for (const FSoftObjectPath& ObjectPath : ObjectsInCollection)
+			{
+				const uint32 Hash = GetTypeHash(ObjectPath);
+				GetBucket(CollIdx, Hash % NumPartitions).Add({&ObjectPath, Hash});
+			}
+		}, EParallelForFlags::Unbalanced);
+
+		// Phase 2: build each partition from its own pre-scattered buckets.
+		// Partitions are disjoint, so the threads never touch shared state.
+		ParallelFor(TEXT("CollectionCache_BuildPartitions"), NumPartitions, 1, [&](int32 PartitionIdx)
+		{
+			TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& PartitionMap = CachedObjects_Internal[PartitionIdx];
+
+			int32 PartitionObjectCount = 0;
+			for (int32 CollIdx = 0; CollIdx < Collections.Num(); ++CollIdx)
+			{
+				PartitionObjectCount += GetBucket(CollIdx, PartitionIdx).Num();
+			}
+			PartitionMap.Reserve(PartitionObjectCount);
+
+			for (int32 CollIdx = 0; CollIdx < Collections.Num(); ++CollIdx)
+			{
+				const TArray<FHashedObject>& Objects = GetBucket(CollIdx, PartitionIdx);
+				if (Objects.IsEmpty())
+				{
+					continue;
+				}
+				const TArray<FHierarchyEntry, TInlineAllocator<8>>& HierarchyEntries = AllHierarchyEntries[CollIdx];
+
+				for (const FHashedObject& Obj : Objects)
+				{
+					TArray<FObjectCollectionInfo>& ObjectCollectionInfos =
+						PartitionMap.FindOrAddByHash(Obj.Hash, *Obj.ObjectPath);
+
+					if (ObjectCollectionInfos.Num() == 0)
+					{
+						for (const FHierarchyEntry& Entry : HierarchyEntries)
+						{
+							ObjectCollectionInfos.Emplace(Entry.CollectionKey, Entry.Reason);
+						}
 					}
 					else
 					{
-						ObjectCollectionInfos.Add(FObjectCollectionInfo(InCollectionKey, ReasonObjectInCollection));
+						for (const FHierarchyEntry& Entry : HierarchyEntries)
+						{
+							FObjectCollectionInfo* ObjectInfoPtr = ObjectCollectionInfos.FindByPredicate(
+								[&Entry](const FObjectCollectionInfo& InCollectionInfo) { return InCollectionInfo.CollectionKey == Entry.CollectionKey; });
+							if (ObjectInfoPtr)
+							{
+								ObjectInfoPtr->Reason |= Entry.Reason;
+							}
+							else
+							{
+								ObjectCollectionInfos.Emplace(Entry.CollectionKey, Entry.Reason);
+							}
+						}
 					}
 				}
-				return ERecursiveWorkerFlowControl::Continue;
-			};
-
-			// Recursively process all collections so that they know they contain these objects (and why!)
-			RecursionHelper_DoWork(InGuard, CollectionKey, ECollectionRecursionFlags::All, RebuildCachedObjectsWorker);
-		}
-
+			}
+		}, EParallelForFlags::Unbalanced);
 	}
 
 	if (EnumHasAllFlags(ToUpdate, ECollectionCacheFlags::Colors))
@@ -582,10 +659,33 @@ const TMap<FGuid, FCollectionNameType>& FCollectionContainerCache::GetCachedColl
 	return CachedCollectionNamesFromGuids_Internal;
 }
 
-const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& FCollectionContainerCache::GetCachedObjects(FCollectionScopeLock&) const
+const TArray<FObjectCollectionInfo>* FCollectionContainerCache::FindCachedObject(FCollectionScopeLock&, const FSoftObjectPath& ObjectPath) const
 {
-	checkf(!EnumHasAnyFlags(DirtyFlags, ECollectionCacheFlags::Objects), TEXT("Accessd object->collection map without updating cache"));
-	return CachedObjects_Internal;
+	checkf(!EnumHasAnyFlags(DirtyFlags, ECollectionCacheFlags::Objects), TEXT("Accessed object->collection map without updating cache"));
+	const uint32 Hash = GetTypeHash(ObjectPath);
+	return CachedObjects_Internal[Hash % NumPartitions].FindByHash(Hash, ObjectPath);
+}
+
+TArray<FSoftObjectPath> FCollectionContainerCache::GetCachedObjectPaths(FCollectionScopeLock&) const
+{
+	checkf(!EnumHasAnyFlags(DirtyFlags, ECollectionCacheFlags::Objects), TEXT("Accessed object->collection map without updating cache"));
+
+	int32 NumObjects = 0;
+	for (const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& Partition : CachedObjects_Internal)
+	{
+		NumObjects += Partition.Num();
+	}
+
+	TArray<FSoftObjectPath> ObjectPaths;
+	ObjectPaths.Reserve(NumObjects);
+	for (const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& Partition : CachedObjects_Internal)
+	{
+		for (const TPair<FSoftObjectPath, TArray<FObjectCollectionInfo>>& Pair : Partition)
+		{
+			ObjectPaths.Add(Pair.Key);
+		}
+	}
+	return ObjectPaths;
 }
 
 const TMap<FGuid, TArray<FGuid>>& FCollectionContainerCache::GetCachedHierarchy(FCollectionScopeLock&) const
@@ -991,9 +1091,8 @@ void FCollectionContainer::GetCollectionsContainingObject(const FSoftObjectPath&
 {
 	FCollectionScopeLock_RW Guard(Lock);
 	CollectionCache->UpdateCaches(Guard, ECollectionCacheFlags::Objects);
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(Guard);
 
-	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CachedObjects.Find(ObjectPath);
+	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CollectionCache->FindCachedObject(Guard, ObjectPath);
 	if (ObjectCollectionInfosPtr)
 	{
 		for (const FObjectCollectionInfo& ObjectCollectionInfo : *ObjectCollectionInfosPtr)
@@ -1010,9 +1109,8 @@ void FCollectionContainer::GetCollectionsContainingObject(const FSoftObjectPath&
 {
 	FCollectionScopeLock_RW Guard(Lock);
 	CollectionCache->UpdateCaches(Guard, ECollectionCacheFlags::Objects);
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(Guard);
 
-	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CachedObjects.Find(ObjectPath);
+	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CollectionCache->FindCachedObject(Guard, ObjectPath);
 	if (ObjectCollectionInfosPtr)
 	{
 		OutCollections.Reserve(OutCollections.Num() + ObjectCollectionInfosPtr->Num());
@@ -1030,11 +1128,10 @@ void FCollectionContainer::GetCollectionsContainingObjects(const TArray<FSoftObj
 {
 	FCollectionScopeLock_RW Guard(Lock);
 	CollectionCache->UpdateCaches(Guard, ECollectionCacheFlags::Objects);
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(Guard);
 
 	for (const FSoftObjectPath& ObjectPath : ObjectPaths)
 	{
-		const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CachedObjects.Find(ObjectPath);
+		const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CollectionCache->FindCachedObject(Guard, ObjectPath);
 		if (ObjectCollectionInfosPtr)
 		{
 			for (const FObjectCollectionInfo& ObjectCollectionInfo : *ObjectCollectionInfosPtr)
@@ -1053,9 +1150,8 @@ FString FCollectionContainer::GetCollectionsStringForObject(const FSoftObjectPat
 {
 	FCollectionScopeLock_RW Guard(Lock);
 	CollectionCache->UpdateCaches(Guard, ECollectionCacheFlags::Objects | ECollectionCacheFlags::RecursionWorker);
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(Guard);
 
-	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CachedObjects.Find(ObjectPath);
+	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CollectionCache->FindCachedObject(Guard, ObjectPath);
 	if (ObjectCollectionInfosPtr)
 	{
 		TArray<FString> CollectionNameStrings;
@@ -2163,35 +2259,48 @@ bool FCollectionContainer::UpdateCaches(ECollectionCacheFlags ToUpdate)
 
 void FCollectionContainer::HandleFixupRedirectors(ICollectionRedirectorFollower& InRedirectorFollower)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionContainer::HandleFixupRedirectors)
 	TArray<FCollectionNameType> UpdatedCollections;
 	TArray<FSoftObjectPath> AddedObjects;
 	TArray<FSoftObjectPath> RemovedObjects;
+
+	const double LoadStartTime = FPlatformTime::Seconds();
+
+	// Extract the object paths under write lock, then release it for parallel fixup
+	TArray<FSoftObjectPath> ObjectPaths;
 	{
 		FCollectionScopeLock_Write Guard(Lock);
 
 		verifyf(CollectionCache->UpdateCaches(Guard, ECollectionCacheFlags::Objects), TEXT("UpdateCaches must be called within a write lock to guarantee subsequent usage to function as expected"));
 
-		const double LoadStartTime = FPlatformTime::Seconds();
+		ObjectPaths = CollectionCache->GetCachedObjectPaths(Guard);
+	}
 
-		TArray<TPair<FSoftObjectPath, FSoftObjectPath>> ObjectsToRename;
+	// Parallel redirector fixup - FixupObject is read-only against the asset registry and CoreRedirects
+	TArray<FSoftObjectPath> NewObjectPaths;
+	NewObjectPaths.SetNum(ObjectPaths.Num());
+	ParallelFor(TEXT("FixupObject.PF"), ObjectPaths.Num(), 1, [&InRedirectorFollower, &ObjectPaths, &NewObjectPaths](int32 Index)
+	{
+		InRedirectorFollower.FixupObject(ObjectPaths[Index], NewObjectPaths[Index]);
+	});
 
-		// Build up the list of redirected object into rename pairs
+	// Collect rename pairs
+	TArray<TPair<FSoftObjectPath, FSoftObjectPath>> ObjectsToRename;
+	for (int32 Index = 0; Index < ObjectPaths.Num(); ++Index)
+	{
+		if (NewObjectPaths[Index].IsValid() && ObjectPaths[Index] != NewObjectPaths[Index])
 		{
-			const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(Guard);
-			for (const TPair<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjectInfo : CachedObjects)
-			{
-				FSoftObjectPath NewObjectPath;
-				if (InRedirectorFollower.FixupObject(CachedObjectInfo.Key, NewObjectPath))
-				{
-					ObjectsToRename.Emplace(CachedObjectInfo.Key, NewObjectPath);
-				}
-			}
+			ObjectsToRename.Emplace(ObjectPaths[Index], NewObjectPaths[Index]);
 		}
+	}
+
+	// Apply renames under write lock
+	{
+		FCollectionScopeLock_Write Guard(Lock);
 
 		AddedObjects.Reserve(ObjectsToRename.Num());
 		RemovedObjects.Reserve(ObjectsToRename.Num());
 
-		// Handle the rename for each redirected object
 		for (const TPair<FSoftObjectPath, FSoftObjectPath>& ObjectToRename : ObjectsToRename)
 		{
 			AddedObjects.Add(ObjectToRename.Value);
@@ -2212,7 +2321,7 @@ void FCollectionContainer::HandleFixupRedirectors(ICollectionRedirectorFollower&
 		}
 	}
 
-	// Notify every collection that changed, outside of the lock 
+	// Notify every collection that changed, outside of the lock
 	for (const FCollectionNameType& UpdatedCollection : UpdatedCollections)
 	{
 		AssetsRemovedFromCollectionDelegate.Broadcast(*this, UpdatedCollection, RemovedObjects);
@@ -2653,9 +2762,7 @@ bool FCollectionContainer::RemoveCollection(FCollectionScopeLock_Write& Guard, c
 
 void FCollectionContainer::RemoveObjectFromCollections(FCollectionScopeLock_Write& Guard, const FSoftObjectPath& ObjectPath, TArray<FCollectionNameType>& OutUpdatedCollections)
 {
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(Guard);
-
-	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CachedObjects.Find(ObjectPath);
+	const TArray<FObjectCollectionInfo>* ObjectCollectionInfosPtr = CollectionCache->FindCachedObject(Guard, ObjectPath);
 	if (!ObjectCollectionInfosPtr)
 	{
 		return;
@@ -2681,9 +2788,7 @@ void FCollectionContainer::RemoveObjectFromCollections(FCollectionScopeLock_Writ
 void FCollectionContainer::ReplaceObjectInCollections(FCollectionScopeLock_Write& InGuard, const FSoftObjectPath& OldObjectPath, const FSoftObjectPath& NewObjectPath, TArray<FCollectionNameType>& OutUpdatedCollections)
 {
 	verifyf(CollectionCache->UpdateCaches(InGuard, ECollectionCacheFlags::Objects), TEXT("UpdateCaches must be called within a write lock to guarantee subsequent usage to function as expected"));
-	const TMap<FSoftObjectPath, TArray<FObjectCollectionInfo>>& CachedObjects = CollectionCache->GetCachedObjects(InGuard);
-
-	const TArray<FObjectCollectionInfo>* OldObjectCollectionInfosPtr = CachedObjects.Find(OldObjectPath);
+	const TArray<FObjectCollectionInfo>* OldObjectCollectionInfosPtr = CollectionCache->FindCachedObject(InGuard, OldObjectPath);
 	if (!OldObjectCollectionInfosPtr)
 	{
 		return;

@@ -56,11 +56,15 @@ public:
 		}
 		else
 		{
-			FString InObjectPathString = InObjectPath.ToString();
-			if (!InObjectPathString.StartsWith(TEXT("/")))
+			const FTopLevelAssetPath& AssetPath = InObjectPath.GetAssetPath();
+			FNameBuilder PackageNameBuf;
+			AssetPath.GetPackageName().AppendString(PackageNameBuf);
+			if (!AssetPath.IsValid())
 			{
+				// Short type name (no leading '/') - try class name conversion
 				if (!UE::IsSavingPackage())
 				{
+					FString InObjectPathString = InObjectPath.ToString();
 					FTopLevelAssetPath FullPath = UClass::TryConvertShortTypeNameToPathName(UClass::StaticClass(), InObjectPathString);
 					if (FullPath.IsValid())
 					{
@@ -79,11 +83,12 @@ public:
 					}
 				}
 			}
-			else if (InObjectPathString.StartsWith(TEXT("/Script/")))
+			else if (FStringView(PackageNameBuf).StartsWith(TEXTVIEW("/Script/")))
 			{
 				// We can't use FindObject while we're saving
 				if (!UE::IsSavingPackage())
 				{
+					FString InObjectPathString = InObjectPath.ToString();
 					check(FPackageName::IsValidObjectPath(InObjectPathString));
 					UClass* FoundClass = FindObject<UClass>(nullptr, *InObjectPathString);
 					if (!FoundClass)
@@ -109,11 +114,21 @@ public:
 				// Check whether there is a GeneralizedObject redirector entry in FCoreRedirects
 				// This would come from the process of converting on-disk UObjectRedirectors into 
 				// core redirectors
-				const FCoreRedirectObjectName OldObjectName(InObjectPathString);
-				
-				FCoreRedirectObjectName NewObjectName = 
+				const FCoreRedirectObjectName OldObjectName(InObjectPath);
+				FCoreRedirectObjectName NewObjectName =
 					FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Asset, OldObjectName);
-				OutNewObjectPath.SetPath(NewObjectName.ToString());
+
+				if (NewObjectName != OldObjectName)
+				{
+					if (NewObjectName.OuterName.IsNone())
+					{
+						OutNewObjectPath = FSoftObjectPath(FTopLevelAssetPath(NewObjectName.PackageName, NewObjectName.ObjectName));
+					}
+					else
+					{
+						OutNewObjectPath.SetPath(NewObjectName.ToString());
+					}
+				}
 			}
 		}
 
