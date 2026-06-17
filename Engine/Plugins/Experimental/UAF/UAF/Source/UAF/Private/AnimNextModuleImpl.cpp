@@ -40,6 +40,8 @@
 #include "Module/UAFSystemAssetData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/AbstractSkeleton/LabelBinding.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
@@ -91,6 +93,14 @@ namespace UE::UAF
 			FRigVMGraphFunctionHeader::StaticStruct(),
 			TBaseStructure<FGuid>::Get(),
 			FRigVMVariant::StaticStruct(),
+			FUAFLabelReference::StaticStruct(),
+			FUAFLabelBinding::StaticStruct(),
+			FUAFBoneTransformLabelBinding::StaticStruct(),
+			FUAFTransformLabelBinding::StaticStruct(),
+			FUAFFloatLabelBinding::StaticStruct(),
+			FUAFVectorLabelBinding::StaticStruct(),
+			FUAFQuaternionLabelBinding::StaticStruct(),
+			FUAFIntegerLabelBinding::StaticStruct(),
 			FUAFWeakSystemReference::StaticStruct(),
 			FAnimNextGraphLODPose::StaticStruct(),
 			FAnimNextGraphReferencePose::StaticStruct(),

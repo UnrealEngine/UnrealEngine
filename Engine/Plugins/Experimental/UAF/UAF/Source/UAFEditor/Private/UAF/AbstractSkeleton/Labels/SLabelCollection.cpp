@@ -532,7 +532,7 @@ namespace UE::UAF::Editor
 		for (const FUAFLabel& Label : LabelCollection->GetLabels())
 		{
 			FListItemPtr LabelItem = MakeShared<FListItem>();
-			LabelItem->Label = FUAFLabelReference(LabelCollection, Label.Guid);
+			LabelItem->Label = FUAFLabelReference(LabelCollection.Get(), Label.Guid);
 			LabelItem->OnRenamed = FListItem::FOnRenamed::CreateSP(this, &SLabelCollection::HandleItemRenamed);
 			LabelItem->CanRenameTo = FListItem::FCanRenameTo::CreateSP(this, &SLabelCollection::CanRenameItem);
 			LabelItem->OnTypeChanged = TDelegate<void(const FUAFLabelReference, const UScriptStruct*)>::CreateSP(this, &SLabelCollection::HandleChangeLabelType);

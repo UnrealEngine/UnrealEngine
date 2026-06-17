@@ -941,6 +941,35 @@ void FGenerationTools::ConvertLocalSpaceToComponentSpace(
 	}
 }
 
+bool FGenerationTools::GetBoneComponentSpaceTransform(
+	TConstArrayView<FBoneIndexType> InLODBoneIndexToParentLODBoneIndexMap,
+	const FTransformArrayView& InLocalSpaceTransforms,
+	FBoneIndexType InLODBoneIndex,
+	FTransform& OutComponentSpaceTransform)
+{
+	if (InLODBoneIndex == INVALID_BONE_INDEX || static_cast<int32>(InLODBoneIndex) >= InLocalSpaceTransforms.Num())
+	{
+		return false;
+	}
+
+	FTransform Accumulated = InLocalSpaceTransforms[InLODBoneIndex];
+	FBoneIndexType Current = InLODBoneIndex;
+	while (InLODBoneIndexToParentLODBoneIndexMap.IsValidIndex(Current))
+	{
+		const FBoneIndexType Parent = InLODBoneIndexToParentLODBoneIndexMap[Current];
+		if (Parent == INVALID_BONE_INDEX)
+		{
+			break;
+		}
+		Accumulated = Accumulated * InLocalSpaceTransforms[Parent];
+		Accumulated.NormalizeRotation();
+		Current = Parent;
+	}
+
+	OutComponentSpaceTransform = Accumulated;
+	return true;
+}
+
 } // end namespace UE::UAF
 
 

@@ -279,7 +279,7 @@ namespace UE::UAF::Editor
 							{
 								const FScopedTransaction Transaction(LOCTEXT("UnbindAll", "Unbind All"));
 
-								for (const FUAFLabelReference Label : Selected->AssignedLabels)
+								for (const FUAFLabelReference& Label : Selected->AssignedLabels)
 								{
 									const bool bSuccess = LabelBinding->UnbindAttribute(Label);
 									check(bSuccess);
@@ -291,7 +291,7 @@ namespace UE::UAF::Editor
 				MenuBuilder.AddSeparator();
 			}
 
-			for (const FUAFLabelReference Label : Selected->AssignedLabels)
+			for (const FUAFLabelReference& Label : Selected->AssignedLabels)
 			{
 				MenuBuilder.AddMenuEntry(
 					FText::Format(LOCTEXT("UnbindBone_Label", "Unbind {0}"), FText::FromName(Label.FindName())),

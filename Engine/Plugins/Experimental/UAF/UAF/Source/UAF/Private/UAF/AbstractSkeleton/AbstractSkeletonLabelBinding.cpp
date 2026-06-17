@@ -321,7 +321,7 @@ void UAbstractSkeletonLabelBinding::FilterOrphanedBindings()
 {
 	LabelBindings.RemoveAll([](const FAbstractSkeleton_LabelBinding& Binding)
 		{
-			return !Binding.Label.LabelCollection.IsValid() || !Binding.Label.LabelCollection->HasLabel(Binding.Label.LabelGuid);
+			return !Binding.Label.LabelCollection || !Binding.Label.LabelCollection->HasLabel(Binding.Label.LabelGuid);
 		});
 	
 	OnBindingsChanged();

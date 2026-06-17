@@ -153,6 +153,9 @@ public:
 
 	// Converts a local space to component space buffer given a number of required bones
 	static UE_API void ConvertLocalSpaceToComponentSpace(TConstArrayView<FBoneIndexType> InParentIndices, TConstArrayView<FTransform> InBoneSpaceTransforms, TConstArrayView<FBoneIndexType> InRequiredBoneIndices, TArrayView<FTransform> OutComponentSpaceTransforms);
+
+	// Compose the component-space transform of a single bone by walking its parent chain to the root
+	static UE_API bool GetBoneComponentSpaceTransform(TConstArrayView<FBoneIndexType> InLODBoneIndexToParentLODBoneIndexMap, const FTransformArrayView& InLocalSpaceTransforms, FBoneIndexType InLODBoneIndex, FTransform& OutComponentSpaceTransform);
 };
 
 } // namespace UE::UAF

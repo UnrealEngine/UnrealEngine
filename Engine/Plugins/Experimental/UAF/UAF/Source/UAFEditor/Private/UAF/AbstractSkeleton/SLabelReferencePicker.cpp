@@ -57,7 +57,7 @@ namespace UE::UAF::Editor
 					.Text_Lambda([this]()
 					{
 						return LabelReference.IsBound()
-							? FText::FromString(FString::Format(TEXT("{0}/"), { LabelReference.Get().LabelCollection.GetName() }))
+							? FText::FromString(FString::Format(TEXT("{0}/"), { GetNameSafe(LabelReference.Get().LabelCollection) }))
 							: FText::FromName(NAME_None);
 					})
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())

@@ -40,6 +40,13 @@ struct FUAFSystemOutputComponent : public FUAFModuleInstanceComponent
 		return RefPose;
 	}
 
+	// Endpoint used by UUAFComponent::GetBoneTransformWorld so that for external systems (Niagara, etc),
+	// can resolve UAF bone label bindings against UAF components
+	const FAnimNextGraphLODPose& GetCurrentPose() const
+	{
+		return Pose;
+	}
+
 	// Get the LOD we are currently outputting as
 	int32 GetLOD() const
 	{

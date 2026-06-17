@@ -2,14 +2,18 @@
 
 #include "Component/AnimNextComponent.h"
 
+#include "Animation/Skeleton.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
+#include "UAF/AbstractSkeleton/LabelBinding.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/ModuleTaskContext.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Module/AnimNextModule.h"
@@ -493,6 +497,49 @@ EPropertyBagResult UUAFComponent::GetVariableInternal(const FAnimNextVariableRef
 		});
 	}
 	return EPropertyBagResult::PropertyNotFound;
+}
+
+bool UUAFComponent::GetBoneTransformWorld(const FUAFBoneTransformLabelBinding& InBinding, FTransform& OutWorldTransform) const
+{
+	bool bResolved = false;
+	FTransform ComponentSpace = FTransform::Identity;
+	FTransform PoseToWorld = FTransform::Identity;
+	bool bHavePoseToWorld = false;
+
+	// @TODO: UUAFComponent is always bound to SkeletalMeshComponent right now per GetInputData. 
+	// Consider adding an equivalent of this method to ISystemOutputAdapter / Verse pipeline
+	
+	// ReadComponent is the GT-safe synchronous accessor, the output component retains this frame's pose to resolve against.
+	SystemReference.ReadComponent<FUAFSystemOutputComponent>(
+		[&InBinding, &ComponentSpace, &bResolved, &PoseToWorld, &bHavePoseToWorld](TConstStructView<FUAFSystemOutputComponent> InView)
+		{
+			const FUAFSystemOutputComponent& OutputComponent = InView.Get();
+			const USkeletalMesh* Mesh = OutputComponent.GetSkeletalMesh();
+			const USkeleton* Skeleton = Mesh != nullptr ? Mesh->GetSkeleton() : nullptr;
+			bResolved = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(InBinding, Skeleton, &OutputComponent.GetCurrentPose(), ComponentSpace);
+
+			// World anchor: the skeletal mesh component's world transform (offset from the actor on a character).
+			if (const USkeletalMeshComponent* MeshComponent = OutputComponent.GetSkeletalMeshComponent())
+			{
+				PoseToWorld = MeshComponent->GetComponentTransform();
+				bHavePoseToWorld = true;
+			}
+		});
+
+	if (!bResolved)
+	{
+		ensureMsgf(false, TEXT("UUAFComponent::GetBoneTransformWorld: bone-transform label did not resolve off the live system output pose (no live system, no skeleton, or unbound label). Returning identity."));
+		OutWorldTransform = FTransform::Identity;
+		return false;
+	}
+
+	if (!bHavePoseToWorld)
+	{
+		PoseToWorld = GetOwner() != nullptr ? GetOwner()->GetActorTransform() : FTransform::Identity;
+	}
+
+	OutWorldTransform = ComponentSpace * PoseToWorld;
+	return true;
 }
 
 EPropertyBagResult UUAFComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
