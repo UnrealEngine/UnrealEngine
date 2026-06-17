@@ -2,15 +2,23 @@
 
 #include "NiagaraLightweightEditorModule.h"
 
+#include "Details/NiagaraLightweightCollisionModuleDetails.h"
 #include "Modules/ModuleManager.h"
+#include "Modules/NiagaraStatelessModule_SolveVelocitiesAndForcesWithCollision.h"
+#include "PropertyEditorModule.h"
 
-// Asset definitions and factories self-register through their CDOs, so the module needs no explicit setup.
 void FNiagaraLightweightEditorModule::StartupModule()
 {
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyEditor.RegisterCustomClassLayout(UNiagaraStatelessModule_SolveVelocitiesAndForcesWithCollision::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraLightweightCollisionModuleDetails::MakeInstance));
 }
 
 void FNiagaraLightweightEditorModule::ShutdownModule()
 {
+	if (FPropertyEditorModule* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditor->UnregisterCustomClassLayout(UNiagaraStatelessModule_SolveVelocitiesAndForcesWithCollision::StaticClass()->GetFName());
+	}
 }
 
 IMPLEMENT_MODULE(FNiagaraLightweightEditorModule, NiagaraLightweightEditor)

@@ -1,0 +1,226 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+float	SolveWithCollision_MassScale;
+float	SolveWithCollision_MassBias;
+float	SolveWithCollision_DragScale;
+float	SolveWithCollision_DragBias;
+float3	SolveWithCollision_VelocityScale;
+float3	SolveWithCollision_VelocityBias;
+float3	SolveWithCollision_WindScale;
+float3	SolveWithCollision_WindBias;
+float3	SolveWithCollision_AccelerationScale;
+float3	SolveWithCollision_AccelerationBias;
+float3	SolveWithCollision_GravityScale;
+float3	SolveWithCollision_GravityBias;
+
+uint	SolveWithCollision_ConeVelocityEnabled;
+float4	SolveWithCollision_ConeQuat;
+float	SolveWithCollision_ConeVelocityScale;
+float	SolveWithCollision_ConeVelocityBias;
+float	SolveWithCollision_ConeAngleScale;
+float	SolveWithCollision_ConeAngleBias;
+float	SolveWithCollision_ConeVelocityFalloff;
+
+uint	SolveWithCollision_PointVelocityEnabled;
+float	SolveWithCollision_PointVelocityScale;
+float	SolveWithCollision_PointVelocityBias;
+float3	SolveWithCollision_PointOrigin;
+
+int		SolveWithCollision_NumPlanes;
+float4	SolveWithCollision_Planes[6];
+float	SolveWithCollision_Restitution;
+float	SolveWithCollision_Friction;
+int		SolveWithCollision_MaxBounces;
+uint	SolveWithCollision_MaxBouncesReaction;
+float	SolveWithCollision_RestVelocity;
+
+// Values match ENiagaraLightweightMaxBouncesReaction in the C++ header.
+#define NIAGARA_COLLISION_REACTION_CONTINUE 0
+#define NIAGARA_COLLISION_REACTION_STOP     1
+#define NIAGARA_COLLISION_REACTION_KILL     2
+
+struct FStatelessModule_SolveWithCollision
+{
+	float  Drag;
+	float3 Velocity;
+	float3 Wind;
+	float3 Acceleration;
+};
+
+float3 SolveWithCollision_IntegrateForces(FStatelessModule_SolveWithCollision ModuleData, float Age)
+{
+	if (ModuleData.Drag > 0.0001f)
+	{
+		const float3 TerminalVelocity = ModuleData.Acceleration * rcp(ModuleData.Drag) + ModuleData.Wind;
+		const float3 IntVelocity = ModuleData.Velocity - TerminalVelocity;
+		const float LambdaAge = (1.0f - exp(-(Age * ModuleData.Drag))) * rcp(ModuleData.Drag);
+		return IntVelocity * LambdaAge + TerminalVelocity * Age;
+	}
+	return Age * (ModuleData.Velocity + ModuleData.Wind) + 0.5f * ModuleData.Acceleration * Age * Age;
+}
+
+float SolveWithCollision_EarliestPlaneCrossing(float C0, float C1, float C2, float SpanLimit)
+{
+	const float NoHit = SpanLimit + 1.0f;
+	if (abs(C2) < 1.0e-6f)
+	{
+		if (abs(C1) < 1.0e-8f)
+		{
+			return NoHit;
+		}
+		const float Root = -C0 / C1;
+		return (Root > 1.0e-4f && Root <= SpanLimit) ? Root : NoHit;
+	}
+
+	const float Discriminant = C1 * C1 - 4.0f * C2 * C0;
+	if (Discriminant < 0.0f)
+	{
+		return NoHit;
+	}
+
+	const float SqrtDiscriminant = sqrt(Discriminant);
+	const float InvTwoC2 = 0.5f / C2;
+	const float RootA = (-C1 - SqrtDiscriminant) * InvTwoC2;
+	const float RootB = (-C1 + SqrtDiscriminant) * InvTwoC2;
+	const float SmallRoot = min(RootA, RootB);
+	const float LargeRoot = max(RootA, RootB);
+	if (SmallRoot > 1.0e-4f && SmallRoot <= SpanLimit)
+	{
+		return SmallRoot;
+	}
+	if (LargeRoot > 1.0e-4f && LargeRoot <= SpanLimit)
+	{
+		return LargeRoot;
+	}
+	return NoHit;
+}
+
+float3 SolveWithCollision_IntegrateWithCollision(FStatelessModule_SolveWithCollision ModuleData, float AgeLimit, float3 StartPos, out bool bExhaustedBounces)
+{
+	bExhaustedBounces = false;
+	if (ModuleData.Drag > 0.0001f || SolveWithCollision_NumPlanes <= 0)
+	{
+		return StartPos + SolveWithCollision_IntegrateForces(ModuleData, AgeLimit);
+	}
+
+	float3 Position = StartPos;
+	float3 Velocity = ModuleData.Velocity + ModuleData.Wind;
+	float TimeStart = 0.0f;
+	bool bLastIterationCollided = false;
+
+	const int NumPlanes = min(SolveWithCollision_NumPlanes, 6);
+	for (int Bounce = 0; Bounce < SolveWithCollision_MaxBounces; ++Bounce)
+	{
+		const float SpanMax = AgeLimit - TimeStart;
+		if (SpanMax <= 0.0f)
+		{
+			bLastIterationCollided = false;
+			break;
+		}
+
+		float BestSpan = SpanMax + 1.0f;
+		int BestPlane = -1;
+		for (int PlaneIndex = 0; PlaneIndex < NumPlanes; ++PlaneIndex)
+		{
+			const float3 Normal = SolveWithCollision_Planes[PlaneIndex].xyz;
+			const float C0 = dot(Normal, Position) - SolveWithCollision_Planes[PlaneIndex].w;
+			const float C1 = dot(Normal, Velocity);
+			const float C2 = 0.5f * dot(Normal, ModuleData.Acceleration);
+			const float Span = SolveWithCollision_EarliestPlaneCrossing(C0, C1, C2, SpanMax);
+			if (Span <= SpanMax && Span < BestSpan && (C1 + 2.0f * C2 * Span) < 0.0f)
+			{
+				BestSpan = Span;
+				BestPlane = PlaneIndex;
+			}
+		}
+
+		if (BestPlane < 0)
+		{
+			bLastIterationCollided = false;
+			break;
+		}
+
+		Position += Velocity * BestSpan + 0.5f * ModuleData.Acceleration * BestSpan * BestSpan;
+		Velocity += ModuleData.Acceleration * BestSpan;
+
+		const float3 Normal = SolveWithCollision_Planes[BestPlane].xyz;
+		const float NormalVelocity = dot(Velocity, Normal);
+		const float3 TangentVelocity = Velocity - NormalVelocity * Normal;
+		Velocity = TangentVelocity * (1.0f - SolveWithCollision_Friction) - SolveWithCollision_Restitution * NormalVelocity * Normal;
+
+		if (dot(Velocity, Normal) < SolveWithCollision_RestVelocity && dot(ModuleData.Acceleration, Normal) < 0.0f)
+		{
+			Velocity -= dot(Velocity, Normal) * Normal;
+		}
+
+		Position += Normal * 0.01f;
+		TimeStart += BestSpan;
+		bLastIterationCollided = true;
+	}
+
+	bExhaustedBounces = bLastIterationCollided;
+	if (bExhaustedBounces && SolveWithCollision_MaxBouncesReaction != NIAGARA_COLLISION_REACTION_CONTINUE)
+	{
+		return Position;
+	}
+
+	const float SpanRemaining = max(AgeLimit - TimeStart, 0.0f);
+	return Position + Velocity * SpanRemaining + 0.5f * ModuleData.Acceleration * SpanRemaining * SpanRemaining;
+}
+
+void SolveVelocitiesAndForcesWithCollision_Simulate(inout FStatelessParticle Particle)
+{
+	FStatelessModule_SolveWithCollision ModuleData;
+	const float Mass = RandomScaleBiasFloat(0, SolveWithCollision_MassScale, SolveWithCollision_MassBias);
+	ModuleData.Drag = RandomScaleBiasFloat(1, SolveWithCollision_DragScale, SolveWithCollision_DragBias);
+	ModuleData.Velocity = RandomScaleBiasFloat(2, SolveWithCollision_VelocityScale, SolveWithCollision_VelocityBias);
+	ModuleData.Wind = RandomScaleBiasFloat(3, SolveWithCollision_WindScale, SolveWithCollision_WindBias);
+
+	const float MassFactor = rcp(max(Mass, UE_KINDA_SMALL_NUMBER));
+	ModuleData.Acceleration = MassFactor * RandomScaleBiasFloat(4, SolveWithCollision_AccelerationScale, SolveWithCollision_AccelerationBias);
+	ModuleData.Acceleration += RandomScaleBiasFloat(41, SolveWithCollision_GravityScale, SolveWithCollision_GravityBias);
+
+	if (SolveWithCollision_ConeVelocityEnabled != 0)
+	{
+		const float ConeAngle = RandomScaleBiasFloat(5, SolveWithCollision_ConeAngleScale, SolveWithCollision_ConeAngleBias);
+		const float ConeRotation = RandomFloat(6) * UE_TWO_PI;
+
+		const float2 ScAng = SinCos(ConeAngle);
+		const float2 ScRot = SinCos(ConeRotation);
+		const float3 Direction = float3(ScRot.x * ScAng.x, ScRot.y * ScAng.x, ScAng.y);
+
+		float VelocityScale = RandomScaleBiasFloat(7, SolveWithCollision_ConeVelocityScale, SolveWithCollision_ConeVelocityBias);
+		if (SolveWithCollision_ConeVelocityFalloff > 0.0f)
+		{
+			const float Falloff = pow(saturate(ScAng.y), SolveWithCollision_ConeVelocityFalloff * 10.0f);
+			VelocityScale *= lerp(1.0f, Falloff, SolveWithCollision_ConeVelocityFalloff);
+		}
+		ModuleData.Velocity += RotateVectorByQuat(Direction, SolveWithCollision_ConeQuat) * VelocityScale;
+	}
+
+	if (SolveWithCollision_PointVelocityEnabled != 0)
+	{
+		const float3 FallbackDir = RandomUnitFloat3(8);
+		const float3 Delta = Particle.Position - SolveWithCollision_PointOrigin;
+		const float3 Direction = SafeNormalize(Delta, FallbackDir);
+		const float VelocityScale = RandomScaleBiasFloat(9, SolveWithCollision_PointVelocityScale, SolveWithCollision_PointVelocityBias);
+		ModuleData.Velocity += Direction * VelocityScale;
+	}
+
+	bool bExhaustedCurrent = false;
+	bool bExhaustedPrevious = false;
+	Particle.Position = SolveWithCollision_IntegrateWithCollision(ModuleData, max(Particle.Age, UE_KINDA_SMALL_NUMBER), Particle.Position, bExhaustedCurrent);
+	Particle.PreviousPosition = SolveWithCollision_IntegrateWithCollision(ModuleData, Particle.PreviousAge, Particle.PreviousPosition, bExhaustedPrevious);
+
+	if (bExhaustedCurrent && SolveWithCollision_MaxBouncesReaction != NIAGARA_COLLISION_REACTION_CONTINUE)
+	{
+		Particle.PreviousPosition = Particle.Position;
+		if (SolveWithCollision_MaxBouncesReaction == NIAGARA_COLLISION_REACTION_KILL)
+		{
+			Particle.bAlive = false;
+		}
+	}
+
+	Particle.Velocity = (Particle.Position - Particle.PreviousPosition) * Particle.InvDeltaTime;
+	Particle.PreviousVelocity = Particle.Velocity;
+}

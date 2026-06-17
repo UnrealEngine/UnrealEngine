@@ -42,6 +42,12 @@ namespace UnrealBuildTool.Rules
 			);
 
 			PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("ComputeFramework"), "Private"));
+
+			// The asset-backed collision module's header lives in NiagaraLightweight/Private; the customization needs it.
+			PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("NiagaraLightweight"), "Private"));
+
+			// Reach NiagaraEditor's distribution-customization header to register the Vec4 instanced layout from our IDetailCustomization.
+			PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("NiagaraEditor"), "Private"));
 		}
 	}
 }
