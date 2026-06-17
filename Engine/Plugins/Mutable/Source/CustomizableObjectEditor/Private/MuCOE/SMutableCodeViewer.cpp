@@ -259,9 +259,6 @@ private:
 	/*
 	 * Extra data objects
 	 */
-
-	// Text used to set the width of the color area in front of the extra data
-	const FText EmptyText = FText(INVTEXT(" "));
 	
 	/** String printed on the UI when the operation is shown to be dynamic resource */
 	const FText DynamicResourceText = FText::FromString(FString("dyn"));
@@ -2025,7 +2022,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 			// Validate in case there is a mismatch in the custom processing of children and the generic one, which would cause problems.
 			uint32 ChildIndex = 0;
 
-			auto ValidateOpFunc = [this, Address, &ChildIndex, &InProgram](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
+			auto ValidateOpFunc = [this, Address, &ChildIndex](UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
 				{
 					const FItemCacheKey Key = { Address, ChildAddress, ChildIndex };
 					const TSharedPtr<FMutableCodeTreeElement>* CachedItem = ItemCache.Find(Key);
@@ -2114,11 +2111,13 @@ FSlateColor SMutableCodeViewer::GetOperationDataTypeColor(UE::Mutable::Private::
 		case UE::Mutable::Private::EDataType::SkeletalMesh:
 			Output = FSlateColor(FLinearColor(0.94f,0.22f,0.84f, 1));
 			break;
+		case UE::Mutable::Private::EDataType::LOD:
+			Output = FSlateColor(FLinearColor(0.57f,0.66f,0,1));
+			break;
 	}
 	
 	// Other colors that could be used if one of those does show to not be ideal:
 	// Output = FSlateColor(FLinearColor(0.34f,0.19f,0.08f, 1));
-	// Output = FSlateColor(FLinearColor(0.57f,0.66f,0,1));
 	// Output = FSlateColor(FLinearColor(0.13f,0.17f,0.08f, 1));
 	
 	return Output;
@@ -3435,6 +3434,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::CO_PARAMETER:
 	case UE::Mutable::Private::EOpType::PR_PARAMETER:
 	case UE::Mutable::Private::EOpType::ST_PARAMETER:
+	case UE::Mutable::Private::EOpType::SK_PARAMETER:
 	{
 		UE::Mutable::Private::FOperation::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
