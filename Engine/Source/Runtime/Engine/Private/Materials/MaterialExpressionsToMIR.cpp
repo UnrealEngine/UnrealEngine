@@ -2553,6 +2553,13 @@ void UMaterialExpressionTextureSampleParameterSubUV::Build(MIR::FEmitter& Em)
 	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
 	UE_MIR_CHECKPOINT(Em);
 
+	FString ErrorMessage;
+	if (!TextureIsValid(Metadata.Value.Texture, ErrorMessage))
+	{
+		Em.Error(ErrorMessage);
+		return;
+	}
+
 	FValueRef ParameterValue = EmitTextureUniformPossiblyVT(Em, GetParameterName(), Metadata.Value.Texture, SamplerType);
 	UE_MIR_CHECKPOINT(Em);
 
