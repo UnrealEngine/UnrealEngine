@@ -1376,14 +1376,14 @@ void UMaterialExpressionLength::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionNormalize::Build(MIR::FEmitter& Em)
 {
-	FValueRef InputValue = Em.CastToFloatKind(Em.Input(&VectorInput));
+	FValueRef InputValue = Em.Input(&VectorInput);
 	if (InputValue->Type.IsScalar())
 	{
 		Em.Output(0, Em.ConstantOne(MIR::EScalarKind::Float));
 	}
 	else
 	{
-		Em.Output(0, Em.Multiply(InputValue, Em.Rsqrt(Em.Dot(InputValue, InputValue))));
+		Em.Output(0, Em.Normalize(InputValue));
 	}
 }
 
@@ -4859,6 +4859,20 @@ static EMaterialExpressionBlendMode ConvertMaterialAttributeBlend(EMaterialAttri
 // Forward declaration.
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha);
 
+// Resolves the shader frequency of a single MaterialAttributes slot, including custom-output slots
+// (which all map to the synthetic MP_CustomOutput property and must be resolved by attribute name).
+static EShaderFrequency GetSlotShaderFrequency(const UMaterialAggregate* Aggregate, int32 SlotIndex)
+{
+	const EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(SlotIndex);
+	if (Property != MP_CustomOutput)
+	{
+		return FMaterialAttributeDefinitionMap::GetShaderFrequency(Property);
+	}
+
+	const FGuid AttributeID = FMaterialAttributeDefinitionMap::GetCustomAttributeID(Aggregate->Attributes[SlotIndex].Name.ToString());
+	return FMaterialAttributeDefinitionMap::GetShaderFrequency(AttributeID);
+}
+
 // Blends two argument aggregate values based on [0-1] alpha value. See Blend() below for more info.
 static FValueRef BlendAggregate(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributesBlendMode, EMaterialExpressionBlendMode VertexAttributesBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
@@ -4870,8 +4884,7 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em, EMaterialExpressionBlendMode 
 		EMaterialExpressionBlendMode BlendMode = PixelAttributesBlendMode;
 		if (MaterialAggregate == MaterialAttributesAggregate::Get())
 		{
-			EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i);
-			BlendMode = (Property == MP_WorldPositionOffset) ? VertexAttributesBlendMode : PixelAttributesBlendMode;
+			BlendMode = (GetSlotShaderFrequency(MaterialAggregate, i) == SF_Vertex) ? VertexAttributesBlendMode : PixelAttributesBlendMode;
 		}
 
 		if (BlendMode == EMaterialExpressionBlendMode::UseA)

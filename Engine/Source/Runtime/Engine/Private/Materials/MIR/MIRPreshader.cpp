@@ -405,8 +405,10 @@ void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 		AddValueUse(Operator->AArg, Value);
 		AddValueUse(Operator->BArg, Value);
 
-		// These two ops have scalar outputs for vector inputs -- replace PrimitiveType with the first arg's type
-		if (Operator->Op == MIR::UO_Length || Operator->Op == MIR::BO_Dot)
+		// Length and Dot have scalar outputs for vector inputs; Normalize demotes a double/LWC input to a float output.
+		// In all three cases the operator's result type doesn't describe the input the Preshader2 op consumes, so replace
+		// PrimitiveType with the first arg's type.
+		if (Operator->Op == MIR::UO_Length || Operator->Op == MIR::BO_Dot || Operator->Op == MIR::UO_Normalize)
 		{
 			PrimitiveType = *Operator->AArg->Type.AsPrimitive();
 		}

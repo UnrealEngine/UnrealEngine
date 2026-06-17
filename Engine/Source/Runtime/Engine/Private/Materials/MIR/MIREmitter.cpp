@@ -2900,8 +2900,8 @@ struct FOperatorSignature
 // Returns the signature of an operator.
 static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 {
-	// For reference, these Preshader2 ops are not supported in MIR:
-	//		Fractional, Normalize
+	// For reference, this Preshader2 op is not supported in MIR:
+	//		Fractional
 	//		NOTE:  Fractional is slightly different than Frac, in that it returns signed fractions for negative numbers.
 	// 
 	// And these MIR ops are not supported in Preshader2:
@@ -2969,6 +2969,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Logarithm10]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_Logarithm2] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_LWCTile]					= { };		// UNUSED
+		S[UO_Normalize]					= UnaryFloatLWCDemote;
 		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_Round] 					= UnaryFloatOrDouble;
 		S[UO_Rsqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
@@ -3420,6 +3421,7 @@ static bool IsComponentwiseOperator(EOperator Op)
 	switch (Op)
 	{
 		case UO_Length:
+		case UO_Normalize:
 		case UO_Transpose:
 		case BO_Cross:
 		case BO_Distance:
@@ -3644,6 +3646,35 @@ static FValueRef TryFoldOperator(FEmitter& Emitter, EOperator Op, FValueRef A, F
 			else
 			{
 				UE_MIR_UNREACHABLE();
+			}
+		}
+		else if (Op == UO_Normalize)
+		{
+			// Uniform (CPU side) normalize evaluation is safe, clamping the magnitude squared at epsilon squared.
+			// The clamp is left out on the GPU side, for performance.
+			if (A->Type.GetPrimitive().IsDouble())
+			{
+				const double InverseMagnitude = FMath::InvSqrt(FMath::Max(ConstantDotDouble(AComponents, AComponents, ANumComponents), UE_DOUBLE_DELTA * UE_DOUBLE_DELTA));
+				switch (ANumComponents)
+				{
+					case 1: return Emitter.ConstantFloat((float)(AComponents[0]->Double * InverseMagnitude));
+					case 2: return Emitter.ConstantFloat2(FVector2f((float)(AComponents[0]->Double * InverseMagnitude), (float)(AComponents[1]->Double * InverseMagnitude)));
+					case 3: return Emitter.ConstantFloat3(FVector3f((float)(AComponents[0]->Double * InverseMagnitude), (float)(AComponents[1]->Double * InverseMagnitude), (float)(AComponents[2]->Double * InverseMagnitude)));
+					case 4: return Emitter.ConstantFloat4(FVector4f((float)(AComponents[0]->Double * InverseMagnitude), (float)(AComponents[1]->Double * InverseMagnitude), (float)(AComponents[2]->Double * InverseMagnitude), (float)(AComponents[3]->Double * InverseMagnitude)));
+					default: UE_MIR_UNREACHABLE();
+				}
+			}
+			else
+			{
+				const float InverseMagnitude = FMath::InvSqrt(FMath::Max(ConstantDotFloat(AComponents, AComponents, ANumComponents), UE_DELTA * UE_DELTA));
+				switch (ANumComponents)
+				{
+					case 1: return Emitter.ConstantFloat(AComponents[0]->Float * InverseMagnitude);
+					case 2: return Emitter.ConstantFloat2(FVector2f(AComponents[0]->Float, AComponents[1]->Float) * InverseMagnitude);
+					case 3: return Emitter.ConstantFloat3(FVector3f(AComponents[0]->Float, AComponents[1]->Float, AComponents[2]->Float) * InverseMagnitude);
+					case 4: return Emitter.ConstantFloat4(FVector4f(AComponents[0]->Float, AComponents[1]->Float, AComponents[2]->Float, AComponents[3]->Float) * InverseMagnitude);
+					default: UE_MIR_UNREACHABLE();
+				}
 			}
 		}
 		else if ((Op == BO_Dot || Op == BO_Cross) && TryUnpackConstantScalarOrVector(B, BComponents, BNumComponents))
@@ -5105,6 +5136,11 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// d/dx |f(x)| (length in vector case) = f(x) f'(x) / |f(x)|
 		case UO_Length:
 			return E.Divide(E.Multiply(F, dF), Op);
+
+		// d/dx normalize(f(x)) = (f'(x) - n * (n . f'(x))) / |f(x)|, where n = normalize(f(x)).
+		// Explicitly cast inputs to float to avoid LWC math -- normalize downcasts to float, and there's no reason to pay extra overhead.
+		case UO_Normalize:
+			return E.Divide(E.Subtract(E.CastToFloatKind(dF), E.Multiply(Op, E.Dot(Op, E.CastToFloatKind(dF)))), E.Length(E.CastToFloatKind(F)));
 
 		// d/dx log(f(x)) = 1 / f(x) * f'(x)
 		case UO_Logarithm:

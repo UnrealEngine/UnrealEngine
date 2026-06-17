@@ -908,6 +908,7 @@ public:
 	FValueRef Logarithm2(FValueRef A) { return Operator(UO_Logarithm2, A); }
 	FValueRef Logarithm10(FValueRef A) { return Operator(UO_Logarithm10, A); }
 	FValueRef LWCTile(FValueRef A) { return Operator(UO_LWCTile, A); }
+	FValueRef Normalize(FValueRef A) { return Operator(UO_Normalize, A); }
 	FValueRef Reciprocal(FValueRef A) { return Operator(UO_Reciprocal, A); }
 	FValueRef Round(FValueRef A) { return Operator(UO_Round, A); }
 	FValueRef Rsqrt(FValueRef A) { return Operator(UO_Rsqrt, A); }

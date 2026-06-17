@@ -872,6 +872,7 @@ enum EOperator
 	UO_Logarithm10,
 	UO_Logarithm2,
 	UO_LWCTile,
+	UO_Normalize,
 	UO_Reciprocal,
 	UO_Round,
 	UO_Rsqrt,

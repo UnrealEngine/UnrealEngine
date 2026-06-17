@@ -315,7 +315,7 @@ void UnaryEvaluate<FOpNormalize, false>(TArrayView<float> Buffer, EPreshader2Typ
 		{
 			MagnitudeScale += FMath::Square(AsFloat(BufferData, AOffset, Index));
 		}
-		MagnitudeScale = FMath::InvSqrt(FMath::Max(MagnitudeScale, (float)UE_DELTA));
+		MagnitudeScale = FMath::InvSqrt(FMath::Max(MagnitudeScale, UE_DELTA * UE_DELTA));
 
 		for (int32 Index = 0; Index < LocalDimension; ++Index)
 		{
@@ -334,7 +334,7 @@ void UnaryEvaluate<FOpNormalize, false>(TArrayView<float> Buffer, EPreshader2Typ
 		{
 			MagnitudeScale += FMath::Square(AsDouble(BufferData, AOffset, Index));
 		}
-		MagnitudeScale = FMath::InvSqrt(FMath::Max(MagnitudeScale, (double)UE_DELTA));
+		MagnitudeScale = FMath::InvSqrt(FMath::Max(MagnitudeScale, UE_DOUBLE_DELTA * UE_DOUBLE_DELTA));
 
 		for (int32 Index = 0; Index < LocalDimension; ++Index)
 		{

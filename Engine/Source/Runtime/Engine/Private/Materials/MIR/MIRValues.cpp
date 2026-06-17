@@ -973,6 +973,7 @@ const TCHAR* LexToString(EOperator Op)
 		case UO_Logarithm2: return TEXT("Logarithm2");
 		case UO_LWCTile: return TEXT("LWCTile");
 		case UO_Negate: return TEXT("Negate");
+		case UO_Normalize: return TEXT("Normalize");
 		case UO_Not: return TEXT("Not");
 		case UO_Reciprocal: return TEXT("Reciprocal");
 		case UO_Round: return TEXT("Round");
@@ -1054,6 +1055,7 @@ EPreshader2Opcode ToPreshader2Opcode(EOperator Op)
 	case UO_Logarithm10: return EPreshader2Opcode::Logarithm10;
 	case UO_Logarithm2: return EPreshader2Opcode::Logarithm2;
 	case UO_Negate: return EPreshader2Opcode::Negate;
+	case UO_Normalize: return EPreshader2Opcode::Normalize;
 	case UO_Reciprocal: return EPreshader2Opcode::Reciprocal;
 	case UO_Round: return EPreshader2Opcode::Round;
 	case UO_Saturate: return EPreshader2Opcode::Saturate;

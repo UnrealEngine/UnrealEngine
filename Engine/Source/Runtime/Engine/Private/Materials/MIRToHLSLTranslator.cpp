@@ -1484,6 +1484,7 @@ struct FEntryPointCodeGen
 					case MIR::UO_Frac: OpString = TEXTVIEW("WSFracDemote"); break;					// Demotes LWC
 					case MIR::UO_Length: OpString = TEXTVIEW("WSLength"); break;
 					case MIR::UO_Negate: OpString = TEXTVIEW("WSNegate"); break;
+					case MIR::UO_Normalize: OpString = TEXTVIEW("WSNormalizeDemote"); break;		// Demotes LWC
 					case MIR::UO_Round: OpString = TEXTVIEW("WSRound"); break;
 					case MIR::UO_Saturate: OpString = TEXTVIEW("WSSaturateDemote"); break;			// Demotes LWC
 					case MIR::UO_Sign: OpString = TEXTVIEW("WSSign"); break;						// Demotes LWC
@@ -1548,6 +1549,7 @@ struct FEntryPointCodeGen
 					case MIR::UO_Logarithm10: OpString = TEXTVIEW("log10"); break;
 					case MIR::UO_Logarithm2: OpString = TEXTVIEW("log2"); break;
 					case MIR::UO_Negate: OpString = TEXTVIEW("-"); break;
+					case MIR::UO_Normalize: OpString = TEXTVIEW("normalize"); break;
 					case MIR::UO_Not: OpString = TEXTVIEW("!"); break;
 					case MIR::UO_Reciprocal: OpString = TEXTVIEW("rcp"); break;
 					case MIR::UO_Round: OpString = TEXTVIEW("round"); break;
