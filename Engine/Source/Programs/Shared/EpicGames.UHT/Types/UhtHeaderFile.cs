@@ -49,11 +49,6 @@ namespace EpicGames.UHT.Types
 		/// No export flags
 		/// </summary>
 		None = 0,
-
-		/// <summary>
-		/// This header is being included by another header
-		/// </summary>
-		Referenced = 0x00000001,
 	}
 
 	/// <summary>
@@ -288,12 +283,6 @@ namespace EpicGames.UHT.Types
 		public override string ToString() { return FilePath; }
 
 		/// <summary>
-		/// If true, the header file should be exported
-		/// </summary>
-		[JsonIgnore]
-		public bool ShouldExport => HeaderFileExportFlags.HasAnyFlags(UhtHeaderFileExportFlags.Referenced) || Children.Count > 0;
-
-		/// <summary>
 		/// Resource collector for the header file
 		/// </summary>
 		[JsonIgnore]
@@ -452,12 +441,6 @@ namespace EpicGames.UHT.Types
 					}
 				}
 
-				// There is questionable compatibility hack where a source file will always be exported
-				// regardless of having types when it is being included by the SAME package.
-				if (headerFile.Module == Module)
-				{
-					headerFile.HeaderFileExportFlags |= UhtHeaderFileExportFlags.Referenced;
-				}
 				_referencedHeaders.Add(headerFile);
 				if (referenceType == UhtHeaderReferenceType.Include)
 				{
@@ -547,22 +530,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="resolvePhase">Phase of the resolution process</param>
 		public void Resolve(UhtResolvePhase resolvePhase)
 		{
-
-			// Use the pairings which happens prior to all other phase to propagate the UhtHeaderFileExportFlags.Referenced hack.
-			// This is only needed when we are reading from the input cache.
-			if (Session.EnableInputCacheRead && resolvePhase == UhtResolvePhase.Pairings)
-			{
-				foreach (UhtHeaderFile headerFile in _referencedHeaders)
-				{
-					// There is questionable compatibility hack where a source file will always be exported
-					// regardless of having types when it is being included by the SAME package.
-					if (headerFile.Module == Module)
-					{
-						headerFile.HeaderFileExportFlags |= UhtHeaderFileExportFlags.Referenced;
-					}
-				}
-			}
-
 			UhtType.ResolveChildren(_children, resolvePhase);
 		}
 

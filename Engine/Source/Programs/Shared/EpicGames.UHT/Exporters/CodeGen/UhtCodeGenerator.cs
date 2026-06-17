@@ -112,34 +112,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Generate the files for the header files
 			foreach (UhtHeaderFile headerFile in Session.SortedHeaderFiles)
 			{
-				if (headerFile.ShouldExport)
+				prereqs.Clear();
+				foreach (UhtHeaderFile referenced in headerFile.ReferencedHeadersNoLock)
 				{
-					prereqs.Clear();
-					foreach (UhtHeaderFile referenced in headerFile.ReferencedHeadersNoLock)
+					if (headerFile != referenced)
 					{
-						if (headerFile != referenced)
-						{
-							prereqs.Add(HeaderInfos[referenced.HeaderFileTypeIndex].Task);
-						}
+						prereqs.Add(HeaderInfos[referenced.HeaderFileTypeIndex].Task);
 					}
+				}
 
-					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
-						factory =>
-						{
-							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
-							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
-						});
-				}
-				else
-				{
-					// Still needs to write cpp file since UBT expects it to exist (there are very few of these)
-					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
-						factory =>
-						{
-							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
-							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
-						});
-				}
+				HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
+					factory =>
+					{
+						new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
+						new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
+					});
 			}
 
 			// Generate the files for the modules
@@ -445,13 +432,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static List<UhtHeaderFile> GetSortedHeaderFiles(UhtModule module)
 		{
 			List<UhtHeaderFile> sortedHeaders = new(module.Headers.Count);
-			foreach (UhtHeaderFile headerFile in module.Headers)
-			{
-				if (headerFile.ShouldExport)
-				{
-					sortedHeaders.Add(headerFile);
-				}
-			}
+			sortedHeaders.AddRange(module.Headers);
 			sortedHeaders.Sort((lhs, rhs) => { return StringComparerUE.OrdinalIgnoreCase.Compare(lhs.FilePath, rhs.FilePath); });
 			return sortedHeaders;
 		}
