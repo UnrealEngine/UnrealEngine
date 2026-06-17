@@ -231,6 +231,7 @@ public:
 
 	/** Formats the message using the format, template, and fields. */
 	UE_API void FormatMessageTo(FUtf8StringBuilderBase& Out) const;
+	//UE_DEPRECATED(6.x, "Use the UTF-8 overload of FormatMessageTo.")
 	UE_API void FormatMessageTo(FWideStringBuilderBase& Out) const;
 
 	/**

@@ -163,12 +163,11 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatName, "Core::Logging::StructuredLo
 	}
 	TStaticArray<FCbFieldIterator, 2> Cb = Writers.Save();
 
-	TStringBuilder<1024> Builder;
 	BENCHMARK("IntegerFields")
 	{
 		for (int32 i=0; i < Templates.Num(); ++i)
 		{
-			TStringBuilder<1024> Builder;
+			TUtf8StringBuilder<1024> Builder;
 			Templates[i].FormatTo(Builder, Cb[0]);
 		}
 	};
@@ -177,7 +176,7 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatName, "Core::Logging::StructuredLo
 	{
 		for (int32 i=0; i < Templates.Num(); ++i)
 		{
-			TStringBuilder<1024> Builder;
+			TUtf8StringBuilder<1024> Builder;
 			Templates[i].FormatTo(Builder, Cb[1]);
 		}
 	};
@@ -230,7 +229,7 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLo
 	{
 		for (int32 i=0; i < Templates.Num(); ++i)
 		{
-			TStringBuilder<1024> Builder;
+			TUtf8StringBuilder<1024> Builder;
 			Templates[i].FormatTo(Builder, Cb[0]);
 		}
 	};
@@ -239,7 +238,7 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLo
 	{
 		for (int32 i=0; i < Templates.Num(); ++i)
 		{
-			TStringBuilder<1024> Builder;
+			TUtf8StringBuilder<1024> Builder;
 			Templates[i].FormatTo(Builder, Cb[1]);
 		}
 	};
@@ -299,7 +298,7 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLo
 	{
 		for (int32 i=0; i < Templates.Num(); ++i)
 		{
-			TStringBuilder<1024> Builder;
+			TUtf8StringBuilder<1024> Builder;
 			Templates[i].FormatTo(Builder, Cb[0]);
 		}
 	};
@@ -308,7 +307,7 @@ TEST_CASE_NAMED(FStructuredLogBenchmark_FormatPath, "Core::Logging::StructuredLo
 	{
 		for (int32 i=0; i < Templates.Num(); ++i)
 		{
-			TStringBuilder<1024> Builder;
+			TUtf8StringBuilder<1024> Builder;
 			Templates[i].FormatTo(Builder, Cb[1]);
 		}
 	};

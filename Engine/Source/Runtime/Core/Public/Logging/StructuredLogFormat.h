@@ -87,6 +87,7 @@ struct FLogTemplateOptions
 };
 
 UE_API void FormatLogTo(FUtf8StringBuilderBase& Out, const FLogTemplate* Template, const FCbFieldViewIterator& Fields);
+UE_DEPRECATED(6.0, "Use the UTF-8 overload of FormatLogTo.")
 UE_API void FormatLogTo(FWideStringBuilderBase& Out, const FLogTemplate* Template, const FCbFieldViewIterator& Fields);
 UE_API FText FormatLogToText(const FLogTemplate* Template, const FCbFieldViewIterator& Fields);
 
@@ -118,6 +119,7 @@ public:
 		FormatLogTo(Out, Get(), Fields);
 	}
 
+	UE_DEPRECATED(6.0, "Use the UTF-8 overload of FormatTo.")
 	inline void FormatTo(FWideStringBuilderBase& Out, const FCbFieldViewIterator& Fields)
 	{
 		FormatLogTo(Out, Get(), Fields);

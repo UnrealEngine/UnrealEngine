@@ -42,15 +42,18 @@
 
 CSV_DECLARE_CATEGORY_EXTERN(FMsgLogf);
 
-void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Message);
+void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* DescriptionFormat, va_list DescriptionArgs);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs);
 
 namespace UE::Serialization::Private
 {
+
+// Implemented in CompactBinarySerialization.cpp
 template <typename CharType>
 void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringView Value);
+
 } // UE::Serialization::Private
 
 namespace UE::Logging::Private
@@ -106,33 +109,12 @@ inline void FLogTemplateOp::Save(const FLogTemplateOp& Op, uint8*& Data)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-template <typename CharType>
-struct TLogFieldValueConstants;
-
-template <>
-struct TLogFieldValueConstants<UTF8CHAR>
+static void LogFieldValue(FUtf8StringBuilderBase& Out, const FCbFieldView& Field)
 {
-	static inline const FAnsiStringView Null = ANSITEXTVIEW("null");
-	static inline const FAnsiStringView True = ANSITEXTVIEW("true");
-	static inline const FAnsiStringView False = ANSITEXTVIEW("false");
-};
-
-template <>
-struct TLogFieldValueConstants<WIDECHAR>
-{
-	static inline const FWideStringView Null = WIDETEXTVIEW("null");
-	static inline const FWideStringView True = WIDETEXTVIEW("true");
-	static inline const FWideStringView False = WIDETEXTVIEW("false");
-};
-
-template <typename CharType>
-static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView& Field)
-{
-	using FConstants = TLogFieldValueConstants<CharType>;
 	switch (FCbValue Accessor = Field.GetValue(); Accessor.GetType())
 	{
 	case ECbFieldType::Null:
-		Out.Append(FConstants::Null);
+		Out.Append(ANSITEXTVIEW("null"));
 		break;
 	case ECbFieldType::Object:
 	case ECbFieldType::UniformObject:
@@ -220,10 +202,10 @@ static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView&
 		CompactBinaryToCompactJson(Field.RemoveName(), Out);
 		break;
 	case ECbFieldType::BoolFalse:
-		Out.Append(FConstants::False);
+		Out.Append(ANSITEXTVIEW("false"));
 		break;
 	case ECbFieldType::BoolTrue:
-		Out.Append(FConstants::True);
+		Out.Append(ANSITEXTVIEW("true"));
 		break;
 	case ECbFieldType::ObjectAttachment:
 	case ECbFieldType::BinaryAttachment:
@@ -287,7 +269,7 @@ static void AddFieldValue(FFormatNamedArguments& Out, FUtf8StringView FieldPath,
 	}
 
 	// Handle anything that falls through as text.
-	TStringBuilder<128> Text;
+	TUtf8StringBuilder<128> Text;
 	LogFieldValue(Text, Field);
 	Out.Emplace(MoveTemp(FieldName), FText::FromString(FString(Text)));
 }
@@ -461,14 +443,12 @@ public:
 	uint8* GetOpData() { return (uint8*)(this + 1); }
 	const uint8* GetOpData() const { return (const uint8*)(this + 1); }
 
-	template <typename CharType>
-	void FormatTo(TStringBuilderBase<CharType>& Out, const FCbFieldViewIterator& Fields) const;
+	void FormatTo(FUtf8StringBuilderBase& Out, const FCbFieldViewIterator& Fields) const;
 
 	FText FormatToText(const FCbFieldViewIterator& Fields) const;
 
 private:
-	template <typename CharType>
-	void FormatLocalizedTo(TStringBuilderBase<CharType>& Out, const FCbFieldViewIterator& Fields) const;
+	void FormatLocalizedTo(FUtf8StringBuilderBase& Out, const FCbFieldViewIterator& Fields) const;
 
 	FText FormatLocalizedToText(const FCbFieldViewIterator& Fields) const;
 
@@ -749,8 +729,7 @@ void FLogTemplate::Destroy(FLogTemplate* Template)
 	}
 }
 
-template <typename CharType>
-void FLogTemplate::FormatTo(TStringBuilderBase<CharType>& Out, const FCbFieldViewIterator& Fields) const
+void FLogTemplate::FormatTo(FUtf8StringBuilderBase& Out, const FCbFieldViewIterator& Fields) const
 {
 	using namespace Logging::Private;
 
@@ -803,14 +782,13 @@ FText FLogTemplate::FormatToText(const FCbFieldViewIterator& Fields) const
 	}
 	else
 	{
-		TStringBuilder<512> Builder;
+		TUtf8StringBuilder<512> Builder;
 		FormatTo(Builder, Fields);
 		return FText::FromStringView(Builder);
 	}
 }
 
-template <typename CharType>
-FORCENOINLINE void FLogTemplate::FormatLocalizedTo(TStringBuilderBase<CharType>& Out, const FCbFieldViewIterator& Fields) const
+FORCENOINLINE void FLogTemplate::FormatLocalizedTo(FUtf8StringBuilderBase& Out, const FCbFieldViewIterator& Fields) const
 {
 	Out.Append(FormatLocalizedToText(Fields).ToString());
 }
@@ -895,7 +873,9 @@ void FormatLogTo(FUtf8StringBuilderBase& Out, const FLogTemplate* Template, cons
 
 void FormatLogTo(FWideStringBuilderBase& Out, const FLogTemplate* Template, const FCbFieldViewIterator& Fields)
 {
-	Template->FormatTo(Out, Fields);
+	TUtf8StringBuilder<256> Utf8;
+	Template->FormatTo(Utf8, Fields);
+	Out.Append(Utf8);
 }
 
 FText FormatLogToText(const FLogTemplate* Template, const FCbFieldViewIterator& Fields)
@@ -937,8 +917,7 @@ FDateTime FLogTime::GetUtcTime() const
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-template <typename CharType>
-FORCENOINLINE static void FormatDynamicRecordMessageTo(TStringBuilderBase<CharType>& Out, const FLogRecord& Record)
+FORCENOINLINE static void FormatDynamicRecordMessageTo(FUtf8StringBuilderBase& Out, const FLogRecord& Record)
 {
 	const UTF8CHAR* Format = Record.GetFormat();
 	if (UNLIKELY(!Format))
@@ -956,18 +935,17 @@ FORCENOINLINE static void FormatDynamicRecordMessageTo(TStringBuilderBase<CharTy
 	LocalTemplate->FormatTo(Out, Record.GetFields().CreateViewIterator());
 }
 
-template <typename CharType>
-static void FormatRecordMessageTo(TStringBuilderBase<CharType>& Out, const FLogRecord& Record)
+void FLogRecord::FormatMessageTo(FUtf8StringBuilderBase& Out) const
 {
 	using namespace Logging::Private;
 
 	if (GPrependLogContextToLogMessage)
 	{
-		const FCbObject& Fields = Record.GetFields();
-		for (FCbFieldView NameField : Fields[GLogContextsFieldName])
+		const FCbObject& LocalFields = Fields;
+		for (FCbFieldView NameField : LocalFields[GLogContextsFieldName])
 		{
 			const FUtf8StringView NameView = NameField.AsString();
-			if (FCbFieldView ContextField = Fields[NameView])
+			if (FCbFieldView ContextField = LocalFields[NameView])
 			{
 				Out.Append(NameView);
 				if (!ContextField.IsNull())
@@ -982,22 +960,21 @@ static void FormatRecordMessageTo(TStringBuilderBase<CharType>& Out, const FLogR
 		}
 	}
 
-	const FLogTemplate* Template = Record.GetTemplate();
-	if (LIKELY(Template))
+	if (const FLogTemplate* LocalTemplate = Template)
 	{
-		return Template->FormatTo(Out, Record.GetFields().CreateViewIterator());
+		LocalTemplate->FormatTo(Out, GetFields().CreateViewIterator());
 	}
-	FormatDynamicRecordMessageTo(Out, Record);
-}
-
-void FLogRecord::FormatMessageTo(FUtf8StringBuilderBase& Out) const
-{
-	FormatRecordMessageTo(Out, *this);
+	else
+	{
+		FormatDynamicRecordMessageTo(Out, *this);
+	}
 }
 
 void FLogRecord::FormatMessageTo(FWideStringBuilderBase& Out) const
 {
-	FormatRecordMessageTo(Out, *this);
+	TUtf8StringBuilder<256> Utf8;
+	FormatMessageTo(Utf8);
+	Out.Append(Utf8);
 }
 
 void FLogRecord::ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter& OutFields) const
@@ -1372,7 +1349,7 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLog
 [[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
-	TStringBuilder<512> Message;
+	TUtf8StringBuilder<512> Message;
 	Record.FormatMessageTo(Message);
 
 	StaticFailDebug(TEXT("Fatal error:"), Log.File, Log.Line, PLATFORM_RETURN_ADDRESS(), *Message);
@@ -1393,7 +1370,7 @@ void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogReco
 [[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
-	TStringBuilder<512> Message;
+	TUtf8StringBuilder<512> Message;
 	Record.FormatMessageTo(Message);
 
 	StaticFailDebug(TEXT("Fatal error:"), Log.File, Log.Line, PLATFORM_RETURN_ADDRESS(), *Message);
