@@ -30,6 +30,7 @@ namespace UE::DerivedData::Tool
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCommand MakeCopyCommand();
+FCommand MakeQueryCommand();
 FCommand MakeWorkerCommand();
 FCommand MakeConvertLegacyCacheKeyCommand();
 
@@ -198,6 +199,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		.SetUsage("[PathToProject.uproject] <Command> ...")
 		.AddCommand(MakeCreateCacheCommand())
 		.AddCommand(MakeCopyCommand())
+		.AddCommand(MakeQueryCommand())
 		.AddCommand(MakeWorkerCommand())
 		.AddCommand(MakeConvertLegacyCacheKeyCommand())
 	;
