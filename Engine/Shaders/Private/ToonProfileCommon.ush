@@ -56,12 +56,7 @@ struct FToonProfileEvaluateSettings
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
 {
-	const float3 ToonProfileCoord = float3(
-		(TOON_PROFILE_EVAL_PARAMS_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
-		(TOON_PROFILE_PARAMETERS_Y  + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
-		ToonProfileId																		// EvaluateToonProfileDiffuseDither / Slice index
-	);
-	float4 Data = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0);
+	float4 Data = View.ToonProfileTexture.Load(int4(TOON_PROFILE_EVAL_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 
 	FToonProfileEvaluateSettings Ret;
 	Ret.DiffuseRampOffsetStrength	= Data.x;
@@ -69,10 +64,7 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 	Ret.SpecularRampOffsetStrength	= Data.z;
 	Ret.SpecularRampOffsetSize		= Data.w;
 
-	const float3 ToonProfileCoord2 = float3(
-		(TOON_PROFILE_EVAL_PARAMS2_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
-		ToonProfileCoord.yz);
-	float4 Data2 = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord2, 0).xyzw;
+	float4 Data2 = View.ToonProfileTexture.Load(int4(TOON_PROFILE_EVAL_PARAMS2_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 
 	Ret.bDiffuseRampIncludeShadow = Data2.x;
 
@@ -137,12 +129,7 @@ struct FToonProfileShadowSettings
 
 FToonProfileShadowSettings GetToonProfileShadowSettings(in float ToonProfileId)
 {
-	const float3 ToonProfileCoord = float3(
-		(TOON_PROFILE_SHADOW_PARAMS_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
-		(TOON_PROFILE_PARAMETERS_Y    + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,	// Center of the row of texel
-		ToonProfileId																		// Slice index
-	);
-	float4 Data = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).xyzw;
+	float4 Data = View.ToonProfileTexture.Load(int4(TOON_PROFILE_SHADOW_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 
 	FToonProfileShadowSettings Ret;
 	Ret.ShadowExtinctionCoefficientInInvCentimeter = Data.x;
@@ -219,13 +206,6 @@ struct FToonProfileGISettings
 
 FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 {
-//	const float3 ToonProfileCoord = float3(
-//		(TOON_PROFILE_GI_PARAMS_X  + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
-//		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
-//		ToonProfileId																		// Slice index
-//	);
-//	float4 Data = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).xyzw;
-
 	float4 Data = View.ToonProfileTexture.Load(int4(TOON_PROFILE_GI_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 
 	FToonProfileGISettings Ret;
