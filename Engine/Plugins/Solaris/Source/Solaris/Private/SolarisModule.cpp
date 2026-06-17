@@ -813,6 +813,46 @@ void FSolarisModule::UnregisterInstancedAssetReflection(Verse::AssetReflection::
 		KnownAssetTypes->UnregisterInstancedAssetReflection(InstancedAsset);
 	}
 }
+
+TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetManifest(const FAssetData& Asset) const
+{
+	if (!KnownAssetTypes || !Asset.IsValid())
+	{
+		return {};
+	}
+
+	const FName MountPoint = FPackageName::GetPackageMountPoint(Asset.PackageName.ToString());
+	if (MountPoint.IsNone())
+	{
+		return {};
+	}
+	const FString MountPointName = MountPoint.ToString();
+
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(MountPointName);
+	if (!Plugin.IsValid())
+	{
+		return {};
+	}
+	const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+
+	uLang::CSourcePackage::SSettings Settings;
+	Settings._VersePath = FULangConversionUtils::FStringToULangStr(Descriptor.VersePath);
+	Settings._VerseScope = static_cast<uLang::EVerseScope>(Descriptor.VerseScope);
+	if (Descriptor.VerseVersion.IsSet())
+	{
+		Settings._VerseVersion = Descriptor.VerseVersion.GetValue();
+	}
+	Settings._bEnableSceneGraph = Descriptor.bEnableSceneGraph;
+	Settings._bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation;
+	Settings._bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse;
+
+	const uLang::CUTF8String PackageName = FULangConversionUtils::FStringToULangStr(MountPointName);
+	const bool bRequiresInternalAPI = Verse::FPackageName::PackageRequiresInternalAPI(PackageName.AsCString(), static_cast<EVersePackageScope>(Descriptor.VerseScope));
+
+	FAssetManifestResult Result;
+	Result.Manifest = KnownAssetTypes->GenerateAssetManifest({ Asset }, PackageName, Settings, bRequiresInternalAPI, Result.DependencyPackages, Result.ClassImports, Result.DigestNotes);
+	return Result;
+}
 #endif // WITH_VERSE_COMPILER
 
 #if WITH_VERSE_COMPILER
@@ -2875,7 +2915,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 #endif
 							if (AssetManifestContext.AssetManifest.IsEmpty())
 							{
-								AssetManifestContext.AssetManifest = KnownAssetTypes->GenerateAssetManifest(BinaryAssets, Package, bProjectRequiresInternalAPI, AssetManifestContext.DependencyPackages, AssetManifestContext.ClassImports, AssetManifestContext.AssetDigestNotes);
+								AssetManifestContext.AssetManifest = KnownAssetTypes->GenerateAssetManifest(BinaryAssets, Package.GetName(), Package.GetSettings(), bProjectRequiresInternalAPI, AssetManifestContext.DependencyPackages, AssetManifestContext.ClassImports, AssetManifestContext.AssetDigestNotes);
 							}
 #if WITH_EDITOR
 							if (GIsEditor && FParse::Param(FCommandLine::Get(), TEXT("ValkyrieSource")))

@@ -510,22 +510,22 @@ struct FSkippedAssets
 struct AUTORTFM_DISABLE FGeneratorContext
 {
 	FGeneratorContext(
-		const uLang::CSourcePackage& InPackage,
+		const uLang::CSourcePackage::SSettings& Settings,
+		const uLang::CUTF8String& InPackageName,
 		const bool bInProjectRequiresInternalAPI,
 		TSet<uLang::CUTF8String>& InOutDependencyPackages,
 		TSet<FSoftObjectPath>& InOutClassImports)
-		: Package(InPackage)
+		: PackageName(InPackageName)
 		, bProjectRequiresInternalAPI(bInProjectRequiresInternalAPI)
 		, AssetsConfig(GetDefault<UVerseAssetsConfig>())
 		, VerseUploadedAtFNVersion(FSolarisIde::GetVerseUploadedAtFNVersion())
 		, bAllowRedirectorReflection(VerseFN::UploadedAtFNVersion::AllowRedirectorReflection(VerseUploadedAtFNVersion) && Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread())
-		, EffectiveVerseVersion(Package.GetSettings()._VerseVersion.Get(Verse::Version::Default))
+		, EffectiveVerseVersion(Settings._VerseVersion.Get(Verse::Version::Default))
 		, ReservedWords(uLang::GetReservedSymbols(EffectiveVerseVersion, VerseUploadedAtFNVersion))
-		, Scope(Package.GetSettings()._VerseScope)
-		, PackageVersePath(Package.GetSettings()._VersePath)
-		, bIsSceneGraphEnabled(Package.GetSettings()._bEnableSceneGraph)
-		, bIsSceneGraphAnimationEnabled(Package.GetSettings()._bEnableSceneGraphAnimation)
-		, bDefsInClasses(Package.GetSettings()._bDefsInClassesInAssetManifests)
+		, PackageVersePath(Settings._VersePath)
+		, bIsSceneGraphEnabled(Settings._bEnableSceneGraph)
+		, bIsSceneGraphAnimationEnabled(Settings._bEnableSceneGraphAnimation)
+		, bDefsInClasses(Settings._bDefsInClassesInAssetManifests)
 		, OutDependencyPackages(InOutDependencyPackages)
 		, OutClassImports(InOutClassImports)
 	{
@@ -533,7 +533,7 @@ struct AUTORTFM_DISABLE FGeneratorContext
 	}
 
 	// Inputs from calling GenerateAssetManifest
-	const uLang::CSourcePackage& Package;
+	const CUTF8String PackageName;
 	const bool bProjectRequiresInternalAPI;
 
 	// Constant gathered settings from calling GenerateAssetManifest
@@ -542,7 +542,6 @@ struct AUTORTFM_DISABLE FGeneratorContext
 	const bool bAllowRedirectorReflection;
 	const uint32 EffectiveVerseVersion;
 	const uLang::TSet<uLang::CUTF8String> ReservedWords;
-	const uLang::EVerseScope Scope;
 	const CUTF8String& PackageVersePath;
 	const bool bIsSceneGraphEnabled;
 	const bool bIsSceneGraphAnimationEnabled;
@@ -705,8 +704,9 @@ public:
 	// FKnownAssetTypes overrides
 	virtual uLang::CUTF8String GenerateAssetManifest(
 		const TArray<FAssetData>& BinaryAssets,
-		const uLang::CSourcePackage& Package,
-		const bool bProjectRequiresInternalAPI,
+		const uLang::CUTF8String& PackageName,
+		const uLang::CSourcePackage::SSettings& Settings,
+		const bool bRequiresInternalAPI,
 		TSet<uLang::CUTF8String>& OutDependencyPackages,
 		TSet<FSoftObjectPath>& OutClassImports,
 		uLang::CUTF8String& OutDigestNotes) const override;
@@ -982,8 +982,9 @@ void FKnownAssetTypesImpl::UnregisterInstancedAssetReflection(Verse::AssetReflec
 
 uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 	const TArray<FAssetData>& BinaryAssets, 
-	const uLang::CSourcePackage& Package, 
-	const bool bProjectRequiresInternalAPI,
+	const uLang::CUTF8String& PackageName,
+	const uLang::CSourcePackage::SSettings& Settings,
+	const bool bRequiresInternalAPI,
 	TSet<uLang::CUTF8String>& OutDependencyPackages,
 	TSet<FSoftObjectPath>& OutClassImports,
 	uLang::CUTF8String& OutDigestNotes) const
@@ -998,7 +999,7 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 		OutDependencyPackages.Add(FULangConversionUtils::TCharToULangStr(BaseAssetType->ClassDesc.VersePackageName));
 	}
 
-	FGeneratorContext Ctx(Package, bProjectRequiresInternalAPI, OutDependencyPackages, OutClassImports);
+	FGeneratorContext Ctx(Settings, PackageName, bRequiresInternalAPI, OutDependencyPackages, OutClassImports);
 
 	// Compute per-asset DDC keys using PackageSavedHash (asset identity).
 	// 
@@ -1111,7 +1112,7 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 			}
 
 			UE_LOG(LogSolaris, Verbose, TEXT("AssetManifest DDC [%hs]: %d/%d hits"),
-				Package.GetName().AsCString(), CachedPayloads.Num(), Ctx.AssetDDCKeys.Num());
+				PackageName.AsCString(), CachedPayloads.Num(), Ctx.AssetDDCKeys.Num());
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -1124,7 +1125,7 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 	// Preload assets without a DDC hit
 	if (Ctx.LoadingAssetIds.Num() > 0)
 	{
-		UE_LOGF(LogSolaris, Log, "Asset reflection is loading %d assets asynchronously for package: %s", Ctx.LoadingAssetIds.Num(), Package.GetName().AsCString());
+		UE_LOGF(LogSolaris, Log, "Asset reflection is loading %d assets asynchronously for package: %s", Ctx.LoadingAssetIds.Num(), PackageName.AsCString());
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest::PreloadAssets);
 		FlushAsyncLoading(Ctx.LoadingAssetIds);
 	}
@@ -1205,18 +1206,18 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 	const bool bLogAssetManifest = Verse::CVarLogAssetManifest.GetValueOnAnyThread();
 	if (bLogAssetManifest)
 	{
-		UE_LOGF(LogSolaris, Log, "Asset manifest for package: %s:\n%s\n", Package.GetName().AsCString(), Manifest.AsCString());
+		UE_LOGF(LogSolaris, Log, "Asset manifest for package: %s:\n%s\n", PackageName.AsCString(), Manifest.AsCString());
 	}
 	const bool bWriteAssetManifest = Verse::CVarWriteAssetManifest.GetValueOnAnyThread();
 	if (bWriteAssetManifest)
 	{
-		const FString DebugAssetManifestFilename = FPaths::ProjectIntermediateDir() / TEXT("DebugAssetManifest") / FULangConversionUtils::ULangStrToFString(Package.GetName()) / TEXT("assets.verse");
+		const FString DebugAssetManifestFilename = FPaths::ProjectIntermediateDir() / TEXT("DebugAssetManifest") / FULangConversionUtils::ULangStrToFString(PackageName) / TEXT("assets.verse");
 		IFileManager& FileManager = IFileManager::Get();
 		if (ensureMsgf(FFileHelper::SaveStringToFile(FULangConversionUtils::ULangStrToFString(Manifest),
 			*DebugAssetManifestFilename, FFileHelper::EEncodingOptions::AutoDetect, &FileManager, FILEWRITE_AllowRead), TEXT("Failed to write debug asset manifest for package: %hs!"),
-			Package.GetName().AsCString()))
+			PackageName.AsCString()))
 		{
-			UE_LOGF(LogSolaris, Log, "Wrote asset manifest for package: %s: to: %ls", Package.GetName().AsCString(), *FPaths::ConvertRelativePathToFull(DebugAssetManifestFilename));
+			UE_LOGF(LogSolaris, Log, "Wrote asset manifest for package: %s: to: %ls", PackageName.AsCString(), *FPaths::ConvertRelativePathToFull(DebugAssetManifestFilename));
 		}
 	}
 

@@ -8,13 +8,9 @@
 #include "VerseAssetReflection.h"
 #include "SolarisStringKey.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/SourceProject/SourceProject.h"
 
 class FSolarisRuntime;
-
-namespace uLang
-{
-	class CSourcePackage;
-}
 
 namespace Verse::Assets
 {
@@ -26,8 +22,9 @@ public:
 
 	virtual uLang::CUTF8String GenerateAssetManifest(
 		const TArray<FAssetData>& BinaryAssets,
-		const uLang::CSourcePackage& Package,
-		const bool bProjectRequiresInternalAPI,
+		const uLang::CUTF8String& PackageName,
+		const uLang::CSourcePackage::SSettings& Settings,
+		const bool bRequiresInternalAPI,
 		TSet<uLang::CUTF8String>& OutDependencyPackages,
 		TSet<FSoftObjectPath>& OutClassImports,
 		uLang::CUTF8String& OutDigestNotes) const = 0;

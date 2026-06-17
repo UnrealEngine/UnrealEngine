@@ -33,6 +33,7 @@ class SWidget;
 class SWindow;
 class UVerseAssetsConfig;
 class UVerseClass;
+struct FAssetData;
 struct FAssetEntry;
 struct FSolBuildResults;
 struct FSolIdeConfig;
@@ -434,6 +435,16 @@ public:
 
 	AUTORTFM_DISABLE virtual void RegisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset) = 0;
 	AUTORTFM_DISABLE virtual void UnregisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset) = 0;
+
+	struct FAssetManifestResult
+	{
+		uLang::CUTF8String Manifest;
+		uLang::CUTF8String DigestNotes;
+		TSet<uLang::CUTF8String> DependencyPackages;
+		TSet<FSoftObjectPath> ClassImports;
+	};
+
+	AUTORTFM_DISABLE virtual TOptional<FAssetManifestResult> GenerateAssetManifest(const FAssetData& Asset) const = 0;
 #endif
 };
 
