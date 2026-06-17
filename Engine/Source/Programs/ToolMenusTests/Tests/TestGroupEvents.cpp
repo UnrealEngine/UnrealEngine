@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#include "TestRunner.h"
 #include "TestCommon/CoreUtilities.h"
 #include "TestCommon/CoreUObjectUtilities.h"
 
@@ -21,3 +22,5 @@ GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 	CleanupThreadPool();
 	CleanupTaskGraph();
 }
+
+LLT_MAIN

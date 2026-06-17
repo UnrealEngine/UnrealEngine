@@ -4,6 +4,7 @@
 #include "CoreTypes.h"
 #include "Modules/ModuleManager.h"
 
+#if IS_MONOLITHIC
 // Allow UBT to name my application
 #if !defined(UE_PROJECT_NAME)
 TCHAR GInternalProjectName[64] = TEXT("LowLevelTests");
@@ -27,3 +28,4 @@ IMPLEMENT_TARGET_NAME_REGISTRATION()
 
 // Debug visualizers and new operator overloads
 PER_MODULE_BOILERPLATE
+#endif

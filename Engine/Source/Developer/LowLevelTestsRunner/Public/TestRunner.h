@@ -53,4 +53,16 @@ public:
 	}
 };
 
+#if !IS_MONOLITHIC
+#if defined(LLT_MAIN_FUNC)
+#define LLT_MAIN \
+LLT_MAIN_FUNC \
+{ \
+	return RunTests(argc, argv); \
+}
+#endif
+#else
+#define LLT_MAIN
+#endif
+
 int RunTests(int argc, const char* argv[]);

@@ -2,11 +2,10 @@
 
 #define WITH_CATCH2
 
-using UnrealBuildTool;
+using Microsoft.Extensions.Logging;
 using System.IO;
 using UnrealBuildBase;
-using System.Linq;
-using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
 
 public class Catch2 : ModuleRules
 {
@@ -37,6 +36,34 @@ public class Catch2 : ModuleRules
 		Version = WithVersion;
 	}
 
+	public virtual string LibExtension
+	{
+		get
+		{
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			{
+				return ".lib";
+			}
+			return ".a";
+		}
+	}
+
+	public virtual string DLLExtension
+	{
+		get
+		{
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			{
+				return ".dll";
+			}
+			if (Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				return ".dylib";
+			}
+			return ".so";
+		}
+	}
+
 	/// <summary>
 	/// Library name can vary with platform.
 	/// For NDA platforms inherit from this module and override this property to set a different library name.
@@ -47,9 +74,9 @@ public class Catch2 : ModuleRules
 		{
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
-				return string.Format("Catch2{0}.lib", IsDebugConfig ? "d" : string.Empty);
+				return string.Format("Catch2{0}{1}", IsDebugConfig ? "d" : string.Empty, LibExtension);
 			}
-			return string.Format("libCatch2{0}.a", IsDebugConfig ? "d" : string.Empty);
+			return string.Format("libCatch2{0}{1}", IsDebugConfig ? "d" : string.Empty, LibExtension);
 		}
 	}
 
@@ -136,6 +163,9 @@ public class Catch2 : ModuleRules
 	{
 		Type = ModuleType.External;
 
+		bool bTargetBuildModular = Target.LinkType == TargetLinkType.Modular;
+		string libFolder = bTargetBuildModular ? "dll" : "lib";
+
 		string ConfigString = IsDebugConfig ? "debug" : "release";
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64)
 		{
@@ -143,8 +173,29 @@ public class Catch2 : ModuleRules
 		}
 		string RelativeLibPath = Path.Combine(RelativeBaseLibPath, ConfigString, LibName);
 
-		string LibPath = Path.Combine(Catch2Root, Version, "lib", RelativeLibPath);
+		string LibPath = Path.Combine(Catch2Root, Version, libFolder, RelativeLibPath);
 		Logger.LogInformation("Using Catch2 library: {LibPath}", LibPath);
+
+		if (bTargetBuildModular)
+		{
+			string DllPath = LibPath.Replace(LibExtension, DLLExtension);
+			if (File.Exists(DllPath))
+			{
+				Logger.LogInformation("Using Catch2 DLL: {DllPath}", DllPath);
+
+				RuntimeDependencies.Add($"$(BinaryOutputDir)/{Path.GetFileName(DllPath)}", DllPath);
+
+				if (Target.Configuration == UnrealTargetConfiguration.Debug)
+				{
+					string PdbPath = LibPath.Replace(LibExtension, ".pdb");
+					if (File.Exists(PdbPath))
+					{
+						RuntimeDependencies.Add($"$(BinaryOutputDir)/{Path.GetFileName(PdbPath)}", PdbPath);
+					}
+				}
+				PublicDefinitions.Add("CATCH_CONFIG_SHARED_LIBRARY=1");
+			}
+		}
 
 		PublicAdditionalLibraries.Add(LibPath);
 		PublicSystemIncludePaths.Add(Path.Combine(Unreal.EngineDirectory.FullName, "Source", "ThirdParty", "Catch2", Version, "src"));

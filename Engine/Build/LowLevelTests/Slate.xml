@@ -3,7 +3,7 @@
   <Option Name="RunSlateTests" DefaultValue="" Description="Run Slate Tests" />
   <Property Name="TestNames" Value="$(TestNames);Slate" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="Slate" ShortName="Slate" TargetName="SlateTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="Slate" ShortName="Slate" TargetName="SlateTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ModularLinking="True" ExtraCompilationArgs="-allmodules" />
     <Expand Name="DeployAndTest" Platform="Linux" TestName="Slate" ShortName="Slate" TargetName="SlateTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
     <Expand Name="DeployAndTest" Platform="Mac" TestName="Slate" ShortName="Slate" TargetName="SlateTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
   </Extend>

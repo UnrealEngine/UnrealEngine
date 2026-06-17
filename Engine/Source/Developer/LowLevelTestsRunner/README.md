@@ -86,7 +86,7 @@ Follow these steps to create your explicit test:
     * If you are writing a test for a plugin, place the new module inside a `Tests` directory at the same level as the plugin's Source directory.
     * If you are building a test module that does not use `Catch2`, inherit the base constructor with the second parameter set to false: `base(Target, false)`.
 3. Implement a static constructor for the class and initialize `TestMetadata` explicitly.
-    * The dat stored in this object is used to generate BuildGraph script test metadata.
+    * The data stored in this object is used to generate BuildGraph script test metadata.
     * For more information about BuildGraph script generation, see the [Generate BuildGraph Script Metadata](#generate-buildgraph-script-metadata-files) section.
 4. Suppose that you have an explicit test module titled `UEModuleTests`. Your explicit test `.Build.cs` file should look similar to this:
 	**UEModuleTests\UEModuleTests.Build.cs**
@@ -156,7 +156,12 @@ Run the following command at the root of the engine:
 .\RunUBT.bat -Mode=Test -GenerateMetadata
 ```
 
-If your tests live inside a project, use `-ProjectFile=` with the absolute path to the *.uproject* file to generate metadata in the project's directory under the `Build\LowLevelTests` folder.
+If your tests live inside a project, use `-Project=` with the absolute path to the *.uproject* file to generate metadata in the project's directory under the `Build\LowLevelTests` folder.
+
+To generate metadata for specific test modules only, use `-GenerateFor=` with a comma-separated list of module names:
+```
+.\RunUBT.bat -Mode=Test -GenerateMetadata -GenerateFor="FoundationTests,MathCoreTests"
+```
 
 
 This generates test metadata `.xml` files in the `Engine/Build/LowLevelTests/<TEST_NAME>.xml` folder for each test target, where `<TEST_NAME>` is the name of your test target. For NDA platforms, these files are generated under `Platforms/<PLATFORM_NAME>/Build/LowLevelTests/<TEST_NAME>.xml`. An additional `General.xml` file is optionally present next to the test files containing global properties.
@@ -177,6 +182,7 @@ The `TestModuleRules` class extends `ModuleRules` and adds a static `TestMetadat
 * `InitialExtraArgs`: Command-line arguments that are prepended in front of other arguments for the `RunLowLevelTests` Gauntlet command. These are typically Gauntlet feature-enabling arguments that only apply to some tests. For example, `-printreport`, which prints the report to `stdout` at the end of test execution.
 * `HasAfterSteps`: If true, tests must provide a BuildGraph `Macro` with the name `<TEST_NAME>AfterSteps` that include any cleanup or steps necessary to run after the test execution. For example, this could be running a database script that cleans up any leftover test data.
 * `UsesCatch2`: This property allows you to choose your test framework. Some tests don't use Catch2; they might use `GoogleTest` for example. If you choose your own test framework, ensure that you implement support for reporting and other features in the `RunLowLevelTests` Gauntlet command.
+* `ModularLinkingPlatforms`: Set of platforms where the test should be compiled with modular linking enabled. When a platform is added to this set, the `-Modular` compilation argument is automatically added for that platform.
 * `PlatformTags`: Platform-specific list of tags. For example, use this to exclude unsupported tests on a given platform.
 * `PlatformCompilationExtraArgs`: Any extra compilation arguments that a platform might require.
 * `PlatformsRunUnsupported`: Add an exception and can serve as a compilation safety net in the BuildGraph script until running support is implemented. For example, if a platform only supports compilation but lacks low-level test running capabilities.

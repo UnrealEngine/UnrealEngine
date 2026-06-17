@@ -137,6 +137,12 @@ namespace UnrealBuildTool
 		}
 		private bool bMockEngineDefaultsPrivate { get; set; }
 
+
+		/// <summary>
+		/// Test metadata, set only if it can't be set through the test module.
+		/// </summary>
+		protected static TestModuleRules.Metadata TestMetadata = new TestModuleRules.Metadata();
+
 		/// <summary>
 		/// Constructor that explicit targets can inherit from.
 		/// </summary>
@@ -268,6 +274,21 @@ namespace UnrealBuildTool
 
 		private void SetupCommonProperties(TargetInfo target)
 		{
+			bool bRequestModularLinking = false;
+
+			if (target.Arguments != null)
+			{
+				string? selectedModules;
+				if (target.Arguments.TryGetValue("-SelectModules=", out selectedModules))
+				{
+					SelectedTestModuleNames = [.. selectedModules.Split(',')];
+				}
+				if (target.Arguments.HasOption("-Modular"))
+				{
+					bRequestModularLinking = true;
+				}
+			}
+
 			IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
 			bIsTestTargetOverride = true;
@@ -278,7 +299,15 @@ namespace UnrealBuildTool
 			DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 			Type = TargetType.Program;
-			LinkType = TargetLinkType.Monolithic;
+			if (bRequestModularLinking)
+			{
+				LinkType = TargetLinkType.Modular;
+				bMergeModules = true;
+			}
+			else
+			{
+				LinkType = TargetLinkType.Monolithic;
+			}
 
 			bBuildInSolutionByDefault = false;
 
@@ -373,15 +402,6 @@ namespace UnrealBuildTool
 			else if (target.Platform == UnrealTargetPlatform.IOS)
 			{
 				bIsBuildingConsoleApplication = false;
-			}
-
-			if (target.Arguments != null)
-			{
-				string? selectedModules;
-				if (target.Arguments.TryGetValue("-SelectModules=", out selectedModules))
-				{
-					SelectedTestModuleNames = [.. selectedModules.Split(',')];
-				}
 			}
 		}
 

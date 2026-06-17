@@ -7,14 +7,18 @@ public class MathCoreTests : TestModuleRules
 	{
 		if (InTestMode)
 		{
-			TestMetadata = new Metadata();
-			TestMetadata.TestName = "MathCore";
-			TestMetadata.TestShortName = "MathCore";
-			TestMetadata.ReportType = "testdata";
+			TestMetadata = new Metadata
+			{
+				TestName = "MathCore",
+				TestShortName = "MathCore",
+				ReportType = "testdata"
+			};
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.IOS);
+
+			TestMetadata.ModularLinkingPlatforms.Add(UnrealTargetPlatform.Win64);
 
 			string PlatformCompilationArgs;
 			foreach (var Platform in UnrealTargetPlatform.GetValidPlatforms())

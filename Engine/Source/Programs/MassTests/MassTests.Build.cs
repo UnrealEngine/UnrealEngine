@@ -8,9 +8,12 @@ public class MassTests : TestModuleRules
 	{
 		if (InTestMode)
 		{
-			TestMetadata = new Metadata();
-			TestMetadata.TestName = "MassEntity";
-			TestMetadata.TestShortName = "Mass Entity";
+			TestMetadata = new Metadata
+			{
+				TestName = "MassEntity",
+				TestShortName = "Mass Entity",
+				ModularLinkingPlatforms = { UnrealTargetPlatform.Win64 }
+			};
 		}
 	}
 

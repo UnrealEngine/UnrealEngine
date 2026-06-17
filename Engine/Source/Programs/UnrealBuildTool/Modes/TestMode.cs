@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -50,11 +51,11 @@ namespace UnrealBuildTool
 		[CommandLine("-GenerateMetadata")]
 		bool bGenerateMetadata = false;
 
-        /// <summary>
-        /// Specific project file to run tests on or update test metadata
-        /// </summary>
-        [CommandLine("-Project")]
-        FileReference? ProjectFile = null;
+		/// <summary>
+		/// Specific project file to run tests on or update test metadata
+		/// </summary>
+		[CommandLine("-Project")]
+		FileReference? ProjectFile = null;
 
 		/// <summary>
 		/// Specific modules to be selected as the only test bearers, as a comma separated string
@@ -77,25 +78,34 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(BuildConfiguration);
 			XmlConfig.ApplyTo(BuildConfiguration);
 
+
+			string? GenerateFor;
+			Arguments.TryGetValue("-GenerateFor=", out GenerateFor);
+			List<string> ModuleNames = [];
+			if (GenerateFor != null)
+			{
+				ModuleNames = [.. GenerateFor!.Split(',')];
+			}
+
 			if (bGenerateMetadata)
 			{
 				Logger.LogInformation("Retrieving rules...");
 
-                RulesAssembly RulesAssembly;
+				RulesAssembly RulesAssembly;
 
-                if (ProjectFile != null)
-                {
-                    RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
-                }
-                else
-                {
-                    RulesAssembly = RulesCompiler.CreateEngineRulesAssembly(BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
-                }
-				GenerateMetadataForTestsInAssembly(RulesAssembly, Logger);
+				if (ProjectFile != null)
+				{
+					RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
+				}
+				else
+				{
+					RulesAssembly = RulesCompiler.CreateEngineRulesAssembly(BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
+				}
+				GenerateMetadataForTestsInAssembly(RulesAssembly, ModuleNames, Logger);
 				if (ProjectFile == null && RulesAssembly.Parent != null)
 				{
 					// Non-program rules (includes plugins)
-					GenerateMetadataForTestsInAssembly(RulesAssembly.Parent, Logger);
+					GenerateMetadataForTestsInAssembly(RulesAssembly.Parent, ModuleNames, Logger);
 				}
 
 				return 0;
@@ -106,7 +116,7 @@ namespace UnrealBuildTool
 
 			if (TargetDescriptors.Count > 1)
 			{
-				throw new BuildException($"Only one target must be specified in test mode but we got {String.Join(", ", TargetDescriptors.Select(T => T.Name))} instead.");
+				throw new BuildException($"Only one target must be specified when building in test mode but we got {String.Join(", ", TargetDescriptors.Select(T => T.Name))} instead.");
 			}
 
 			TargetDescriptor TestTargetDescriptor = TargetDescriptors.First();
@@ -121,7 +131,7 @@ namespace UnrealBuildTool
 				AdditionalArgs.Add($"-SelectModules={SelectModules}");
 			}
 			TestTargetDescriptor.AdditionalArguments = new(AdditionalArgs.ToArray());
-			
+
 
 			if (bImplicit)
 			{
@@ -148,18 +158,38 @@ namespace UnrealBuildTool
 			return 0;
 		}
 
-		private static void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, ILogger Logger)
+		private static void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, List<string> ModuleNames, ILogger Logger)
 		{
 			Type ModuleRulesType = typeof(TestModuleRules);
 			Dictionary<Type, HashSet<Type>> InheritedGroups = new Dictionary<Type, HashSet<Type>>();
-			HashSet<Type> AllTestModules = Assembly.GetTypes()
-				.Where(t => t.IsAssignableTo(ModuleRulesType))
-				.ToHashSet();
-			foreach(Type Type in AllTestModules)
+			HashSet<Type> AllTestModules;
+			if (ModuleNames == null || ModuleNames.Count == 0)
+			{
+				AllTestModules = Assembly.GetTypes()
+					.Where(t => t.IsAssignableTo(ModuleRulesType))
+					.ToHashSet();
+			}
+			else
+			{
+				AllTestModules = ModuleNames.Select(T => Assembly.GetModuleRulesType(T)).Where(T => T is not null).Select(T => T!).ToHashSet();
+			}
+
+			// Nothing found, look for -Target suffixed TestTargetRules
+			HashSet<Type> AllTestTargets = new HashSet<Type>();
+			if (AllTestModules.Count == 0 && (ModuleNames != null && ModuleNames.Count > 0))
+			{
+				List<string> ModuleTargetNames = ModuleNames.Select(t => t + "Target").ToList();
+				Type TargetRulesType = typeof(TestTargetRules);
+				AllTestTargets = Assembly.GetTypes()
+					.Where(t => t.IsAssignableTo(TargetRulesType))
+					.Where(t => ModuleTargetNames.Contains(t.Name))
+					.ToHashSet();
+			}
+			foreach (Type Type in AllTestModules)
 			{
 				// Find root class that's not TestModuleRules, the while loop always stops because AllTestModules contains only types that inherit from TestModuleRules
 				Type? RootBaseType = Type.BaseType;
-				while(true)
+				while (true)
 				{
 					if (RootBaseType != null)
 					{
@@ -194,42 +224,54 @@ namespace UnrealBuildTool
 			}
 			foreach (Type TestModuleType in AllTestModules)
 			{
-				MethodInfo? UpdateBuildGraphMetadata = FindMethodUpwards(TestModuleType, "UpdateBuildGraphMetadata", BindingFlags.Static | BindingFlags.NonPublic); 
+				UpdateBuildGraphMetadata(Logger, InheritedGroups, TestModuleType);
+			}
 
-				// Call static constructor if exists, sets TestMetadata properties (can be set from derived module rules classes, including for NDA platforms
-				if (UpdateBuildGraphMetadata != null && TestModuleType.TypeInitializer != null)
+			foreach (Type TestTargetType in AllTestTargets)
+			{
+				UpdateBuildGraphMetadata(Logger, InheritedGroups, TestTargetType, true);
+			}
+		}
+
+		private static void UpdateBuildGraphMetadata(ILogger Logger, Dictionary<Type, HashSet<Type>> InheritedGroups, Type TestModuleOrTargetType, bool IsTestTarget = false)
+		{
+			MethodInfo? UpdateBuildGraphMetadata = FindMethodUpwards(typeof(TestModuleRules), "UpdateBuildGraphMetadata", BindingFlags.Static | BindingFlags.NonPublic);
+
+			// Call static constructor if exists, sets TestMetadata properties (can be set from derived module rules classes, including for NDA platforms
+			if (UpdateBuildGraphMetadata != null && TestModuleOrTargetType.TypeInitializer != null)
+			{
+				Logger.LogInformation("Generating test metadata for module {TestModule}", TestModuleOrTargetType.FullName);
+
+				// Initialize TestMetadata in base class using static constructor
+				TestModuleOrTargetType.TypeInitializer.Invoke(null, null);
+				if (InheritedGroups.ContainsKey(TestModuleOrTargetType))
 				{
-					Logger.LogInformation("Generating test metadata for module {TestModule}", TestModuleType.FullName);
-
-					// Initialize TestMetadata in base class using static constructor
-					TestModuleType.TypeInitializer.Invoke(null, null);
-					if (InheritedGroups.ContainsKey(TestModuleType))
+					foreach (Type InheritedTestModuleType in InheritedGroups[TestModuleOrTargetType])
 					{
-						foreach (Type InheritedTestModuleType in InheritedGroups[TestModuleType])
+						if (InheritedTestModuleType.TypeInitializer != null)
 						{
-							if (InheritedTestModuleType.TypeInitializer != null)
-							{
-								// Update TestMetadata on inherited types through static constructor.
-								// UpdateBuildGraphMetadata will have a complete TestMetadata to act on.
-								Logger.LogInformation("Subclass found, update test metadata: {InheritedTestModule}", InheritedTestModuleType.FullName);
-								InheritedTestModuleType.TypeInitializer.Invoke(null, null);
-							}
+							// Update TestMetadata on inherited types through static constructor.
+							// UpdateBuildGraphMetadata will have a complete TestMetadata to act on.
+							Logger.LogInformation("Subclass found, update test metadata: {InheritedTestModule}", InheritedTestModuleType.FullName);
+							InheritedTestModuleType.TypeInitializer.Invoke(null, null);
 						}
 					}
-					FieldInfo? TestMetadataField = FindFieldUpwards(TestModuleType, "TestMetadata", BindingFlags.Static | BindingFlags.NonPublic);
-					if (TestMetadataField != null)
+				}
+				FieldInfo? TestMetadataField = FindFieldUpwards(TestModuleOrTargetType, "TestMetadata", BindingFlags.Static | BindingFlags.NonPublic);
+				if (TestMetadataField != null)
+				{
+					TestModuleRules.Metadata MetadataValue = (TestModuleRules.Metadata)TestMetadataField.GetValue(null)!;
+					if (MetadataValue != null && !String.IsNullOrEmpty(MetadataValue.TestName))
 					{
-						TestModuleRules.Metadata MetadataValue = (TestModuleRules.Metadata)TestMetadataField.GetValue(null)!;
-						if (MetadataValue != null && !String.IsNullOrEmpty(MetadataValue.TestName))
-						{
-							UpdateBuildGraphMetadata.Invoke(null,
-                                new object[] {
-                                    MetadataValue,
-                                    Path.GetDirectoryName(RulesCompiler.GetFileNameFromType(TestModuleType)) ?? "",
-                                    TestModuleType.FullName ?? "",
+						UpdateBuildGraphMetadata.Invoke(null,
+							[
+									MetadataValue,
+									Path.GetDirectoryName(RulesCompiler.GetFileNameFromType(TestModuleOrTargetType)) ?? "",
+									IsTestTarget ?
+										(TestModuleOrTargetType.FullName!.Remove(TestModuleOrTargetType.FullName.Length - "Target".Length) ?? "") :
+										(TestModuleOrTargetType.FullName ?? ""),
 									Logger
-								});
-						}
+							]);
 					}
 				}
 			}
@@ -239,7 +281,7 @@ namespace UnrealBuildTool
 		{
 			Type CurrentLevelType = TestType;
 			MethodInfo? FindMethod;
-			while (CurrentLevelType != null &&  CurrentLevelType != typeof(ModuleRules))
+			while (CurrentLevelType != null && CurrentLevelType != typeof(ModuleRules))
 			{
 				FindMethod = CurrentLevelType.GetMethod(MethodName, Flags);
 				if (FindMethod == null)

@@ -7,14 +7,18 @@ public class FoundationTests : TestModuleRules
 	{
 		if (InTestMode)
 		{
-			TestMetadata = new Metadata();
-			TestMetadata.TestName = "Foundation";
-			TestMetadata.TestShortName = "Foundation";
-			TestMetadata.ReportType = "testdata";
+			TestMetadata = new Metadata
+			{
+				TestName = "Foundation",
+				TestShortName = "Foundation",
+				ReportType = "testdata"
+			};
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.IOS);
+
+			TestMetadata.ModularLinkingPlatforms.Add(UnrealTargetPlatform.Win64);
 
 			string PlatformCompilationArgs;
 			foreach (var Platform in UnrealTargetPlatform.GetValidPlatforms())

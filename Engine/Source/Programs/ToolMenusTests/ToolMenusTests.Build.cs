@@ -7,12 +7,16 @@ public class ToolMenusTests : TestModuleRules
 	{
 		if (InTestMode)
 		{
-			TestMetadata = new Metadata();
-			TestMetadata.TestName = "ToolMenus";
-			TestMetadata.TestShortName = "ToolMenus";
-			TestMetadata.ReportType = "testdata";
+			TestMetadata = new Metadata
+			{
+				TestName = "ToolMenus",
+				TestShortName = "ToolMenus",
+				ReportType = "testdata"
+			};
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
+
+			TestMetadata.ModularLinkingPlatforms.Add(UnrealTargetPlatform.Win64);
 
 			string PlatformCompilationArgs;
 			foreach (var Platform in UnrealTargetPlatform.GetValidPlatforms())

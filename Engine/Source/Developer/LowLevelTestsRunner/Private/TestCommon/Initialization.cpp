@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Paths.h"
@@ -64,7 +65,7 @@ void SetProjectNameAndDirectory()
 #endif
 
 	// There may be cases on some platforms that you need to verify files are in the filesystem, 
-	// and this call was needed to correctly initalize the system.
+	// and this call was needed to correctly initialize the system.
 	FPaths::ProjectDir();
 
 	FString ProjectFileOrName;
@@ -105,6 +106,15 @@ void SetProjectNameAndDirectory()
 
 void InitAll(bool bAllowLogging, bool bMultithreaded)
 {
+#if !IS_MONOLITHIC
+#if !defined(UE_PROJECT_NAME)
+	FCString::Strncpy(GInternalProjectName, TEXT("LowLevelTests"), UE_ARRAY_COUNT(GInternalProjectName));
+#else
+	FCString::Strncpy(GInternalProjectName, TEXT(UE_STRINGIZE(UE_PROJECT_NAME)), UE_ARRAY_COUNT(GInternalProjectName));
+#endif 
+#endif
+	FApp::SetProjectName(GInternalProjectName);
+
 #if USING_INSTRUMENTATION
 	UE::Sanitizer::RaceDetector::Initialize();
 	UE::Sanitizer::RaceDetector::ToggleRaceDetection(true);

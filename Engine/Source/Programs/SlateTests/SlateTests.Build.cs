@@ -9,12 +9,16 @@ public class SlateTests : TestModuleRules
 	{
 		if (InTestMode)
 		{
-			TestMetadata = new Metadata();
-			TestMetadata.TestName = "Slate";
-			TestMetadata.TestShortName = "Slate";
-			TestMetadata.ReportType = "testdata";
+			TestMetadata = new Metadata
+			{
+				TestName = "Slate",
+				TestShortName = "Slate",
+				ReportType = "testdata"
+			};
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
+
+			TestMetadata.ModularLinkingPlatforms.Add(UnrealTargetPlatform.Win64);
 
 			string PlatformCompilationArgs;
 			foreach (var Platform in UnrealTargetPlatform.GetValidPlatforms())

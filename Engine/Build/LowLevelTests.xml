@@ -73,6 +73,7 @@
 	<Macro Name="RunAllTests"/>
 		
 	<Option Name="BuildCatch2Libs" DefaultValue="false" Description="True if building Catch2 static libraries"/>
+	<Option Name="BuildCatch2DLLs" DefaultValue="false" Description="True if building Catch2 as DLLs"/>
 	<Option Name="TestCatch2Libs" DefaultValue="false" Description="True if additionally building Catch2 with extras and tests"/>
 	<Option Name="Catch2LibVariation" DefaultValue="VS2022" Description="Catch2 library variation, e.g. VS2022"/>
 	<Option Name="SubmitBuiltCatch2Libs" DefaultValue="false" Description="True if submitting the built Catch2 static libraries"/>
@@ -154,10 +155,11 @@
 		</Do>
 	</Macro>
 	
-	<Macro Name="BuildAndStageTest" Arguments="Platform;TestName;StagesWithProjectFile;TargetName;ExtraCompilationArgs">
+	<Macro Name="BuildAndStageTest" Arguments="Platform;TestName;StagesWithProjectFile;TargetName;ExtraCompilationArgs" OptionalArguments="ModularLinking">
 		<Property Name="LocalAchiveDirectory" Value="$(RootDir)/$(TargetName)"/>
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs)"/>
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -architectures=x64" If="'$(Platform)' == 'Mac'"/>
+		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs) -Modular" If="'$(ModularLinking)' == 'True'"/>
 		<Do If="'$(StagesWithProjectFile)' == 'True'">
 			<Do If="'$(BuildProject)' != ''">
 				<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs) -projectprogramoverride=$(RootDir)/$(BuildProject)"/>
@@ -177,7 +179,7 @@
 	</Macro>
 	
 	<!-- Deploy and run test, one agent per test per platform -->
-	<Macro Name="DeployAndTest" Arguments="TestName;ShortName;TargetName;BinaryRelativePath;Platform;ReportType" OptionalArguments="Deactivated;StagesWithProjectFile;Tags;PlatformExtraArgs;ExtraArgs;GauntletArgs;PlatformGauntletArgs;RunUnsupported;HasAfterSteps;UsesCatch2;RunContainerized;ExtraCompilationArgs">
+	<Macro Name="DeployAndTest" Arguments="TestName;ShortName;TargetName;BinaryRelativePath;Platform;ReportType" OptionalArguments="ModularLinking;Deactivated;StagesWithProjectFile;Tags;PlatformExtraArgs;ExtraArgs;GauntletArgs;PlatformGauntletArgs;RunUnsupported;HasAfterSteps;UsesCatch2;RunContainerized;ExtraCompilationArgs">
 		<Do If="'$(Deactivated)' == 'True'">
 			<Warning Message="Test $(TestName) set as deactivated, will build but will not run."/>
 		</Do>
@@ -197,7 +199,7 @@
 			</Do>
 			<Node Name="$(ShortName) Tests $(Platform)" Requires="$(TestRequirements)">
 				<Do If="'$(Deactivated)' == '' and $(TestRuns)">
-					<Expand Name="BuildAndStageTest" TestName="$(TestName)" Platform="$(Platform)" TargetName="$(TargetName)" StagesWithProjectFile="$(StagesWithProjectFile)" ExtraCompilationArgs="$(ExtraCompilationArgs)"/>
+					<Expand Name="BuildAndStageTest" TestName="$(TestName)" Platform="$(Platform)" TargetName="$(TargetName)" StagesWithProjectFile="$(StagesWithProjectFile)" ExtraCompilationArgs="$(ExtraCompilationArgs)" ModularLinking="$(ModularLinking)"/>
 				</Do>
 				<Do If="'$(RunUnsupported)' == '' and '$(Deactivated)' == '' and $(TestRuns)">
 					<Property Name="PlatformStageDirName" Value="$(Platform)"/>
@@ -341,6 +343,9 @@
 							<Property Name="Generator" Value="VS2022"/>
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=arm64"/>
 						</Do>
+						<Do If="$(BuildCatch2DLLs)">
+							<Property Name="CMakeAdditionalArgs" Value="$(CMakeAdditionalArgs) -DBUILD_SHARED_LIBS=ON"/>
+						</Do>
 						<Expand Name="Catch2BuildAppendExtraCMakeArgsPlatform" Platform="$(Platform)" Variant="$(Variant)"/>
 						<Expand Name="Catch2BuildLibOutputPathPlatform" Platform="$(Platform)" Variant="$(Variant)"/>
 						<Expand Name="Catch2BuildFinalizeSetup"/>
@@ -349,8 +354,14 @@
 								 Arguments="-CMakeGenerator=$(Generator) -MakeTarget=Catch2 -TargetLib=Catch2 -TargetLibVersion=$(Catch2VersionBuild) -BinOutputPath=Binaries -LibOutputPath=$(LibOutputPath) -TargetPlatform=$(TargetPlatform) -TargetConfigs=$(TargetConfigs) -SkipCreateChangelist $(ExtraCMakeArgs) -CMakeAdditionalArguments=&quot;$(CommonExtraCmakeArgs) $(CMakeAdditionalArgs)&quot;"/>
 						<Property Name="ArtifactBaseDir" Value="$(RootDir)/Engine/Source/ThirdParty/Catch2/$(Catch2VersionBuild)/$(LibOutputPath)/$(TargetPlatform)" If="ContainsItem('$(EngineRootPlatforms)', '$(TargetPlatform)', ';')"/>
 						<Property Name="ArtifactBaseDir" Value="$(RootDir)/Engine/Platforms/$(TargetPlatform)/Source/ThirdParty/Catch2/$(Catch2VersionBuild)/$(LibOutputPath)" If="!ContainsItem('$(EngineRootPlatforms)', '$(TargetPlatform)', ';')"/>
-						<CreateArtifact Name="catch2-libs-$(Platform)-$(Variant)" Type="ugs-pcb" Description="Catch2 Built Libraries - $(Platform) - $(Variant)" BaseDir="$(ArtifactBaseDir)" Files="..." If="$(IsBuildMachine)"/>
-					</Node>
+						<CreateArtifact Name="catch2-static-libs-$(Platform)-$(Variant)" Type="ugs-pcb" Description="Catch2 Built Libraries - $(Platform) - $(Variant)" BaseDir="$(ArtifactBaseDir)" Files="..." If="$(IsBuildMachine)"/>
+
+						<Do If="$(BuildCatch2DLLs)">
+							<Property Name="DLLBaseDir" Value="$(RootDir)/Engine/Source/ThirdParty/Catch2/$(Catch2VersionBuild)/Binaries/$(TargetPlatform)" If="ContainsItem('$(EngineRootPlatforms)', '$(TargetPlatform)', ';')"/>
+							<Property Name="DLLBaseDir" Value="$(RootDir)/Engine/Platforms/$(TargetPlatform)/Source/ThirdParty/Catch2/$(Catch2VersionBuild)/Binaries" If="!ContainsItem('$(EngineRootPlatforms)', '$(TargetPlatform)', ';')"/>
+							<CreateArtifact Name="catch2-dlls-$(Platform)-$(Variant)" Type="ugs-pcb" Description="Catch2 Built DLLs - $(Platform) - $(Variant)" BaseDir="$(DLLBaseDir)" Files="..." If="$(IsBuildMachine)"/>
+						</Do>
+						</Node>
 					<Property Name="Catch2BuildNodes" Value="$(Catch2BuildNodes);Catch2 Build Library $(Platform) $(Variant)" If="$(TestsAllSupportedPlatforms) or $(TestPlatform$(Platform))"/>
 				</ForEach>
 			</Agent>

@@ -2045,6 +2045,15 @@ namespace UnrealBuildTool
 						PrivateIncludePathModuleNames.Add("LowLevelTestsRunner");
 					}
 				}
+
+				
+				if (Name != "Catch2")
+				{
+					if (!PrivateDependencyModuleNames.Contains("Catch2"))
+					{
+						PrivateDependencyModuleNames.Add("Catch2");
+					}
+				}
 			}
 		}
 

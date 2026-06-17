@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "TestCommon/Initialization.h"
 
+#include "TestRunner.h"
+
 #if WITH_ENGINE
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "SlateGlobals.h"
@@ -25,3 +27,5 @@ GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
 	CleanupAll();
 }
+
+LLT_MAIN

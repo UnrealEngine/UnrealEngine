@@ -16,13 +16,6 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 
 	FPlatformMisc::EngineDir();
 
-	// Apply -LogCmds BEFORE InitAll to suppress engine log noise.
-	// UE_LOG routes Error/Warning/Display through GWarn (FFeedbackContextAnsi) which
-	// prints directly to stdout via wprintf — bypassing GLog and any backlog buffering.
-	// The only way to suppress these messages is at the UE_LOG macro level via
-	// per-category verbosity thresholds set by ProcessConfigAndCommandLine.
-	FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
-
 	InitAll(true, true);
 
 	for (const FName ModuleToLoad : {TEXT("MassEntity")})

@@ -4,4 +4,7 @@
 
 #include "CoreMinimal.h"
 
-int main(int argc, const char* argv[]);
+#define LLT_MAIN_FUNC \
+int main(int argc, const char* argv[])
+
+LLT_MAIN_FUNC;
