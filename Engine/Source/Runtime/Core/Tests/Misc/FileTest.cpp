@@ -236,4 +236,66 @@ TEST_CASE_NAMED(FFileShrinkBuffersTest, "System::Core::Misc::FileShrinkBuffers",
 	}
 }
 
+// Verifies that files and directories created with one casing can be queried, opened, and read
+// through a path that uses a different casing for the components we create.
+// This works natively on case-insensitive filesystems (Windows, default macOS) and, on case-sensitive
+// filesystems (Linux), relies on UE's platform-file case-correction layer.
+TEST_CASE_NAMED(FFileCaseInsensitiveOpenTest, "System::Core::Misc::FileCaseInsensitiveOpen", "[.][EditorContext][CriticalPriority][EngineFilter]")
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	IFileManager& FileManager = IFileManager::Get();
+
+	// Unique root so repeated/parallel runs don't collide. Created implicitly with its exact case by
+	// the MakeDirectory call below, so we only mismatch the case of the components we deliberately create.
+	const FString TestRoot = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectIntermediateDir(), FString::Printf(TEXT("FileCaseTest_%s"), *FGuid::NewGuid().ToString())));
+
+	// The casing we create on disk.
+	const FString CreatedDir  = FPaths::Combine(TestRoot, TEXT("MixedCaseDir"), TEXT("SubDir"));
+	const FString CreatedFile = FPaths::Combine(CreatedDir, TEXT("TestFile.txt"));
+
+	ON_SCOPE_EXIT
+	{
+		// Remove the whole tree even if a check failed mid-test.
+		FileManager.DeleteDirectory(*TestRoot, /*bRequireExists*/false, /*bTree*/true);
+	};
+
+	REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to create directory tree: %s"), *CreatedDir),
+		FileManager.MakeDirectory(*CreatedDir, /*bTree*/true));
+
+	const FString FileContents = TEXT("Case-insensitive open test payload.");
+	REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to write test file: %s"), *CreatedFile),
+		FFileHelper::SaveStringToFile(FileContents, *CreatedFile));
+
+	// Request the same items with deliberately mismatched case in every component we created
+	// ("MixedCaseDir" -> "mixedcasedir", "SubDir" -> "SUBDIR", "TestFile.txt" -> "TESTFILE.TXT").
+	const FString MismatchedDir  = FPaths::Combine(TestRoot, TEXT("mixedcasedir"), TEXT("SUBDIR"));
+	const FString MismatchedFile = FPaths::Combine(MismatchedDir, TEXT("TESTFILE.TXT"));
+
+	// Directory should resolve through the mismatched-case path.
+	CHECK_MESSAGE(FString::Printf(TEXT("DirectoryExists failed for mismatched-case directory: %s"), *MismatchedDir),
+		PlatformFile.DirectoryExists(*MismatchedDir));
+
+	// File should resolve through the mismatched-case path.
+	CHECK_MESSAGE(FString::Printf(TEXT("FileExists failed for mismatched-case file: %s"), *MismatchedFile),
+		PlatformFile.FileExists(*MismatchedFile));
+
+	// We should be able to open the file for reading through the mismatched-case path.
+	{
+		TUniquePtr<IFileHandle> ReadHandle(PlatformFile.OpenRead(*MismatchedFile, /*bAllowWrite*/false));
+		REQUIRE_MESSAGE(FString::Printf(TEXT("OpenRead failed for mismatched-case file: %s"), *MismatchedFile),
+			ReadHandle.IsValid());
+		CHECK_MESSAGE(TEXT("Opened mismatched-case file reported empty size"), ReadHandle->Size() > 0);
+	}
+
+	// And reading the contents back through the mismatched-case path should match what we wrote.
+	{
+		FString Loaded;
+		REQUIRE_MESSAGE(FString::Printf(TEXT("LoadFileToString failed for mismatched-case file: %s"), *MismatchedFile),
+			FFileHelper::LoadFileToString(Loaded, *MismatchedFile));
+		CHECK_MESSAGE(FString::Printf(TEXT("Contents read through mismatched-case path did not match (got '%s')"), *Loaded),
+			Loaded == FileContents);
+	}
+}
+
 #endif //WITH_TESTS

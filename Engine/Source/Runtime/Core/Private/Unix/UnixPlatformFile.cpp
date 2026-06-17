@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Unix/UnixPlatformFile.h"
-#include "GenericPlatform/GenericPlatformProcess.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/PlatformOutputDevices.h"
-#include "Containers/StringConv.h"
-#include "Containers/LruCache.h"
-#include "Logging/LogMacros.h"
-#include "Misc/Paths.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "Async/MappedFileHandle.h"
+#include "Async/Mutex.h"
 #include "AutoRTFM.h"
+#include "Containers/LruCache.h"
+#include "Containers/StringConv.h"
+#include "GenericPlatform/GenericPlatformProcess.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "HAL/PlatformTime.h"
+#include "Logging/LogMacros.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
 #include <sys/file.h>
 #include <sys/mman.h>
 
@@ -437,14 +438,16 @@ namespace
 
 	struct FileEntry
 	{
-		FString File;
-		bool bInvalid = false;
+		FString File;	// resolved absolute path; empty means a cached "not found" (negative entry)
 		double CacheTime = 0.0f;
 
-		bool IsInvalid() const
+		// True only for a missing-file that is still within MaxInvalidCacheTime of being
+		// cached -- i.e. a cached "not found" we should still honor. A file that is present
+		// on disk is maintained in cache, only dropped by explicit invalidation.
+		bool IsRecentFileNotFound() const
 		{
 			double Current = FPlatformTime::Seconds();
-			return bInvalid && Current - CacheTime <= MaxInvalidCacheTime;
+			return File.IsEmpty() && Current - CacheTime <= MaxInvalidCacheTime;
 		}
 	};
 
@@ -497,7 +500,7 @@ namespace
 
 		void AddEntry(const FString& Key, const FString& Elem) override
 		{
-			Cache.Add(Key, {Elem, Elem.IsEmpty(), FPlatformTime::Seconds()});
+			Cache.Add(Key, {Elem, FPlatformTime::Seconds()});
 		}
 
 		void Invalidate(const FString& Key) override
@@ -521,17 +524,44 @@ namespace
 		}
 
 	private:
-		FCriticalSection Mutex;
 		TLruCache<FString, FileEntry> Cache;
+		UE::FMutex Mutex;
 	};
 
-	FileMapCache& GetFileMapCache()
+	FileMapCache& GetFileMapCacheWithoutLocking()
 	{
 		static FileMapCacheDefault DefaultCache;
 		static FileMapCacheDummy DummyCache;
 
-		return GMaxNumberFileMappingCache > 0 ? *static_cast<FileMapCache*>(&DefaultCache) : *static_cast<FileMapCache*>(&DummyCache);
+		return GMaxNumberFileMappingCache > 0
+					? *static_cast<FileMapCache*>(&DefaultCache)
+					: *static_cast<FileMapCache*>(&DummyCache);
 	}
+
+	// Lightweight RAII handle around the file map cache; holds a lock while the cache is in scope.
+	// CAUTION: the lock is _not_ recursive--release the lock as soon as you are done with the cache!
+	class FScopedFileMapCache
+	{
+	public:
+		FScopedFileMapCache() : Cache(GetFileMapCacheWithoutLocking())
+		{
+			Cache.Lock();
+		}
+
+		~FScopedFileMapCache()
+		{
+			Cache.Unlock();
+		}
+
+		FScopedFileMapCache(const FScopedFileMapCache&) = delete;
+		FScopedFileMapCache& operator=(const FScopedFileMapCache&) = delete;
+
+		FileMapCache* operator->() const { return &Cache; }
+		FileMapCache& Get() const { return Cache; }
+
+	private:
+		FileMapCache& Cache;
+	};
 
 	void InvalidatePathAndParents(FileMapCache& Cache, const FString& Path)
 	{
@@ -639,8 +669,7 @@ public:
 	 *         but nothing matched; BaseDirMissing if the starting directory couldn't be opened
 	 *         (lets the caller spot a stale cached prefix without a separate stat).
 	 *
-	 * @note Writes intermediate directory mappings into the cache via AddEntry, so the
-	 *       caller must hold the cache lock.
+	 * @note the cache lock must not be held on entry
 	 */
 	AUTORTFM_DISABLE EMapResult MapFileRecursively(const FString & Filename, int PathComponentToLookFor, int MaxPathComponents, FString & ConstructedPath)
 	{
@@ -689,9 +718,12 @@ public:
 
 						// Cache the intermediate directory mapping so subsequent lookups
 						// sharing this prefix can skip re-walking from the root.
-						GetFileMapCache().AddEntry(
-							FPaths::GetPathPrefix(Filename, PathComponentToLookFor + 1),
-							NewConstructedPath);
+						{
+							FScopedFileMapCache Cache;
+							Cache->AddEntry(
+								FPaths::GetPathPrefix(Filename, PathComponentToLookFor + 1),
+								NewConstructedPath);
+						}
 
 						// A deeper NotFound/BaseDirMissing just means "not down this branch";
 						// keep scanning siblings. Only a match short-circuits the search.
@@ -755,73 +787,84 @@ public:
 			}
 
 			// Next, check in the cache.
-			FileMapCache& Cache = GetFileMapCache();
-			UE::TScopeLock Lock(Cache);
-			const FileEntry* Entry = Cache.Find(PossiblyWrongFilename);
-
-			if (Entry != nullptr)
+			int StartDepth = 0;
+			int MaxPathComponents = 0;
+			FString FoundFilename = TEXT("/");
+			FString MatchedPrefix;
 			{
-				if (Entry->IsInvalid())
+				FScopedFileMapCache Cache;
+				const FileEntry* Entry = Cache->Find(PossiblyWrongFilename);
+
+				if (Entry != nullptr)
 				{
+					if (!Entry->File.IsEmpty())
+					{
+						Found = EMapResult::Found;
+						return Entry->File;
+					}
+					else if (Entry->IsRecentFileNotFound())
+					{
+						// Negative entry still within MaxInvalidCacheTime: honor the cached "not found".
+						return FString();
+					}
+					// Stale negative entries are treated as a cache miss; fall through to a fresh search below.
+				}
+
+				// We haven't seen this path before. Perform a case-insensitive search from /
+				MaxPathComponents = CountPathComponents(PossiblyWrongFilename);
+				if (MaxPathComponents == 0)
+				{
+					// Non-empty paths should always have at least one component; we don't expect this to happen.
 					return FString();
 				}
-				else
+
+				// Look for the longest cached prefix so we can skip already-resolved components.
+				// Walk up a component at a time with GetPath rather than re-deriving each prefix from
+				// the front; it produces the same strings MapFileRecursively used as keys.
+				FString Prefix = PossiblyWrongFilename;
+				for (int PrefixLen = MaxPathComponents - 1; PrefixLen >= 1; --PrefixLen)
 				{
-					Found = EMapResult::Found;
-					return Entry->File;
+					Prefix = FPaths::GetPath(Prefix);
+					const FileEntry* PrefixEntry = Cache->Find(Prefix);
+					if (PrefixEntry != nullptr && !PrefixEntry->File.IsEmpty())
+					{
+						FoundFilename = PrefixEntry->File;
+						MatchedPrefix = Prefix;
+						StartDepth = PrefixLen;
+						break;
+					}
 				}
 			}
 
-			// We haven't seen this path before. Perform a case-insensitive search from /
-			int MaxPathComponents = CountPathComponents(PossiblyWrongFilename);
-			if (MaxPathComponents == 0)
-			{
-				// Non-empty paths should always have at least one component; we don't expect this to happen.
-				return FString();
-			}
-
-			// Look for the longest cached prefix so we can skip already-resolved components.
-			// Walk up a component at a time with GetPath rather than re-deriving each prefix from
-			// the front; it produces the same strings MapFileRecursively used as keys.
-			FString FoundFilename("/");
-			FString MatchedPrefix;
-			int StartDepth = 0;
-			FString Prefix = PossiblyWrongFilename;
-			for (int PrefixLen = MaxPathComponents - 1; PrefixLen >= 1; --PrefixLen)
-			{
-				Prefix = FPaths::GetPath(Prefix);
-				const FileEntry* PrefixEntry = Cache.Find(Prefix);
-				if (PrefixEntry != nullptr && !PrefixEntry->File.IsEmpty())
-				{
-					FoundFilename = PrefixEntry->File;
-					MatchedPrefix = Prefix;
-					StartDepth = PrefixLen;
-					break;
-				}
-			}
-
+			// Look on disk, starting from the cached prefix path.
 			Found = MapFileRecursively(PossiblyWrongFilename, StartDepth, MaxPathComponents, FoundFilename);
 
-			// A plain NotFound just means the file doesn't exist, in which case the cached prefix
-			// is still good and we leave it alone. BaseDirMissing means the prefix directory has
-			// been moved or removed since, so drop the stale entries and retry from the root.
 			if (Found == EMapResult::BaseDirMissing && StartDepth > 0)
 			{
-				InvalidatePathAndParents(Cache, MatchedPrefix);
+				// BaseDirMissing means the prefix directory has been moved or removed, so drop the stale
+				// entries and retry from the root.
+				{
+					FScopedFileMapCache Cache;
+					InvalidatePathAndParents(Cache.Get(), MatchedPrefix);
+				}
 				FoundFilename = TEXT("/");
 				Found = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
 			}
 
-			if (Found == EMapResult::Found)
+			// Update the cache with our file.
 			{
-				Cache.AddEntry(PossiblyWrongFilename, FoundFilename);
-				return FoundFilename;
-			}
-			else
-			{
-				// Cache a failed to find entry. We'll look again if the call in is greater then MaxInvalidCacheTime from this cache point.
-				Cache.AddEntry(PossiblyWrongFilename, "");
-				return FString();
+				FScopedFileMapCache Cache;
+				if (Found == EMapResult::Found)
+				{
+					Cache->AddEntry(PossiblyWrongFilename, FoundFilename);
+					return FoundFilename;
+				}
+				else
+				{
+					// Cache a file-not-found entry. This will expire after MaxInvalidCacheTime seconds elapse.
+					Cache->AddEntry(PossiblyWrongFilename, "");
+					return FString();
+				}
 			}
 		});
 
@@ -894,15 +937,7 @@ public:
 				{
 					FString FoundFilename("/");	// start with root
 
-					// MapFileRecursively writes into the cache, so hold the cache lock across it.
-					bool bMapped = false;
-					{
-						FileMapCache& Cache = GetFileMapCache();
-						UE::TScopeLock Lock(Cache);
-						bMapped = MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename) == EMapResult::Found;
-					}
-
-					if (bMapped)
+					if (MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename) == EMapResult::Found)
 					{
 						Handle = open(TCHAR_TO_UTF8(*FoundFilename), O_RDONLY | O_CLOEXEC);
 						if (Handle != -1)
@@ -1119,9 +1154,8 @@ bool FUnixPlatformFile::DeleteFile(const TCHAR* Filename)
 	}
 
 	{
-		FileMapCache& Cache = GetFileMapCache();
-		UE::TScopeLock Lock(Cache);
-		InvalidatePathAndParents(Cache, IntendedFilename);
+		FScopedFileMapCache Cache;
+		InvalidatePathAndParents(Cache.Get(), IntendedFilename);
 	}
 
 	// removing mapped file is too dangerous
@@ -1161,11 +1195,10 @@ bool FUnixPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 	}
 
 	{
-		FileMapCache& Cache = GetFileMapCache();
-		UE::TScopeLock Lock(Cache);
-		InvalidatePathAndParents(Cache, IntendedFilename);
+		FScopedFileMapCache Cache;
+		InvalidatePathAndParents(Cache.Get(), IntendedFilename);
 		// Drop any negative entry for the destination so the moved-in file is found.
-		InvalidatePathAndParents(Cache, NormalizeFilename(To, true));
+		InvalidatePathAndParents(Cache.Get(), NormalizeFilename(To, true));
 	}
 
 	int32 Result = rename(TCHAR_TO_UTF8(*CaseSensitiveFilename), TCHAR_TO_UTF8(*NormalizeFilename(To, true)));
@@ -1336,9 +1369,8 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 
 	// We may have cached this as an invalid file, so lets just remove a newly created file from the cache
 	{
-		FileMapCache& Cache = GetFileMapCache();
-		UE::TScopeLock Lock(Cache);
-		Cache.Invalidate(FString(Filename));
+		FScopedFileMapCache Cache;
+		Cache->Invalidate(FString(Filename));
 	}
 
 	// create directories if needed.
@@ -1555,11 +1587,10 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 #endif
 
 	{
-		FileMapCache& Cache = GetFileMapCache();
-		UE::TScopeLock Lock(Cache);
+		FScopedFileMapCache Cache;
 		// Cached entries (including prefixes) resolved through this directory can't be
 		// range-removed from the LRU, so clear the whole cache.
-		Cache.Reset();
+		Cache->Reset();
 	}
 
 	// removing mapped directory is too dangerous
