@@ -27,6 +27,10 @@ namespace AutomationScripts.Oplog
 			{
 				return AssignAsOptional(OplogEntries, TargetPlatform, Receipt);
 			}
+			else if (args.Contains("-AssignOnDemand"))
+			{
+				return AssignAsOnDemand(OplogEntries, TargetPlatform, Receipt);
+			}
 			else
 			{
 				// The default behavior
@@ -58,7 +62,6 @@ namespace AutomationScripts.Oplog
 				Name = "pakchunk2"
 			};
 
-			var UfsPrefix = "../../../";
 			foreach (PackageNode node in graph.AllNodes)
 			{
 				PackageMetadata meta = graph.GetMetadata(node);
@@ -175,7 +178,6 @@ namespace AutomationScripts.Oplog
 
 			var assignments = new ChunkAssignments();
 
-			var UfsPrefix = "../../../";
 			foreach (PackageNode node in graph.AllNodes)
 			{
 				PackageMetadata meta = graph.GetMetadata(node);
@@ -263,6 +265,160 @@ namespace AutomationScripts.Oplog
 			return assignments;
 		}
 
+		private ChunkAssignments AssignAsOnDemand(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		{
+			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
+			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignAsOnDemand): assigning chunks for {Count} packages.", graph.NodeCount);
+
+			ContainerChunk startupContainer = new ContainerChunk
+			{
+				ContainerChunkId = 0,
+				Name = "pakStartup"
+			};
+
+			ContainerChunk dataContainer = new ContainerChunk
+			{
+				ContainerChunkId = 1,
+				Name = "pakData"
+			};
+
+			ContainerChunk onDemandContainer = new ContainerChunk
+			{
+				ContainerChunkId = 2,
+				Name = "pakOnDemand",
+				IsOnDemand = true
+			};
+
+			foreach (PackageNode node in graph.AllNodes)
+			{
+				PackageMetadata meta = graph.GetMetadata(node);
+				PackageFileInfo packageFileInfo = meta.PackageFiles[0];
+				PackageId packageId = new IoChunkId(packageFileInfo.ChunkId).AsPackage.PackageId;
+
+				bool isStartupPackage = meta.IsStartupPackage;
+
+				ContainerChunk containerToUse = isStartupPackage ? startupContainer : dataContainer;
+
+				List<BulkDataPayloadMetaData> bulkMetas = meta.BulkDataPayloadMetaData.Where(bd => bd.ChunkId.AsPackage.PackageId == packageId).ToList();
+
+				if (!HasOnDemandBulkData(bulkMetas))
+				{
+					// No OnDemand data so we can just assign the entire thing
+					AssignPackageToContainer(containerToUse, meta);
+				}
+				else
+				{
+					ContainerChunkFile packageFile = new ContainerChunkFile
+					{
+						ChunkId = packageFileInfo.ChunkId,
+						PackageName = meta.PackageName,
+						UfsPath = UfsPrefix + packageFileInfo.Filename,
+						Size = packageFileInfo.Size
+					};
+
+					BulkDataCookedIndex normalCookedIndex = new BulkDataCookedIndex(0);
+					ContainerChunkFile normalIoChunk = new ContainerChunkFile
+					{
+						ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, normalCookedIndex.Value, IoChunkType.BulkData).AsObjectId,
+						PackageName = meta.PackageName,
+						UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, normalCookedIndex.Extension + ".ubulk")
+					};
+
+					BulkDataCookedIndex onDemandCookedIndex = new BulkDataCookedIndex(1);
+					ContainerChunkFile onDemandIoChunk = new ContainerChunkFile
+					{
+						ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, onDemandCookedIndex.Value, IoChunkType.BulkData).AsObjectId,
+						PackageName = meta.PackageName,
+						UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, onDemandCookedIndex.Extension + ".ubulk")
+					};
+
+					BulkDataFlags Flags = BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile | BulkDataFlags.NoOffsetFixUp;
+					foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
+					{
+						if (ShouldBeOnDemand(bulkMetaData))
+						{
+							AssignBulkDataToIoChunk(packageFile, onDemandIoChunk, bulkMetaData, Flags, 1);
+						}
+						else
+						{
+							AssignBulkDataToIoChunk(packageFile, normalIoChunk, bulkMetaData, Flags, 0);
+						}
+					}
+
+					containerToUse.Files.Add(packageFile);
+
+					if (normalIoChunk.BulkDataSegments.Count > 0)
+					{
+						containerToUse.Files.Add(normalIoChunk);
+					}
+
+					if (onDemandIoChunk.BulkDataSegments.Count > 0)
+					{
+						onDemandContainer.Files.Add(onDemandIoChunk);
+					}
+				}
+			}
+
+			var assignments = new ChunkAssignments();
+
+			assignments.ContainerChunks.Add(startupContainer);
+			assignments.ContainerChunks.Add(dataContainer);
+			assignments.ContainerChunks.Add(onDemandContainer);
+
+			return assignments;
+		}
+
+		private const string UfsPrefix = "../../../";
+
+		private int AssignPackageToContainer(ContainerChunk container, PackageMetadata meta)
+		{
+			int totalFiles = 0;
+
+			foreach (PackageFileInfo file in meta.PackageFiles)
+			{
+				container.Files.Add(new ContainerChunkFile
+				{
+					ChunkId = file.ChunkId,
+					PackageName = meta.PackageName,
+					UfsPath = UfsPrefix + file.Filename,
+					Size = file.Size,
+				});
+				totalFiles++;
+			}
+
+			foreach (PackageFileInfo file in meta.BulkDataFiles)
+			{
+				container.Files.Add(new ContainerChunkFile
+				{
+					ChunkId = file.ChunkId,
+					PackageName = meta.PackageName,
+					UfsPath = UfsPrefix + file.Filename,
+					Size = file.Size,
+				});
+				totalFiles++;
+			}
+
+			return totalFiles;
+		}
+
+		private void AssignBulkDataToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkdataIoChunk, BulkDataPayloadMetaData bulkMetaData, BulkDataFlags Flags, byte CookedIndex)
+		{
+			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
+				bulkdataIoChunk.Size,
+				-1,
+				bulkMetaData.Size,
+				Flags,
+				CookedIndex));
+
+			bulkdataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
+				bulkMetaData.ChunkId.AsObjectId,
+				bulkMetaData.Offset,
+				bulkMetaData.Size,
+				null));
+
+			bulkdataIoChunk.Size += bulkMetaData.Size;
+		}
+
 		private bool IsTexture(BulkDataPayloadMetaData bulkMetaData)
 		{
 			return bulkMetaData.OwningClass == "/Script/Engine.Texture2D";
@@ -287,7 +443,71 @@ namespace AutomationScripts.Oplog
 					return true;
 				}
 			}
-			
+
+			return false;
+		}
+
+		private bool ShouldMipBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
+		{
+			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
+			{
+				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 128)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		private bool HasOnDemandBulkData(List<BulkDataPayloadMetaData> bulkMetas)
+		{
+			bool hasEligableOnDemandData = false;
+
+			foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
+			{
+				if (DoesPreventIoChunkSplitting(bulkMetaData))
+				{
+					return false;
+				}
+				else if (ShouldBeOnDemand(bulkMetaData))
+				{
+					hasEligableOnDemandData = true;
+				}
+			}
+
+			return hasEligableOnDemandData;
+		}
+
+		private bool ShouldBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
+		{
+			return IsTexture(bulkMetaData) && !IsVirtualTexture(bulkMetaData) && ShouldMipBeOnDemand(bulkMetaData);
+		}
+
+		/// <summary>
+		/// Check to see if the BulkDataPayloadMetaData prevents IoChunk splitting or not.
+		/// 
+		/// In order to simplify things, we initially do not support splitting if the package
+		/// contains any bulkdata payload that has a multi output index (editor optional) or
+		/// is using a cooked index value.
+		/// 
+		/// These restrictions will be lifted in a future work item.
+		/// </summary>
+		/// <param name="bulkMetaData"></param>
+		/// <returns></returns>
+		private bool DoesPreventIoChunkSplitting(BulkDataPayloadMetaData bulkMetaData)
+		{
+			BulkDataIoChunkId chunkId = bulkMetaData.ChunkId.AsBulkData;
+			if (chunkId.MultiOutputIndexEnabled)
+			{
+				return true;
+			}
+
+			if (chunkId.BulkDataCookedIndex.IsSet)
+			{
+				return true;
+			}
+
 			return false;
 		}
 	}
