@@ -1093,18 +1093,21 @@ FString FIoStoreReaderZenBuild::GenerateBatchManifest(int32 PartitionIndex, cons
 		PartitionPath = PartitionName + TEXT(".ucas");
 	}
 
-	// Build files array - one entry per request, all pointing to same .ucas file
+	// Build files array - one entry per request, all pointing to same .ucas file.
+	// zen 5.8.16 download-spec shape: { "path", "range":[start,end), "outputpath" }.
 	TArray<TSharedPtr<FJsonValue>> FilesArray;
 	for (const TSharedPtr<FZenChunkFetchRequest>& Request : Requests)
 	{
-		// Generate unique outputPath for this request
 		FString OutputPath = FString::Printf(TEXT("%s.part%llu.ucas"), *PartitionName, Request->Offset);
+
+		TArray<TSharedPtr<FJsonValue>> RangeArray;
+		RangeArray.Add(MakeShared<FJsonValueNumber>(static_cast<double>(Request->Offset)));
+		RangeArray.Add(MakeShared<FJsonValueNumber>(static_cast<double>(Request->Offset + Request->Length)));
 
 		TSharedPtr<FJsonObject> FileObject = MakeShared<FJsonObject>();
 		FileObject->SetStringField(TEXT("path"), PartitionPath);
-		FileObject->SetNumberField(TEXT("offset"), Request->Offset);
-		FileObject->SetNumberField(TEXT("length"), Request->Length);
-		FileObject->SetStringField(TEXT("outputPath"), OutputPath);
+		FileObject->SetArrayField(TEXT("range"), RangeArray);
+		FileObject->SetStringField(TEXT("outputpath"), OutputPath);
 
 		FilesArray.Add(MakeShared<FJsonValueObject>(FileObject));
 	}

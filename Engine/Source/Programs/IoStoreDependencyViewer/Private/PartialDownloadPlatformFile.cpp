@@ -745,11 +745,15 @@ FString FPartialDownloadCoordinator::GenerateManifest(const TArray<TSharedPtr<FB
 			FString OutputPath = PartitionPath.LeftChop(5); // Remove ".ucas"
 			OutputPath += FString::Printf(TEXT(".part%llu.ucas"), PartitionOffset);
 
+			// zen 5.8.16 download-spec shape: { "path", "range":[start,end), "outputpath" }.
+			TArray<TSharedPtr<FJsonValue>> RangeArray;
+			RangeArray.Add(MakeShared<FJsonValueNumber>(static_cast<double>(PartitionOffset)));
+			RangeArray.Add(MakeShared<FJsonValueNumber>(static_cast<double>(PartitionOffset + BlockInfo->CompressedSize)));
+
 			TSharedPtr<FJsonObject> FileObject = MakeShared<FJsonObject>();
 			FileObject->SetStringField(TEXT("path"), PartitionPath);
-			FileObject->SetNumberField(TEXT("offset"), PartitionOffset);
-			FileObject->SetNumberField(TEXT("length"), BlockInfo->CompressedSize);
-			FileObject->SetStringField(TEXT("outputPath"), OutputPath);
+			FileObject->SetArrayField(TEXT("range"), RangeArray);
+			FileObject->SetStringField(TEXT("outputpath"), OutputPath);
 
 			FilesArray.Add(MakeShared<FJsonValueObject>(FileObject));
 			ValidBlocks++;

@@ -185,10 +185,10 @@ namespace CloudPartialDownloadTest
 			return false;
 		}
 
-		// Download with wildcard to exclude .ucas files (like GUI does for partial downloads)
-		// Use --wildcard="*" --exclude-wildcard="*.ucas" to download all files except .ucas
+		// Download only metadata files. Mirrors IoStoreZenQuery::DownloadBuild's partial-mode wildcard
+		// so the test pulls tens of MB instead of the whole build's non-ucas content.
 		FString Arguments = FString::Printf(
-			TEXT("builds download --host=\"%s\" --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"*\" --exclude-wildcard=\"*.ucas\" --clean --enable-scavenge --verbose"),
+			TEXT("builds download --host=\"%s\" --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"*.utoc;*.uondemandtoc;*.umeta\" --clean --enable-scavenge --verbose"),
 			*EscapeCommandLineArgument(Host), *EscapeCommandLineArgument(Namespace), *EscapeCommandLineArgument(Bucket),
 			*EscapeCommandLineArgument(BuildId), *EscapeCommandLineArgument(LocalPath), *EscapeCommandLineArgument(OidcExePath));
 
