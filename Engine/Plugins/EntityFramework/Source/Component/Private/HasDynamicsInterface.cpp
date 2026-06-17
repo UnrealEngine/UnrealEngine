@@ -57,6 +57,11 @@ namespace verse
 
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (const FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				if (Body->GetIsDynamic())
@@ -112,6 +117,11 @@ namespace verse
 
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				Body->SetIsDynamic(IsDynamicInternal.Get());
@@ -123,6 +133,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				// There's no FUnitConversion for N*s to kg*cm/s, but m to cm is equivalent (*100)
@@ -136,6 +151,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				// There's no FUnitConversion for N*m*s to kg*cm^2/s, but N*m to kg*cm^2/s^2 is equivalent (*10000)
@@ -149,6 +169,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				// TODO: Multibody? How would this work?
@@ -163,6 +188,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				Body->SetLinearVelocity(VerseSpatialMath::ToFVector(LinearVelocity) * FUnitConversion::Convert(1.0f, EUnit::MetersPerSecond, EUnit::CentimetersPerSecond));
@@ -174,6 +204,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				// TODO: Multibody? How would this work?
@@ -188,6 +223,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				Body->SetAngularVelocity(VerseSpatialMath::ToAxisFVector(AngularVelocity));
@@ -199,6 +239,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				Body->GetBodyInstance().AddForce(VerseSpatialMath::ToFVector(Force) * FUnitConversion::Convert(1.0f, EUnit::Newtons, EUnit::KilogramCentimetersPerSecondSquared));
@@ -210,6 +255,11 @@ namespace verse
 	{
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				Body->GetBodyInstance().AddTorqueInRadians(VerseSpatialMath::ToAxisFVector(Torque) * FUnitConversion::Convert(1.0f, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared));
@@ -222,6 +272,11 @@ namespace verse
 		double TotalMass = 0.0;
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(GetOwner()))
 		{
+			if (!PerRigidBody.bBodyAssociated)
+			{
+				continue;
+			}
+
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				TotalMass += Body->GetMassInKg();

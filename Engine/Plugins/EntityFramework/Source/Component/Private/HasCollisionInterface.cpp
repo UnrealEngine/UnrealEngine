@@ -308,7 +308,11 @@ namespace verse
 
 				// Build list of relevant shapes for this body
 				TArray<Chaos::FShapeInstanceProxy*> Shapes = Interface->GetAllThreadShapes({ &PhysicsObject, 1 });
-				for (int32 ShapeIndex : PerRigidBody.ShapeIndices)
+				if (!PerRigidBody.ShapeIndices)
+				{
+					continue;
+				}
+				for (int32 ShapeIndex : *PerRigidBody.ShapeIndices)
 				{
 					if (!Shapes.IsValidIndex(ShapeIndex))
 					{
@@ -394,7 +398,11 @@ namespace verse
 				if (const UBodySetup* BodySetup = Body->GetBodySetup())
 				{
 					const int32 ElementCount = BodySetup->AggGeom.GetElementCount();
-					for (const int32 ShapeIndex : PerRigidBody.ShapeIndices)
+					if (!PerRigidBody.ShapeIndices)
+					{
+						continue;
+					}
+					for (const int32 ShapeIndex : *PerRigidBody.ShapeIndices)
 					{
 						if (0 <= ShapeIndex && ShapeIndex < ElementCount)
 						{
@@ -434,7 +442,11 @@ namespace verse
 				if (const UBodySetup* BodySetup = Body->GetBodySetup())
 				{
 					const int32 ElementCount = BodySetup->AggGeom.GetElementCount();
-					for (const int32 ShapeIndex : PerRigidBody.ShapeIndices)
+					if (!PerRigidBody.ShapeIndices)
+					{
+						continue;
+					}
+					for (const int32 ShapeIndex : *PerRigidBody.ShapeIndices)
 					{
 						if (0 <= ShapeIndex && ShapeIndex < ElementCount)
 						{
@@ -488,7 +500,11 @@ namespace verse
 						if (const UBodySetup* BodySetup = Body->GetBodySetup())
 						{
 							const int32 ElementCount = BodySetup->AggGeom.GetElementCount();
-							for (const int32 ShapeIndex : PerRigidBody.ShapeIndices)
+							if (!PerRigidBody.ShapeIndices)
+							{
+								return;
+							}
+							for (const int32 ShapeIndex : *PerRigidBody.ShapeIndices)
 							{
 								if (0 <= ShapeIndex && ShapeIndex < ElementCount)
 								{
@@ -571,7 +587,11 @@ namespace verse
 							if (const UBodySetup* BodySetup = Body->GetBodySetup())
 							{
 								const int32 ElementCount = BodySetup->AggGeom.GetElementCount();
-								for (const int32 ShapeIndex : PerRigidBody.ShapeIndices)
+								if (!PerRigidBody.ShapeIndices)
+								{
+									return;
+								}
+								for (const int32 ShapeIndex : *PerRigidBody.ShapeIndices)
 								{
 									if (0 <= ShapeIndex && ShapeIndex < ElementCount)
 									{

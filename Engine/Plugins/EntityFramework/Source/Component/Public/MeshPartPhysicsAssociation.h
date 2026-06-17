@@ -28,9 +28,12 @@ namespace verse
 		UE_API FMeshPartPhysicsAssociation(const TArray<FMeshPartAssetPhysicsBodyAssociation>& BodyAssociations, const TArray<FMeshPartAssetPhysicsShapeAssociation>& ShapeAssociations);
 		~FMeshPartPhysicsAssociation() = default;
 
+		// Chaos representation of UMeshPartAssetUserData data
 		struct FPerBody
 		{
 			int32 BodyIndex;
+			// Is BodyIndex actually associated with this mesh_part?
+			bool bBodyAssociated;
 			TArray<int32> ShapeIndices;
 		};
 
@@ -38,10 +41,17 @@ namespace verse
 		{
 		public:
 			FVerseRigidBody* RigidBody;
-			const TArray<int32>& ShapeIndices;
+			// Chaos needs to know RigidBody along with ShapeIndices in order to manipulate shapes,
+			// even if the body is not associated to the mesh_part in UMeshPartAssetUserData
+			// Hence, bBodyAssociated = "is BodyIndex actually associated with this mesh_part?"
+			// Please keep this in mind: It's possible for a has_collision+has_dynamics mesh_part to have shapes associated
+			// without a body associated. In that case, has_dynamics should NO-OP, as bBodyAssociated=false despite having non-nullptr RigidBody.
+			bool bBodyAssociated;
+			const TArray<int32>* ShapeIndices;
 
-			FPerBodyAccessor(FVerseRigidBody* InRigidBody, const TArray<int32>& InShapeIndices)
+			FPerBodyAccessor(FVerseRigidBody* InRigidBody, const bool bInBodyAssociated, const TArray<int32>* InShapeIndices)
 				: RigidBody(InRigidBody)
+				, bBodyAssociated(bInBodyAssociated)
 				, ShapeIndices(InShapeIndices)
 			{
 			}
@@ -50,6 +60,7 @@ namespace verse
 
 			FPerBodyAccessor(const FPerBodyAccessor& Other)
 				: RigidBody(Other.RigidBody)
+				, bBodyAssociated(Other.bBodyAssociated)
 				, ShapeIndices(Other.ShapeIndices)
 			{
 			}
@@ -63,9 +74,20 @@ namespace verse
 
 			const FPerBodyAccessor operator*() const
 			{
+				if (!MeshComp)
+				{
+					return { nullptr, false, nullptr };
+				}
+
 				FVerseRigidBody* RigidBody = MeshComp->GetVerseRigidBody();
-				const TArray<int32>& ShapeIndices = PhysAssociation->PerBodyData[Index].ShapeIndices;
-				return { RigidBody, ShapeIndices };
+
+				if (!PhysAssociation || !PhysAssociation->PerBodyData.IsValidIndex(Index))
+				{
+					return { RigidBody, false, nullptr };
+				}
+
+				const FPerBody& PerBody = PhysAssociation->PerBodyData[Index];
+				return { RigidBody, PerBody.bBodyAssociated, &PerBody.ShapeIndices };
 			}
 
 			FBodyIterator& operator++()

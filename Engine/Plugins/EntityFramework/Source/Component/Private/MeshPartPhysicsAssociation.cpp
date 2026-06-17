@@ -21,7 +21,7 @@ namespace verse
 		PerBodyData.Reserve(AssetBodyAssociations.Num());
 		for (const FMeshPartAssetBodyAssociation& Association : AssetBodyAssociations)
 		{
-			PerBodyData.Add({ Association.BodyIndex, Association.ShapeIndices });
+			PerBodyData.Add({ Association.BodyIndex, true, Association.ShapeIndices });
 		}
 	}
 
@@ -34,7 +34,7 @@ namespace verse
 		PerBodyData.Reserve(BodyAssociations.Num());
 		for (const FMeshPartAssetPhysicsBodyAssociation& BodyAssoc : BodyAssociations)
 		{
-			PerBodyData.Add({ BodyAssoc.BodyIndex, TArray<int32>{} });
+			PerBodyData.Add({ BodyAssoc.BodyIndex, true, TArray<int32>{} });
 		}
 
 		for (const FMeshPartAssetPhysicsShapeAssociation& ShapeAssoc : ShapeAssociations)
@@ -46,7 +46,7 @@ namespace verse
 			}
 			else
 			{
-				PerBodyData.Add({ ShapeAssoc.BodyIndex, TArray<int32>{ ShapeAssoc.ShapeIndex } });
+				PerBodyData.Add({ ShapeAssoc.BodyIndex, false, TArray<int32>{ ShapeAssoc.ShapeIndex } });
 			}
 		}
 	}
@@ -63,7 +63,7 @@ namespace verse
 			UE_ShapeIndices.Add(static_cast<int32>(ShapeIndex));
 		}
 
-		PerBodyData = { { UE_BodyIndex, UE_ShapeIndices } };
+		PerBodyData = { { UE_BodyIndex, true, UE_ShapeIndices } };
 	}
 
 	FMeshPartPhysicsAssociation::FBodyRange FMeshPartPhysicsAssociation::GetBodies(TObjectPtr<mesh_part> Part)
@@ -120,7 +120,7 @@ namespace verse
 									// Finally, after we know that this mesh part contains this body, we need
 									// to check to see if we're filtering for shape indices. If we are, check
 									// to see if this mesh part contains the filter shape index.
-									if (ShapeIndex == INDEX_NONE || PerBody.ShapeIndices.Contains(ShapeIndex))
+									if (ShapeIndex == INDEX_NONE || (PerBody.ShapeIndices && PerBody.ShapeIndices->Contains(ShapeIndex)))
 									{
 										MeshParts.Add(MeshPart);
 									}
@@ -163,7 +163,7 @@ namespace verse
 										// Finally, after we know that this mesh part contains this body, we need
 										// to check to see if we're filtering for shape indices. If we are, check
 										// to see if this mesh part contains the filter shape index.
-										if (ShapeIndex == INDEX_NONE || PerBody.ShapeIndices.Contains(ShapeIndex))
+										if (ShapeIndex == INDEX_NONE || (PerBody.ShapeIndices && PerBody.ShapeIndices->Contains(ShapeIndex)))
 										{
 											MeshParts.Add(MeshPart);
 										}
