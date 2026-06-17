@@ -76,7 +76,7 @@ public class ScyllaBlockStore : IBlockStore
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 		
-		foreach (ScyllaBlockContextEntry blockEntry in entries)
+		foreach (ScyllaBlockContextEntry blockEntry in entries.EnumerateWithScyllaErrorHandling())
 		{
 			yield return new BlockMetadata { LastUpdate = blockEntry.LastUpdate, MetadataBlobId = new BlobId(blockEntry.MetadataBlobId) };
 		}

@@ -557,7 +557,14 @@ namespace Jupiter.Implementation
 					{
 						if (rowSet.GetAvailableWithoutFetching() == 0)
 						{
-							await rowSet.FetchMoreResultsAsync();
+							try
+							{
+								await rowSet.FetchMoreResultsAsync();
+							}
+							catch (QueryExecutionException e)
+							{
+								throw new RemoteServiceException("Error communicating with Scylla", e);
+							}
 						}
 
 						NamespaceId ns = new NamespaceId(row.GetValue<string>(0));
@@ -578,7 +585,14 @@ namespace Jupiter.Implementation
 					{
 						if (rowSet.GetAvailableWithoutFetching() == 0)
 						{
-							await rowSet.FetchMoreResultsAsync();
+							try
+							{
+								await rowSet.FetchMoreResultsAsync();
+							}
+							catch (QueryExecutionException e)
+							{
+								throw new RemoteServiceException("Error communicating with Scylla", e);
+							}
 						}
 
 						yield return new NamespaceId(row.GetValue<string>(0));
@@ -606,7 +620,14 @@ namespace Jupiter.Implementation
 				{
 					if (rowSet.GetAvailableWithoutFetching() == 0)
 					{
-						await rowSet.FetchMoreResultsAsync();
+						try
+						{
+							await rowSet.FetchMoreResultsAsync();
+						}
+						catch (QueryExecutionException e)
+						{
+							throw new RemoteServiceException("Error communicating with Scylla", e);
+						}
 					}
 
 					yield return new NamespaceId(row.GetValue<string>(0));
@@ -627,7 +648,7 @@ namespace Jupiter.Implementation
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 			
-			foreach (ScyllaBucket scyllaBucket in buckets)
+			foreach (ScyllaBucket scyllaBucket in buckets.EnumerateWithScyllaErrorHandling())
 			{
 				if (scyllaBucket.Bucket == null)
 				{

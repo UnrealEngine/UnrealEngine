@@ -91,7 +91,7 @@ namespace Jupiter.Implementation
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 
-			foreach (ScyllaNamespace scyllaNamespace in namespaces)
+			foreach (ScyllaNamespace scyllaNamespace in namespaces.EnumerateWithScyllaErrorHandling())
 			{
 				yield return new NamespaceId(scyllaNamespace.Namespace);
 			}
@@ -191,7 +191,7 @@ namespace Jupiter.Implementation
 				}
 
 				bool skipEvents = lastEvent.HasValue;
-				foreach (ScyllaReplicationLogEvent scyllaReplicationLog in events)
+				foreach (ScyllaReplicationLogEvent scyllaReplicationLog in events.EnumerateWithScyllaErrorHandling())
 				{
 					// check if we are resuming from a previous event, if we are omit every event up to it
 					if (lastEvent.HasValue && scyllaReplicationLog.ReplicationId == lastEvent)
@@ -365,7 +365,7 @@ namespace Jupiter.Implementation
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 
-			foreach (ScyllaSnapshot snapshot in snapshots)
+			foreach (ScyllaSnapshot snapshot in snapshots.EnumerateWithScyllaErrorHandling())
 			{
 				yield return new SnapshotInfo(ns, new NamespaceId(snapshot.BlobNamespace), snapshot.BlobSnapshot.AsBlobIdentifier(), snapshot.Id.GetDate().DateTime);
 			}
@@ -445,7 +445,7 @@ namespace Jupiter.Implementation
 			}
 			
 			bool eventFound = false;
-			foreach (ScyllaBlobReplicationLogEvent scyllaReplicationLog in events)
+			foreach (ScyllaBlobReplicationLogEvent scyllaReplicationLog in events.EnumerateWithScyllaErrorHandling())
 			{
 				eventFound = true;
 				yield return new BlobReplicationLogEvent(

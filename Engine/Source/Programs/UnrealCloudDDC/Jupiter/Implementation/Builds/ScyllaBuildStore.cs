@@ -80,7 +80,7 @@ public class ScyllaBuildStore : IBuildStore
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 		
-		foreach (ScyllaBuildEntry buildEntry in entries)
+		foreach (ScyllaBuildEntry buildEntry in entries.EnumerateWithScyllaErrorHandling())
 		{
 			BuildMetadata? metadata = buildEntry.ToBuildMetadata();
 			// ignore invalid metadata
@@ -173,7 +173,7 @@ public class ScyllaBuildStore : IBuildStore
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 		
-		foreach (ScyllaBuildPartEntry buildPartEntry in entries)
+		foreach (ScyllaBuildPartEntry buildPartEntry in entries.EnumerateWithScyllaErrorHandling())
 		{
 			yield return (buildPartEntry.PartName, new CbObjectId(buildPartEntry.PartId));
 		}
@@ -208,7 +208,7 @@ public class ScyllaBuildStore : IBuildStore
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 		
-		foreach (ScyllaBuildAppendixEntry entry in entries)
+		foreach (ScyllaBuildAppendixEntry entry in entries.EnumerateWithScyllaErrorHandling())
 		{
 			yield return entry.AppendixName;
 		}
@@ -270,7 +270,7 @@ public class ScyllaBuildStore : IBuildStore
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 		
-		foreach (ScyllaBuildEntry buildEntry in entries)
+		foreach (ScyllaBuildEntry buildEntry in entries.EnumerateWithScyllaErrorHandling())
 		{
 			yield return (new NamespaceId(buildEntry.Namespace), new BucketId(buildEntry.BucketId), new CbObjectId(buildEntry.BuildId), buildEntry.IsFinalized);
 		}
@@ -296,36 +296,33 @@ public class ScyllaBuildStore : IBuildStore
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 
-		IEnumerable<ScyllaBuildPartEntry> entries;
 		try
 		{
-			entries = await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
+			IEnumerable<ScyllaBuildPartEntry> entries = await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
 				bucket.ToString(), buildId.ToByteArray());
+
+			foreach (ScyllaBuildPartEntry buildPartEntry in entries)
+			{
+				await _mapper.InsertAsync<ScyllaBuildPartEntry>(buildPartEntry, false, (int)ttl);
+			}
 		}
 		catch (QueryExecutionException e)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 
-		foreach (ScyllaBuildPartEntry buildPartEntry in entries)
-		{
-			await _mapper.InsertAsync<ScyllaBuildPartEntry>(buildPartEntry, false, (int)ttl);
-		}
-
-		
-		IEnumerable<ScyllaBuildAppendixEntry> appendixes;
 		try
 		{
-			appendixes = await _mapper.FetchAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+			IEnumerable<ScyllaBuildAppendixEntry> appendixes = await _mapper.FetchAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+
+			foreach (ScyllaBuildAppendixEntry appendixEntry in appendixes)
+			{
+				await _mapper.InsertAsync<ScyllaBuildAppendixEntry>(appendixEntry, false, (int)ttl);
+			}
 		}
 		catch (QueryExecutionException e)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
-		}
-
-		foreach (ScyllaBuildAppendixEntry appendixEntry in appendixes)
-		{
-			await _mapper.InsertAsync<ScyllaBuildAppendixEntry>(appendixEntry, false, (int)ttl);
 		}
 	}
 

@@ -149,8 +149,18 @@ namespace Jupiter.Implementation
 
 			if (_scyllaSessionManager.IsScylla)
 			{
-				// lower content_weight means its a better candidate to resolve to
-				foreach (ScyllaContentId? resolvedContentId in await _mapper.FetchAsync<ScyllaContentId>("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId)))
+				IEnumerable<ScyllaContentId> resolvedContentIds;
+				try
+				{
+					// lower content_weight means its a better candidate to resolve to
+					resolvedContentIds = await _mapper.FetchAsync<ScyllaContentId>("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId));
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
+
+				foreach (ScyllaContentId? resolvedContentId in resolvedContentIds.EnumerateWithScyllaErrorHandling())
 				{
 					if (resolvedContentId == null || resolvedContentId.ContentWeight == null || resolvedContentId.Chunks == null)
 					{
@@ -162,8 +172,18 @@ namespace Jupiter.Implementation
 			}
 			else
 			{
-				// lower content_weight means its a better candidate to resolve to
-				foreach (CassandraContentId? resolvedContentId in await _mapper.FetchAsync<CassandraContentId>("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData))
+				IEnumerable<CassandraContentId> resolvedContentIds;
+				try
+				{
+					// lower content_weight means its a better candidate to resolve to
+					resolvedContentIds = await _mapper.FetchAsync<CassandraContentId>("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData);
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
+
+				foreach (CassandraContentId? resolvedContentId in resolvedContentIds.EnumerateWithScyllaErrorHandling())
 				{
 					if (resolvedContentId == null || resolvedContentId.ContentWeight == null || resolvedContentId.Chunks == null)
 					{

@@ -249,7 +249,7 @@ public class ScyllaBlobIndex : IBlobIndex
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 		
-		foreach (ScyllaBlobIndexEntry blobIndex in entries)
+		foreach (ScyllaBlobIndexEntry blobIndex in entries.EnumerateWithScyllaErrorHandling())
 		{
 			yield return (new NamespaceId(blobIndex.Namespace), new BlobId(blobIndex.BlobId));
 		}
@@ -282,6 +282,18 @@ public class ScyllaBlobIndex : IBlobIndex
 			
 			foreach (Row row in rowSet)
 			{
+				if (rowSet.GetAvailableWithoutFetching() == 0)
+				{
+					try
+					{
+						await rowSet.FetchMoreResultsAsync();
+					}
+					catch (QueryExecutionException e)
+					{
+						throw new RemoteServiceException("Error communicating with Scylla", e);
+					}
+				}
+
 				string ns = row.GetValue<string>("namespace");
 				string bucketId = row.GetValue<string>("bucket_id");
 				short referenceTypeValue = row.GetValue<short>("reference_type");
@@ -305,19 +317,18 @@ public class ScyllaBlobIndex : IBlobIndex
 	{
 		List<string> regions = new List<string>();
 
-		IEnumerable<ScyllaBlobIndexEntry> entries;
 		try
 		{
-			entries = await _mapper.FetchAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), blob.HashData);
+			IEnumerable<ScyllaBlobIndexEntry> entries = await _mapper.FetchAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), blob.HashData);
+			
+			foreach (ScyllaBlobIndexEntry blobIndex in entries)
+			{
+				regions.Add(blobIndex.Region);
+			}
 		}
 		catch (QueryExecutionException e)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
-		}
-		
-		foreach (ScyllaBlobIndexEntry blobIndex in entries)
-		{
-			regions.Add(blobIndex.Region);
 		}
 
 		if (regions.Count == 0 && _scyllaSettings.CurrentValue.MigrateFromOldBlobIndex)
@@ -417,7 +428,7 @@ public class ScyllaBlobIndex : IBlobIndex
 			throw new NotImplementedException("References not set, unhandled exception?");
 		}
 
-		foreach (ScyllaBlobIncomingReference incomingReference in references)
+		foreach (ScyllaBlobIncomingReference incomingReference in references.EnumerateWithScyllaErrorHandling())
 		{
 			noReferencesFound = false;
 			ScyllaBlobIncomingReference.BlobReferenceType referenceType = (ScyllaBlobIncomingReference.BlobReferenceType)incomingReference.ReferenceType;
