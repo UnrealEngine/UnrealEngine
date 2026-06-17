@@ -745,6 +745,8 @@ private:
 	FMountDir& FindOrAddMountPoint(FStringView LocalAbsPath, FStringView LongPackageName);
 	/** Execute the search on the sorted-by-path mountdirs, returning the first mountdir with root >= the given path. */
 	int32 FindLowerBoundMountPoint(FStringView LocalAbsPath) const;
+	/** As FindLowerBoundMountPoint, additionally reporting via bOutExists whether the index is an exact match for LocalAbsPath. */
+	int32 FindLowerBoundMountPoint(FStringView LocalAbsPath, bool& bOutExists) const;
 
 	/** Run the tick, either called from the async Run or called on thread from a thread executing a synchronous wait. */
 	void TickInternal(bool bTickAll);

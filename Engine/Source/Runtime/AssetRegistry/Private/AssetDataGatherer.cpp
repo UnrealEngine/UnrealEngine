@@ -3325,30 +3325,38 @@ void FAssetDataDiscovery::AddMountPointInternal(const FString& LocalAbsPath, FSt
 	CHECK_IS_LOCKED_CURRENT_THREAD(TreeLock);
 
 	bOutAlreadyExisted = false;
-	if (FMountDir* ExistingMount = FindMountPoint(LocalAbsPath))
+
+	// MountDirs is sorted by FPathViews::Less, in which a separator sorts before any other character,
+	// so all child paths of LocalAbsPath form a contiguous run starting at its lower-bound index. Use a
+	// binary search for the parent (FindContainingMountPoint) and a bounded scan for children instead of
+	// scanning every mount, turning O(mounts^2) insertion into O(N log N).
+	bool bExists;
+	const int32 InsertIndex = FindLowerBoundMountPoint(LocalAbsPath, bExists);
+	if (bExists)
 	{
 		bOutAlreadyExisted = true;
 		return;
 	}
 
+	// The most-direct existing mount that is a parent path of LocalAbsPath (a strict prefix, so it sorts
+	// before InsertIndex), if any.
+	FMountDir* ParentMount = FindContainingMountPoint(LocalAbsPath);
+
 	TArray<FMountDir*> ChildMounts;
-	FMountDir* ParentMount = nullptr;
-	for (TUniquePtr<FMountDir>& ExistingMount : MountDirs)
+	for (int32 ChildIndex = InsertIndex; ChildIndex < MountDirs.Num(); ++ChildIndex)
 	{
-		if (FPathViews::IsParentPathOf(ExistingMount->GetLocalAbsPath(), LocalAbsPath))
+		FMountDir* ExistingMount = MountDirs[ChildIndex].Get();
+		if (!FPathViews::IsParentPathOf(LocalAbsPath, ExistingMount->GetLocalAbsPath()))
 		{
-			// Overwrite any earlier ParentMount; later mounts are more direct parents than earlier mounts
-			ParentMount = ExistingMount.Get();
+			// Children are contiguous; the first non-child ends the run.
+			break;
 		}
-		else if (FPathViews::IsParentPathOf(LocalAbsPath, ExistingMount->GetLocalAbsPath()))
+		// A mount under the new directory might be a grandchild mount.
+		// Don't add it as a child mount unless there is no other mount in between the new mount and the mount.
+		FMountDir* ExistingParentMount = ExistingMount->GetParentMount();
+		if (!ExistingParentMount || ExistingParentMount == ParentMount)
 		{
-			// A mount under the new directory might be a grandchild mount.
-			// Don't add it as a child mount unless there is no other mount in between the new mount and the mount.
-			FMountDir* ExistingParentMount = ExistingMount->GetParentMount();
-			if (!ExistingParentMount || ExistingParentMount == ParentMount)
-			{
-				ChildMounts.Add(ExistingMount.Get());
-			}
+			ChildMounts.Add(ExistingMount);
 		}
 	}
 	SetIsIdle(false);
@@ -3383,8 +3391,9 @@ void FAssetDataDiscovery::RemoveMountPoint(const FString& LocalAbsPath)
 void FAssetDataDiscovery::RemoveMountPointInternal(const FString& LocalAbsPath)
 {
 	CHECK_IS_LOCKED_CURRENT_THREAD(TreeLock);
-	int32 ExistingIndex = FindLowerBoundMountPoint(LocalAbsPath);
-	if (ExistingIndex == MountDirs.Num() || !FPathViews::Equals(MountDirs[ExistingIndex]->GetLocalAbsPath(), LocalAbsPath))
+	bool bExists;
+	int32 ExistingIndex = FindLowerBoundMountPoint(LocalAbsPath, bExists);
+	if (!bExists)
 	{
 		return;
 	}
@@ -3503,9 +3512,10 @@ void FAssetDataDiscovery::OnFileCreated(const FString& LocalAbsPath)
 FMountDir* FAssetDataDiscovery::FindContainingMountPoint(FStringView LocalAbsPath)
 {
 	CHECK_IS_LOCKED_CURRENT_THREAD(TreeLock);
-	int32 Index = FindLowerBoundMountPoint(LocalAbsPath);
+	bool bExists;
+	int32 Index = FindLowerBoundMountPoint(LocalAbsPath, bExists);
 	// The LowerBound is >= LocalAbsPath, so it is a parentpath of LocalAbsPath only if it is equal to LocalAbsPath
-	if (Index < MountDirs.Num() && FPathViews::Equals(MountDirs[Index]->GetLocalAbsPath(), LocalAbsPath))
+	if (bExists)
 	{
 		return MountDirs[Index].Get();
 	}
@@ -3539,19 +3549,17 @@ const FMountDir* FAssetDataDiscovery::FindContainingMountPoint(FStringView Local
 FMountDir* FAssetDataDiscovery::FindMountPoint(FStringView LocalAbsPath)
 {
 	CHECK_IS_LOCKED_CURRENT_THREAD(TreeLock);
-	int32 Index = FindLowerBoundMountPoint(LocalAbsPath);
-	if (Index != MountDirs.Num() && FPathViews::Equals(MountDirs[Index]->GetLocalAbsPath(), LocalAbsPath))
-	{
-		return MountDirs[Index].Get();
-	}
-	return nullptr;
+	bool bExists;
+	int32 Index = FindLowerBoundMountPoint(LocalAbsPath, bExists);
+	return bExists ? MountDirs[Index].Get() : nullptr;
 }
 
 FMountDir& FAssetDataDiscovery::FindOrAddMountPoint(FStringView LocalAbsPath, FStringView LongPackageName)
 {
 	CHECK_IS_LOCKED_CURRENT_THREAD(TreeLock);
-	int32 Index = FindLowerBoundMountPoint(LocalAbsPath);
-	if (Index != MountDirs.Num() && FPathViews::Equals(MountDirs[Index]->GetLocalAbsPath(), LocalAbsPath))
+	bool bExists;
+	int32 Index = FindLowerBoundMountPoint(LocalAbsPath, bExists);
+	if (bExists)
 	{
 		// Already exists
 		return *MountDirs[Index];
@@ -3567,6 +3575,13 @@ int32 FAssetDataDiscovery::FindLowerBoundMountPoint(FStringView LocalAbsPath) co
 			return FPathViews::Less(MountDir->GetLocalAbsPath(), LocalAbsPath);
 		}
 	);
+}
+
+int32 FAssetDataDiscovery::FindLowerBoundMountPoint(FStringView LocalAbsPath, bool& bOutExists) const
+{
+	const int32 Index = FindLowerBoundMountPoint(LocalAbsPath);
+	bOutExists = Index != MountDirs.Num() && FPathViews::Equals(MountDirs[Index]->GetLocalAbsPath(), LocalAbsPath);
+	return Index;
 }
 
 void FAssetDataDiscovery::AddDiscovered(FStringView DirAbsPath, FStringView DirPackagePath, TConstArrayView<FDiscoveredPathData> SubDirs, TConstArrayView<FDiscoveredPathData> Files)
