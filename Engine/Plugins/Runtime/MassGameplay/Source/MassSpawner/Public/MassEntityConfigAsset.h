@@ -90,6 +90,9 @@ struct FMassEntityConfig
 
 	/** Combined traits resolved across the parent chain, each paired with its owning asset, for editor tooling that modifies trait properties. */
 	MASSSPAWNER_API TArray<FMassEditableTraitInstance> GetCombinedEditableTraits() const;
+
+	/** Removes this config's own trait of the exact given class. Returns true if one was removed. Inherited traits are not affected. */
+	MASSSPAWNER_API bool RemoveTrait(TSubclassOf<UMassEntityTraitBase> TraitClass);
 #endif // WITH_EDITOR
 	
 protected:
@@ -172,6 +175,12 @@ public:
 	 * the FMassEntityConfig and returned.
 	 */
 	MASSSPAWNER_API UMassEntityTraitBase* AddTrait(TSubclassOf<UMassEntityTraitBase> TraitClass);
+
+	/**
+	 * Removes the config's own trait of the given exact class. Returns true if a trait was removed, false
+	 * if none was present. Inherited (parent-config) traits are not affected. Wrapped in an undo transaction.
+	 */
+	MASSSPAWNER_API bool RemoveTrait(TSubclassOf<UMassEntityTraitBase> TraitClass);
 #endif // WITH_EDITOR
 
 protected:

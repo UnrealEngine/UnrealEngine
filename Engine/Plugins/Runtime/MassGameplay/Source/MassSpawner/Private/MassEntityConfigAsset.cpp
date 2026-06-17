@@ -250,6 +250,27 @@ TArray<FMassEditableTraitInstance> FMassEntityConfig::GetCombinedEditableTraits(
 	}
 	return EditableTraits;
 }
+
+bool FMassEntityConfig::RemoveTrait(TSubclassOf<UMassEntityTraitBase> TraitClass)
+{
+	if (!TraitClass)
+	{
+		return false;
+	}
+
+	const int32 Index = Traits.IndexOfByPredicate([TraitClass](const UMassEntityTraitBase* Trait)
+		{
+			return Trait && Trait->GetClass() == TraitClass;
+		});
+
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Traits.RemoveAt(Index);
+	return true;
+}
 #endif // WITH_EDITOR
 
 //-----------------------------------------------------------------------------
@@ -297,6 +318,24 @@ UMassEntityTraitBase* UMassEntityConfigAsset::AddTrait(TSubclassOf<UMassEntityTr
 		Config.AddTrait(*TraitInstance);
 	}
 	return TraitInstance;
+}
+
+bool UMassEntityConfigAsset::RemoveTrait(TSubclassOf<UMassEntityTraitBase> TraitClass)
+{
+	check(TraitClass);
+
+	FScopedTransaction Transaction(LOCTEXT("ProcedurallyRemovingTrait", "Removing a trait procedurally"));
+
+	Modify();
+
+	if (Config.RemoveTrait(TraitClass))
+	{
+		return true;
+	}
+
+	// Nothing was removed - discard the transaction so we don't leave a no-op undo entry.
+	Transaction.Cancel();
+	return false;
 }
 #endif // WITH_EDITOR
 
