@@ -524,7 +524,11 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 			UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: failed to resolve target for event '%ls'.", *EventName.ToString());
 			return;
 		}
-		VM = TargetAsset != nullptr ? TargetAsset->RigVM : nullptr;
+
+		if (TargetAsset)
+		{
+			VM = TargetAsset->RigVM.Get();
+		}
 	}
 	else
 	{
