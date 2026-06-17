@@ -9930,6 +9930,17 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 					}
 				}
 			}
+			else if (RequestingPackage == this)
+			{
+				int32 Index = SyncLoadContext->FindRequestedPackage(this);
+				if (Index != INDEX_NONE)
+				{
+					int32 RequestId = SyncLoadContext->RequestIDs[Index];
+
+					UE_LOGF(LogStreaming, Display, "Flushing package %ls while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock.", *Desc.UPackageName.ToString(), RequestId);
+					AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId });
+				}
+			}
 		}
 	}
 }
