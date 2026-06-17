@@ -556,7 +556,8 @@ bool FDeferredShadingSceneRenderer::ShouldRenderPrePass() const
  */
 bool FDeferredShadingSceneRenderer::ShouldRenderNanite() const
 {
-	return UseNanite(ShaderPlatform) && ViewFamily.EngineShowFlags.NaniteMeshes && Nanite::GStreamingManager.HasResourceEntries();
+	const FEngineShowFlags& Flags = ViewFamily.EngineShowFlags;
+	return UseNanite(ShaderPlatform) && Flags.NaniteMeshes && !Flags.CollisionVisibility && !Flags.CollisionPawn && Nanite::GStreamingManager.HasResourceEntries();
 }
 
 bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)
