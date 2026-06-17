@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "Serialization/SerializationHooksInternal.h"
 #include "UObject/PackageOffsetTable.h"
 
-#define WITH_OFFSET_TABLE 0
+#if defined(USE_SERIALIZE_HOOKS)
+#	define WITH_OFFSET_TABLE (WITH_EDITOR || IS_PROGRAM)
+#endif
 
 #if !defined(WITH_OFFSET_TABLE)
 #	define WITH_OFFSET_TABLE (WITH_EDITOR || IS_PROGRAM)
