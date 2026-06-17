@@ -36,6 +36,7 @@ namespace JobDriver.Tests.Execution
 		private readonly JobRpc.JobRpcClient? _jobRpcClient = null;
 		private readonly Dictionary<StreamId, RpcGetStreamResponse> _streamIdToStreamResponse = new();
 		private readonly Dictionary<JobId, RpcGetJobResponse> _jobIdToJobResponse = new();
+		private IStorageNamespace? _storageNamespace = null;
 
 		public event Action? OnAccessTokenStateChanged
 		{
@@ -92,6 +93,11 @@ namespace JobDriver.Tests.Execution
 			_jobRpcClient = jobRpcClient;
 		}
 
+		public void SetStorageNamespace(IStorageNamespace storageNamespace)
+		{
+			_storageNamespace = storageNamespace;
+		}
+
 		public Uri ServerUrl => new ("http://fake-horde-server");
 		public IArtifactCollection Artifacts => throw new NotImplementedException();
 		public IComputeClient Compute => throw new NotImplementedException();
@@ -114,7 +120,7 @@ namespace JobDriver.Tests.Execution
 
 		public HordeHttpClient CreateHttpClient() => throw new NotImplementedException();
 		public IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information) => throw new NotImplementedException();
-		public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null) => throw new NotImplementedException();
+		public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null) => _storageNamespace ?? throw new NotImplementedException();
 		public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default) => Task.FromResult<string?>("access-token");
 		public bool HasValidAccessToken() => true;
 		public Task<bool> LoginAsync(bool allowPrompt, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -208,6 +214,25 @@ namespace JobDriver.Tests.Execution
 			Assert.AreEqual("1", envVars["uebp_CL"]);
 			Assert.AreEqual("0", envVars["uebp_CodeCL"]);
 			Assert.AreEqual(_autoSdkWorkspace.SyncDir.FullName, envVars["UE_SDKS_ROOT"]);
+
+			await executor.FinalizeAsync(_logger, CancellationToken.None);
+		}
+
+		[TestMethod]
+		[DataRow("", "", DisplayName = "Default engine path")]
+		[DataRow("UE5/Engine", "UE5", DisplayName = "Prefixed engine path")]
+		public async Task UnrealRootEnvVarAsync(string enginePath, string expectedRootSubDir)
+		{
+			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, Array.Empty<ProcessToTerminate>(), _jobId, _batchId, default, default, default, new RpcJobOptions());
+			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+
+			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { Change = 1, StreamName = "//UE5/Main", EnginePath = enginePath };
+			await executor.InitializeAsync(batch, _logger, CancellationToken.None);
+
+			DirectoryReference expectedRoot = String.IsNullOrEmpty(expectedRootSubDir)
+				? _workspace.SyncDir
+				: DirectoryReference.Combine(_workspace.SyncDir, expectedRootSubDir);
+			Assert.AreEqual(expectedRoot.FullName, executor.GetEnvVars()["uebp_LOCAL_ROOT"]);
 
 			await executor.FinalizeAsync(_logger, CancellationToken.None);
 		}

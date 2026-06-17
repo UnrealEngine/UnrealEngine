@@ -15,6 +15,7 @@ namespace JobDriver.Tests
 		public readonly Queue<RpcBeginStepResponse> BeginStepResponses = new Queue<RpcBeginStepResponse>();
 		public readonly List<RpcUpdateStepRequest> UpdateStepRequests = new List<RpcUpdateStepRequest>();
 		public readonly Dictionary<RpcGetStepRequest, RpcGetStepResponse> GetStepResponses = new Dictionary<RpcGetStepRequest, RpcGetStepResponse>();
+		public readonly Queue<RpcGetJobArtifactResponse> GetArtifactResponses = new Queue<RpcGetJobArtifactResponse>();
 		public Func<RpcGetStepRequest, RpcGetStepResponse>? _getStepFunc = null;
 		private readonly ILogger _logger;
 
@@ -96,6 +97,12 @@ namespace JobDriver.Tests
 		public override AsyncUnaryCall<RpcUpdateAgentWorkspacesResponse> UpdateAgentWorkspacesAsync(RpcUpdateAgentWorkspacesRequest request, CallOptions options)
 		{
 			RpcUpdateAgentWorkspacesResponse res = new () { Retry = false };
+			return Wrap(res);
+		}
+
+		public override AsyncUnaryCall<RpcGetJobArtifactResponse> GetArtifactAsync(RpcGetJobArtifactRequest request, CallOptions options)
+		{
+			RpcGetJobArtifactResponse res = GetArtifactResponses.Count > 0 ? GetArtifactResponses.Dequeue() : new RpcGetJobArtifactResponse();
 			return Wrap(res);
 		}
 
