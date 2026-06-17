@@ -284,12 +284,85 @@ namespace HordeServer.Tests.BuildHealth
 			updateRequest.FilterQuery = updatedFilterQuery;
 			updateRequest.FilterName = updatedFilterName;
 
-			IBuildHealthFilter? failedUpdateResult = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(result.Id, newUser, updateRequest, CancellationToken.None);
+			IBuildHealthFilter? failedUpdateResult = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(result.Id, newUser, false, updateRequest, CancellationToken.None);
 			Assert.IsNull(failedUpdateResult);
 
 			// Delete filter of other user
-			bool failedDeleteResult = await BuildHealthFilterCollection.DeleteBuildHealthFilterAsync(result.Id, newUser, CancellationToken.None);
+			bool failedDeleteResult = await BuildHealthFilterCollection.DeleteBuildHealthFilterAsync(result.Id, newUser, false, CancellationToken.None);
 			Assert.IsFalse(failedDeleteResult);
+		}
+
+		[TestMethod]
+		public async Task TestUpdateOwnershipGuardAsync()
+		{
+			ProjectId project = new ProjectId("ue5");
+			UserId owner = new UserId(BinaryIdUtils.CreateNew());
+			UserId otherUser = new UserId(BinaryIdUtils.CreateNew());
+
+			// Create a personal filter owned by 'owner'.
+			BuildHealthFilterAddRequest personalAdd = new BuildHealthFilterAddRequest { FilterProject = project, FilterQuery = "personal-query", FilterName = "Personal", Personal = true };
+			IBuildHealthFilter? personal = await BuildHealthFilterCollection.AddBuildHealthFilterAsync(owner, personalAdd, CancellationToken.None);
+			Assert.IsNotNull(personal);
+			Assert.IsTrue(personal.IsPersonalFilter);
+
+			// A valid update from a non-owner must be rejected by the data-layer ownership guard (not just request validation).
+			IBuildHealthFilter? rejected = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(personal.Id, otherUser, false, new BuildHealthFilterUpdateRequest { FilterName = "Hijacked" }, CancellationToken.None);
+			Assert.IsNull(rejected);
+
+			// Even an admin cannot update another user's personal filter; personal filters are owner-only.
+			IBuildHealthFilter? adminRejected = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(personal.Id, otherUser, true, new BuildHealthFilterUpdateRequest { FilterName = "AdminHijacked" }, CancellationToken.None);
+			Assert.IsNull(adminRejected);
+
+			// The owner can still update their own personal filter.
+			IBuildHealthFilter? ownerUpdated = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(personal.Id, owner, false, new BuildHealthFilterUpdateRequest { FilterName = "Renamed" }, CancellationToken.None);
+			Assert.IsNotNull(ownerUpdated);
+			Assert.AreEqual("Renamed", ownerUpdated.FilterName);
+			Assert.IsTrue(ownerUpdated.IsPersonalFilter);
+
+			// Create a shared (global) filter owned by 'owner'.
+			BuildHealthFilterAddRequest sharedAdd = new BuildHealthFilterAddRequest { FilterProject = project, FilterQuery = "shared-query", FilterName = "Shared" };
+			IBuildHealthFilter? shared = await BuildHealthFilterCollection.AddBuildHealthFilterAsync(owner, sharedAdd, CancellationToken.None);
+			Assert.IsNotNull(shared);
+			Assert.IsFalse(shared.IsPersonalFilter);
+
+			// A non-owner, non-admin cannot update a shared filter owned by someone else.
+			IBuildHealthFilter? sharedRejected = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(shared.Id, otherUser, false, new BuildHealthFilterUpdateRequest { FilterName = "NoAccess" }, CancellationToken.None);
+			Assert.IsNull(sharedRejected);
+
+			// An admin can update a shared filter they do not own.
+			IBuildHealthFilter? adminUpdated = await BuildHealthFilterCollection.UpdateBuildHealthFilterAsync(shared.Id, otherUser, true, new BuildHealthFilterUpdateRequest { FilterName = "AdminRenamed" }, CancellationToken.None);
+			Assert.IsNotNull(adminUpdated);
+			Assert.AreEqual("AdminRenamed", adminUpdated.FilterName);
+			Assert.IsFalse(adminUpdated.IsPersonalFilter);
+		}
+
+		[TestMethod]
+		public async Task TestPersonalFilterVisibilityAsync()
+		{
+			ProjectId project = new ProjectId("ue5");
+			UserId userA = new UserId(BinaryIdUtils.CreateNew());
+			UserId userB = new UserId(BinaryIdUtils.CreateNew());
+
+			// Shared filter (default IsPersonalFilter == false), owned by userA.
+			BuildHealthFilterAddRequest sharedRequest = new BuildHealthFilterAddRequest { FilterProject = project, FilterQuery = "shared-query", FilterName = "Shared" };
+			IBuildHealthFilter? shared = await BuildHealthFilterCollection.AddBuildHealthFilterAsync(userA, sharedRequest, CancellationToken.None);
+			Assert.IsNotNull(shared);
+			Assert.IsFalse(shared.IsPersonalFilter);
+
+			// IsPersonalFilter filter, owned by userA.
+			BuildHealthFilterAddRequest personalRequest = new BuildHealthFilterAddRequest { FilterProject = project, FilterQuery = "personal-query", FilterName = "Personal", Personal = true };
+			IBuildHealthFilter? personal = await BuildHealthFilterCollection.AddBuildHealthFilterAsync(userA, personalRequest, CancellationToken.None);
+			Assert.IsNotNull(personal);
+			Assert.IsTrue(personal.IsPersonalFilter);
+
+			// The owner sees both the shared and their personal filter.
+			List<IBuildHealthFilter> forOwner = (await BuildHealthFilterCollection.GetBuildHealthFiltersAsync(project, userA, CancellationToken.None)).ToList();
+			Assert.AreEqual(2, forOwner.Count);
+
+			// A different user only sees the shared filter, never another user's personal filter.
+			List<IBuildHealthFilter> forOther = (await BuildHealthFilterCollection.GetBuildHealthFiltersAsync(project, userB, CancellationToken.None)).ToList();
+			Assert.AreEqual(1, forOther.Count);
+			Assert.AreEqual(shared.Id, forOther[0].Id);
 		}
 
 		private static string GenerateFailureString(int length)

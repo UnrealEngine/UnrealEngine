@@ -33,7 +33,10 @@ namespace HordeServer.Build.BuildHealth
 		/// <param name="logger">The logger.</param>
 		public BuildHealthFilterCollection(IMongoService mongoService, ILogger<BuildHealthFilterCollection> logger)
 		{
-			_buildHealthFilterDocuments = mongoService.GetCollection<BuildHealthFilterDocument>("BuildHealthFilters");
+			List<MongoIndex<BuildHealthFilterDocument>> indexes = new List<MongoIndex<BuildHealthFilterDocument>>();
+			indexes.Add(keys => keys.Ascending(x => x.FilterProject).Ascending(x => x.Owner).Ascending(x => x.IsPersonalFilter));
+
+			_buildHealthFilterDocuments = mongoService.GetCollection<BuildHealthFilterDocument>("BuildHealthFilters", indexes);
 			_logger = logger;
 		}
 
@@ -50,14 +53,14 @@ namespace HordeServer.Build.BuildHealth
 				return null;
 			}
 
-			BuildHealthFilterDocument newBuildHealthFilter = new BuildHealthFilterDocument() { Id = new BuildHealthFilterId(BinaryIdUtils.CreateNew()), Owner = owner, FilterName = filterRequest.FilterName, FilterDescription = filterRequest.FilterDescription, FilterProject = filterRequest.FilterProject, FilterQuery = filterRequest.FilterQuery, UpdateTimeUtc = DateTime.UtcNow };
+			BuildHealthFilterDocument newBuildHealthFilter = new BuildHealthFilterDocument() { Id = new BuildHealthFilterId(BinaryIdUtils.CreateNew()), Owner = owner, FilterName = filterRequest.FilterName, FilterDescription = filterRequest.FilterDescription, FilterProject = filterRequest.FilterProject, FilterQuery = filterRequest.FilterQuery, IsPersonalFilter = filterRequest.Personal, UpdateTimeUtc = DateTime.UtcNow };
 
 			await _buildHealthFilterDocuments.InsertOneAsync(newBuildHealthFilter, null, cancellationToken);
 			return newBuildHealthFilter;
 		}
 
 		/// <inheritdoc/>
-		public async Task<IBuildHealthFilter?> UpdateBuildHealthFilterAsync(BuildHealthFilterId filterId, UserId? owner, BuildHealthFilterUpdateRequest filterRequest, CancellationToken cancellationToken)
+		public async Task<IBuildHealthFilter?> UpdateBuildHealthFilterAsync(BuildHealthFilterId filterId, UserId? owner, bool isAdmin, BuildHealthFilterUpdateRequest filterRequest, CancellationToken cancellationToken)
 		{
 			if (!filterRequest.IsValidUpdateRequest())
 			{
@@ -65,7 +68,12 @@ namespace HordeServer.Build.BuildHealth
 				return null;
 			}
 
-			FilterDefinition<BuildHealthFilterDocument> filter = Builders<BuildHealthFilterDocument>.Filter.Expr(x => x.Id == filterId) & Builders<BuildHealthFilterDocument>.Filter.Expr(x => (x.Owner == null || x.Owner == owner));
+			FilterDefinitionBuilder<BuildHealthFilterDocument> filterBuilder = Builders<BuildHealthFilterDocument>.Filter;
+			FilterDefinition<BuildHealthFilterDocument> personalGuard = filterBuilder.Eq(x => x.IsPersonalFilter, true) & filterBuilder.Eq(x => x.Owner, owner);
+			FilterDefinition<BuildHealthFilterDocument> sharedGuard = isAdmin
+				? filterBuilder.Ne(x => x.IsPersonalFilter, true)
+				: filterBuilder.Ne(x => x.IsPersonalFilter, true) & filterBuilder.Or(filterBuilder.Eq(x => x.Owner, (UserId?)null), filterBuilder.Eq(x => x.Owner, owner));
+			FilterDefinition<BuildHealthFilterDocument> filter = filterBuilder.Eq(x => x.Id, filterId) & filterBuilder.Or(personalGuard, sharedGuard);
 			List<UpdateDefinition<BuildHealthFilterDocument>> updates = new List<UpdateDefinition<BuildHealthFilterDocument>>();
 			if (!String.IsNullOrEmpty(filterRequest.FilterName))
 			{
@@ -115,12 +123,18 @@ namespace HordeServer.Build.BuildHealth
 		}
 
 		/// <inheritdoc/>
-		public async Task<IEnumerable<IBuildHealthFilter>> GetBuildHealthFiltersAsync(ProjectId projectId, CancellationToken cancellationToken)
+		public async Task<IEnumerable<IBuildHealthFilter>> GetBuildHealthFiltersAsync(ProjectId projectId, UserId? requestingUser, CancellationToken cancellationToken)
 		{
 			FilterDefinitionBuilder<BuildHealthFilterDocument> filterBuilder = Builders<BuildHealthFilterDocument>.Filter;
 			FilterDefinition<BuildHealthFilterDocument> filter = filterBuilder.Empty;
 
 			filter &= filterBuilder.Eq(x => x.FilterProject, projectId);
+
+			// Shared filters (IsPersonalFilter != true, which includes legacy documents missing the field) are visible to
+			// everyone. IsPersonalFilter filters are only visible to their owner.
+			filter &= filterBuilder.Or(
+				filterBuilder.Ne(x => x.IsPersonalFilter, true),
+				filterBuilder.Eq(x => x.Owner, requestingUser));
 
 			List<BuildHealthFilterDocument> documents = await _buildHealthFilterDocuments.Find(filter).ToListAsync(cancellationToken);
 
@@ -128,9 +142,14 @@ namespace HordeServer.Build.BuildHealth
 		}
 
 		/// <inheritdoc/>
-		public async Task<bool> DeleteBuildHealthFilterAsync(BuildHealthFilterId filterId, UserId? owner, CancellationToken cancellationToken)
+		public async Task<bool> DeleteBuildHealthFilterAsync(BuildHealthFilterId filterId, UserId? owner, bool isAdmin, CancellationToken cancellationToken)
 		{
-			FilterDefinition<BuildHealthFilterDocument> filter = Builders<BuildHealthFilterDocument>.Filter.Expr(x => x.Id == filterId && (x.Owner == null || x.Owner == owner));
+			FilterDefinitionBuilder<BuildHealthFilterDocument> filterBuilder = Builders<BuildHealthFilterDocument>.Filter;
+			FilterDefinition<BuildHealthFilterDocument> personalGuard = filterBuilder.Eq(x => x.IsPersonalFilter, true) & filterBuilder.Eq(x => x.Owner, owner);
+			FilterDefinition<BuildHealthFilterDocument> sharedGuard = isAdmin
+				? filterBuilder.Ne(x => x.IsPersonalFilter, true) :
+				filterBuilder.Ne(x => x.IsPersonalFilter, true) & filterBuilder.Or(filterBuilder.Eq(x => x.Owner, (UserId?)null), filterBuilder.Eq(x => x.Owner, owner));
+			FilterDefinition<BuildHealthFilterDocument> filter = filterBuilder.Eq(x => x.Id, filterId) & filterBuilder.Or(personalGuard, sharedGuard);
 			DeleteResult result = await _buildHealthFilterDocuments.DeleteOneAsync(filter, cancellationToken);
 
 			return result.DeletedCount == 1;
@@ -164,6 +183,11 @@ namespace HordeServer.Build.BuildHealth
 			/// <inheritdoc/>
 			[BsonElement("fq")]
 			public string FilterQuery { get; set; } = default!;
+
+			/// <inheritdoc/>
+			[BsonElement("p")]
+			[BsonIgnoreIfDefault]
+			public bool IsPersonalFilter { get; set; }
 
 			/// <inheritdoc/>
 			[BsonElement("o")]

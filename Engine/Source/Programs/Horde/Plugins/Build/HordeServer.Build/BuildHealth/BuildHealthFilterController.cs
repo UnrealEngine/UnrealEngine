@@ -77,10 +77,20 @@ namespace HordeServer.Build.BuildHealth
 				return BadRequest($"UpdateFilterRequest was not valid. Check filter name length (Max:{BuildHealthFilterRestrictions.MaxFilterNameLength}) & filter query length (Max:{BuildHealthFilterRestrictions.MaxFilterQueryLength}) & filter description length (Max:{BuildHealthFilterRestrictions.MaxFilterDescripitonLength}).");
 			}
 
-			// Validate user has access for add operation.
-			if (!_buildConfig.Value.Authorize(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter, User))
+			UserId? requestingUser = User.GetUserId();
+
+			// Shared (global) filters require the write ACL. IsPersonalFilter filters can be created by any user who can view
+			// the project, but must have an owner to be scoped to.
+			if (!filterUpdateRequest.Personal)
 			{
-				return Forbid(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter);
+				if (!_buildConfig.Value.Authorize(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter, User))
+				{
+					return Forbid(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter);
+				}
+			}
+			else if (requestingUser == null)
+			{
+				return BadRequest("Personal filters require an authenticated owner.");
 			}
 
 			// Validate project exists, and user has access for project
@@ -90,7 +100,6 @@ namespace HordeServer.Build.BuildHealth
 				return actionResult;
 			}
 
-			UserId? requestingUser = User.GetUserId();
 			IBuildHealthFilter? filter = await _buildHealthFilterCollection.AddBuildHealthFilterAsync(requestingUser, filterUpdateRequest, cancellationToken);
 
 			if (filter == null)
@@ -126,12 +135,6 @@ namespace HordeServer.Build.BuildHealth
 				return BadRequest($"UpdateFilterRequest was not valid. Check filter name length (Max:{BuildHealthFilterRestrictions.MaxFilterNameLength}) & filter query length (Max:{BuildHealthFilterRestrictions.MaxFilterQueryLength}) & filter description length (Max:{BuildHealthFilterRestrictions.MaxFilterDescripitonLength}).");
 			}
 
-			// Validate user has access for update operation.
-			if (!_buildConfig.Value.Authorize(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter, User))
-			{
-				return Forbid(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter);
-			}
-
 			// Verify filter exists.
 			IBuildHealthFilter? existingFilter = await _buildHealthFilterCollection.GetBuildHealthFilterAsync(filterId, cancellationToken);
 			if (existingFilter == null)
@@ -146,16 +149,32 @@ namespace HordeServer.Build.BuildHealth
 				return actionResult;
 			}
 
-			// Verify the user is able to edit this filter.
+			// Verify the user is able to edit this filter. IsPersonalFilter filters can only be edited by their owner and do not
+			// require the write ACL. Shared (global) filters require the write ACL, and may be edited by their owner or an admin.
 			UserId? requestingUser = User.GetUserId();
-			bool canEdit = existingFilter.Owner == requestingUser || User.HasAdminClaim();
+			bool isOwner = existingFilter.Owner == requestingUser;
 
-			if (!canEdit)
+			if (existingFilter.IsPersonalFilter)
 			{
-				return Forbid($"User is not the owner of BuildHealthFilter Id: {filterId}.");
+				if (!isOwner)
+				{
+					return NotFound($"No build health filter visible by BuildHealthFilter Id: {filterId}.");
+				}
+			}
+			else
+			{
+				if (!_buildConfig.Value.Authorize(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter, User))
+				{
+					return Forbid(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter);
+				}
+
+				if (!isOwner && !User.HasAdminClaim())
+				{
+					return Forbid($"User is not the owner of BuildHealthFilter Id: {filterId}.");
+				}
 			}
 
-			IBuildHealthFilter? filter = await _buildHealthFilterCollection.UpdateBuildHealthFilterAsync(filterId, requestingUser, filterUpdateRequest, cancellationToken);
+			IBuildHealthFilter? filter = await _buildHealthFilterCollection.UpdateBuildHealthFilterAsync(filterId, requestingUser, User.HasAdminClaim(), filterUpdateRequest, cancellationToken);
 
 			if (filter == null)
 			{
@@ -190,6 +209,13 @@ namespace HordeServer.Build.BuildHealth
 				return actionResult;
 			}
 
+			// IsPersonalFilter filters are only visible to their owner (admins included). Report them as not found to others
+			// so their existence is not leaked (e.g. via a shared link).
+			if (filter.IsPersonalFilter && filter.Owner != User.GetUserId())
+			{
+				return NotFound(filterId);
+			}
+
 			return await CreateBuildHealthFilterResponseWithOwnerAsync(filter, cancellationToken);
 		}
 
@@ -211,7 +237,7 @@ namespace HordeServer.Build.BuildHealth
 				return actionResult;
 			}
 
-			IEnumerable<IBuildHealthFilter> filters = await _buildHealthFilterCollection.GetBuildHealthFiltersAsync(projectId, cancellationToken);
+			IEnumerable<IBuildHealthFilter> filters = await _buildHealthFilterCollection.GetBuildHealthFiltersAsync(projectId, User.GetUserId(), cancellationToken);
 			List<BuildHealthFilterResponse> returnObjects = new List<BuildHealthFilterResponse>(filters.Count());
 
 			foreach (IBuildHealthFilter filter in filters)
@@ -234,12 +260,6 @@ namespace HordeServer.Build.BuildHealth
 		[Route("/api/v1/buildhealth/filters/{filterId}")]
 		public async Task<ActionResult> DeleteBuildHealthFiltersAsync(BuildHealthFilterId filterId, CancellationToken cancellationToken = default)
 		{
-			// Validate user has access for delete operation.
-			if (!_buildConfig.Value.Authorize(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter, User))
-			{
-				return Forbid(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter);
-			}
-
 			// Verify filter exists
 			IBuildHealthFilter? existingFilter = await _buildHealthFilterCollection.GetBuildHealthFilterAsync(filterId, cancellationToken);
 
@@ -255,16 +275,32 @@ namespace HordeServer.Build.BuildHealth
 				return actionResult;
 			}
 
-			// Verify user is able to delete this filter.
+			// Verify user is able to delete this filter. IsPersonalFilter filters can only be deleted by their owner and do not
+			// require the write ACL. Shared (global) filters require the write ACL, and may be deleted by their owner or an admin.
 			UserId? requestingUser = User.GetUserId();
-			bool canEdit = existingFilter.Owner == requestingUser || User.HasAdminClaim();
+			bool isOwner = existingFilter.Owner == requestingUser;
 
-			if (!canEdit)
+			if (existingFilter.IsPersonalFilter)
 			{
-				return Forbid("User is not the owner of BuildHealthFilter Id: {BuildHealthFilterId}.", existingFilter.Id);
+				if (!isOwner)
+				{
+					return NotFound("No build health filter visible by BuildHealthFilter Id: {BuildHealthFilterId}.", existingFilter.Id);
+				}
+			}
+			else
+			{
+				if (!_buildConfig.Value.Authorize(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter, User))
+				{
+					return Forbid(BuildHealthFilterAclAction.AddUpdateDeleteBuildHealthFilter);
+				}
+
+				if (!isOwner && !User.HasAdminClaim())
+				{
+					return Forbid("User is not the owner of BuildHealthFilter Id: {BuildHealthFilterId}.", existingFilter.Id);
+				}
 			}
 
-			if (!await _buildHealthFilterCollection.DeleteBuildHealthFilterAsync(filterId, requestingUser, cancellationToken))
+			if (!await _buildHealthFilterCollection.DeleteBuildHealthFilterAsync(filterId, requestingUser, User.HasAdminClaim(), cancellationToken))
 			{
 				return BadRequest($"Unable to delete filter ({filterId}).");
 			}

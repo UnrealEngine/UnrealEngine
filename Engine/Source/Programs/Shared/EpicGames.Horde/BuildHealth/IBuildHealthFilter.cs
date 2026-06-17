@@ -42,6 +42,13 @@ namespace EpicGames.Horde.BuildHealth
 		ProjectId FilterProject { get; }
 
 		/// <summary>
+		/// Whether this filter is personal (visible to, and editable by, only its owner).
+		/// When false, the filter is shared/global and visible to anyone who can view the project.
+		/// Filters created before this property existed are treated as shared (false).
+		/// </summary>
+		bool IsPersonalFilter { get; }
+
+		/// <summary>
 		/// The last time this filter was updated (UTC).
 		/// </summary>
 		DateTime UpdateTimeUtc { get; }

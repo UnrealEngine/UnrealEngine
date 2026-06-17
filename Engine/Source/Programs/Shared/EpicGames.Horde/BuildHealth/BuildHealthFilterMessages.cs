@@ -53,6 +53,12 @@ namespace EpicGames.Horde.BuildHealth
 		public string FilterQuery { get; set; } = default!;
 
 		/// <summary>
+		/// Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+		/// Defaults to false to preserve the historical shared-only behavior.
+		/// </summary>
+		public bool Personal { get; init; }
+
+		/// <summary>
 		/// Returns whether the filter name request is valid or not.
 		/// </summary>
 		/// <returns>True if valid, false otherwise.</returns>
@@ -158,6 +164,11 @@ namespace EpicGames.Horde.BuildHealth
 		public string FilterQuery { get; init; }
 
 		/// <summary>
+		/// Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+		/// </summary>
+		public bool Personal { get; init; }
+
+		/// <summary>
 		/// The last updated time of the filter.
 		/// </summary>
 		public DateTime UpdateTimeUtc { get; init; }
@@ -175,6 +186,7 @@ namespace EpicGames.Horde.BuildHealth
 			FilterProject = filter.FilterProject;
 			FilterDescription = filter.FilterDescription;
 			FilterQuery = filter.FilterQuery;
+			Personal = filter.IsPersonalFilter;
 			UpdateTimeUtc = filter.UpdateTimeUtc;
 		}
 
@@ -191,6 +203,7 @@ namespace EpicGames.Horde.BuildHealth
 			FilterProject = filter.FilterProject;
 			FilterDescription = filter.FilterDescription;
 			FilterQuery = filter.FilterQuery;
+			Personal = filter.IsPersonalFilter;
 			UpdateTimeUtc = filter.UpdateTimeUtc;
 		}
 	}
