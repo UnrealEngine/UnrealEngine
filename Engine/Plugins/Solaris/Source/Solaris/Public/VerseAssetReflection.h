@@ -169,6 +169,12 @@ private:
 	SOLARIS_API UObject* LoadObjectInternal() const;
 };
 
+// Returns the final target object path string for an FAsset if it has been redirected via ObjectRedirectors or CoreRedirects.
+SOLARIS_API FString GetResolvedObjectPathString(const FAsset& Asset);
+
+// Returns the final target object path string for a FSoftObjectPath if it has been redirected via ObjectRedirectors or CoreRedirects.
+SOLARIS_API FString GetResolvedObjectPathString(const FSoftObjectPath& SoftObjectPath);
+
 struct FRootModule;
 
 struct FInstancedAssetQueryInput;

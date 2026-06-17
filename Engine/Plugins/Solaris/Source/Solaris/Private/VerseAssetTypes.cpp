@@ -1159,6 +1159,12 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 
 		// Append required using declarations at the end of the file
 		Ctx.Manifest.Append('\n');
+
+		// Deterministic sorting so we can reliably generate the same asset manifests for fingerprinting
+		Ctx.UsingPaths.Sort([](const uLang::CUTF8String& Lhs, const uLang::CUTF8String& Rhs)
+			{
+				return Lhs < Rhs;
+			});
 		for (const uLang::CUTF8String& UsingPath : Ctx.UsingPaths)
 		{
 			Ctx.Manifest.AppendFormat("using { %s }\n", *UsingPath);

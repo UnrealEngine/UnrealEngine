@@ -203,11 +203,13 @@ namespace IPropertyReflection
 		const uLang::CUTF8String& FullAssetTypePath,
 		const bool bRequiresInstantiation) const
 	{
-		uLang::CUTF8String OutDecl;
+		// Ensure we follow all redirects as necessary when dealing with object paths to keep asset manifests deterministic
+		FString ResolvedAssetPath = Verse::AssetReflection::GetResolvedObjectPathString(FSoftObjectPath(FullAssetPath));
 
+		uLang::CUTF8String OutDecl;
 		if (Input.RootModule)
 		{
-			OutDecl = Input.RootModule->FindVerseAssetDecl(Input.AssetAccessLevel, FullAssetPath);
+			OutDecl = Input.RootModule->FindVerseAssetDecl(Input.AssetAccessLevel, ResolvedAssetPath);
 		}
 
 		if (OutDecl.IsFilled())
@@ -219,7 +221,7 @@ namespace IPropertyReflection
 		}
 		else
 		{
-			OutDecl = uLang::CUTF8String("MakeAsset(%s, \"%s\")", *FullAssetTypePath, *FULangConversionUtils::FStringToULangStr(FullAssetPath));
+			OutDecl = uLang::CUTF8String("MakeAsset(%s, \"%s\")", *FullAssetTypePath, *FULangConversionUtils::FStringToULangStr(ResolvedAssetPath));
 		}
 
 		return OutDecl;

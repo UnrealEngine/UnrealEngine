@@ -4,6 +4,7 @@
 #include "VerseAssetsConfig.h"
 #include "VerseVM/VVMNames.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "SolarisLogging.h"
 
 #include "HAL/IConsoleManager.h"
@@ -35,6 +36,36 @@ const TCHAR* ToString(ESuffix Suffix)
 		checkNoEntry();
 		return TEXT("");
 	}
+}
+FString GetResolvedObjectPathString(const FAsset& Asset)
+{
+	if (Asset.Type.AssetReflectionOverride != nullptr)
+	{
+		return Asset.GetObjectPathString();
+	}
+
+	if (Asset.Data.IsRedirector() && Asset.RedirectorTarget.IsValid())
+	{
+		return Asset.RedirectorTarget.GetObjectPathString();
+	}
+
+	const FSoftObjectPath SoftObjectPath = Asset.Data.GetSoftObjectPath();
+	return GetResolvedObjectPathString(SoftObjectPath);
+}
+
+FString GetResolvedObjectPathString(const FSoftObjectPath& SoftObjectPath)
+{
+	if (SoftObjectPath.IsNull())
+	{
+		return FString();
+	}
+
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		return AssetRegistry->GetRedirectedObjectPath(SoftObjectPath).ToString();
+	}
+
+	return SoftObjectPath.ToString();
 }
 
 FString FAsset::GetObjectPathString() const
@@ -292,7 +323,7 @@ void FInstancedAssetQueryOutput::AddMakeAssetFragment(
 			Output.Manifest
 				<< *Input.Indent
 				<< *Definition.Name << Input.AccessFmt(Definition.AccessLevel) << ':' << Input.Asset.Type.PublifiedClassIdFmt()
-				<< " = " << TMakeAsset(Input.Asset.Type.ClassIdFmt(), *Input.Asset.GetObjectPathString()) << "\n\n";
+				<< " = " << TMakeAsset(Input.Asset.Type.ClassIdFmt(), *GetResolvedObjectPathString(Input.Asset)) << "\n\n";
 		});
 }
 

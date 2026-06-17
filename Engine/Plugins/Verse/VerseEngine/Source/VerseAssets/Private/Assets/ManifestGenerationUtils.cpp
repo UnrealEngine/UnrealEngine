@@ -17,6 +17,7 @@
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
+#include "VerseAssetReflection.h"
 #include "VerseAssetsConfig.h"
 
 namespace verse::VerseAssetsReflection
@@ -1278,7 +1279,7 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 
 								if (!Value.IsNull())
 								{
-									DefaultValueString.Append(*FormatAssetMakeCall(Value.ToString()));
+									DefaultValueString.Append(*FormatAssetMakeCall(Verse::AssetReflection::GetResolvedObjectPathString(Value.ToSoftObjectPath())));
 
 									if (ElementDefaultValueIndex < ArrayDefaultValues.Num() - 1)
 									{
@@ -1299,18 +1300,18 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 								// With the newer verse input upgrade version, we can just call "MakeAsset" and do not require a special MakeInputAsset function.
 								if (VerseFN::UploadedAtFNVersion::IfWithVerseInputUpgrade(Input.VerseUploadedAtFNVersion))
 								{
-									DefaultValueString.AppendFormat("(/Verse.org/Assets:)MakeAsset(%s, \"%s\")", *AssetType, *FULangConversionUtils::FStringToULangStr(Value.ToString()));
+									DefaultValueString.AppendFormat("(/Verse.org/Assets:)MakeAsset(%s, \"%s\")", *AssetType, *FULangConversionUtils::FStringToULangStr(Verse::AssetReflection::GetResolvedObjectPathString(Value.ToSoftObjectPath())));
 								}
 								else
 								{
-									DefaultValueString.AppendFormat("(/UnrealEngine.com/ControlInput:)MakeInputAsset(%s, \"%s\")", *AssetType, *FULangConversionUtils::FStringToULangStr(Value.ToString()));	
+									DefaultValueString.AppendFormat("(/UnrealEngine.com/ControlInput:)MakeInputAsset(%s, \"%s\")", *AssetType, *FULangConversionUtils::FStringToULangStr(Verse::AssetReflection::GetResolvedObjectPathString(Value.ToSoftObjectPath())));
 								}
 							}
 							else
 							{
 								if (!Value.IsNull())
 								{
-									DefaultValueString.Append(*FormatAssetMakeCall(Value.ToString()));
+									DefaultValueString.Append(*FormatAssetMakeCall(Verse::AssetReflection::GetResolvedObjectPathString(Value.ToSoftObjectPath())));
 								}
 								else
 								{
