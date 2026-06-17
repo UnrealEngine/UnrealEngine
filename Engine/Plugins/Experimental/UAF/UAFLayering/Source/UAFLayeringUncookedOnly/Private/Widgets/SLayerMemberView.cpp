@@ -9,6 +9,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 
 namespace UE::UAF::Layering
 {
@@ -26,17 +27,29 @@ TSharedRef<IPropertyRowGenerator> MakeLayerRowGenerator(UUAFLayer* Layer)
 
 void SLayerMemberView::Construct(const FArguments& InArgs)
 {
-	RowGenerator = InArgs._RowGenerator;
-	const TSharedPtr<IPropertyHandle> Handle = RowGenerator.IsValid() ? FindMemberInNodes(RowGenerator->GetRootTreeNodes(), InArgs._Member) : nullptr;
+	Args = InArgs;
+
+	if (Args._RowGenerator.IsValid())
+	{
+		// The generator rebuilds its tree on revalidation; rebuild so the row re-resolves to the new property handle
+		Args._RowGenerator->OnRowsRefreshed().AddSP(this, &SLayerMemberView::RebuildContent);
+	}
+
+	RebuildContent();
+}
+
+void SLayerMemberView::RebuildContent()
+{
+	const TSharedPtr<IPropertyHandle> Handle = Args._RowGenerator.IsValid() ? FindMemberInNodes(Args._RowGenerator->GetRootTreeNodes(), Args._Member) : nullptr;
 	if (Handle.IsValid())
 	{
 		const TSharedRef<SWidget> ValueWidget = Handle->CreatePropertyValueWidgetWithCustomization(nullptr);
-		if (!InArgs._ToolTip.IsEmpty())
+		if (!Args._ToolTip.IsEmpty())
 		{
-			ValueWidget->SetToolTipText(InArgs._ToolTip);
+			ValueWidget->SetToolTipText(Args._ToolTip);
 		}
 
-		if (InArgs._bShowName)
+		if (Args._bShowName)
 		{
 			ChildSlot
 			[
@@ -47,7 +60,7 @@ void SLayerMemberView::Construct(const FArguments& InArgs)
 				.VAlign(VAlign_Center)
 				.Padding(4.0f, 0.0f)
 				[
-					Handle->CreatePropertyNameWidget(InArgs._NameOverride, InArgs._ToolTip)
+					Handle->CreatePropertyNameWidget(Args._NameOverride, Args._ToolTip)
 				]
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0f)
@@ -67,6 +80,14 @@ void SLayerMemberView::Construct(const FArguments& InArgs)
 				ValueWidget
 			];
 		}
+	}
+	else
+	{
+		// No valid handle for this member
+		ChildSlot
+		[
+			SNullWidget::NullWidget
+		];
 	}
 }
 
