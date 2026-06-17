@@ -637,7 +637,7 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	if (CombinedBounds.BoxExtent.Length() < SMALL_NUMBER)
 	{
-		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - river bodies have zero bounds");
+		UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - river bodies have zero bounds");
 		return;
 	}
 
