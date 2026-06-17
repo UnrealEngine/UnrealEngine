@@ -92,11 +92,7 @@ namespace AutomationTool.Tasks
 
 			Logger.LogInformation("Remote: '{Remote}'. SessionId: '{SessionId}'. Namespace: '{Namespace}'.", remote, sessionId, _parameters.Namespace);
 
-			using SocketsHttpHandler httpHandler = new SocketsHttpHandler();
-			httpHandler.ConnectTimeout = TimeSpan.FromSeconds(10);
-			httpHandler.PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30);
-
-			using HttpClient httpClient = new HttpClient(httpHandler);
+			using HttpClient httpClient = new HttpClient();
 			httpClient.BaseAddress = remote;
 			httpClient.DefaultRequestHeaders.Accept.Clear();
 			httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
