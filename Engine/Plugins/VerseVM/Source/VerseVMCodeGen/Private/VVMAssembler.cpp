@@ -253,7 +253,7 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 		{
 			VEnumeration* AccessorEnum = CodeGenerator.Lookup(AccessorEnumDef).DynamicCast<VEnumeration>();
 			checkf(AccessorEnum, TEXT("Could not find compiled Eaccessor enum."));
-			VAccessorRef::AccessorEnum.Set(Config.Context, &AccessorEnum->GetEnumeratorChecked(0));
+			VAccessorRef::AccessorEnum.Set(Context, &AccessorEnum->GetEnumeratorChecked(0));
 		}
 
 		// Now initialize the compilation units.
@@ -284,6 +284,9 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 							case uLang::CDefinition::EKind::Data:
 							case uLang::CDefinition::EKind::Function:
 								NativeParts.Add(Definition->_EnclosingScope.GetModulePart());
+								break;
+							case uLang::CDefinition::EKind::Enumeration:
+								CodeGenerator.Lookup(Definition).StaticCast<VEnumeration>().GetOrCreateUEType<UEnum>(RunningContext);
 								break;
 						}
 					}
