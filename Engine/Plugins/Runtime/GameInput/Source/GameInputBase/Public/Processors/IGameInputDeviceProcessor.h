@@ -5,9 +5,10 @@
 #include "Containers/Map.h"
 #include "Misc/CoreMiscDefines.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
-#include "GameInputBaseIncludes.h"
 
 #if GAME_INPUT_SUPPORT
+
+#include "GameInputBaseIncludes.h"
 
 /**
 * A Game Input Device Processor is used to determine the state of a device
