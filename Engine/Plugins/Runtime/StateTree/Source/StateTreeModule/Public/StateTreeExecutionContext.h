@@ -35,7 +35,9 @@ namespace UE::StateTree::InstanceData
 
 namespace UE::StateTree::ExecutionContext
 {
+	UE_DEPRECATED(5.9, "The MarkDelegateAsBroadcasted is deprecated. Use the FStateTreeMinimalExecutionContext instead.")
 	UE_API bool MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeInstanceStorage& Storage);
+
 	UE_API EStateTreeRunStatus GetPriorityRunStatus(EStateTreeRunStatus A, EStateTreeRunStatus B);
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeFinishTaskType FinishTask);
 	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
@@ -251,6 +253,25 @@ public:
 
 	/** Removes a scheduled tick request. */
 	UE_API void RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
+
+	/**
+	 * Broadcasts a delegate dispatcher within the given StateTree asset.
+	 * Intended for async contexts where a delegate fires outside the normal tick.
+	 * Executes all bound delegate listeners immediately, marks the dispatcher as broadcasted
+	 * to enable any bound OnDelegate transitions, and schedules the next tick if a transition was armed.
+	 */
+	UE_API void BroadcastDelegate(TNotNull<const UStateTree*> StateTree, const FStateTreeDelegateDispatcher& Dispatcher);
+
+	/**
+	 * Mark a task as completed.
+	 * The task is identified by its node index within the given StateTree asset.
+	 * Intended for async contexts where a task completes outside the normal tick.
+	 * Updates the task's completion status, fires any bound task-completion delegate dispatchers,
+	 * and schedules the next tick (CompletedState or Delegate reason as appropriate).
+	 *
+	 * Returns true if the task was found in an active frame and its status updated.
+	 */
+	UE_API bool FinishTask(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 TaskIndex, EStateTreeFinishTaskType FinishType);
 
 	/** Sends event for the StateTree. */
 	UE_API void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
