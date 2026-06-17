@@ -29,7 +29,7 @@ void UMassStateTreeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>();
 	check(EntitySubsystem);
-	ĘntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
+	EntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
 
 	const UMassBehaviorSettings* BehaviorSettings = GetDefault<UMassBehaviorSettings>();
 	check(BehaviorSettings);
@@ -93,7 +93,7 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 	const UMassStateTreeSchema* StateTreeSchema = Cast<UMassStateTreeSchema>(StateTree->GetSchema());
 
 	FMassSubsystemRequirements SubsystemRequirements;
-	FMassFragmentRequirements FragmentRequirements(ĘntityManager);
+	FMassFragmentRequirements FragmentRequirements(EntityManager);
 
 	if (ensure(StateTreeSchema))
 	{
@@ -136,9 +136,9 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 					}
 					else if (Dependency.Type->IsChildOf(USubsystem::StaticClass()))
 					{
-						check(ĘntityManager);
+						check(EntityManager);
 						TSubclassOf<USubsystem> SubsystemClass = Cast<UClass>(const_cast<UStruct*>(Dependency.Type.Get()));
-						SubsystemRequirements.AddSubsystemRequirement(SubsystemClass, Dependency.Access, ĘntityManager.ToSharedRef());
+						SubsystemRequirements.AddSubsystemRequirement(SubsystemClass, Dependency.Access, EntityManager.ToSharedRef());
 					}
 					else
 					{
@@ -159,7 +159,7 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 		DynamicProcessor = NewObject<UMassStateTreeProcessor>(this, DynamicProcessorClass);
 		checkf(DynamicProcessor, TEXT("Failed to spawn an instance of %s"), *GetNameSafe(DynamicProcessorClass));
 		DynamicProcessor->SetExecutionRequirements(FragmentRequirements, SubsystemRequirements);
-		DynamicProcessor->CallInitialize(this, ĘntityManager.ToSharedRef());
+		DynamicProcessor->CallInitialize(this, EntityManager.ToSharedRef());
 
 		SimulationSubsystem->RegisterDynamicProcessor(*DynamicProcessor);
 

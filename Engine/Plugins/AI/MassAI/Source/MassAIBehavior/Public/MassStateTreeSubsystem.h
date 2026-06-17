@@ -98,7 +98,7 @@ protected:
 	/**
 	 * The relevant Entity Manager. Needed to build processing requirements for dynamic processors.
 	 */
-	TSharedPtr<FMassEntityManager> ĘntityManager;
+	TSharedPtr<FMassEntityManager> EntityManager;
 
 	/**
 	 * The key represents a hash of mass requirements calculated from a StateTree assets.
