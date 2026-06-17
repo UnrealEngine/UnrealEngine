@@ -34,6 +34,8 @@ public:
 private:
 	static TSharedPtr<IPropertyHandle> FindMemberInNodes(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName MemberName);
 
-	TSharedPtr<IPropertyRowGenerator> RowGenerator;
+	void RebuildContent();
+
+	FArguments Args;
 };
 }
