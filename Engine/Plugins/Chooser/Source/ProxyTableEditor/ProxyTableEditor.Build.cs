@@ -9,12 +9,14 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"ApplicationCore",
 					"Core",
 					"CoreUObject",
 					"Engine",
 					"AssetTools",
 					"AssetDefinition",
 					"Chooser",
+					"ContentBrowser",
 					"ChooserEditor",
 					"ProxyTable",
 					"UnrealEd",
@@ -26,7 +28,6 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"InputCore",
 					"EditorStyle",
-					"PropertyEditor",
 					"BlueprintGraph",
 					"GraphEditor",
 					"GameplayTags",

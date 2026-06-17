@@ -12,6 +12,7 @@
 #include "ProxyTable.h"
 #include "EditorUndoClient.h"
 #include "Misc/NotifyHook.h"
+#include "StructUtils/PropertyBag.h"
 #include "ProxyTableEditor.generated.h"
 
 class SComboButton;
@@ -24,9 +25,22 @@ class UProxyRowDetails : public UObject
 {
 	GENERATED_BODY()
 public:
+	// The visible content of the details panel — populated from the corresponding
+	// FProxyEntry on selection change. The "FixedLayout, ShowOnlyInnerProperties" meta
+	// makes the details view expose the bag's inner fields directly, which is what
+	// gives multi-edit a shared property path across every selected row.
+	UPROPERTY(EditAnywhere, Category="Properties", meta=(FixedLayout, ShowOnlyInnerProperties))
+	FInstancedPropertyBag Properties;
+
 	UPROPERTY(EditAnywhere, Instanced, Category="Hidden")
 	TObjectPtr<UProxyTable> ProxyTable;
-	int Row;
+	int32 Row = INDEX_NONE;
+
+	// Looked up by name via meta=(GetAssetFilter="ResultAssetFilter") on FAssetChooser /
+	// FSoftAssetChooser UPROPERTYs (ObjectChooser_Asset.h:24,42). Mirrors UChooserRowDetails's
+	// equivalent. Scopes the asset picker to the type declared by the row's UProxyAsset.
+	UFUNCTION()
+	bool ResultAssetFilter(const FAssetData& AssetData);
 };
 
 namespace UE::ProxyTableEditor
@@ -72,44 +86,107 @@ namespace UE::ProxyTableEditor
 		virtual void NotifyPreChange( FProperty* PropertyAboutToChange ) override;
 		virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
-		UProxyTable* GetProxyTable() { return Cast<UProxyTable>(EditingObjects[0]); }
+		UProxyTable* GetProxyTable() { check(!EditingObjects.IsEmpty()); return Cast<UProxyTable>(EditingObjects[0]); }
 	
 		/** Used to show or hide certain properties */
 		void SetPropertyVisibilityDelegate(FIsPropertyVisible InVisibilityDelegate);
 		/** Can be used to disable the details view making it read-only */
 		void SetPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled InPropertyEditingDelegate);
 	
+		// Classifies what a FProxyTableRow represents in the tree view. Drives styling,
+		// read-only gating, and which (if any) Override / Remove Override action applies.
+		enum class ERowKind : uint8
+		{
+			LocalAddition,         // Own entry whose GUID does not match anything inherited
+			InheritedReadOnly,     // Entry from an inherited table, not currently overridden locally
+			InheritedOverridden,   // Inherited slot whose GUID matches an own entry — display points at the Own override
+			InheritedHeader,       // "Inherited from <TableName>" parent row
+			AddRowButton,          // Trailing "+ Add Row" pseudo-row
+		};
+
 		struct FProxyTableRow
 		{
-			FProxyTableRow(int32 InIndex, UProxyTable* InProxyTable) :
+			FProxyTableRow(int32 InIndex, UProxyTable* InProxyTable, ERowKind InKind = ERowKind::LocalAddition) :
 				ProxyTable(InProxyTable),
-				RowIndex(InIndex)
+				RowIndex(InIndex),
+				Kind(InKind)
 			{
 			}
-			
-			UProxyTable* ProxyTable;
+
+			TWeakObjectPtr<UProxyTable> ProxyTable;
 			int32 RowIndex;
-			TArray<TSharedPtr<FProxyTableRow>> Children;			
+			ERowKind Kind;
+
+			// Only meaningful when Kind == InheritedOverridden. Identifies the inherited slot that
+			// this override is shadowing — used for tooltip context and "what does Remove Override revert to?".
+			TWeakObjectPtr<UProxyTable> InheritedSourceTable;
+			int32 InheritedSourceIndex = INDEX_NONE;
+
+			TArray<TSharedPtr<FProxyTableRow>> Children;
 		};
 
 		void UpdateTableColumns();
-		void UpdateTableRows();
-		int MoveRow(int SourceRowIndex, int TargetIndex);
-		void InsertEntry(FProxyEntry& Entry, int RowIndex);
+		void UpdateTableRows(bool bForceRebuild = false);
 		void DeleteSelectedRows();
+		void DeleteSelectedRowsInternal();
 		void ClearSelectedRows();
 		void SelectRow(int RowIndex) { if (TableRows.IsValidIndex(RowIndex)) { SelectRow(TableRows[RowIndex]); } }
 		void SelectRow(TSharedPtr<FProxyTableRow> Row);
+
+		bool IsRowSelected(TSharedPtr<FProxyTableRow> Row) const;
+		void SelectInsertedRange(int32 StartIndex, int32 Count);
+
+		/**
+		 * Selects rows whose underlying FProxyEntry GUID is in InGuids. Used to restore selection
+		 * after UpdateTableRows() when overrides cause rows to render in non-contiguous positions
+		 * (so SelectInsertedRange's "StartIndex + Count" assumption no longer holds).
+		 */
+		void SelectByGuids(TConstArrayView<FGuid> InGuids);
+
+		/**
+		 * Selects rows whose ProxyTable equals the editing table and RowIndex is in InOwnIndices.
+		 * Used by drop / paste paths where the new entries have no stable GUID yet (e.g. fresh
+		 * Local Additions with no Proxy assigned) — selection by GUID would fail.
+		 */
+		void SelectByOwnRowIndices(TConstArrayView<int32> InOwnIndices);
+
+		/** Filters SelectedRows down to sorted unique row indices that belong to the table being edited. */
+		TArray<int32> GetSelectedRowIndicesInCurrentTable() const;
+
+		/** Rebuilds each SelectedRows entry's Properties bag from the underlying FProxyEntry and pushes them to the details view. */
+		void RefreshRowSelectionDetails();
+
+		// In-place override actions. Both walk SelectedRows, silently skip rows the action
+		// doesn't apply to, and wrap all mutations in a single FScopedTransaction.
+		void OverrideSelectedRows();
+		void RemoveOverrideOnSelectedRows();
+		bool CanOverrideSelection() const;
+		bool CanRemoveOverrideSelection() const;
 	private:
-		void AddInheritedRows(UProxyTable* ProxyTable);
+		// Walks an inherited table and appends its entries to the visible row list.
+		// Inherited entries whose GUID matches an Own entry render in-place as InheritedOverridden
+		// (display backed by EditingTable->Entries[OwnIndex]); others render as InheritedReadOnly.
+		void AddInheritedRows(UProxyTable* InheritedTable, UProxyTable* EditingTable, const TMap<FGuid, int32>& OwnEntryByGuid);
 		void SelectRootProperties();
 		void RegisterToolbar();
 		void BindCommands();
+
+		// Clipboard
+		void CopySelectedRows();
+		bool HasSelectedRows() const;
+		void PasteRows();
+		bool CanPasteRows() const;
+		void CutSelectedRows();
+		void DuplicateSelectedRows();
 	
 		/** Create the properties tab and its content */
 		TSharedRef<SDockTab> SpawnPropertiesTab( const FSpawnTabArgs& Args );
 		/** Create the table tab and its content */
 		TSharedRef<SDockTab> SpawnTableTab( const FSpawnTabArgs& Args );
+		/** Create the asset browser tab and its content */
+		TSharedRef<SDockTab> SpawnAssetBrowserTab( const FSpawnTabArgs& Args );
+		/** Builds the embedded ContentBrowser asset picker widget. Re-invoked when Skeleton changes. */
+		TSharedRef<SWidget> BuildAssetBrowserContent();
 	
 		TSharedRef<ITableRow> GenerateTableRow(TSharedPtr<FProxyTableRow> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 		void TreeViewExpansionChanged(TSharedPtr<FProxyTableEditor::FProxyTableRow> InItem, bool bShouldBeExpanded);
@@ -127,6 +204,7 @@ namespace UE::ProxyTableEditor
 		/**	The tab ids for all the tabs used */
 		static const FName PropertiesTabId;
 		static const FName TableTabId;
+		static const FName AssetBrowserTabId;
 
 		/** The objects open within this editor */
 		TArray<UObject*> EditingObjects;
@@ -140,6 +218,15 @@ namespace UE::ProxyTableEditor
 		
 		TSharedPtr<SHeaderRow> HeaderRow;
 		TSharedPtr<STreeView<TSharedPtr<FProxyTableRow>>> TableView;
+
+		// Container that holds the embedded asset picker. We swap its content via SetContent
+		// in NotifyPostChange when any of the AssetBrowserFilters property changes.
+		TSharedPtr<class SBox> AssetBrowserContainer;
+
+		// Cached clipboard state to avoid parsing the clipboard text every Slate tick
+		// inside CanPasteRows() (which runs as an FCanExecuteAction delegate).
+		mutable uint32 CachedClipboardHash = 0;
+		mutable bool bCachedCanPaste = false;
 		
 	public:
 		TMap<UProxyTable*, bool> ImportedTablesExpansionState;

@@ -107,6 +107,11 @@ public:
 
 	UFUNCTION()
 	UE_API bool ResultAssetFilter(const FAssetData& AssetData);
+	
+	// Editor-only asset browser filters. The base struct lives in ProxyTableEditor (editor module),
+	// which is always loaded when this property is accessed.
+	UPROPERTY(EditAnywhere, Category = "Asset Browser Settings", Meta = (BaseStruct = "/Script/ProxyTableEditor.AssetBrowserFilterBase", ExcludeBaseStruct))
+	TArray<FInstancedStruct> AssetBrowserFilters;
 
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 private:

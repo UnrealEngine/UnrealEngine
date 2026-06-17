@@ -15,6 +15,7 @@
 #include "SPropertyAccessChainWidget.h"
 #include "InstancedStructDetails.h"
 #include "ProxyTable.h"
+#include "ProxyTableEditor.h"
 #include "IPropertyUtilities.h"
 
 #define LOCTEXT_NAMESPACE "StructOutputCustomization"
@@ -34,27 +35,46 @@ void FStructOutputDataCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 	TSharedPtr<IPropertyUtilities> PropUtils = CustomizationUtils.GetPropertyUtilities();
          	 					
 	IHasContextClass* HasContext = nullptr;
-	// this details customization is hard coded to work in a ProxyTable where the StructOutputs array will be the parent
-	if (TSharedPtr<IPropertyHandle> ArrayHandle = PropertyHandle->GetParentHandle())
+
+	// Preferred path: the row-selection details panel binds UProxyRowDetails wrappers
+	// (see FProxyTableEditor::RefreshRowSelectionDetails). The FProxyStructOutput entries
+	// are surfaced through a flat FInstancedPropertyBag, so the parent-chain walk below
+	// can't recover the owning FProxyEntry. Read it from the wrapper directly.
+	TArray<UObject*> OuterObjects;
+	PropertyHandle->GetOuterObjects(OuterObjects);
+	for (UObject* Outer : OuterObjects)
 	{
-		// and then the parent of that is the FProxyEntry
-		if (TSharedPtr<IPropertyHandle> ProxyEntryHandle = ArrayHandle->GetParentHandle())
+		const UProxyRowDetails* RowDetails = Cast<UProxyRowDetails>(Outer);
+		if (RowDetails && RowDetails->ProxyTable && RowDetails->ProxyTable->Entries.IsValidIndex(RowDetails->Row))
 		{
-			// and the FProxyEntry contains a UProxyAsset reference
-			if (TSharedPtr<IPropertyHandle> ProxyHandle = ProxyEntryHandle->GetChildHandle(ProxyPropertyName))
+			if (UProxyAsset* ProxyAsset = RowDetails->ProxyTable->Entries[RowDetails->Row].Proxy)
 			{
-				if (FProperty* ProxyProperty = ProxyHandle->GetProperty())
+				HasContext = static_cast<IHasContextClass*>(ProxyAsset->GetInterfaceAddress(UHasContextClass::StaticClass()));
+				break;
+			}
+		}
+	}
+
+	// Fallback: customization rendered inside a real FProxyEntry array (e.g. when a UProxyTable
+	// is shown directly in a details panel rather than through UProxyRowDetails).
+	if (!HasContext)
+	{
+		if (TSharedPtr<IPropertyHandle> ArrayHandle = PropertyHandle->GetParentHandle())
+		{
+			if (TSharedPtr<IPropertyHandle> ProxyEntryHandle = ArrayHandle->GetParentHandle())
+			{
+				if (TSharedPtr<IPropertyHandle> ProxyHandle = ProxyEntryHandle->GetChildHandle(ProxyPropertyName))
 				{
-					if (FObjectProperty* ProxyObjectProperty = CastField<FObjectProperty>(ProxyProperty))
+					if (CastField<FObjectProperty>(ProxyHandle->GetProperty()))
 					{
 						void* ValuePtr = nullptr;
-						ProxyHandle->GetValueData(ValuePtr);
-						const TObjectPtr<UProxyAsset>& ProxyAssetReference = *reinterpret_cast<TObjectPtr<UProxyAsset>*>(ValuePtr);
-
-						if (ProxyAssetReference)
+						if (ProxyHandle->GetValueData(ValuePtr) == FPropertyAccess::Success && ValuePtr != nullptr)
 						{
-							// and the UProxyAsset has has a context on it that we will use for the binding
-							HasContext = static_cast<IHasContextClass*>(ProxyAssetReference->GetInterfaceAddress(UHasContextClass::StaticClass()));
+							const TObjectPtr<UProxyAsset>& ProxyAssetReference = *reinterpret_cast<TObjectPtr<UProxyAsset>*>(ValuePtr);
+							if (ProxyAssetReference)
+							{
+								HasContext = static_cast<IHasContextClass*>(ProxyAssetReference->GetInterfaceAddress(UHasContextClass::StaticClass()));
+							}
 						}
 					}
 				}
@@ -75,7 +95,7 @@ void FStructOutputDataCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 	]
 	.ValueContent()
 	[
-		SNew(UE::ChooserEditor::SPropertyAccessChainWidget).ContextClassOwner(HasContext).TypeFilter("struct").BindingColor("StructPinTypeColor").AllowFunctions(false)
+		SNew(::UE::ChooserEditor::SPropertyAccessChainWidget).ContextClassOwner(HasContext).TypeFilter("struct").BindingColor("StructPinTypeColor").AllowFunctions(false)
 		.PropertyBindingValue_Lambda([BindingHandle]()
 		{
 			void* data;
