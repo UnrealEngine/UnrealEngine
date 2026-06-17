@@ -56,10 +56,6 @@ static int32 ApplyAnimationBatchData(
 		ASTPDI.SetAutoPlayData(TrackId, 0, AutoPlayData);
 	}
 
-	// @todo: Better handling for Dirtied layers, currently needed to dirty Track 0 if there are any updates to a layer, 
-	// ideally we can drive this with an updated data flag or not need to mark render dirty for updated position data
-	bool bLayersDirtied = !BlendSpaceLayers.IsEmpty() || !ManualLayers.IsEmpty();
-	
 	// Build a bitmask of layer indices currently provided by this entity. LayerIndex is uint8 so 32 bits covers all practical values.
 	uint32 ProvidedLayerMask = 0;
 
@@ -131,18 +127,10 @@ static int32 ApplyAnimationBatchData(
 			continue;
 		}
 
-		if (ASTPDI.GetTrackMode(TrackId, LayerIndex) != EAnimSequenceTrackMode::AutoPlay)
+		if (bAlreadyPresent && ASTPDI.GetTrackMode(TrackId, LayerIndex) != EAnimSequenceTrackMode::AutoPlay)
 		{
 			ASTPDI.SetLayerWeight(TrackId, LayerIndex, 0.0f);
-			bLayersDirtied = true;
 		}
-	}
-
-	// TEMP - Layer 0 must be dirtied when BlendSpace or Manual layers are updated so the
-	// ASTPD re-evaluates all layers in FAnimSequenceTransformProvider::ProvideTransforms 
-	if (bLayersDirtied)
-	{
-		ASTPDI.DirtyTrackLayer(TrackId, 0);
 	}
 
 	// Readback resolved animation state for UAF handoff
