@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -233,12 +234,44 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		return $"{keyspace}.{type}.{prefix}";
 	}
 
+	/// <summary>
+	/// A dehydration idle threshold must stay below PendingValueTTLSeconds so a not-yet-finalized write always flushes
+	/// before its partition is considered idle and evicted. Warn about any configured policy that violates this.
+	/// </summary>
+	private void WarnOnUnsafeDehydrationThresholds()
+	{
+		if (!_settings.CurrentValue.DehydrationEnabled)
+		{
+			return;
+		}
+
+		UnrealCloudDDCSettings globalSettings = _provider.GetRequiredService<IOptionsMonitor<UnrealCloudDDCSettings>>().CurrentValue;
+		// it's okay to dehydrate more aggressively when using redis as pending writes always reside there
+		if (globalSettings.DataStoreImplementation == UnrealCloudDDCSettings.DataStoreImplementations.Redis)
+		{
+			return;
+		}
+
+		TimeSpan pendingValueTtl = TimeSpan.FromSeconds(_settings.CurrentValue.PendingValueTTLSeconds);
+		NamespaceSettings namespaceSettings = _provider.GetRequiredService<IOptionsMonitor<NamespaceSettings>>().CurrentValue;
+		foreach (KeyValuePair<string, NamespacePolicy> pair in namespaceSettings.Policies)
+		{
+			TimeSpan? threshold = pair.Value.DehydrationIdleThreshold;
+			if (threshold.HasValue && threshold.Value >= pendingValueTtl)
+			{
+				_logger.LogWarning("Namespace policy \"{Namespace}\" has a DehydrationIdleThreshold ({Threshold}) that is not below PendingValueTTLSeconds ({PendingValueTTL}). Pending writes could be dehydrated before they flush - lower the threshold.", pair.Key, threshold.Value, pendingValueTtl);
+			}
+		}
+	}
+
 	protected override async Task OnStartingAsync(DataStoreTableLogServicePollingState state)
 	{
 		if (!_settings.CurrentValue.Enabled)
 		{
 			return;
 		}
+
+		WarnOnUnsafeDehydrationThresholds();
 
 		_logger.LogInformation("Starting data store reconcile with object store");
 
@@ -312,6 +345,60 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			await tableService.RunGarbageCollectionAsync(tableLog.Type, tableLog.Keyspace, tableLog.Prefix, cancellationToken);
 		}
 
+		// Dehydrate idle Ref partitions to reclaim memory.
+		if (!_settings.CurrentValue.DehydrationEnabled)
+		{
+			return true;
+		}
+
+		INamespacePolicyResolver policyResolver = _provider.GetRequiredService<INamespacePolicyResolver>();
+		foreach (IDataStoreTableLog tableLog in GetAllLogs())
+		{
+			if (cancellationToken.IsCancellationRequested)
+			{
+				break;
+			}
+
+			if (tableLog.Type != TableType.Ref)
+			{
+				// only Ref partitions are dehydrated, blob and cid are kept hydrated for performance
+				continue;
+			}
+
+			NamespacePolicy policy;
+			try
+			{
+				// for Ref tables the keyspace is the namespace (see KeyspaceId.FromNamespace), so this round-trips exactly
+				policy = policyResolver.GetPoliciesForNs(tableLog.Keyspace.ToNamespaceId());
+			}
+			catch (NamespaceNotFoundException)
+			{
+				// unknown namespace
+				continue;
+			}
+
+			if (!ShouldDehydratePartition(tableLog.Type, _settings.CurrentValue.DehydrationEnabled, policy, out TimeSpan idleThreshold))
+			{
+				continue;
+			}
+
+			bool dehydrated = await tableService.DehydratePrefixIfIdleAsync(tableLog.Type, tableLog.Keyspace, tableLog.Prefix, idleThreshold, cancellationToken);
+			if (dehydrated)
+			{
+				_logger.LogInformation("Dehydrated idle partition {Type} {Keyspace} {Prefix} after {IdleThreshold} of inactivity", tableLog.Type, tableLog.Keyspace, tableLog.Prefix, idleThreshold);
+			}
+		}
+
 		return true;
+	}
+
+	/// <summary>
+	/// Decides whether a partition is eligible for dehydration based on its table type and the owning namespace's policy.
+	/// Zero <see cref="NamespacePolicy.DehydrationIdleThreshold"/> means the namespace should never be dehydrated.
+	/// </summary>
+	public static bool ShouldDehydratePartition(TableType type, bool globalEnabled, NamespacePolicy policy, out TimeSpan idleThreshold)
+	{
+		idleThreshold = policy.DehydrationIdleThreshold ?? TimeSpan.Zero;
+		return globalEnabled && type == TableType.Ref && policy.DehydrationIdleThreshold.HasValue && !policy.DehydrationIdleThreshold.Equals(TimeSpan.Zero);
 	}
 }

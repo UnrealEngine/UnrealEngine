@@ -17,6 +17,12 @@ public class DataStoreSettings
 	/// Lifetime of value cache, needs to be long enough to cover all pending writes thus should be at least the polling frequency of the DataStoreTableLogService
 	/// </summary>
 	public double PendingValueTTLSeconds { get; set; } = 60 * 60.0; // 60 minutes
+
+	/// <summary>
+	/// Enable to get a dehydration pass that evicts idle Ref partitions from memory.
+	/// The per-namespace idle threshold is configured via NamespacePolicy.DehydrationIdleThreshold.
+	/// </summary>
+	public bool DehydrationEnabled { get; set; } = false;
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)

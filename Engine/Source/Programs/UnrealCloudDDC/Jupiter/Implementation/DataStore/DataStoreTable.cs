@@ -160,5 +160,28 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
 		await partition.RunGarbageCollectionAsync(cancellationToken);
 	}
+
+	public async Task<bool> DehydratePrefixIfIdleAsync(KeyspaceId keyspace, string prefix, TimeSpan idleThreshold, CancellationToken cancellationToken)
+	{
+		// Only act on partitions that already exist - we must never materialize (and thus hydrate) a partition just to check it.
+		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
+		if (!partitions.TryGetValue(prefix, out DataStoreTablePartition<TObjectType>? partition))
+		{
+			return false;
+		}
+
+		return await partition.TryDehydrateIfIdleAsync(idleThreshold, cancellationToken);
+	}
+
+	public bool IsPrefixHydrated(KeyspaceId keyspace, string prefix)
+	{
+		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
+		if (!partitions.TryGetValue(prefix, out DataStoreTablePartition<TObjectType>? partition))
+		{
+			return false;
+		}
+
+		return partition.IsHydrated;
+	}
 }
 

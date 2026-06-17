@@ -21,12 +21,41 @@ public enum TableType
 
 public interface IDataStoreTableService
 {
+	/// <summary>
+	/// Returns a table instance given its type that derived from IDataStoreTableObject 
+	/// </summary>
 	DataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>;
+
+	/// <summary>
+	/// Returns all known table types
+	/// </summary>
 	IEnumerable<TableType> GetTableTypes();
 
-	Task HydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
+	/// <summary>
+	/// Runs garbage collection on table logs, this deletes old log segments that are no longer valid and rehydrates any impacted prefix
+	/// </summary>
 	Task RunGarbageCollectionAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Completely hydrate a prefix reading all log entries again
+	/// </summary>
+	/// <returns></returns>
+	Task HydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Hydrate the prefix incrementally (only hydrate from were it was last)
+	/// </summary>
 	Task IncrementallyHydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Dehydrates (evicts from memory) the given partition if it has been idle for at least <paramref name="idleThreshold"/>. Returns true if it was dehydrated.
+	/// </summary>
+	Task<bool> DehydratePrefixIfIdleAsync(TableType type, KeyspaceId keyspace, string prefix, TimeSpan idleThreshold, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Returns true if the given partition currently has its contents resident in memory. Primarily intended for testing/observability.
+	/// </summary>
+	bool IsPrefixHydrated(TableType type, KeyspaceId keyspace, string prefix);
 }
 
 public class DataStoreTableService : IDataStoreTableService
@@ -190,6 +219,42 @@ public class DataStoreTableService : IDataStoreTableService
 			case TableType.Cid:
 				await GcTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
 				break;
+			default:
+				throw new NotImplementedException($"Unknown table type {type}");
+		}
+	}
+
+	public async Task<bool> DehydratePrefixIfIdleAsync(TableType type, KeyspaceId keyspace, string prefix, TimeSpan idleThreshold, CancellationToken cancellationToken)
+	{
+		Task<bool> DehydrateTableByTypeAsync<T>(KeyspaceId k, string p, CancellationToken ct) where T : struct, IDataStoreTableObject<T>
+		{
+			DataStoreTable<T> table = GetTableByType<T>();
+			return table.DehydratePrefixIfIdleAsync(k, p, idleThreshold, ct);
+		}
+
+		switch (type)
+		{
+			case TableType.Ref:
+				return await DehydrateTableByTypeAsync<DataStoreRefRecord>(keyspace, prefix, cancellationToken);
+			case TableType.Blob:
+				return await DehydrateTableByTypeAsync<DataStoreBlobRecord>(keyspace, prefix, cancellationToken);
+			case TableType.Cid:
+				return await DehydrateTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
+			default:
+				throw new NotImplementedException($"Unknown table type {type}");
+		}
+	}
+
+	public bool IsPrefixHydrated(TableType type, KeyspaceId keyspace, string prefix)
+	{
+		switch (type)
+		{
+			case TableType.Ref:
+				return GetTableByType<DataStoreRefRecord>().IsPrefixHydrated(keyspace, prefix);
+			case TableType.Blob:
+				return GetTableByType<DataStoreBlobRecord>().IsPrefixHydrated(keyspace, prefix);
+			case TableType.Cid:
+				return GetTableByType<DataStoreCidRecord>().IsPrefixHydrated(keyspace, prefix);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}

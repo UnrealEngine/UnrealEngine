@@ -163,6 +163,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private DataStoreSegmentId? _lastHydratedSegment;
 	private bool _isHydrated;
 	private readonly ManualResetEventSlim _hydrationInProgress= new ManualResetEventSlim(false);
+	private DateTime _lastOperationTimeUtc = DateTime.UtcNow;
+	private int _inFlightOperations;
 
 	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
 	{
@@ -176,6 +178,24 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	}
 
 	public bool IsEmpty => _values.IsEmpty;
+
+	public bool IsHydrated => _isHydrated;
+
+	/// <summary>
+	/// Records a user-facing operation: refreshes the idle timer and tracks the operation as in-flight until disposed.
+	/// </summary>
+	/// <returns></returns>
+	private OperationScope BeginOperation()
+	{
+		_lastOperationTimeUtc = DateTime.UtcNow;
+		Interlocked.Increment(ref _inFlightOperations);
+		return new OperationScope(this);
+	}
+
+	private readonly struct OperationScope(DataStoreTablePartition<TObjectType> partition) : IDisposable
+	{
+		public void Dispose() => Interlocked.Decrement(ref partition._inFlightOperations);
+	}
 
 	public async Task<bool> EnsureHydrationAsync(CancellationToken token)
 	{
@@ -224,6 +244,56 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		await EnsureHydrationAsync(token);
 	}
 
+	/// <summary>
+	/// Evicts this partition's in-memory contents if it has been idle for at least <paramref name="idleThreshold"/>.
+	/// This is the dehydration counterpart to hydration: the data remains durable in the segment logs and is lazily
+	/// reloaded by EnsureHydrationAsync on the next operation, so dropping the in-memory state is lossless.
+	/// </summary>
+	/// <returns>true if the partition was dehydrated.</returns>
+	public async Task<bool> TryDehydrateIfIdleAsync(TimeSpan idleThreshold, CancellationToken cancellationToken)
+	{
+		if (!_isHydrated)
+		{
+			return false;
+		}
+
+		if (_hydrationInProgress.IsSet)
+		{
+			// a hydration is currently running, do not interfere with it
+			return false;
+		}
+
+		if (Volatile.Read(ref _inFlightOperations) > 0)
+		{
+			// an operation is mid-flight, evicting now could pull _values out from under it
+			return false;
+		}
+
+		if (DateTime.UtcNow - _lastOperationTimeUtc < idleThreshold)
+		{
+			// touched too recently
+			return false;
+		}
+
+		// Flush the log first so the current (still open) segment is closed and persisted. Until that happens the
+		// latest writes live only in _values and the open segment file, which GetEntriesAsync cannot re-read, so
+		// clearing _values without flushing would lose those writes until the next periodic flush. Flushing here
+		// keeps dehydration lossless regardless of caller.
+		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.dehydrate");
+		await _tableLog.FlushAsync();
+
+		// a write may have started during the flush - if so, leave the partition resident and try again next pass
+		if (Volatile.Read(ref _inFlightOperations) > 0)
+		{
+			return false;
+		}
+
+		_values.Clear();
+		_lastHydratedSegment = null;
+		_isHydrated = false;
+		return true;
+	}
+
 	private async Task HydratePartitionAsync(bool incremental = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		try
@@ -255,6 +325,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
+		using OperationScope op = BeginOperation();
 		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.insert_record");
 		await EnsureHydrationAsync(cancellationToken);
 
@@ -367,6 +438,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task EnsureRefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
+		using OperationScope op = BeginOperation();
 		await EnsureHydrationAsync(cancellationToken);
 		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
 		{
@@ -376,6 +448,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, CancellationToken cancellationToken)
 	{
+		using OperationScope op = BeginOperation();
 		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
 		Task<byte[]?> readTask = shouldAttemptConsistentRead ? _tableLog.ReadRecentValueAsync(key) : Task.FromResult<byte[]?>(null);
 		await EnsureHydrationAsync(cancellationToken);
@@ -433,6 +506,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task DeleteAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
+		using OperationScope op = BeginOperation();
 		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.delete_record");
 		await EnsureHydrationAsync(cancellationToken);
 		// insert the delete record into the log
@@ -443,6 +517,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
+		using OperationScope op = BeginOperation();
 		await EnsureHydrationAsync(cancellationToken);
 
 		foreach (KeyValuePair<DataStorePartitionKey, DataStorePartitionValue> pair in _values)
