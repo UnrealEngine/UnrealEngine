@@ -143,7 +143,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
 	static UNREALED_API void GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackages);
 
-	/**	
+	/**
+	 * Sets or clears the dirty flag on the given package.
+	 *
+	 * @param Package    The package whose dirty flag should be modified.
+	 * @param bIsDirty   If true, marks the package as dirty (unsaved changes). If false, clears the dirty flag.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
+	static UNREALED_API void SetPackageDirtyFlag(UPackage* Package, bool bIsDirty);
+
+	/**
 	 * Imports a file such as (FBX or obj) and spawns actors f into the current level
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
