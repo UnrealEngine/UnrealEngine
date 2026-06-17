@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
-using System.Collections.Generic;
-using UnrealBuildTool;
 using EpicGames.IoStore;
+using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using UnrealBuildTool;
 
 namespace AutomationScripts.Oplog
 {
@@ -20,8 +21,23 @@ namespace AutomationScripts.Oplog
 	{
 		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
+			string[] args = Environment.GetCommandLineArgs();
+
+			if (args.Contains("-AssignOptional"))
+			{
+				return AssignAsOptional(OplogEntries, TargetPlatform, Receipt);
+			}
+			else
+			{
+				// The default behavior
+				return AssignBySize(OplogEntries, TargetPlatform, Receipt);
+			}
+		}
+
+		private ChunkAssignments AssignBySize(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
-			Log.Logger.LogInformation("BulkDataChunkAssigner: assigning chunks for {Count} packages.", graph.NodeCount);
+			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignBySize): assigning chunks for {Count} packages.", graph.NodeCount);
 
 			Int64 maxMidResSize = 1024 * 1024;
 			var baseContainer = new ContainerChunk
@@ -72,14 +88,12 @@ namespace AutomationScripts.Oplog
 					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".002.ubulk")
 				};
 
-				Int64 midOffset = 0;
-				Int64 highOffset = 0;
 				foreach (var bulkMetaData in bulkMetas)
 				{
 					if (bulkMetaData.Size >= maxMidResSize)
 					{
 						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
-							highOffset,
+							highResFile.Size,
 							-1,
 							bulkMetaData.Size,
 							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
@@ -91,13 +105,12 @@ namespace AutomationScripts.Oplog
 							bulkMetaData.Size,
 							null));
 
-						highOffset += bulkMetaData.Size;
 						highResFile.Size += bulkMetaData.Size;
 					}
 					else
 					{
 						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
-							midOffset,
+							midResFile.Size,
 							-1,
 							bulkMetaData.Size,
 							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
@@ -109,7 +122,6 @@ namespace AutomationScripts.Oplog
 							bulkMetaData.Size,
 							null));
 
-						midOffset += bulkMetaData.Size;
 						midResFile.Size += bulkMetaData.Size;
 					}
 				}
@@ -133,6 +145,150 @@ namespace AutomationScripts.Oplog
 			assignments.ContainerChunks.Add(highResContainer);
 
 			return assignments;
+		}
+
+		private ChunkAssignments AssignAsOptional(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		{
+			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
+			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignAsOptional): assigning chunks for {Count} packages.", graph.NodeCount);
+
+			// Note that we are sending all bulkdata to pakBulkData as .ubulk OR pakBulkDataOptional as .uptnl so we generate unique FIoChunkId
+			// via IoChunkType and don't need to worry about using the CookedIndex to tell them apart.
+
+			var baseContainer = new ContainerChunk
+			{
+				ContainerChunkId = 0,
+				Name = "pakBase"
+			};
+
+			var bulkdataContainer = new ContainerChunk
+			{
+				ContainerChunkId = 1,
+				Name = "pakBulkData"
+			};
+
+			var optionalBulkDataContainer = new ContainerChunk
+			{
+				ContainerChunkId = 2,
+				Name = "pakBulkDataOptional"
+			};
+
+			var assignments = new ChunkAssignments();
+
+			var UfsPrefix = "../../../";
+			foreach (PackageNode node in graph.AllNodes)
+			{
+				PackageMetadata meta = graph.GetMetadata(node);
+				PackageFileInfo packageFileInfo = meta.PackageFiles[0];
+				PackageId packageId = new IoChunkId(packageFileInfo.ChunkId).AsPackage.PackageId;
+				List<BulkDataPayloadMetaData> bulkMetas = meta.BulkDataPayloadMetaData.Where(bd => bd.ChunkId.AsPackage.PackageId == packageId).ToList();
+
+				var packageFile = new ContainerChunkFile
+				{
+					ChunkId = packageFileInfo.ChunkId,
+					PackageName = meta.PackageName,
+					UfsPath = UfsPrefix + packageFileInfo.Filename,
+					Size = packageFileInfo.Size
+				};
+
+				var bulkdataIoChunk = new ContainerChunkFile
+				{
+					ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, 0, IoChunkType.BulkData).AsObjectId,
+					PackageName = meta.PackageName,
+					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".ubulk")
+				};
+
+				var optionalBulkdataIoChunk = new ContainerChunkFile
+				{
+					ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, 0, IoChunkType.OptionalBulkData).AsObjectId,
+					PackageName = meta.PackageName,
+					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".uptnl")
+				};
+
+				foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
+				{
+					if (IsTexture(bulkMetaData) && IsVirtualTexture(bulkMetaData) == false && ShouldMipBeOptional(bulkMetaData))
+					{
+						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
+							optionalBulkdataIoChunk.Size,
+							-1,
+							bulkMetaData.Size,
+							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile | BulkDataFlags.OptionalPayload,
+							0));
+
+						optionalBulkdataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
+							bulkMetaData.ChunkId.AsObjectId,
+							bulkMetaData.Offset,
+							bulkMetaData.Size,
+							null));
+
+						optionalBulkdataIoChunk.Size += bulkMetaData.Size;
+					}
+					else
+					{
+						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
+							bulkdataIoChunk.Size,
+							-1,
+							bulkMetaData.Size,
+							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
+							0));
+
+						bulkdataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
+							bulkMetaData.ChunkId.AsObjectId,
+							bulkMetaData.Offset,
+							bulkMetaData.Size,
+							null));
+
+						bulkdataIoChunk.Size += bulkMetaData.Size;
+					}
+				}
+
+				baseContainer.Files.Add(packageFile);
+
+				if (bulkdataIoChunk.BulkDataSegments.Count > 0)
+				{
+					bulkdataContainer.Files.Add(bulkdataIoChunk);
+				}
+
+				if (optionalBulkdataIoChunk.BulkDataSegments.Count > 0)
+				{
+					optionalBulkDataContainer.Files.Add(optionalBulkdataIoChunk);
+				}
+			}
+
+			assignments.ContainerChunks.Add(baseContainer);
+			assignments.ContainerChunks.Add(bulkdataContainer);
+			assignments.ContainerChunks.Add(optionalBulkDataContainer);
+
+			return assignments;
+		}
+
+		private bool IsTexture(BulkDataPayloadMetaData bulkMetaData)
+		{
+			return bulkMetaData.OwningClass == "/Script/Engine.Texture2D";
+		}
+
+		private bool IsVirtualTexture(BulkDataPayloadMetaData bulkMetaData)
+		{
+			if (bulkMetaData.Tags.TryGetValue("VirtualTexture", out var tagValue) && tagValue == "true")
+			{
+				return true;
+			}
+
+			return false;
+		}
+
+		private bool ShouldMipBeOptional(BulkDataPayloadMetaData bulkMetaData)
+		{
+			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
+			{
+				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 256)
+				{
+					return true;
+				}
+			}
+			
+			return false;
 		}
 	}
 #nullable disable
