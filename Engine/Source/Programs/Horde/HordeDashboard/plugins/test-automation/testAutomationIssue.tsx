@@ -31,9 +31,10 @@ const issueStyles = {
         borderRadius: 11
     },
     linkTagSmall: {
-        backgroundColor: "#67676748",
-        padding: '3px 7px',
-        borderRadius: 6
+        border: `1px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
+        padding: '2px 5px',
+        borderRadius: 5,
     },
     phaseTag: {
         backgroundColor: "#67676748",
@@ -434,6 +435,7 @@ const onRenderRowFactory = (context: TestIssueContext) => {
                 root: {
                     marginBottom: 6,
                     borderLeft: `3px solid ${highlightColor}`,
+                    borderRadius: 3,
                     selectors: {
                         ':has(.expanded)' : {borderLeft: `3px solid ${highlightColor}`}
                     }
@@ -752,6 +754,7 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
     }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
+    const iconColor = outcome? getPhaseOutcomeColor(outcome) : undefined;
 
     return <Stack verticalFill>
             <Stack horizontal verticalAlign="start" verticalFill>
@@ -759,9 +762,9 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
                     <Stack style={{ paddingRight: 4, cursor: 'pointer' }} onClick={() => container.toggle()}>
                         <FontIcon style={{ fontSize: 13 }} iconName={container.flag() ? "ChevronDown" : "ChevronRight"} />
                     </Stack>
-                    <Stack style={{ paddingRight: 2, cursor: 'default', width: 18 }} title={outcome}>
+                    <Stack style={{ paddingRight: 2, cursor: 'default' }} title={outcome}>
                         {!outcome && <Spinner size={SpinnerSize.xSmall} />}
-                        {!!outcome && <FontIcon style={{ fontSize: 16, color: getPhaseOutcomeColor(outcome) }} iconName={"SquareShapeSolid"} />}
+                        {!!outcome && <FontIcon style={{ fontSize: 15, color: iconColor, borderRadius: 3, backgroundColor: iconColor }} iconName={"SquareShapeSolid"} />}
                     </Stack>
                 </Stack>
                 <Stack onClick={() => container.toggle(true)} style={{ overflow: 'hidden'}} grow verticalFill>
@@ -1103,17 +1106,18 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
     const fingerprints = useMemo(() => Array.from(new Set(phases.map(p => p.errorFingerprint!))), [phases]);
 
     const customClasses = getCustomClasses();
+    const iconColor = getPhaseOutcomeColor(selectedMeta.outcome);
 
     return <Stack>
             <Stack
                 style={{...issueStyles.phaseTag, cursor: 'pointer'}}
                 horizontal horizontalAlign="start" verticalAlign="center" tokens={{childrenGap: 5}}
                 onClick={() => setEventExpanded(!eventExpanded)}>
-                <Stack style={{ paddingTop: 3, paddingRight: 2 }}>
+                <Stack style={{ paddingRight: 2 }}>
                     <FontIcon style={{ fontSize: 13 }} iconName={eventExpanded ? "ChevronDown" : "ChevronRight"} />
                 </Stack>
-                <Stack style={{ paddingTop: 2, paddingRight: 2, position: 'relative' }} title={`${selectedMeta.outcome} [${fingerprints.map(f => `!${f.slice(0, 2)}`).join(', ')}]`} horizontal horizontalAlign="center" verticalAlign="center">
-                    <FontIcon style={{ fontSize: 15, color: getPhaseOutcomeColor(selectedMeta.outcome) }} iconName={"SquareShapeSolid"} />
+                <Stack style={{ marginRight: 2, borderRadius: 3, background: iconColor }} title={`${selectedMeta.outcome} [${fingerprints.map(f => `!${f.slice(0, 2)}`).join(', ')}]`}>
+                    <FontIcon style={{ fontSize: 15, color: iconColor }} iconName={"SquareShapeSolid"} />
                 </Stack>
                 <Text
                     style={{maxWidth: 'calc(100vw - 500px)', fontSize: 13, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
@@ -1162,7 +1166,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                                 />
                             }
                             <Stack style={{...issueStyles.linkTagSmall}} title="Error Fingerprint">
-                                <Text style={{fontSize: 9, fontWeight: 600, color: getPhaseOutcomeColor(selectedMeta.outcome), cursor: 'default', whiteSpace: 'nowrap'}}>!{selectedMeta.errorFingerprint!}</Text>
+                                <Text style={{fontSize: 9, fontWeight: 600, color: iconColor, cursor: 'default', whiteSpace: 'nowrap', paddingTop: 1}}>!{selectedMeta.errorFingerprint!}</Text>
                             </Stack>
                         </Stack>
                         <Stack horizontal horizontalAlign="end" tokens={{childrenGap: 6}} style={{overflow: 'hidden'}} grow>
