@@ -29,8 +29,6 @@ public class AnimGraph : ModuleRules
 				"UnrealEd",
                 "GraphEditor",
 				"PropertyEditor",
-				
-                "ContentBrowser",
 				"KismetWidgets",
 				"ToolMenus",
 				"KismetCompiler",
@@ -49,7 +47,6 @@ public class AnimGraph : ModuleRules
 				"KismetCompiler",
 				"Kismet",
 				"BlueprintGraph",
-				"ContentBrowser",
 				"PropertyEditor",
 			]
 		);
