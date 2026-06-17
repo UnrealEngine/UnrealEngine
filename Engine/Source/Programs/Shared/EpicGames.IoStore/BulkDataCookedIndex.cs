@@ -2,8 +2,10 @@
 
 namespace EpicGames.IoStore
 {
-	public record BulkDataCookedIndex(byte Value = 0)
+	public readonly record struct BulkDataCookedIndex(byte Value)
 	{
-		public bool IsValid => Value != 0;
+		public static readonly BulkDataCookedIndex None = new(0);
+		
+		public bool IsSet => this != None;
 	}
-}
+} 
