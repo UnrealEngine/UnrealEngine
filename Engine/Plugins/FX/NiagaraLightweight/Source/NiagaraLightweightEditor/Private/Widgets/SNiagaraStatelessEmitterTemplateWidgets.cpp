@@ -19,6 +19,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -222,17 +223,62 @@ TSharedRef<SWidget> SNiagaraStatelessEmitterTemplateModules::BuildAddModuleMenu(
 		return A->DisplayName.CompareTo(B->DisplayName) < 0;
 	});
 
+	AvailableFilter.Reset();
+	RefreshAvailableFiltered();
+
 	return
 		SNew(SBox)
 		.WidthOverride(280.0f)
 		.HeightOverride(360.0f)
 		[
-			SNew(SListView<TSharedPtr<FAvailableModuleEntry>>)
-			.ListItemsSource(&AvailableModules)
-			.SelectionMode(ESelectionMode::Single)
-			.OnGenerateRow(this, &SNiagaraStatelessEmitterTemplateModules::OnGenerateAvailableRow)
-			.OnMouseButtonClick(this, &SNiagaraStatelessEmitterTemplateModules::OnAvailableModuleClicked)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.0f, 4.0f, 4.0f, 2.0f)
+			[
+				SNew(SSearchBox)
+				.HintText(LOCTEXT("AddModuleSearchHint", "Search modules..."))
+				.OnTextChanged(this, &SNiagaraStatelessEmitterTemplateModules::OnAvailableSearchTextChanged)
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(AvailableListView, SListView<TSharedPtr<FAvailableModuleEntry>>)
+				.ListItemsSource(&AvailableModulesFiltered)
+				.SelectionMode(ESelectionMode::Single)
+				.OnGenerateRow(this, &SNiagaraStatelessEmitterTemplateModules::OnGenerateAvailableRow)
+				.OnMouseButtonClick(this, &SNiagaraStatelessEmitterTemplateModules::OnAvailableModuleClicked)
+			]
 		];
+}
+
+void SNiagaraStatelessEmitterTemplateModules::OnAvailableSearchTextChanged(const FText& InText)
+{
+	AvailableFilter = InText.ToString();
+	RefreshAvailableFiltered();
+	if (AvailableListView.IsValid())
+	{
+		AvailableListView->RequestListRefresh();
+	}
+}
+
+void SNiagaraStatelessEmitterTemplateModules::RefreshAvailableFiltered()
+{
+	AvailableModulesFiltered.Reset();
+	if (AvailableFilter.IsEmpty())
+	{
+		AvailableModulesFiltered = AvailableModules;
+		return;
+	}
+
+	AvailableModulesFiltered.Reserve(AvailableModules.Num());
+	for (const TSharedPtr<FAvailableModuleEntry>& Entry : AvailableModules)
+	{
+		if (Entry.IsValid() && Entry->DisplayName.ToString().Contains(AvailableFilter))
+		{
+			AvailableModulesFiltered.Add(Entry);
+		}
+	}
 }
 
 TSharedRef<ITableRow> SNiagaraStatelessEmitterTemplateModules::OnGenerateAvailableRow(TSharedPtr<FAvailableModuleEntry> Entry, const TSharedRef<STableViewBase>& Owner)

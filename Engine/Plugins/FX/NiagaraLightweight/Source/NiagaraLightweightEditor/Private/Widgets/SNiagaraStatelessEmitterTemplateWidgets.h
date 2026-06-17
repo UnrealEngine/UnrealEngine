@@ -46,6 +46,8 @@ private:
 	TSharedRef<SWidget> BuildAddModuleMenu();
 	TSharedRef<class ITableRow> OnGenerateAvailableRow(TSharedPtr<FAvailableModuleEntry> Entry, const TSharedRef<class STableViewBase>& Owner);
 	void OnAvailableModuleClicked(TSharedPtr<FAvailableModuleEntry> Entry);
+	void OnAvailableSearchTextChanged(const FText& InText);
+	void RefreshAvailableFiltered();
 	FReply Remove(int32 Index);
 
 	FReply OnRowDragDetected(const FGeometry& Geometry, const FPointerEvent& Event, int32 SourceIndex);
@@ -55,7 +57,10 @@ private:
 	TSharedPtr<FNiagaraStatelessEmitterTemplateViewModel> ViewModel;
 	TArray<TSharedPtr<FModuleEntry>> Entries;
 	TArray<TSharedPtr<FAvailableModuleEntry>> AvailableModules;
+	TArray<TSharedPtr<FAvailableModuleEntry>> AvailableModulesFiltered;
+	FString AvailableFilter;
 	TSharedPtr<SListView<TSharedPtr<FModuleEntry>>> ListView;
+	TSharedPtr<SListView<TSharedPtr<FAvailableModuleEntry>>> AvailableListView;
 	TSharedPtr<SComboButton> AddModuleButton;
 	FDelegateHandle TemplateChangedHandle;
 };
