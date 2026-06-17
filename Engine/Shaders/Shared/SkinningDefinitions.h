@@ -122,6 +122,12 @@ struct FResolveAttachmentBlockHeader
 };
 SKINNING_STATIC_ASSERT(sizeof(FResolveAttachmentBlockHeader) == 96, "FResolveAttachmentBlockHeader must be 96 bytes");
 
+// Sentinel stored in the 24-bit ParentInstanceId field meaning "the parent instance was removed".
+// ResolveAttachments parks such a child at the origin instead of leaving its GPU transform frozen at the
+// removed parent's last value (which looks like the child is floating). 0xFFFFFF is the max representable
+// 24-bit id and is reserved as the invalid marker.
+#define RESOLVE_ATTACHMENT_INVALID_PARENT_ID 0xFFFFFF
+
 #ifdef __cplusplus
 inline void SetMaxTransformCount(FResolveAttachmentBlockHeader& H, uint32 V)    { H.ParentMaxTransformCountAndBoneIndex = (H.ParentMaxTransformCountAndBoneIndex & 0xFFFF0000) | (V & 0xFFFF); }
 inline void SetBoneIndex(FResolveAttachmentBlockHeader& H, uint32 V)            { H.ParentMaxTransformCountAndBoneIndex = (H.ParentMaxTransformCountAndBoneIndex & 0x0000FFFF) | (V << 16); }

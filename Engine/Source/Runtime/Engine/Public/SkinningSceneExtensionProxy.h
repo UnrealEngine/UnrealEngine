@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InstanceDataTypes.h"
 #include "Matrix3x4.h"
 #include "PrimitiveSceneProxy.h"
 #include "SkeletalRenderPublic.h"
@@ -188,17 +189,17 @@ class FBoneAttachmentBinding
 {
 	static const uint32 Unattached   = ~0u;
 	static const uint32 MaxSockets   = (1 << 8 ) - 1;
-	static const uint32 MaxInstances = (1 << 24) - 1;
+	static const uint32 MaxParentId  = (1 << 24) - 1;
 
 public:
 	FBoneAttachmentBinding() = default;
 
-	FBoneAttachmentBinding(uint32 InSocketIndex, uint32 InParentInstanceIndex)
+	FBoneAttachmentBinding(uint32 InSocketIndex, FPrimitiveInstanceId InParentInstanceId)
 	{
 		check(InSocketIndex < MaxSockets);
-		check(InParentInstanceIndex < MaxInstances);
-		Bits.SocketIndex   = InSocketIndex;
-		Bits.InstanceIndex = InParentInstanceIndex;
+		check(InParentInstanceId.IsValid() && (uint32)InParentInstanceId.Id < MaxParentId);
+		Bits.SocketIndex = InSocketIndex;
+		Bits.ParentId    = (uint32)InParentInstanceId.Id;
 	}
 
 	uint32 GetSocketIndex() const
@@ -207,10 +208,10 @@ public:
 		return Bits.SocketIndex;
 	}
 
-	uint32 GetParentInstanceIndex() const
+	FPrimitiveInstanceId GetParentInstanceId() const
 	{
 		check(IsAttached());
-		return Bits.InstanceIndex;
+		return FPrimitiveInstanceId{ (int32)Bits.ParentId };
 	}
 
 	bool IsAttached() const
@@ -232,8 +233,8 @@ private:
 	{
 		struct
 		{
-			uint32 InstanceIndex : 24;
-			uint32 SocketIndex   :  8;
+			uint32 ParentId    : 24;
+			uint32 SocketIndex :  8;
 		};
 		uint32 Packed = Unattached;
 	} Bits;

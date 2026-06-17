@@ -1322,6 +1322,17 @@ void FPrimitiveSceneProxy::SetupInstanceSceneDataBuffers(const FInstanceSceneDat
 	InstanceSceneDataBuffersInternal = InInstanceSceneDataBuffers;
 }
 
+void FPrimitiveSceneProxy::SetupInstanceSceneDataBuffers(const FInstanceDataSceneProxy* InInstanceDataSceneProxy)
+{
+	InstanceDataSceneProxyInternal = InInstanceDataSceneProxy;
+	SetupInstanceSceneDataBuffers(InInstanceDataSceneProxy ? InInstanceDataSceneProxy->GeInstanceSceneDataBuffers() : nullptr);
+}
+
+const FInstanceIdIndexMap *FPrimitiveSceneProxy::GetInstanceIdIndexMap() const
+{
+	return InstanceDataSceneProxyInternal ? InstanceDataSceneProxyInternal->GetInstanceIdIndexMap() : nullptr;
+}
+
 bool FPrimitiveSceneProxy::DrawInRuntimeVirtualTextureOnly(bool bEditor) const
 {
 	if (bVirtualTextureMainPassDrawAlways)

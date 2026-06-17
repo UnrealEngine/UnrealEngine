@@ -130,8 +130,6 @@ private:
 		FGuid ProviderId;
 		FSkinningAssetBatchKey BatchKey;
 		uint32 UpdateCounter                     = 0;
-		uint32 InstanceSceneDataOffset           = 0;
-		uint32 NumInstanceSceneDataEntries       = 0;
 		uint32 BoneMapBufferOffset               = INDEX_NONE;
 		uint32 BoneMapBufferCount                = 0;
 		uint32 ObjectSpaceBufferOffset           = INDEX_NONE;

@@ -468,6 +468,13 @@ public:
 	virtual const FInstanceSceneDataBuffers* GeInstanceSceneDataBuffers() const { return &InstanceSceneDataBuffers; }
 
 	/**
+	 * Returns this proxy's stable instance-id -> current-index map, or null if it does not maintain one
+	 * (e.g. GPU-only instance data). Callers that resolve a stable FPrimitiveInstanceId must treat a null
+	 * result as "cannot resolve" and fail safe rather than assuming id == index.
+	 */
+	virtual const FInstanceIdIndexMap* GetInstanceIdIndexMap() const { return nullptr; }
+
+	/**
 	 * Implement to provide syncable task info, if this returns a nullptr it is required that GeInstanceSceneDataBuffers() performs any needed synchronization.
 	 */
 	virtual FInstanceDataUpdateTaskInfo *GetUpdateTaskInfo() { return nullptr; }

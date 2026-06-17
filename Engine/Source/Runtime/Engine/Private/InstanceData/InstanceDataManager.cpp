@@ -82,6 +82,11 @@ public:
 		return &InstanceDataUpdateTaskInfo; 
 	}
 
+	virtual const FInstanceIdIndexMap* GetInstanceIdIndexMap() const override
+	{
+		return bInstanceIdIndexMapValid ? &InstanceIdIndexMap : nullptr;
+	}
+
 	virtual void Update(FInstanceUpdateChangeSet&& ChangeSet)
 	{
 		SCOPED_NAMED_EVENT(FISMCInstanceDataSceneProxy_Update, FColor::Emerald);
@@ -135,6 +140,7 @@ public:
 
 		UpdateIdMapping(ChangeSet, FIdentityIndexRemap(), InstanceIdIndexMap);
 		check(ChangeSet.NumSourceInstances == InstanceIdIndexMap.GetMaxInstanceIndex());
+		bInstanceIdIndexMapValid = true;
 
 		FIdentityIndexRemap IndexRemap;
 		ApplyDataChanges(ChangeSet, IndexRemap, PostUpdateNumInstances, ProxyData);
@@ -173,6 +179,7 @@ public:
 			// TODO: it may be possible that we'd want to keep the ID mapping at some point if we had a case where a specific instance needed 
 			//       to be addressed on the RT. However, since it is not free to keep the remap around we don't do that until needed.
 			InstanceIdIndexMap.Reset(ChangeSet.NumSourceInstances);
+			bInstanceIdIndexMapValid = false;
 
 			// If the optimization data contains an index remap, we must rearrange the instance data to match (or spatial hash ranges won't match).
 			// Otherwise we can take the most optimal unsorted path (which allows moving attribute arrays).
@@ -192,6 +199,7 @@ public:
 		{
 			UpdateIdMapping(ChangeSet, FIdentityIndexRemap(), InstanceIdIndexMap);
 			check(ChangeSet.NumSourceInstances == InstanceIdIndexMap.GetMaxInstanceIndex());
+			bInstanceIdIndexMapValid = true;
 
 			FIdentityIndexRemap IndexRemap;
 			ApplyDataChanges(ChangeSet, IndexRemap, InstanceIdIndexMap.GetMaxInstanceIndex(), WriteView);
@@ -206,6 +214,7 @@ public:
 protected:
 	FInstanceDataUpdateTaskInfo InstanceDataUpdateTaskInfo;
 	FInstanceIdIndexMap InstanceIdIndexMap;
+	bool bInstanceIdIndexMapValid = false; // false on the optimized/precomputed path that does not populate the map
 #if WITH_EDITOR
 	/**Container for hitproxies that are used by the instances, uses the FDeferredCleanupInterface machinery to delete itself back on the game thread when replaced. */
 	TPimplPtr<FOpaqueHitProxyContainer> HitProxyContainer;

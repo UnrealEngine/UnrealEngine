@@ -68,7 +68,7 @@ FNaniteInstancedSkinnedMeshSceneProxy::FNaniteInstancedSkinnedMeshSceneProxy(con
 	bInstancedSkinnedMesh = true;
 	bDynamicRayTracingGeometry = false;
 
-	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
+	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy.Get());
 }
 
 FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
@@ -87,7 +87,7 @@ FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstance
 	bInstancedSkinnedMesh = true;
 	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && (InMeshDesc.bRenderStatic || InRenderData->HasUnifiedBoneMap());
 
-	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
+	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy.Get());
 }
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING

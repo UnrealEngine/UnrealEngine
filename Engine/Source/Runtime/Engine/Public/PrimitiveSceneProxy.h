@@ -33,6 +33,8 @@ class FPrimitiveDrawInterface;
 class FPrimitiveSceneInfo;
 class FStaticPrimitiveDrawInterface;
 class FSkinningSceneExtensionProxy;
+class FInstanceDataSceneProxy;
+class FInstanceIdIndexMap;
 class HHitProxy;
 class UPrimitiveComponent;
 class URuntimeVirtualTexture;
@@ -1235,6 +1237,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ENGINE_API const FInstanceSceneDataBuffers *GetInstanceSceneDataBuffers(EInstanceBufferAccessFlags AccessFlags = EInstanceBufferAccessFlags::SynchronizeUpdateTask) const;
 
 	/**
+	 * Returns the stable instance-id -> current-index map for this primitive's instances, or null when
+	 * unavailable (uninstanced, or instance data that does not maintain a map such as GPU-only).
+	 * Lets render-side systems reference a specific instance by a stable id that survives removals/reorders.
+	 */
+	ENGINE_API const FInstanceIdIndexMap *GetInstanceIdIndexMap() const;
+
+	/**
 	 * Return a pointer to a class that can be used to guard access to instance data that is being updated by a task.
 	 * The proxy must guarantee the lifetime of this object, and, since it is being used on the render thread be careful about how it is updated.
 	 * In general, it must always be updated on the RT if it is visible to the RT.
@@ -1251,6 +1260,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	ENGINE_API void SetupInstanceSceneDataBuffers(const FInstanceSceneDataBuffers* InInstanceSceneDataBuffers);
+
+	/** Wire up instance data from its owning scene proxy, capturing both the buffers and the id->index map. */
+	ENGINE_API void SetupInstanceSceneDataBuffers(const FInstanceDataSceneProxy* InInstanceDataSceneProxy);
 
 	/** Updates bVisibleInLumen, which indicated whether a primitive should be tracked by Lumen scene. Checks if primitive can be ray traced and if it can by captured by surface cache. */
 	ENGINE_API void UpdateVisibleInLumenScene();
@@ -1692,6 +1704,8 @@ private:
 private:
 	// Never use directly in descendant or implementation except for very good reason.
 	const FInstanceSceneDataBuffers *InstanceSceneDataBuffersInternal = nullptr;
+	// Owning instance-data scene proxy (same lifetime as the buffers pointer above); provides the id->index map.
+	const FInstanceDataSceneProxy *InstanceDataSceneProxyInternal = nullptr;
 
 protected:
 	/** Cached material relevance available for GetMaterialRelevance call. */

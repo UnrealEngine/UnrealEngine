@@ -78,6 +78,14 @@ void ResolveAttachmentsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	uint ParentCurrentTransformSlot  = GetCurrentTransformSlot(Header);
 	uint ParentInstanceId            = GetParentInstanceId(Header);
 
+	if (ParentInstanceId == RESOLVE_ATTACHMENT_INVALID_PARENT_ID)
+	{
+		const float4x4 OriginTransform = float4x4(1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1);
+		WriteInstanceLocalToRelativeWorld(Header.ChildInstanceId, OriginTransform, true);
+		WriteInstanceDynamicData(GetInstancePayloadDataOffsets(Header.ChildInstanceId), OriginTransform);
+		return;
+	}
+
 	FInstanceSceneData ParentInstance = GetInstanceSceneData(ParentInstanceId);
 	FPrimitiveSceneData ChildPrimitive = GetPrimitiveData(Header.ChildPrimitiveId);
 

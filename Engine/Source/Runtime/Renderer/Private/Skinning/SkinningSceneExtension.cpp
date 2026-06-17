@@ -14,6 +14,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkinningDefinitions.h"
 #include "SkinningSceneExtensionProxy.h"
+#include "InstanceDataSceneProxy.h"
 #include "GPUSceneWriter.h"
 #include "GPUScene.h"
 
@@ -1127,8 +1128,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 
 					FHeaderData NewHeader;
-					NewHeader.InstanceSceneDataOffset     = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
-					NewHeader.NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
 					NewHeader.ProviderId                  = Proxy->GetTransformProviderId();
 					NewHeader.PrimitiveSceneInfo          = PrimitiveSceneInfo;
 					NewHeader.Proxy                       = Proxy;
@@ -2473,6 +2472,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 			struct FResolvedParentSocket
 			{
 				const FHeaderData* ParentHeader = nullptr;
+				const FPrimitiveSceneInfo* ParentSceneInfo = nullptr;
 				uint16 TransformBoneIndex = INVALID_BONE_INDEX;
 			};
 			TArray<FResolvedParentSocket, SceneRenderingAllocator> ResolvedSockets;
@@ -2502,6 +2502,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 
 				const FHeaderData& ParentHeader = HeaderDatas[ParentPersistentIndex];
 				Resolved.ParentHeader = &ParentHeader;
+				Resolved.ParentSceneInfo = ParentSceneInfo;
 
 				// Build reverse bone map for this parent and resolve the bone index.
 				TConstArrayView<uint16> ParentBoneMap = ParentHeader.Proxy ? ParentHeader.Proxy->GetBoneMap() : TConstArrayView<uint16>();
@@ -2527,7 +2528,11 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 
 			// Iterate child instances and emit headers for attached ones.
 			const int32 NumChildInstances = ChildProxy->GetNumBoneAttachmentBindings();
-			for (int32 ChildInstanceIndex = 0; ChildInstanceIndex < NumChildInstances; ++ChildInstanceIndex)
+			const int32 ChildInstanceSceneDataOffset     = ChildSceneInfo->GetInstanceSceneDataOffset();
+			const int32 ChildNumInstanceSceneDataEntries = ChildSceneInfo->GetNumInstanceSceneDataEntries();
+			const int32 NumChildInstancesToResolve       = FMath::Min(NumChildInstances, ChildNumInstanceSceneDataEntries);
+
+			for (int32 ChildInstanceIndex = 0; ChildInstanceIndex < NumChildInstancesToResolve; ++ChildInstanceIndex)
 			{
 				const FBoneAttachmentBinding Binding = ChildProxy->GetBoneAttachmentBindings()[ChildInstanceIndex];
 				if (!Binding.IsAttached())
@@ -2536,7 +2541,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 				}
 
 				const uint8 ParentSocketIndex = Binding.GetSocketIndex();
-				const uint32 ParentInstanceIndex = Binding.GetParentInstanceIndex();
+				const FPrimitiveInstanceId ParentId = Binding.GetParentInstanceId();
 
 				if (!ResolvedSockets.IsValidIndex(ParentSocketIndex) || !ResolvedSockets[ParentSocketIndex].ParentHeader)
 				{
@@ -2553,21 +2558,45 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 					continue;
 				}
 
-				// Skip if parent instance index is out of range (parent may have had instances removed).
-				if (ParentInstanceIndex >= ParentHeader.NumInstanceSceneDataEntries)
+				const FInstanceIdIndexMap* ParentIdMap =
+					(Resolved.ParentSceneInfo && Resolved.ParentSceneInfo->Proxy)
+						? Resolved.ParentSceneInfo->Proxy->GetInstanceIdIndexMap()
+						: nullptr;
+
+				if (!ensureMsgf(ParentIdMap, TEXT("Bone-attachment parent exposes no instance id->index map; attachment dropped (GPU-only / unsupported parent instance data?).")))
 				{
 					continue;
 				}
 
-				const uint32 ParentInstanceId = ParentHeader.InstanceSceneDataOffset + ParentInstanceIndex;
-				const uint32 ChildGPUSceneInstanceId = ChildHeader.InstanceSceneDataOffset + ChildInstanceIndex;
+				if (!ParentIdMap->IsValidId(ParentId))
+				{
+					ensureMsgf(false, TEXT("ISKM bone attachment: a child instance is still attached to a parent instance that was removed. Detach or remove attached children before removing their parent instance."));
+
+					UE::HLSL::FResolveAttachmentBlockHeader& ResetHeader = RawHeaderData[AttachmentIndex++];
+					SetParentInstanceId(ResetHeader, RESOLVE_ATTACHMENT_INVALID_PARENT_ID);
+					ResetHeader.ChildInstanceId  = ChildInstanceSceneDataOffset + ChildInstanceIndex;
+					ResetHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
+					continue;
+				}
+
+				const int32 ParentInstanceIndex = ParentIdMap->IdToIndex(ParentId);
+				const int32 ParentInstanceOffset = Resolved.ParentSceneInfo->GetInstanceSceneDataOffset();
+				const int32 ParentNumInstances   = Resolved.ParentSceneInfo->GetNumInstanceSceneDataEntries();
+
+				if (ParentInstanceIndex < 0 || ParentInstanceIndex >= ParentNumInstances)
+				{
+					continue;
+				}
+
+				const uint32 ParentGpuInstanceId = ParentInstanceOffset + ParentInstanceIndex;
+				const uint32 ChildGPUSceneInstanceId = ChildInstanceSceneDataOffset + ChildInstanceIndex;
 
 				UE::HLSL::FResolveAttachmentBlockHeader& BlockHeader = RawHeaderData[AttachmentIndex++];
 				BlockHeader.ParentTransformBufferOffset = ParentHeader.TransformBufferOffset;
 				SetMaxTransformCount(BlockHeader, ParentHeader.MaxTransformCount);
 				SetBoneIndex(BlockHeader, Resolved.TransformBoneIndex);
 				SetCurrentTransformSlot(BlockHeader, ParentHeader.CurrentTransformSlot);
-				SetParentInstanceId(BlockHeader, ParentInstanceId);
+				SetParentInstanceId(BlockHeader, ParentGpuInstanceId);
 				BlockHeader.ChildInstanceId = ChildGPUSceneInstanceId;
 				BlockHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
 

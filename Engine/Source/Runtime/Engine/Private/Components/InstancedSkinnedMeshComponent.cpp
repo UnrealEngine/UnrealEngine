@@ -786,8 +786,6 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 		return;
 	}
 
-	const int32 ParentIndex = ParentInstanceId.GetAsIndex();
-
 	if (SocketIndex >= 255)
 	{
 		UE_LOGF(LogInstancedSkinnedMesh, Error, "SetInstanceBoneAttachment: Socket index %d exceeds maximum (254). Too many unique parent+socket combinations.", SocketIndex);
@@ -797,7 +795,7 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 		return;
 	}
 
-	BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding(SocketIndex, ParentIndex);
+	BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding(SocketIndex, ParentInstanceId);
 	MarkBoneAttachmentBindingDirty(ChildIndex);
 }
 
@@ -826,16 +824,22 @@ void UInstancedSkinnedMeshComponent::ClearInstanceBoneAttachment(FPrimitiveInsta
 
 	BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
 	MarkBoneAttachmentBindingDirty(ChildIndex);
+	InstanceDataManager.TransformChanged(InstanceId);
 }
 
 void UInstancedSkinnedMeshComponent::FlushBoneAttachmentSockets()
 {
-	if (NumDirtyBoneAttachmentBindings == 0)
+	if (!GetWorld() || !GetWorld()->Scene || !SceneProxy)
 	{
 		return;
 	}
 
-	if (!GetWorld() || !GetWorld()->Scene || !SceneProxy)
+	// Skip only when the feature is entirely unused. Otherwise we MUST run even when nothing is dirty:
+	// a removal (notably of the LAST instance) can shrink the binding array without dirtying any single
+	// binding, and the proxy's array is resized to ExpectedBindingCount only inside this flush. Skipping
+	// here would leave the proxy oversized with a stale tail entry, which FillAttachmentHeaders would then
+	// resolve against an out-of-range child GPU instance -- making another instance jump to a wrong parent.
+	if (NumDirtyBoneAttachmentBindings == 0 && BoneAttachmentSockets.Num() == 0)
 	{
 		return;
 	}
@@ -989,7 +993,7 @@ void UInstancedSkinnedMeshComponent::LoadBoneAttachments(FArchive& Ar)
 		if (NewSocketIndex)
 		{
 			Binding = (*NewSocketIndex != INDEX_NONE)
-				? FBoneAttachmentBinding(*NewSocketIndex, Binding.GetParentInstanceIndex())
+				? FBoneAttachmentBinding(*NewSocketIndex, Binding.GetParentInstanceId())
 				: FBoneAttachmentBinding();
 		}
 		else if (!BoneAttachmentSockets.IsAllocated(OldSocketIndex))
@@ -1996,9 +2000,7 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 		}
 		DirtyBoneAttachmentBindings.RemoveAtSwap(InstanceIndex);
 
-		// The swapped-in element at InstanceIndex now has a different binding than the proxy expects.
-		// Mark it dirty so the next flush patches the proxy. The proxy's array is 1 element too large
-		// but the extra entry is Unattached and harmlessly skipped by FillAttachmentHeaders.
+		// The swapped-in element at InstanceIndex now has a different binding than the proxy expects, so mark it dirty to patch the proxy.
 		if (InstanceIndex < BoneAttachmentBindings.Num())
 		{
 			MarkBoneAttachmentBindingDirty(InstanceIndex);
