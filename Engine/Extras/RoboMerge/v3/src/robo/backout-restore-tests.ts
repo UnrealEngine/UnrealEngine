@@ -438,10 +438,64 @@ export async function runTests(parentLogger: ContextualLogger) {
 		testName = 'pickUpstreamRoot: longest matching stream root wins'
 		assert(pickUpstreamRoot(['//d/A/B/file'], ['//d/A/...', '//d/A/B/...']) === '//d/A/B',
 			`expected //d/A/B, got ${pickUpstreamRoot(['//d/A/B/file'], ['//d/A/...', '//d/A/B/...'])}`)
-		// No known stream contains the files -> falls back to common-dir prefix.
-		testName = 'pickUpstreamRoot: no known stream -> common-dir-prefix fallback'
-		assert(pickUpstreamRoot(stwPaths, ['//Other/Stream/...']) === computeCommonDirPrefix(stwPaths),
-			'unknown stream falls back to common-dir prefix')
+		// No stream root contains the files -> '' (NOT the geometry subtree). The
+		// caller then tries a broader stream list, or blocks.
+		testName = 'pickUpstreamRoot: no matching stream -> empty (no geometry fallback)'
+		assert(pickUpstreamRoot(stwPaths, ['//Other/Stream/...']) === '',
+			`expected '' for no matching stream, got '${pickUpstreamRoot(stwPaths, ['//Other/Stream/...'])}'`)
+	}
+
+	// ---------------- multi-hop across bots: stream resolved via p4 streams ----
+	// Regression for the BULLDOG cross-bot block. The original lives on a stream
+	// (Release-41.30) that the processing bot (Main -> Dev-Bulldog-Staging) does
+	// NOT manage, so it isn't in knownStreamRoots. analyzeBackout must fall back to
+	// the server's full stream registry (p4 streams) to resolve the stream, rather
+	// than collapsing the multi-plugin paths to a '.../GameFeatures' subtree and
+	// blocking with 'no upstream stream root'.
+	{
+		const XO = 100, XB = 300
+		// X_orig touches two different plugins under .../GameFeatures, so geometry
+		// collapses to that subtree. Its stream //up/R30 is NOT in knownStreamRoots.
+		const f1 = '//up/R30/Game/Plugins/GameFeatures/Hera/a.uasset'
+		const f2 = '//up/R30/Game/Plugins/GameFeatures/Hera_Map/b.uasset'
+		const mainF1 = '//d/Main/Game/Plugins/GameFeatures/Hera/a.uasset'
+		const mainF2 = '//d/Main/Game/Plugins/GameFeatures/Hera_Map/b.uasset'
+		const M_ORIG = 150   // the Main CL that integrated X_orig from R30
+		const mock = {
+			async streams() {
+				// server registry includes the cross-bot upstream stream
+				return new Map<string, any>([['//up/R30', {stream: '//up/R30'}], ['//d/Main', {stream: '//d/Main'}]])
+			},
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [
+					{ depotFile: f1, action: 'edit', rev: 2, type: 'text' },
+					{ depotFile: f2, action: 'edit', rev: 2, type: 'text' }] }
+				if (cl === M_ORIG) return { description: 'x', entries: [
+					{ depotFile: mainF1, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				const s = String(pathArg)
+				if (s === `${f1}@${XO}` || s === `${f2}@${XO}`) return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+				return []
+			},
+			async integrated(_ws: any, depotPath: string) {
+				// The Main-side translation walk: mainF1/mainF2 were integrated from R30 at M_ORIG.
+				if (String(depotPath) === mainF1) return [{ change: M_ORIG, how: 'edit', toFile: mainF1, fromFile: f1, startFromRev: '#1', endFromRev: '#2' }]
+				if (String(depotPath) === mainF2) return [{ change: M_ORIG, how: 'edit', toFile: mainF2, fromFile: f2, startFromRev: '#1', endFromRev: '#2' }]
+				return []
+			},
+			async filelog() { return [] },
+		} as any as PerforceContext
+
+		testName = 'analyzeBackout: cross-bot upstream stream resolved via p4 streams (not blocked on root)'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Main/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, logger, knownStreamRoots: ['//d/Main/...', '//d/Tgt/...'] })
+		// The streams() fallback resolves //up/R30 and translates xOrig to M_ORIG on
+		// Main, so the multi-hop step must NOT abort. (Pre-fix it fell back to the
+		// '.../GameFeatures' subtree, rebased to the wrong paths, and aborted with a
+		// 'multi-hop: no ... CL found' reason.)
+		assert(!a.abortReason || !a.abortReason.startsWith('multi-hop:'),
+			`multi-hop root resolution should succeed, got abort: ${a.abortReason}`)
 	}
 
 	// ---------------- lagging integration: original's target CL exceeds xBack ----

@@ -91,24 +91,24 @@ export function computeCommonDirPrefix(paths: string[]): string {
 	return p
 }
 
-// Determine X_orig's upstream stream root by looking it up from the bot's known
-// stream roots: the longest one that contains all of X_orig's files. This uses
-// the changelist's real depot paths rather than parsing a stream name out of the
-// description, so it works the same in incognito mode (where the #ROBOMERGE-SOURCE
-// line carries no stream name). Falls back to the common-dir prefix only when
-// X_orig isn't under any known stream -- which then fails the Y lookup and blocks.
-export function pickUpstreamRoot(xOrigPaths: string[], knownStreamRoots: string[]): string {
-	if (xOrigPaths.length > 0) {
-		let best = ''
-		for (const root of knownStreamRoots) {
-			const trimmed = root.replace(/\/\.\.\.$/, '').replace(/\/+$/, '')
-			if (trimmed && trimmed.length > best.length && xOrigPaths.every(p => p.startsWith(trimmed + '/'))) {
-				best = trimmed
-			}
+// Determine X_orig's upstream stream root by looking it up from a list of real
+// stream roots: the longest one that contains all of X_orig's files. Uses the
+// changelist's real depot paths (not a stream name parsed from the description),
+// so it works the same in incognito mode. Returns '' if no stream root contains
+// the files -- caller then tries a broader stream list (or blocks). We do NOT
+// fall back to a common-dir prefix of the files: a CL touching only a subtree
+// (e.g. several plugins under .../GameFeatures) makes that subtree the prefix,
+// which is not a stream and sends the Y lookup looking at the wrong paths.
+export function pickUpstreamRoot(xOrigPaths: string[], streamRoots: string[]): string {
+	if (xOrigPaths.length === 0) return ''
+	let best = ''
+	for (const root of streamRoots) {
+		const trimmed = root.replace(/\/\.\.\.$/, '').replace(/\/+$/, '')
+		if (trimmed && trimmed.length > best.length && xOrigPaths.every(p => p.startsWith(trimmed + '/'))) {
+			best = trimmed
 		}
-		if (best) return best
 	}
-	return computeCommonDirPrefix(xOrigPaths)
+	return best
 }
 
 // p4 actions that mean "the file does not exist at this revision."
@@ -312,10 +312,22 @@ export async function analyzeBackout(args: {
 	let isUnderSrcRoot = xOrigDesc.entries.some(e => e.depotFile.startsWith(srcRootTrimmed))
 	if (!isUnderSrcRoot) {
 		// Multi-hop translation: find the srcRoot CL that integrated xOrig from
-		// upstream. Look the upstream stream up from the bot's known stream roots
-		// (works in incognito; doesn't depend on the description).
+		// upstream. Resolve xOrig's stream from real stream roots (not the file
+		// geometry, and not the description -- so it works in incognito). Try the
+		// bot's own streams first (fast), then the server's full stream registry,
+		// since the original can originate on a stream a *different* bot manages
+		// (e.g. a release stream that flows into this bot's source via another bot).
 		const xOrigPaths = xOrigDesc.entries.map(e => e.depotFile)
-		const upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
+		let upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
+		if (!upstreamRoot) {
+			try {
+				const serverStreams = await p4Source.streams()
+				upstreamRoot = pickUpstreamRoot(xOrigPaths, Array.from(serverStreams.keys()))
+			}
+			catch (err) {
+				logger.warn(sanitizeError(`multi-hop: p4 streams lookup failed for X_orig CL ${xOrig}: ${err}`))
+			}
+		}
 		if (!upstreamRoot || !upstreamRoot.startsWith('//')) {
 			return { abortReason: `multi-hop: cannot determine upstream stream root for X_orig CL ${xOrig}`, originalTargetCl: null, entries: [] }
 		}
