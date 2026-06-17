@@ -113,7 +113,6 @@ private:
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& ProjectName) override;
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& ProjectName) override;
 	virtual void NotifyUseOfExperimentalFeature() override;
-	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) override;
 	virtual void SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes) override;
 	virtual bool IsDiagnosticSuppressed(uint16 ReferenceCode) const override;
 	//~ End ISolarisLoadCompilerModule interface
@@ -168,12 +167,6 @@ private:
 	bool bLinkOnLoadComplete = false;
 	/// This is set from outside of a Verse compile - it's indicating if there is anything in the level that makes use of an experimental definition.
 	bool bUsesNonVerseExperimentalDefinition = false;
-	/// As above, but for @deprecated definitions referenced from outside Verse source (e.g. serialized
-	/// asset/level references to a @deprecated Verse class). The names of those definitions are collected
-	/// in UsedNonVerseDeprecatedDefinitions. Both are read live (via `this`) when CompileDiagnostics.json
-	/// is written at cook-finished time, so uses reported after the deferred dump is queued are still captured.
-	bool bUsesNonVerseDeprecatedDefinition = false;
-	TSet<FUtf8String> UsedNonVerseDeprecatedDefinitions;
 	// `true` if and only if DLCNAME command-line flag is specified AND a
 	// plugin matching that name has been mounted.
 	FString DLCPluginMounted;
@@ -764,22 +757,11 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 				Writer.String(*UsedExperimentalDefinition, UsedExperimentalDefinition.Len());
 			}
 			Writer.EndArray();
-			Writer.Key(UTF8TEXT("bUsesDeprecatedDefinition"));
-			Writer.Bool(bUsesNonVerseDeprecatedDefinition || !UsedDeprecatedDefinitions.IsEmpty());
-			Writer.Key(UTF8TEXT("bUsesNonVerseDeprecatedDefinition"));
-			Writer.Bool(bUsesNonVerseDeprecatedDefinition);
 			Writer.Key(UTF8TEXT("usedVerseDeprecatedDefinitions"));
 			Writer.StartArray();
 			for (const FUtf8String& UsedDeprecatedDefinition : UsedDeprecatedDefinitions)
 			{
 				Writer.String(*UsedDeprecatedDefinition, UsedDeprecatedDefinition.Len());
-			}
-			Writer.EndArray();
-			Writer.Key(UTF8TEXT("usedNonVerseDeprecatedDefinitions"));
-			Writer.StartArray();
-			for (const FUtf8String& UsedNonVerseDeprecatedDefinition : UsedNonVerseDeprecatedDefinitions)
-			{
-				Writer.String(*UsedNonVerseDeprecatedDefinition, UsedNonVerseDeprecatedDefinition.Len());
 			}
 			Writer.EndArray();
 			Writer.Key(UTF8TEXT("usedVerseDiscontinuedDefinitions"));
@@ -1233,21 +1215,6 @@ void FSolarisLoadCompilerModule::NotifyUseOfExperimentalFeature()
 	}
 }
 
-void FSolarisLoadCompilerModule::NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName)
-{
-	// Re-dump the diagnostics the first time we transition to "uses a non-Verse @deprecated definition"
-	// so the file gets written even when no Verse package was compiled (mirrors the experimental case).
-	// The name set + bool are read live (via `this`) by the deferred cook-finished lambda, so subsequent
-	// names recorded after that first dump are still emitted without re-dumping.
-	const bool bShouldDumpCompileDiagnostics = !bUsesNonVerseDeprecatedDefinition;
-	bUsesNonVerseDeprecatedDefinition = true;
-	UsedNonVerseDeprecatedDefinitions.Add(MoveTemp(QualifiedDefinitionName));
-	if (bShouldDumpCompileDiagnostics)
-	{
-		DumpCompileDiagnostics(GetLastResults());
-	}
-}
-
 void FSolarisLoadCompilerModule::SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes)
 {
 	BuildDiagnosticsToSuppress = MoveTemp(ReferenceCodes);
@@ -1386,10 +1353,6 @@ private:
 	}
 
 	virtual void NotifyUseOfExperimentalFeature() override
-	{
-	}
-
-	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) override
 	{
 	}
 
