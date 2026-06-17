@@ -3041,6 +3041,55 @@ TArray<const FSceneView*> FSceneView::GetSecondaryViews() const
 	return Views;
 }
 
+void FSceneView::SetOverrideParameters(const FEngineShowFlags& EngineShowFlags)
+{
+    if (EngineShowFlags.Wireframe)
+    {
+        // Wireframe color is emissive-only, and mesh-modifying materials do not use material substitution, hence...
+        DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+        SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+    }
+    else if (EngineShowFlags.OverrideDiffuseAndSpecular)
+    {
+        DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
+        SpecularOverrideParameter = FVector4f(.1f, .1f, .1f, 0.0f);
+    }
+    else if (EngineShowFlags.LightingOnlyOverride)
+    {
+        DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
+        SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+    }
+    else if (EngineShowFlags.ReflectionOverride && !EngineShowFlags.PathTracing)
+    {
+        // NOTE: This mode is not useful for path tracing since it applies to all bounces and makes the entire scene reflective
+        DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+        SpecularOverrideParameter = FVector4f(1, 1, 1, 0.0f);
+        NormalOverrideParameter = FVector4f(0, 0, 1, 0.0f);
+        RoughnessOverrideParameter = FVector2f(0.0f, 0.0f);
+    }
+	
+    // NOTE: Path Tracing does not want to use override parameters for diffuse/specular overrides as they are handled at the path level instead
+    if (!EngineShowFlags.Diffuse && !EngineShowFlags.PathTracing)
+    {
+        DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+    }
+	
+    if (!EngineShowFlags.Specular && !EngineShowFlags.PathTracing)
+    {
+        SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+    }
+
+    if (!EngineShowFlags.MaterialNormal)
+    {
+        NormalOverrideParameter = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
+    }
+
+    if (!EngineShowFlags.MaterialAmbientOcclusion)
+    {
+        AmbientOcclusionOverrideParameter = FVector2f(1.0f, 0.0f);
+    }
+}
+
 FSceneViewFamily::ConstructionValues::ConstructionValues(
 	const FRenderTarget* InRenderTarget,
 	FSceneInterface* InScene,

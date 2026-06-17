@@ -1640,6 +1640,8 @@ public:
 	FVector2f RoughnessOverrideParameter;
 	FVector2f AmbientOcclusionOverrideParameter;
 
+    ENGINE_API void SetOverrideParameters(const FEngineShowFlags& EngineShowFlags);
+
 	/** Mip bias to apply in material's samplers. */
 	float MaterialTextureMipBias;
 

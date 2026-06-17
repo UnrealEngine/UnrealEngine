@@ -553,36 +553,7 @@ FSceneView* UApertureSamplingRenderer::CreateSceneView(
 	}
 
 	// Apply view mode override parameters
-
-	if (ViewFamily->EngineShowFlags.OverrideDiffuseAndSpecular) // Detail Lighting
-	{
-		View->DiffuseOverrideParameter = FVector4f(
-			GEngine->LightingOnlyBrightness.R,
-			GEngine->LightingOnlyBrightness.G,
-			GEngine->LightingOnlyBrightness.B, 
-			0.0f
-		);
-
-		View->SpecularOverrideParameter = FVector4f(0.1f, 0.1f, 0.1f, 0.0f);
-	}
-	else if (ViewFamily->EngineShowFlags.LightingOnlyOverride)
-	{
-		View->DiffuseOverrideParameter = FVector4f(
-			GEngine->LightingOnlyBrightness.R,
-			GEngine->LightingOnlyBrightness.G,
-			GEngine->LightingOnlyBrightness.B, 
-			0.0f
-		);
-
-		View->SpecularOverrideParameter = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	}
-	else if (ViewFamily->EngineShowFlags.ReflectionOverride)
-	{
-		View->DiffuseOverrideParameter   = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		View->SpecularOverrideParameter  = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
-		View->NormalOverrideParameter    = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
-		View->RoughnessOverrideParameter = FVector2f(0.0f, 0.0f);
-	}
+    View->SetOverrideParameters(ViewFamily->EngineShowFlags);
 
 	return View;
 }

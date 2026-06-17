@@ -230,67 +230,8 @@ float GetAverageRoughness(FPathTracingPayload Payload)
 #endif
 }
 
-void AdjustDiffuseSSSContribution(inout float3 DiffColor, inout float3 SSSColor, inout float3 Radius)
-{
- 	// Below this radius, lerp to diffuse so we can avoid numerical issues in the random walk itself which lead to darkening
-	const float MinRadius = 0.02;
-	float3 Blend = saturate(Radius / MinRadius);
-	DiffColor += SSSColor * (1 - Blend);
-	SSSColor *= Blend;
-	Radius = max(Radius, MinRadius);
-}
 
 #if !SIMPLIFIED_MATERIAL_SHADER
-void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyOverrides)
-{
-	// This function can also do a bit of per-material post-processing to simplify the rest of the code
-	if (bApplyOverrides)
-	{
-		HitPayload.DiffuseColor  = HitPayload.DiffuseColor  * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
-		HitPayload.SpecularColor = HitPayload.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
-	}
-
-	switch (HitPayload.PathTracingShadingModelID)
-	{
-		case PATH_TRACING_SHADINGMODELID_BASIC:
-		{
-			// NOTE: if radius is 0 the sss color will get flipped back into diffuse
-			HitPayload.SubsurfaceColor = HitPayload.DiffuseColor;
-			HitPayload.DiffuseColor = 0;
-			AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.MeanFreePath);
-			break;
-		}
-		case PATH_TRACING_SHADINGMODELID_FOLIAGE:
-		{
-			float3 TransmissionColor = HitPayload.GetFoliageTransmissionColor();
-			if (bApplyOverrides)
-			{
-				TransmissionColor = TransmissionColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
-			}
-			AdjustPathTracingTwoSidedColorBalance(HitPayload.DiffuseColor, TransmissionColor);
-			HitPayload.SetFoliageTransmissionColor(TransmissionColor);
-			break;
-		}
-		case PATH_TRACING_SHADINGMODELID_CLEARCOAT:
-		{
-			if (bApplyOverrides)
-			{
-				HitPayload.RoughnessData.z = HitPayload.RoughnessData.z * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.x;
-			}
-			break;
-		}
-		case PATH_TRACING_SHADINGMODELID_EYE:
-		{
-			// eye still needs a diffuse component for the iris center
-			float IrisMask = HitPayload.GetEyeIrisMask();
-			HitPayload.SubsurfaceColor = HitPayload.DiffuseColor - IrisMask * HitPayload.DiffuseColor;
-			HitPayload.DiffuseColor *= IrisMask;
-			AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.MeanFreePath);
-			break;
-		}
-	}
-}
-
 struct FSSSRandomWalkInfo
 {
 	float3 Color;

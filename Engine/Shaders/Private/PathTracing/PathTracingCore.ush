@@ -59,7 +59,6 @@ uint VolumeMISMode;
 
 float ApproximateCaustics; // Either 0 (off) or 1 (on) -- done this way to avoid conditionals
 uint SamplerType;
-uint ApplyDiffuseSpecularOverrides;
 float MaxNormalBias;
 float FilterSigma;
 float CameraFocusDistance;
@@ -545,7 +544,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		if (!bLastBounce)
 		{
 			FPathTracingPayload HitPayload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-			AdjustPayloadAfterUnpack(HitPayload, ApplyDiffuseSpecularOverrides);
 
 			float3 Contrib = PathState.PathThroughput * EstimateMaterialAlbedo(HitPayload);
 
@@ -717,13 +715,12 @@ FProbeResult TraceSSSProbeRay(FRayDesc Ray, inout int InterfaceCounter)
 		}
 #endif
 
-		FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, Ray);
 		FProbeResult Result;
 		Result.HitT = PackedPayload.HitT;
-		Result.WorldNormal = Payload.WorldNormal;
-		Result.WorldSmoothNormal = Payload.WorldSmoothNormal;
-		Result.WorldGeoNormal = Payload.WorldGeoNormal;
-		Result.FrontFace = Payload.IsFrontFace();
+		Result.WorldNormal = PackedPayload.UnpackWorldNormal();
+		Result.WorldSmoothNormal = PackedPayload.UnpackWorldSmoothNormal();
+		Result.WorldGeoNormal = PackedPayload.UnpackWorldGeoNormal();
+		Result.FrontFace = PackedPayload.IsFrontFace();
 		return Result;
 	}
 }
@@ -1418,7 +1415,6 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	}
 
 	FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-	AdjustPayloadAfterUnpack(Payload, ApplyDiffuseSpecularOverrides);
 
 	// As soon as the path is blurry enough, we can get away with diffuse sampling only
 	const bool bSimplifySSS = PathState.GetPathRoughness() >= 0.15;

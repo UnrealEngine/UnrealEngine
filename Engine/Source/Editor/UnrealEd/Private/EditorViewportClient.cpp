@@ -4668,49 +4668,7 @@ void FEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View, 
 
 void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, FSceneView& View)
 {
-	if (ViewFamily.EngineShowFlags.Wireframe)
-	{
-		// Wireframe color is emissive-only, and mesh-modifying materials do not use material substitution, hence...
-		View.DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
-		View.SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
-	}
-	else if (ViewFamily.EngineShowFlags.OverrideDiffuseAndSpecular)
-	{
-		View.DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
-		View.SpecularOverrideParameter = FVector4f(.1f, .1f, .1f, 0.0f);
-	}
-	else if (ViewFamily.EngineShowFlags.LightingOnlyOverride)
-	{
-		View.DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
-		View.SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
-	}
-	else if (ViewFamily.EngineShowFlags.ReflectionOverride)
-	{
-		View.DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
-		View.SpecularOverrideParameter = FVector4f(1, 1, 1, 0.0f);
-		View.NormalOverrideParameter = FVector4f(0, 0, 1, 0.0f);
-		View.RoughnessOverrideParameter = FVector2f(0.0f, 0.0f);
-	}
-
-	if (!ViewFamily.EngineShowFlags.Diffuse)
-	{
-		View.DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
-	}
-
-	if (!ViewFamily.EngineShowFlags.Specular)
-	{
-		View.SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
-	}
-
-	if (!ViewFamily.EngineShowFlags.MaterialNormal)
-	{
-		View.NormalOverrideParameter = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
-	}
-
-	if (!ViewFamily.EngineShowFlags.MaterialAmbientOcclusion)
-	{
-		View.AmbientOcclusionOverrideParameter = FVector2f(1.0f, 0.0f);
-	}
+    View.SetOverrideParameters(ViewFamily.EngineShowFlags);
 
 	View.CurrentBufferVisualizationMode = CurrentBufferVisualizationMode;
 	View.CurrentNaniteVisualizationMode = CurrentNaniteVisualizationMode;
@@ -6684,7 +6642,7 @@ FViewportCursorLocation FEditorViewportClient::GetCursorWorldLocationFromMousePo
 	// Calculate the scene view
 	FSceneView* View = CalcSceneView(&ViewFamily);
 
-	// Construct an FViewportCursorLocation which calculates world space postion from the scene view and mouse pos.
+	// Construct an FViewportCursorLocation which calculates world space position from the scene view and mouse pos.
 	return FViewportCursorLocation(View,
 		this,
 		Viewport->GetMouseX(),

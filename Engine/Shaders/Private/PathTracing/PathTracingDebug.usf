@@ -363,7 +363,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		if (Bounce < MaxBounces)
 		{
 			FPathTracingPayload HitPayload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-			AdjustPayloadAfterUnpack(HitPayload, true);
 			float3 Contrib = PathState.PathThroughput * EstimateMaterialAlbedo(HitPayload);
 
 			// only allow albedo tracking through a very narrow range of roughness values
@@ -473,7 +472,6 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 
 	// Compute direct lighting
 	FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-	AdjustPayloadAfterUnpack(Payload, true);
 	// TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
 	FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(Payload, PathState.Ray.Direction);
 	if (any(SSS.Weight > 0))
@@ -1114,7 +1112,6 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 
 		{
 			FPathTracingPayload HitPayload = UnpackPathTracingPayload(PackedPayload, Ray);
-			AdjustPayloadAfterUnpack(HitPayload, true);
 
 			const float3 TranslatedWorldPos = Ray.Origin + PackedPayload.HitT * Ray.Direction;
 			const float3 WorldNormal = HitPayload.WorldNormal;
