@@ -19,7 +19,7 @@ class FPackageOffsetTableBuilder
 	: public FPackageOffsetTable
 {
 public:
-	class FSpanScope
+	class [[nodiscard]] FSpanScope
 	{
 	public:
 		UE_API			~FSpanScope();
@@ -40,7 +40,7 @@ public:
 	};
 
 						FPackageOffsetTableBuilder(uint32 InPrimaryNum=16);
-	UE_API [[nodiscard]] FSpanScope Open(FFourCc FourCc, FArchive& Archive);
+	UE_API FSpanScope	Open(FFourCc FourCc, FArchive& Archive);
 	uint32				WritePrimary(FArchive& Archive);
 	void				WriteOverflow(FArchive& Archive);
 
