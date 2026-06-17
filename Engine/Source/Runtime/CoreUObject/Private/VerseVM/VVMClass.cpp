@@ -1333,7 +1333,7 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	if (!MarkSuperFieldsCreatedFunction)
 	{
-		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, 1, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"));
+		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, 2, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"));
 		MarkSuperFieldsCreatedFunction.Set(Context, &VFunction::New(Context, NativeProcedure, VValue()));
 	}
 
@@ -1387,9 +1387,10 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 FOpResult VClass::InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments)
 {
-	checkSlow(Arguments.Num() == 1);
+	checkSlow(Arguments.Num() == 2);
 	V_REQUIRE_CONCRETE(Arguments[0]);
-	VNativeConstructorWrapper& Wrapper = Self.StaticCast<VNativeConstructorWrapper>();
+	V_REQUIRE_CONCRETE(Arguments[1]);
+	VNativeConstructorWrapper& Wrapper = Arguments[1].StaticCast<VNativeConstructorWrapper>();
 	UObject* Object = Wrapper.WrappedObject().AsUObject();
 	if (UVerseClass* SuperVerseClass = Cast<UVerseClass>(Object->GetClass()->GetSuperClass()))
 	{

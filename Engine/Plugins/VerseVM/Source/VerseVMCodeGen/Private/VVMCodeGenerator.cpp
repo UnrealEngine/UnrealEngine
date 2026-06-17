@@ -4049,7 +4049,7 @@ public:
 					GetPath(Config.Context, ArchetypeInstantiation),
 					VUniqueString::New(Config.Context, "InitSuper"),
 					Emitter.CanAccessEpicInternal(),
-					1,
+					NumInitSuperParams,
 					0,
 					&SymbolToResult,
 					AllProcedures,
@@ -4057,12 +4057,12 @@ public:
 					bIsCurrentlyCompilingConstructorBody);
 
 				TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(InitSuperCodeGenerator.CaptureScope, Callee._ConstructorCaptureScope);
-				FRegisterIndex InitSuperObjectRegister = InitSuperCodeGenerator.Emitter.Self();
+				FRegisterIndex InitSuperObjectRegister = InitSuperCodeGenerator.Emitter.Argument(InitSuperObjectParam);
 				FRegisterIndex InitSuperCreateFieldToken = InitSuperCodeGenerator.Emitter.Argument(CreateFieldTokenParam);
 				InitSuperCodeGenerator.CompileConstructorDelegation(Invocation, Callee, InitSuperObjectRegister, InitSuperCreateFieldToken);
 				InitSuperCodeGenerator.Emitter.Return(Location, InitSuperCreateFieldToken);
 
-				CompileClosure(Location, InitSuper, InitSuperCodeGenerator.MakeProcedure(), VValue(), *Callee._ConstructorCaptureScope);
+				CompileClosure(Location, InitSuper, InitSuperCodeGenerator.MakeProcedure(), Emitter.Self(), *Callee._ConstructorCaptureScope);
 			}
 
 			const CCodeResult& ConstructorFunction = SymbolToResult.Lookup({ClassDefinition, ESymbolEntryType::Constructor});
@@ -5200,6 +5200,9 @@ public:
 	static constexpr uint32 CreateFieldTokenParam = 0;
 	static constexpr uint32 NumConstructorParams = 1;
 
+	static constexpr uint32 InitSuperObjectParam = 1;
+	static constexpr uint32 NumInitSuperParams = 2;
+
 	static constexpr uint32 SkipBlocksParam = 1;
 	static constexpr uint32 InitSuperParam = 2;
 	static constexpr uint32 NumClassParams = 3;
@@ -5406,12 +5409,11 @@ public:
 			FRegisterIndex IncomingToken = Emitter.AllocateRegister(DefinitionLocation);
 			Emitter.Move(DefinitionLocation, IncomingToken, CreateFieldToken);
 			Emitter.Reset(DefinitionLocation, CreateFieldToken);
-			Emitter.CallWithSelf(
+			Emitter.Call(
 				DefinitionLocation,
 				CreateFieldToken,
 				AsValueOperand(InitSuper),
-				Emitter.Self(),
-				TArray<FValueOperand>{IncomingToken},
+				TArray<FValueOperand>{IncomingToken, Emitter.Self()},
 				TArray<TWriteBarrier<VUniqueString>>{},
 				TArray<FValueOperand>{},
 				/*bCalleeYields*/ false);
