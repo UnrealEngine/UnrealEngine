@@ -14,6 +14,7 @@
 #include "PlainPropsUObjectLoadSave.h"
 #include "Serialization/Archive.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/LinkerSave.h"
 #include "UObject/UObjectThreadContext.h"
 
 namespace PlainProps::UE
@@ -262,25 +263,64 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 	return bRet;
 }
 
-
-
-void SetSerializationHooks()
+static void SerializeSave(const FSerializeOverrideContext& Context)
 {
-#if WITH_EDITOR
-	if (!IsHookingEditor())
+	FLinkerSave* Linker = Context.LinkerSave;
+	check(Linker != nullptr);
+
+	FUObjectPacket Packet = CreateUObjectPacket(*Linker);
+	if (!Packet.IsValid())
 	{
 		return;
 	}
 
-	GSerializeOverride = [] (const FSerializeOverrideContext& Context)
+	WriteUObjectPacket(*Linker, Packet);
+}
+
+
+
+void SetSerializationHooks(bool bLoad, bool bSave)
+{
+#if WITH_EDITOR
+	static auto LoadThunk = [] (const FSerializeOverrideContext& Context)
 	{
 		switch (Context.Type)
 		{
 		case FSerializeOverrideContext::EType::OBJECT:		return SerializeObject(Context);
 		case FSerializeOverrideContext::EType::PROPERTIES:	return SerializeProperties(Context);
-		default:											return false;
 		}
+		return false;
 	};
+
+	static auto SaveThunk = [] (const FSerializeOverrideContext& Context)
+	{
+		if (Context.Type != FSerializeOverrideContext::EType::WRITE)
+		{
+			return false;
+		}
+
+		SerializeSave(Context);
+		return true;
+	};
+
+	static auto LoadSaveThunk = [] (const FSerializeOverrideContext& Context)
+	{
+		return SaveThunk(Context) ? true : LoadThunk(Context);
+	};
+
+	decltype(GSerializeOverride) Thunk = nullptr;
+
+	if (bLoad)
+	{
+		Thunk = LoadThunk;
+	}
+
+	if (bSave)
+	{
+		Thunk = (Thunk != nullptr) ? LoadSaveThunk : SaveThunk;
+	}
+
+	GSerializeOverride = Thunk;
 #endif // WITH_EDITOR
 }
 

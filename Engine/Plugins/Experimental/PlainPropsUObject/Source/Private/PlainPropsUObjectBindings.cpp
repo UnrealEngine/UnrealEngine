@@ -96,9 +96,11 @@ namespace PlainProps::UE
 	
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-void			SetSerializationHooks();
+void			SetSerializationHooks(bool bLoad, bool bSave);
 EBatchType		GetBatchTypeFromCommandLine();
 EBindMode		GetBindModeFromCommandLine();
+bool			IsHookingEditor();
+bool			IsRunningResaveCommandlet();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -5421,7 +5423,7 @@ void FPlainPropsUObjectModule::StartupModule()
 	GDontBind = GetPropertiesToSkip(BindMode);
 
 #if PP_WITH_ENGINE_HOOKS
-	SetSerializationHooks();
+	SetSerializationHooks(IsHookingEditor(), IsRunningResaveCommandlet());
 #endif
 }
 

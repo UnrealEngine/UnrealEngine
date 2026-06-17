@@ -47,6 +47,7 @@
 #include "UObject/OverridableManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Tasks/Task.h"
 
 namespace PlainProps::UE
 {
@@ -71,7 +72,7 @@ bool IsHookingEditor()
 	return (WITH_EDITOR != 0);
 }
 
-static bool IsRunningResaveCommandlet()
+bool IsRunningResaveCommandlet()
 {
 	return (GetCommandletNameFromCmdline() == TEXT("ResavePlainProps"));
 }
@@ -982,7 +983,7 @@ public:
 	int32 LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc);
 
 	// Hooks api
-	void SavePlainProps(const FLinkerSave& LinkerSave);
+	void SavePlainProps(FLinkerSave& LinkerSave);
 	bool LoadObject(const FSerializeOverrideContext& Context);
 	bool LoadProperties(const FSerializeOverrideContext& Context);
 
@@ -1020,7 +1021,7 @@ private:
 	TMap<FName, TUniquePtr<FMountedBatch>> MountedPlainpropsPackages;
 };
 
-void FLinkerSandbox::SavePlainProps(const FLinkerSave& LinkerSave)
+void FLinkerSandbox::SavePlainProps(FLinkerSave& LinkerSave)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps);
 	FName PackageName = LinkerSave.LinkerRoot->GetFName();
@@ -1028,7 +1029,7 @@ void FLinkerSandbox::SavePlainProps(const FLinkerSave& LinkerSave)
 	UE_LOGFMT(LogPlainPropsUObject, Log, " Saving PlainProps for {PackageName}...", PackageName);
 	TArray<FText>& Texts = SavedTexts.FindOrAdd(PackageName);
 	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave, &Texts);
-	WriteUObjectPacket(*(LinkerSave.Saver), Packet);
+	WriteUObjectPacket(LinkerSave, Packet);
 
 	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable))
 	{
@@ -1520,27 +1521,32 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 struct FScopedSaveHooks
 {
 	FORCENOINLINE FScopedSaveHooks(FLinkerSandbox* Sandbox)
+	: SerializeOverrideFunc(GSerializeOverride)
 	{
-		check(SaveSandbox == nullptr);
 		SaveSandbox = Sandbox;
-		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
-		ExternalWriteExportsFunc = SavePackageSettings.ExternalWriteExportsFunc;
-		SavePackageSettings.ExternalWriteExportsFunc = &SavePlainProps;
+		GSerializeOverride = [] (const FSerializeOverrideContext& Context)
+		{
+			if (Context.Type != FSerializeOverrideContext::EType::WRITE)
+			{
+				return false;
+			}
+
+			SavePlainProps(*(Context.LinkerSave));
+			return true;
+		};
 	}
 
 	~FScopedSaveHooks()
 	{
-		SaveSandbox = nullptr;
-		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
-		SavePackageSettings.ExternalWriteExportsFunc = ExternalWriteExportsFunc;
+		GSerializeOverride = SerializeOverrideFunc;
 	}
 
-	static void SavePlainProps(const FLinkerSave& LinkerSave)
+	static void SavePlainProps(FLinkerSave& LinkerSave)
 	{
 		SaveSandbox->SavePlainProps(LinkerSave);
 	}
 
-	void(*ExternalWriteExportsFunc)(const FLinkerSave& LinkerSave) = nullptr;
+	bool (*SerializeOverrideFunc)(const FSerializeOverrideContext&) = nullptr;
 	inline static FLinkerSandbox* SaveSandbox;
 };
 
@@ -2088,6 +2094,31 @@ UPackage* LoadTestPackage(const FString& Filename)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static void RoundtripSavePrint(const FLinkerSave& Linker, EResave Options)
+{
+	FUObjectPacket Packet = ReadUObjectPacket(Linker);
+
+	EMarkupFormat Format = EMarkupFormat::Json;
+	if (EnumHasAnyFlags(Options, EResave::Yaml))
+	{
+		Format = EMarkupFormat::Yaml;
+	}
+
+	const UPackage* Package = Linker.LinkerRoot;
+	FName Name = Package->GetFName();
+	FPackagePath PackagePath = Package->GetLoadedPath();
+
+	::UE::Tasks::Launch(TEXT("RoundtripPrint"), [
+		Packet = MoveTemp(Packet),
+		Format,
+		Name = Name,
+		PackagePath = MoveTemp(PackagePath)
+	] () {
+		FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, Format);
+		StableBatch.PrintPackageToFile(Name, PackagePath);
+	});
+}
+
 static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
 	bool bDidSave = false;
@@ -2147,34 +2178,34 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {Num} packages...", Packages.Num());
 
 #if PP_WITH_ENGINE_HOOKS
+	static decltype(GSerializeOverride) PrevOverride = GSerializeOverride;
 	{
 		static EResave SaveOptions;
 		SaveOptions = Options;
-		static auto SaveThunk = [] (const FLinkerSave& Linker)
+		static auto SaveThunk = [] (const FSerializeOverrideContext& Context)
 		{
-			FUObjectPacket Packet = CreateUObjectPacket(Linker);
-			WriteUObjectPacket(*(Linker.Saver), Packet);
+			check(PrevOverride != nullptr);
+			bool bRet = PrevOverride(Context);
 
-			if (EnumHasAnyFlags(SaveOptions, EResave::Yaml))
+			if (Context.Type != FSerializeOverrideContext::EType::SAVED)
 			{
-				FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Yaml);
-				StableBatch.PrintPackageToFile(Linker.LinkerRoot);
+				return bRet;
 			}
-			if (EnumHasAnyFlags(SaveOptions, EResave::Json))
+
+			if (!EnumHasAnyFlags(SaveOptions, EResave::Json | EResave::Yaml))
 			{
-				FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Json);
-				StableBatch.PrintPackageToFile(Linker.LinkerRoot);
+				return bRet;
 			}
+
+			RoundtripSavePrint(*Context.LinkerSave, SaveOptions);
+
+			return true;
 		};
 
-		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
-		SavePackageSettings.ExternalWriteExportsFunc = SaveThunk;
+		GSerializeOverride = SaveThunk;
 	}
-	ON_SCOPE_EXIT {
-		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
-		SavePackageSettings.ExternalWriteExportsFunc = nullptr;
-	};
-#endif
+	ON_SCOPE_EXIT { GSerializeOverride = PrevOverride; };
+#endif // PP_WITH_ENGINE_HOOKS
 
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Standalone;
