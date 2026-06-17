@@ -40,11 +40,21 @@
 extern int32 GGrassEnable;
 extern float GGrassCullDistanceScale;
 
-int32 GGrassMapUseRuntimeGeneration = 0;
+// Keep in sync with ELandscapeGrassRuntimeGeneration :
+int32 GGrassMapUseRuntimeGeneration = static_cast<int32>(ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration);
 FAutoConsoleVariableRef CVarGrassMapUseRuntimeGeneration(
 	TEXT("grass.GrassMap.UseRuntimeGeneration"),
 	GGrassMapUseRuntimeGeneration,
-	TEXT("Enable runtime grass map generation to save disk space and runtime memory.  When enabled the grass density maps are not serialized and are built on the fly at runtime."));
+	TEXT(
+		"Enable runtime grass map generation to save disk space and runtime memory. \n"
+		"0 - Runtime grass generation is disabled : the game doesn't have the ability to build grass maps at runtime, grass data is generated at edit-time \n"
+		"and serialized at cook-time in the landscape components. This is CPU-only data and does NOT allow other systems like PCG to sample grass density at runtime. \n"
+		"1 - Runtime grass generation is enabled and landscape grass data is stripped. In this mode, the landscape CPU-only grass data is not serialized but grass density \n"
+		"maps can be built on-the-fly at runtime, so that they can then get sampled by other systems like PCG. But it does NOT allow landscape grass to take care of grass spawning. \n"
+		"The lack of CPU-only landscape grass data represents an improvement in memory (at the expense of the performance needed to render grass density maps at runtime. \n"
+		"2 - Runtime grass generation is enabled and landscape grass data is preserved. In this mode, grass density maps can be built on-the-fly at runtime but CPU-only landscape grass \n"
+		"data is still present at runtime. This allows grass density maps to be generated and sampled by other systems like PCG but also allows landscape grass to take care of grass \n"
+		"spawning if necessary. This has a cost in memory (similar to the no runtime grass map generation case) but allows a platform to dynamically switch enable/disable the 2 systems."));
 
 int32 GGrassMapEvictAll = 0;
 FAutoConsoleVariableRef CVarGrassMapEvictAll(
@@ -780,13 +790,19 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 	bool bAnyLandscapeActorHasGrassEnabled)
 {
 #if !WITH_EDITOR
-	if (!GGrassMapUseRuntimeGeneration) // in cooked builds, we don't run any updates at all unless runtime generation is enabled
+	if (UE::Landscape::GetUseRuntimeGrassGeneration() == ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration) // in cooked builds, we don't run any updates at all unless runtime generation is enabled
 	{
 		return;
 	}
-#endif // WITH_EDITOR
+#endif // !WITH_EDITOR
 
-	if (!bAnyLandscapeActorHasGrassEnabled && !StreamingCount && !RenderingCount && !AsyncFetchCount && !PopulatedCount)
+	const bool bIsGameWorld = World->IsGameWorld();
+
+	// Early-out if no landscape actor had grass enabled and there's no on-going processing of existing components. 
+	//  Note : we don't do this optimization in the editor world, as we want to always compute the grass maps in editor.
+	//  This is a quite ugly but it allows to have a system that can spawn landscape grass from pre-computed grass data (i.e. when grass.GrassMap.UseRuntimeGeneration is false)
+	//  on some platforms but not others, and on a per-landscape basis
+	if (bIsGameWorld && !bAnyLandscapeActorHasGrassEnabled && !StreamingCount && !RenderingCount && !AsyncFetchCount && !PopulatedCount)
 	{
 		return;
 	}
@@ -857,6 +873,8 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 		AmortizedMaxRendering *= GGrassMapPrioritizedMultiplier;
 	}
 
+	const ELandscapeGrassRuntimeGeneration UseRuntimeGrassGeneration = UE::Landscape::GetUseRuntimeGrassGeneration();
+
 #if WITH_EDITOR
 	// In editor we want to build all of the grass maps, and generally keep them around so we don't have to rebuild them
 	// because we will want to serialize all of them to disk on save.
@@ -866,7 +884,7 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 	// At runtime, if we are using runtime generation then we evict anything beyond the eviction range
 	// And we also evict everything if grass is disabled generally
 	const bool bCancelAndEvictAllImmediately = (GGrassMapEvictAll != 0) || (GGrassEnable == 0);
-	const bool bEvictWhenBeyondEvictionRange = (GGrassMapUseRuntimeGeneration != 0);
+	const bool bEvictWhenBeyondEvictionRange = (UseRuntimeGrassGeneration != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration);
 #endif // WITH_EDITOR
 	GGrassMapEvictAll = 0;
 	const int32 DeltaTicks = 1;
@@ -878,7 +896,7 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 		// check our pipeline limits to make sure we have room to start components
 		const int32 AvailableStreamingSlots = AmortizedMaxStreaming - StreamingCount;
 		// do not build grass maps beyond eviction range if runtime generation is enabled
-		const bool bOnlyWhenCloserThanEvictionRange = !!GGrassMapUseRuntimeGeneration;
+		const bool bOnlyWhenCloserThanEvictionRange = (UseRuntimeGrassGeneration != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration);
 		StartPrioritizedGrassMapGeneration(Cameras, AvailableStreamingSlots, bOnlyWhenCloserThanEvictionRange);
 	}
 }

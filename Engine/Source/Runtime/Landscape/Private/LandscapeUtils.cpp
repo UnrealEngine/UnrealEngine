@@ -101,7 +101,22 @@ FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags In
 
 bool SupportsRuntimeGrassMapGeneration()
 {
-	return GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources;
+	return ((GetUseRuntimeGrassGeneration() != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration)) || GGrassMapAlwaysBuildRuntimeGenerationResources;
+}
+
+ELandscapeGrassRuntimeGeneration ConvertToLandscapeGrassRuntimeGeneration(int32 InUseRuntimeGrassGeneration)
+{
+	if ((InUseRuntimeGrassGeneration < 0) || (InUseRuntimeGrassGeneration >= static_cast<int32>(ELandscapeGrassRuntimeGeneration::Invalid)))
+	{
+		return ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration;
+	}
+
+	return static_cast<ELandscapeGrassRuntimeGeneration>(InUseRuntimeGrassGeneration);
+}
+
+ELandscapeGrassRuntimeGeneration GetUseRuntimeGrassGeneration()
+{
+	return ConvertToLandscapeGrassRuntimeGeneration(GGrassMapUseRuntimeGeneration);
 }
 
 

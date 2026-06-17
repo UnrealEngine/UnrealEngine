@@ -984,15 +984,18 @@ int32 ALandscapeProxy::GrassUpdateInterval = 1;
 
 static void GrassCVarSinkFunction()
 {
-	static float CachedGrassDensityScale = 1.0f;
+	static float CachedGrassDensityScale = GGrassDensityScale;
 	float GrassDensityScale = GGrassDensityScale;
+
+	static int32 CachedGrassEnable = GGrassEnable;
+	int32 GrassEnable = GGrassEnable;
 
 	if (FApp::IsGame())
 	{
 		ALandscapeProxy::SetGrassUpdateInterval(FMath::Clamp<int32>(GGrassTickInterval, 1, 60));
 	}
 
-	static float CachedGrassCullDistanceScale = 1.0f;
+	static float CachedGrassCullDistanceScale = GGrassCullDistanceScale;
 	float GrassCullDistanceScale = GGrassCullDistanceScale;
 
 	static const IConsoleVariable* DetailModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DetailMode"));
@@ -1003,11 +1006,13 @@ static void GrassCVarSinkFunction()
 	static int32 CachedNaniteEnabled = NaniteEnabledCVar ? NaniteEnabledCVar->GetInt() : 0;
 	int32 NaniteEnabled = NaniteEnabledCVar ? NaniteEnabledCVar->GetInt() : 0;
 
-	if (DetailMode != CachedDetailMode || 
-		GrassDensityScale != CachedGrassDensityScale || 
-		GrassCullDistanceScale != CachedGrassCullDistanceScale || 
-		CachedNaniteEnabled != NaniteEnabled)
+	if ((GrassEnable != CachedGrassEnable)
+		|| (DetailMode != CachedDetailMode)
+		|| (GrassDensityScale != CachedGrassDensityScale) 
+		|| (GrassCullDistanceScale != CachedGrassCullDistanceScale)
+		|| (CachedNaniteEnabled != NaniteEnabled))
 	{
+		CachedGrassEnable = GrassEnable;
 		CachedGrassDensityScale = GrassDensityScale;
 		CachedGrassCullDistanceScale = GrassCullDistanceScale;
 		CachedDetailMode = DetailMode;
@@ -1289,6 +1294,71 @@ void ALandscapeProxy::UpdateGrassTypeSummary()
 	GrassTypeSummary.LandscapeComponentCount = LandscapeComponents.Num();
 }
 
+bool ALandscape::EnableGrass(bool bInEnableGrass, bool bInRegenerateGrass)
+{
+	bool bHasGrassBeenToggled = false;
+	// This can get called at runtime, not only in the tool  (where the property inheritance mechanism adequately forwards the calls to associated proxies)
+	//  so manually forward the call here : 
+	if (ULandscapeInfo* Info = GetLandscapeInfo())
+	{
+		Info->ForEachLandscapeProxy([bInEnableGrass, this, &bHasGrassBeenToggled](ALandscapeProxy* Proxy)
+			{
+				if (Proxy != this)
+				{
+					// purposefully don't regenerate grass when forwarding the call to each proxy : this will only be done once, if necessary, later in this function
+					bHasGrassBeenToggled |= Proxy->EnableGrass(bInEnableGrass, /*bInRegenerateGrass = */false);
+				}
+				return true;
+			});
+	}
+
+	if (bInEnableGrass != bEnableGrass)
+	{
+		bEnableGrass = bInEnableGrass;
+		bHasGrassBeenToggled = true;
+	}
+
+	// Ask for a global regenerate of grass if necessary : 
+	if (bHasGrassBeenToggled && bInRegenerateGrass)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+			}
+		}
+	}
+	return bHasGrassBeenToggled;
+}
+
+bool ALandscapeProxy::EnableGrass(bool bInEnableGrass, bool bInRegenerateGrass)
+{
+	if (bInEnableGrass == bEnableGrass)
+	{
+		// Grass has not been toggled
+		return false;
+	}
+
+	bEnableGrass = bInEnableGrass;
+
+	// Ask for a global regenerate of grass : 
+	if (bInRegenerateGrass)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+			}
+		}
+	}
+
+	// Grass has been toggled 
+	return true;
+}
+	
+
 bool ALandscapeProxy::ShouldGenerateGrass() const
 {
 	if (!GGrassEnable)
@@ -1302,14 +1372,19 @@ bool ALandscapeProxy::ShouldGenerateGrass() const
 	{
 		return false;
 	}
-
-	if (const ALandscape* LandscapeActor = GetLandscapeActor())
+#if WITH_EDITOR
+	const UWorld* World = GetWorld();
+	const bool bIsGameWorld = World && World->IsGameWorld();
+	if (GIsEditor && !bIsGameWorld)
 	{
-		return LandscapeActor->GetGrassEnabled();
+		// In the editor, we always want to generate grass data, in order to make it available at runtime, so we unconditionally allow grass generation there
+		//  (the per-platform CVar grass.GrassMap.UseRuntimeGeneration can then be used to strip out this data at cook-time if it turns out not to be needed on a given platform)
+		return true;
 	}
-
-	// No landscape actor available, don't generate grass
-	return false;
+#endif // WITH_EDITOR
+	
+	// Finally, generate grass if the actor itself allows it :
+	return IsGrassEnabled();
 }
 
 // the purpose of this class is to copy the lightmap from the terrain, and set the CoordinateScale and CoordinateBias to zero.
@@ -2874,8 +2949,12 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 	ULandscapeSubsystem* LandscapeSubsystem = World ? World->GetSubsystem<ULandscapeSubsystem>() : nullptr;
 	const bool bIsGrassCreationPrioritized = LandscapeSubsystem ? LandscapeSubsystem->IsGrassCreationPrioritized() : false;
 	const bool bWaitAsyncTasks = bForceSync || bIsGrassCreationPrioritized;
+	const ALandscape* Landscape = GetLandscapeActor();
 
-	if (ShouldGenerateGrass())
+	// Check for IsGrassEnabled() here even though it's tested internally by ShouldGenerateGrass(). That is because ShouldGenerateGrass() is forced to return true in the editor
+	//  in order to prepare offline landscape grass data no matter what. Testing IsGrassEnabled() here allows to prevent the landscape grass from spawning, though, even if 
+	//  landscape grass data is available (e.g. in editor, landscape grass data is available but IsGrassEnabled() returns false, so we don't spawn landscape grass as a result)
+	if (IsGrassEnabled() && ShouldGenerateGrass())
 	{
 		float GuardBand = GGuardBandMultiplier;
 		float DiscardGuardBand = GGuardBandDiscardMultiplier;

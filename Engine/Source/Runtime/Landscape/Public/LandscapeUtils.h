@@ -29,6 +29,7 @@ class FTextureResource;
 class FMaterialUpdateContext;
 enum class ELandscapeToolTargetType : uint8;
 enum class ELandscapeToolTargetTypeFlags : uint8;
+enum class ELandscapeGrassRuntimeGeneration : int32;
 struct FShaderCompilerEnvironment;
 
 namespace UE::Landscape
@@ -49,6 +50,8 @@ LANDSCAPE_API ELandscapeToolTargetType GetLandscapeToolTargetTypeSingleFlagAsTyp
 LANDSCAPE_API FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags InTargetTypeFlags);
 
 LANDSCAPE_API bool SupportsRuntimeGrassMapGeneration();
+LANDSCAPE_API ELandscapeGrassRuntimeGeneration ConvertToLandscapeGrassRuntimeGeneration(int32 InUseRuntimeGrassGeneration);
+LANDSCAPE_API ELandscapeGrassRuntimeGeneration GetUseRuntimeGrassGeneration();
 
 // ----------------------------------------------------------------------------------
 

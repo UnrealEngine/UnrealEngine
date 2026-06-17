@@ -334,11 +334,13 @@ public:
 	LANDSCAPE_API void SetLODGroupKey(uint32 InLODGroupKey);
 	LANDSCAPE_API uint32 GetLODGroupKey();
 
-	UFUNCTION(BlueprintCallable, Category = "Landscape")
-	bool GetGrassEnabled() const { return bGrassEnabled; }
+	UE_DEPRECATED(all, "Use ALandscapeProxy::IsGrassEnabled instead")
+	bool GetGrassEnabled() const;
 
-	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	UE_DEPRECATED(all, "Use ALandscapeProxy::EnableGrass instead")
 	LANDSCAPE_API void SetGrassEnabled(bool bEnabled, bool bFlushGrassMaps = true);
+
+	LANDSCAPE_API virtual bool EnableGrass(bool bEnabled, bool bRegenerateGrass = true) override;
 
 	/**
 	* Render the final heightmap in the requested top-down window as one -atlased- texture in the provided render target 2D
@@ -640,8 +642,8 @@ private:
 	void MarkAllLandscapeRenderStateDirty();
 	bool RenderMergedTextureInternal(const FTransform& InRenderAreaWorldTransform, const FBox2D& InRenderAreaExtents, const TArray<FName>& InWeightmapLayerNames, UTextureRenderTarget* OutRenderTarget);
 
-	UPROPERTY(EditAnywhere, Category="Grass")
-	bool bGrassEnabled = true;
+	UPROPERTY()
+	bool bGrassEnabled_DEPRECATED = true;
 
 public:
 

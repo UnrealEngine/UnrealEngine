@@ -15,9 +15,10 @@
 #include "RenderCaptureInterface.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "Landscape.h"
+#include "LandscapeAsyncTextureReadback.h"
 #include "LandscapePrivate.h"
 #include "LandscapeSubsystem.h"
-#include "LandscapeAsyncTextureReadback.h"
+#include "LandscapeUtils.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "PSOPrecacheSettings.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
@@ -53,7 +54,6 @@ static TAutoConsoleVariable<int32> CVarDumpGrassmaps(
 // ----------------------------------------------------------------------------------
 
 extern int32 GGrassMapAlwaysBuildRuntimeGenerationResources;
-extern int32 GGrassMapUseRuntimeGeneration;
 extern int32 GGrassEnable;
 
 
@@ -103,9 +103,9 @@ static bool ShouldCacheLandscapeGrassShaders(const FMeshMaterialShaderPermutatio
 
 #if WITH_EDITOR
 	static FShaderPlatformCachedIniValue<int32> GrassMapsUseRuntimeGenerationPerPlatform(TEXT("grass.GrassMap.UseRuntimeGeneration"));
-	const bool bPlatformUsesRuntimeGen = (GrassMapsUseRuntimeGenerationPerPlatform.Get(Parameters.Platform) != 0);
+	const bool bPlatformUsesRuntimeGen = (UE::Landscape::ConvertToLandscapeGrassRuntimeGeneration(GrassMapsUseRuntimeGenerationPerPlatform.Get(Parameters.Platform)) != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration);
 #else
-	const bool bPlatformUsesRuntimeGen = (GGrassMapUseRuntimeGeneration != 0);
+	const bool bPlatformUsesRuntimeGen = (UE::Landscape::GetUseRuntimeGrassGeneration() != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration);
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR

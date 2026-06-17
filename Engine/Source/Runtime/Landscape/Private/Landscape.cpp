@@ -276,7 +276,6 @@ TAutoConsoleVariable<int32> CVarRenderNaniteLandscape(
 );
 
 extern int32 GGrassEnable;
-extern int32 GGrassMapUseRuntimeGeneration;
 extern FAutoConsoleVariableRef CVarGrassMapUseRuntimeGeneration;
 
 struct FCompareULandscapeComponentClosest
@@ -881,10 +880,10 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 		}
 
 		// determine whether our target platform is going to need serialized grass data
-		TSharedPtr<IConsoleVariable> TargetPlatformUseRuntimeGeneration =
-			CVarGrassMapUseRuntimeGeneration->GetPlatformValueVariable(*TargetPlatform->IniPlatformName());
-		check(TargetPlatformUseRuntimeGeneration.IsValid());
-		bStripGrassData = TargetPlatformUseRuntimeGeneration->GetBool();
+		TSharedPtr<IConsoleVariable> TargetPlatformUseRuntimeGenerationCVar = CVarGrassMapUseRuntimeGeneration->GetPlatformValueVariable(*TargetPlatform->IniPlatformName());
+		check(TargetPlatformUseRuntimeGenerationCVar.IsValid());
+		int32 TargetPlatformUseRuntimeGeneration = TargetPlatformUseRuntimeGenerationCVar->GetInt();
+		bStripGrassData = (UE::Landscape::ConvertToLandscapeGrassRuntimeGeneration(TargetPlatformUseRuntimeGeneration) == ELandscapeGrassRuntimeGeneration::RuntimeGenerationOnly);
 
 		if (ALandscapeProxy* Proxy = GetLandscapeProxy())
 		{
@@ -1915,17 +1914,16 @@ uint32 ALandscape::GetLODGroupKey()
 	return LODGroupKey;
 }
 
+// Deprecated
+bool ALandscape::GetGrassEnabled() const
+{
+	return IsGrassEnabled();
+}
+
+// Deprecated
 void ALandscape::SetGrassEnabled(bool bEnabled, bool bFlushGrassMaps)
 {
-	if (bEnabled != bGrassEnabled)
-	{
-		bGrassEnabled = bEnabled;
-
-		if (!bGrassEnabled)
-		{
-			FlushGrassComponents(/* OnlyForComponents = */nullptr, /* bFlushGrassMaps = */bFlushGrassMaps);
-		}
-	}
+	EnableGrass(bEnabled, /*bRegenerateGrass = */ bFlushGrassMaps);
 }
 
 void ALandscape::MarkAllLandscapeRenderStateDirty()
@@ -3276,6 +3274,15 @@ void ALandscapeProxy::PostRegisterAllComponents()
 		}
 
 		UpdateRenderingMethod();
+
+		// Upon registration, if grass is not enabled, cleanup the existing foliage components if any, so that they don't appear at all.
+		//  This is to solve an edge case, mostly happening in editor (e.g. in PIE) where, because of streaming, a proxy might get unloaded with grass enabled, 
+		//  then grass is turned off (while the proxy is still not registered) and then the proxy gets loaded again. If we don't clean the foliage components, 
+		//  they will appear, only to disappear a couple of frames later when UpdateGrass gets called and grass gets un-spawned as a result
+		if (!IsGrassEnabled())
+		{
+			FlushGrassComponents(nullptr, /*bFlushGrassMaps=*/ false); // rebuild grass instances, but keep the grass maps
+		}
 	}
 #if WITH_EDITOR
 	if ((LandscapeInfo != nullptr) && !IsPendingKillPending() && LandscapeGuid.IsValid())
@@ -3463,6 +3470,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ensure(!LandscapeEditLayers.IsEmpty());
 		ensure(SelectedEditLayerIndex == 0);
 	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// bGrassEnabled used to be a ALandscape property, while it should have been a LandscapeInherited property on ALandscapeProxy. We therefore deprecate the old value (ALandscape::bGrassEnabled)
+	//  and move it into the new one (ALandscapeProxy::bEnableGrass). We can do so without relying on a linker custom version change, by assuming that the value was set by the user if it's false (i.e. not the default)
+	if (!bGrassEnabled_DEPRECATED && bEnableGrass)
+	{
+		bEnableGrass = bGrassEnabled_DEPRECATED;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 	Super::PostLoad();
@@ -4293,7 +4309,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 				}
 			}
 
-			UE_LOGF(LogGrass, Verbose, "PRESAVE: landscape %ls has %d / %d valid grass components (UseRuntimeGeneration %d Disable %d)", *GetName(), ValidGrassCount, LandscapeComponents.Num(), GGrassMapUseRuntimeGeneration, bDisableRuntimeGrassMapGeneration);
+			UE_LOGF(LogGrass, Verbose, "PRESAVE: landscape %ls has %d / %d valid grass components (UseRuntimeGeneration %d Disable %d)", *GetName(), ValidGrassCount, LandscapeComponents.Num(), static_cast<int32>(UE::Landscape::GetUseRuntimeGrassGeneration()), bDisableRuntimeGrassMapGeneration);
 		}
 	}
 
@@ -4763,17 +4779,18 @@ void ALandscapeProxy::PostLoad()
 		UE_LOGF(LogGrass, Verbose, "POSTLOAD: component %ls on landscape %ls UseRuntimeGeneration %d Disable: %d data: %d",
 			*Comp->GetName(),
 			*GetName(),
-			GGrassMapUseRuntimeGeneration, bDisableRuntimeGrassMapGeneration, Comp->GrassData->NumElements);
+			static_cast<int32>(UE::Landscape::GetUseRuntimeGrassGeneration()), bDisableRuntimeGrassMapGeneration, Comp->GrassData->NumElements);
 
 #if !WITH_EDITOR
 		// if using runtime grass gen, it should have been cleared out in PreSave
-		if (GGrassMapUseRuntimeGeneration && !bDisableRuntimeGrassMapGeneration)
+		if ((UE::Landscape::GetUseRuntimeGrassGeneration() == ELandscapeGrassRuntimeGeneration::RuntimeGenerationOnly) && !bDisableRuntimeGrassMapGeneration)
 		{
 			if (Comp->GrassData->HasData())
 			{
-				UE_LOGF(LogGrass, Warning, "grass.GrassMap.UseRuntimeGeneration is enabled, but component %ls on landscape %ls has unnecessary grass data saved.  Ensure grass.GrassMap.UseRuntimeGeneration is enabled at cook time to reduce cooked data size.",
+				UE_LOGF(LogGrass, Warning, "grass.GrassMap.UseRuntimeGeneration is enabled, but component %ls on landscape %ls has unnecessary grass data saved.  Ensure grass.GrassMap.UseRuntimeGeneration is set to %d at cook time to reduce cooked data size.",
 					*Comp->GetName(),
-					*GetName());
+					*GetName(), 
+					static_cast<int32>(ELandscapeGrassRuntimeGeneration::RuntimeGenerationOnly));
 
 				// Free the memory, so at least we will save the space at runtime.
 				Comp->GrassData = MakeShared<FLandscapeComponentGrassData>();
@@ -6437,7 +6454,15 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 		StreamingProxy->PerformDeferredLayerContentUpdateModesRequest();
 
 		StreamingProxy->FixupSharedData(Landscape, bMapCheck, true /*bInExecutePostEditChangeProperty*/);
-#endif // WITH_EDITOR
+#else // WITH_EDITOR
+		// bEnableGrass is meant to be togglable at runtime so make sure that we match the parent landscape's value upon registration (in-editor, this is guaranteed by FixupSharedData)
+		//  so that landscape grass is properly spawned (or not) upon streaming
+		if (Landscape->IsGrassEnabled() != StreamingProxy->IsGrassEnabled())
+		{
+			// Don't regenerate grass rightaway as this is more of a typical loading situation, not a "toggle grass now" one
+			StreamingProxy->EnableGrass(Landscape->IsGrassEnabled(), /*bRegenerateGrass = */false);
+		}
+#endif // !WITH_EDITOR
 
 		Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
 		FLandscapeGroup::RegisterAllComponentsOnStreamingProxy(StreamingProxy);

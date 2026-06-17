@@ -9,19 +9,20 @@
 #include "ContentStreaming.h"
 #include "HAL/IConsoleManager.h"
 #include "Landscape.h"
+#include "LandscapeComponent.h"
 #include "LandscapeEditTypes.h"
-#include "LandscapeProxy.h"
-#include "LandscapeStreamingProxy.h"
+#include "LandscapeGrassMapsBuilder.h"
+#include "LandscapeGroup.h"
 #include "LandscapeInfo.h"
 #include "LandscapeInfoMap.h"
 #include "LandscapeModule.h"
-#include "LandscapeRender.h"
 #include "LandscapePrivate.h"
+#include "LandscapeProxy.h"
+#include "LandscapeRender.h"
 #include "LandscapeSettings.h"
-#include "LandscapeGrassMapsBuilder.h"
+#include "LandscapeStreamingProxy.h"
 #include "LandscapeTextureStorageProvider.h"
-#include "LandscapeComponent.h"
-#include "LandscapeGroup.h"
+#include "LandscapeUtils.h"
 #include "Logging/StructuredLog.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
@@ -97,7 +98,6 @@ static FAutoConsoleVariableRef CVarLandscapeMaxSimultaneousMultithreadNaniteBuil
 	TEXT("Max number of simultaneous Nanite static mesh tasks (-1 = unlimited )"));
 
 extern int32 GGrassEnable;
-extern int32 GGrassMapUseRuntimeGeneration;
 
 DECLARE_CYCLE_STAT(TEXT("LandscapeSubsystem Tick"), STAT_LandscapeSubsystemTick, STATGROUP_Landscape);
 
@@ -769,7 +769,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	{
 		ALandscape* Landscape = ActorPtr.Get();
 
-		bAnyLandscapeActorHasGrassEnabled |= Landscape->GetGrassEnabled();
+		bAnyLandscapeActorHasGrassEnabled |= Landscape->IsGrassEnabled();
 
 #if WITH_EDITOR
 		if (ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo())
@@ -840,7 +840,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	}
 #endif // WITH_EDITOR
 
-	bool bAllowStartGrassMapGeneration = bAllProxiesReadyForGrassMapGeneration && !bGrassMapGenerationDisabled && (!bIsGameWorld || GGrassMapUseRuntimeGeneration);
+	bool bAllowStartGrassMapGeneration = bAllProxiesReadyForGrassMapGeneration && !bGrassMapGenerationDisabled && (!bIsGameWorld || (UE::Landscape::GetUseRuntimeGrassGeneration() != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration));
 
 	GrassMapsBuilder->AmortizedUpdateGrassMaps(Cameras ? *Cameras : TArray<FVector>(), bIsGrassCreationPrioritized, bAllowStartGrassMapGeneration, bAnyLandscapeActorHasGrassEnabled);
 

@@ -64,7 +64,6 @@ namespace UE::Landscape
 
 #if WITH_EDITOR
 LANDSCAPE_API extern bool GLandscapeEditModeActive;
-extern int32 GGrassMapUseRuntimeGeneration;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLandscapeProxyComponentDataChanged, ALandscapeProxy*, const FLandscapeProxyComponentDataChangedParams&);
 
@@ -289,6 +288,31 @@ namespace ELandscapeLODFalloff
 		SquareRoot		UMETA(DisplayName = "Square Root"),
 	};
 }
+
+/** Defines how landscape grass map runtime generation behaves on a given platform. Directly relates to CVar grass.GrassMap.UseRuntimeGeneration. Please keep in sync. */
+enum class ELandscapeGrassRuntimeGeneration : int32
+{
+	/** 
+	 * Runtime grass generation is disabled : the game doesn't have the ability to build grass maps at runtime, grass data is generated at edit-time 
+	 *  and serialized at cook-time in the landscape components. This is CPU-only data and does NOT allow other systems like PCG to sample grass density at runtime. 
+	*/
+	NoRuntimeGeneration = 0,
+	/**
+	 * Runtime grass generation is enabled and landscape grass data is stripped. In this mode, the landscape CPU-only grass data is not serialized but grass density
+	 *  maps can be built on-the-fly at runtime, so that they can then get sampled by other systems like PCG. But it does NOT allow landscape grass to take care of grass spawning.
+	 * The lack of CPU-only landscape grass data represents an improvement in memory (at the expense of the performance needed to render grass density maps at runtime. 
+	 */
+	RuntimeGenerationOnly = 1,
+	/**
+	 * Runtime grass generation is enabled and landscape grass data is preserved. In this mode, grass density maps can be built on-the-fly at runtime but CPU-only landscape grass 
+	 *  data is still present at runtime. This allows grass density maps to be generated and sampled by other systems like PCG but also allows landscape grass to take care of grass 
+	 *  spawning if necessary. This has a cost in memory (similar to the no runtime grass map generation case) but allows a platform to dynamically switch enable/disable the 2 systems.
+	 */
+	RuntimeGenerationAndLandscapeGrassData = 2,
+
+	/** Invalid entry : must be last */
+	Invalid
+};
 
 struct FCachedLandscapeFoliage
 {
@@ -518,6 +542,13 @@ protected:
 	UPROPERTY(meta = (LandscapeInherited))
 	bool bDisableRuntimeGrassMapGeneration = false;
 
+	/** 
+	 * Use this to dynamically allow/disallow landscape handling the spawning of grass. 
+	 *  Note that if a given platform was cooked with grass.GrassMap.UseRuntimeGeneration == ELandscapeGrassRuntimeGeneration::RuntimeGenerationOnly, 
+	 *  grass data will not be available in the landscape proxy and landscape will be unable to spawn grass as a consequence */
+	UPROPERTY(EditAnywhere, Category="Grass", meta = (LandscapeInherited))
+	bool bEnableGrass = true;
+
 public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -726,6 +757,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	inline bool GetDisableRuntimeGrassMapGeneration() { return bDisableRuntimeGrassMapGeneration; }
 	inline void SetDisableRuntimeGrassMapGenerationProxyOnly(bool bInDisableRuntimeGrassMapGeneration) { bDisableRuntimeGrassMapGeneration = bInDisableRuntimeGrassMapGeneration; }
+
+	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	inline bool IsGrassEnabled() const { return bEnableGrass; }
+
+	/** 
+	 * Dynamically enable/disable grass on this landscape proxy (and all associated proxies, in the case of a parent landscape actor)
+	 * @param bEnabled whether to enable or disable grass on the prox(y/ies)
+	 * @param bFlushGrassMaps whether to automatically have landscape grass instances re-generated immediately in case grass was toggled on or off
+	 * 
+	 * @return true if grass was toggled on or off on this proxy (or one of the associated proxies, in the case of a parent landscape actor)
+	 */
+	// Note : "bFlushGrassMaps" should read "bRegenerateGrass" (it was a misnomer), but we keep it named like that for backwards compatibility because we cannot both deprecate a function
+	//  and one of its parameters
+	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	LANDSCAPE_API virtual bool EnableGrass(bool bEnabled, UPARAM(DisplayName = "Regenerate Grass") bool bFlushGrassMaps = true);
 
 	/** Whether grass primitives should be generated for this landscape. */
 	LANDSCAPE_API bool ShouldGenerateGrass() const;
@@ -1664,11 +1710,10 @@ protected:
 
 	/**
 	* Synchronizes all shared properties that cannot be marked by regular meta tags.
-	* @param The landscape to use as a template.
+	* @param InLandscape The landscape to use as a template.
 	* @return An array containing all synchronized properties.
 	*/
 	LANDSCAPE_API virtual TArray<FName> SynchronizeUnmarkedSharedProperties(ALandscapeProxy* InLandscape);
-
 
 protected:
 	// Used to know if the deprecation of shared properties modified before the enforcement system introduction has been performed on load.

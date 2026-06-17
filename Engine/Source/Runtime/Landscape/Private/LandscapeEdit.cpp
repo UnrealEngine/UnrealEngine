@@ -6719,16 +6719,6 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	{
 		bMarkAllLandscapeRenderStateDirty = true;
 	}
-	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscape, bGrassEnabled))
-	{
-		if (!bGrassEnabled)
-		{
-			// This should not technically be required but is done to expedite the flush and mirror the default logic in ALandscape::SetGrassEnabled().
-			// This may leave the grass builder in a non-sync'd state as it thinks it is populated but the grass maps are gone, but the builder does detect that
-			// and will fix itself.
-			FlushGrassComponents(/* OnlyForComponents = */nullptr, /* bFlushGrassMaps = */true);
-		}
-	}
 
 	// If the property that has changed is overridable or inherited and not interactive (dragging a slider)
 	// synchronize the change on all landscape proxies :
@@ -7637,12 +7627,13 @@ static void GetAllMobileRelevantLayerNames(TSet<FName>& OutLayerNames, UMaterial
 	bool bMobileUseRuntimeGrassMapGeneration = false;
 	{
 		// if ANY mobile platform has runtime generation (because we don't calculate mobile weightmaps per platform, just mobile/non-mobile)
-		static FShaderPlatformCachedIniValue<bool> UseRuntimeGenerationCVar(TEXT("grass.GrassMap.UseRuntimeGeneration"));
+		static FShaderPlatformCachedIniValue<int32> UseRuntimeGenerationCVar(TEXT("grass.GrassMap.UseRuntimeGeneration"));
 		FGenericDataDrivenShaderPlatformInfo::Initialize();
 		for (int32 SPIndex = 0; SPIndex < SP_NumPlatforms; SPIndex++)
 		{
 			EShaderPlatform SP = static_cast<EShaderPlatform>(SPIndex);
-			if (FGenericDataDrivenShaderPlatformInfo::IsValid(SP) && IsMobilePlatform(SP) && UseRuntimeGenerationCVar.Get(SP))
+			ELandscapeGrassRuntimeGeneration UseRuntimeGeneration = UE::Landscape::ConvertToLandscapeGrassRuntimeGeneration(UseRuntimeGenerationCVar.Get(SP));
+			if (FGenericDataDrivenShaderPlatformInfo::IsValid(SP) && IsMobilePlatform(SP) && (UseRuntimeGeneration != ELandscapeGrassRuntimeGeneration::NoRuntimeGeneration))
 			{
 				bMobileUseRuntimeGrassMapGeneration = true;
 				break;
