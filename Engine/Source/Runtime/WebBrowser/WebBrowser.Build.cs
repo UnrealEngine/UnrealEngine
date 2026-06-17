@@ -57,8 +57,6 @@ public class WebBrowser : ModuleRules
 
 			// We need this one on Android for URL decoding
 			PrivateDependencyModuleNames.Add("HTTP");
-
-			CircularlyReferencedDependentModules.Add("WebBrowserTexture");
 		}
 		
 		if (Target.bCompileAgainstEngine)
