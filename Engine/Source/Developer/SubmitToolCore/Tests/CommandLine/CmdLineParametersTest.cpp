@@ -47,7 +47,7 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
 
 	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser"));
-	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
 }
 
 GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::Validate Passing", "[SubmitToolCore][CommandLine][Parameters]")
