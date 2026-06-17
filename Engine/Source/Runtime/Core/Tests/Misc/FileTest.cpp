@@ -293,9 +293,103 @@ TEST_CASE_NAMED(FFileCaseInsensitiveOpenTest, "System::Core::Misc::FileCaseInsen
 		FString Loaded;
 		REQUIRE_MESSAGE(FString::Printf(TEXT("LoadFileToString failed for mismatched-case file: %s"), *MismatchedFile),
 			FFileHelper::LoadFileToString(Loaded, *MismatchedFile));
+		// Case-SENSITIVE compare: FString::operator== is case-insensitive in UE, which would not byte-exactly
+		// verify the round-tripped contents.
 		CHECK_MESSAGE(FString::Printf(TEXT("Contents read through mismatched-case path did not match (got '%s')"), *Loaded),
-			Loaded == FileContents);
+			Loaded.Equals(FileContents, ESearchCase::CaseSensitive));
 	}
+}
+
+// Two subdirectories whose names differ ONLY by case -- an uppercase "SUB" and a mixed-case "Sub" --
+// each holding one uniquely-named file. Both files are requested through the same wrong-case directory
+// prefix (".../parent/sub/..."). The platform-file case mapper caches the first-resolved real directory
+// as THE mapping for that prefix; before the fix, that cached directory shadowed its case-sibling, so
+// the file living in the sibling became unfindable.
+//
+// This can only happen on a case-sensitive filesystem; on case-insensitive volumes "SUB" and "Sub" are
+// the same directory. The test detects that at runtime by counting the real on-disk subdirectories
+// (readdir is not case-mapped) and skips when they collapse to one.
+TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileCompetingCaseDirectories", "[.][EditorContext][CriticalPriority][EngineFilter]")
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	IFileManager& FileManager = IFileManager::Get();
+
+	const FString TestRoot = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(FPaths::ProjectIntermediateDir(), FString::Printf(TEXT("FileCompetingCaseTest_%s"), *FGuid::NewGuid().ToString())));
+
+	ON_SCOPE_EXIT
+	{
+		FileManager.DeleteDirectory(*TestRoot, /*bRequireExists*/false, /*bTree*/true);
+	};
+
+	// Resolve a wrong-case RequestPath and assert it maps to the file holding ExpectedContents.
+	// Comparing contents (case-sensitively -- FString::operator== is case-insensitive in UE) proves we
+	// resolved to the correct physical file, not merely to *a* file that happened to exist.
+	auto CheckResolvesTo = [&PlatformFile](const TCHAR* What, const FString& RequestPath, const FString& ExpectedContents)
+	{
+		CHECK_MESSAGE(FString::Printf(TEXT("%s: FileExists failed for %s"), What, *RequestPath),
+			PlatformFile.FileExists(*RequestPath));
+
+		FString Loaded;
+		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: LoadFileToString failed for %s"), What, *RequestPath),
+			FFileHelper::LoadFileToString(Loaded, *RequestPath));
+		CHECK_MESSAGE(FString::Printf(TEXT("%s: resolved to the wrong file (got '%s', expected '%s')"), What, *Loaded, *ExpectedContents),
+			Loaded.Equals(ExpectedContents, ESearchCase::CaseSensitive));
+	};
+
+	// One scenario builds a fresh competing-directory tree under <TestRoot>/<ScenarioDir>/Parent, then
+	// looks up the two files. bQueryUpperDirFirst chooses which file is looked up first -- and the first
+	// lookup is what pins the shared cache entry.
+	auto RunScenario = [&](const TCHAR* ScenarioDir, bool bQueryUpperDirFirst)
+	{
+		const FString ParentDir = FPaths::Combine(TestRoot, ScenarioDir, TEXT("Parent"));
+		const FString UpperDir  = FPaths::Combine(ParentDir, TEXT("SUB")); // uppercase sibling
+		const FString MixedDir  = FPaths::Combine(ParentDir, TEXT("Sub")); // mixed-case sibling
+
+		REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to create %s"), *UpperDir), FileManager.MakeDirectory(*UpperDir, /*bTree*/true));
+		FileManager.MakeDirectory(*MixedDir); // No-op on a case-insensitive FS (same directory as SUB).
+
+		// Count the REAL on-disk subdirectories of Parent. readdir is not case-mapped, so this reflects the
+		// actual filesystem: 2 => case-sensitive (run the scenario); fewer => case-insensitive (skip).
+		int32 NumRealSubDirs = 0;
+		PlatformFile.IterateDirectory(*ParentDir, [&NumRealSubDirs](const TCHAR*, bool bIsDir) { if (bIsDir) { ++NumRealSubDirs; } return true; });
+		if (NumRealSubDirs < 2)
+		{
+			WARN("Filesystem is case-insensitive; competing-case directories cannot coexist. Skipping.");
+			return;
+		}
+
+		// One uniquely-named file in each directory. The leaf names are distinct words (not case-variants
+		// of each other), so a requested leaf unambiguously identifies which directory must contain it.
+		const FString UpperFile     = FPaths::Combine(UpperDir, TEXT("UpperOnly.txt")); // exists only in SUB
+		const FString MixedFile     = FPaths::Combine(MixedDir, TEXT("MixedOnly.txt")); // exists only in Sub
+		const FString UpperContents = TEXT("payload-living-in-the-uppercase-dir");
+		const FString MixedContents = TEXT("payload-living-in-the-mixedcase-dir");
+		REQUIRE_MESSAGE(TEXT("Failed to write UpperOnly.txt"), FFileHelper::SaveStringToFile(UpperContents, *UpperFile));
+		REQUIRE_MESSAGE(TEXT("Failed to write MixedOnly.txt"), FFileHelper::SaveStringToFile(MixedContents, *MixedFile));
+
+		// Request both files through the SAME wrong-case directory prefix (".../parent/sub/", whose casing
+		// matches neither real directory), so resolving each one drives the shared cached prefix entry.
+		const FString ScenarioLower = FString(ScenarioDir).ToLower();
+		const FString RequestUpperFile = FPaths::Combine(TestRoot, ScenarioLower, TEXT("parent"), TEXT("sub"), TEXT("upperonly.txt"));
+		const FString RequestMixedFile = FPaths::Combine(TestRoot, ScenarioLower, TEXT("parent"), TEXT("sub"), TEXT("mixedonly.txt"));
+
+		if (bQueryUpperDirFirst)
+		{
+			CheckResolvesTo(TEXT("SUB cached first -> find file in SUB"), RequestUpperFile, UpperContents);
+			CheckResolvesTo(TEXT("SUB cached first -> find file in sibling Sub"), RequestMixedFile, MixedContents);
+		}
+		else
+		{
+			CheckResolvesTo(TEXT("Sub cached first -> find file in Sub"), RequestMixedFile, MixedContents);
+			CheckResolvesTo(TEXT("Sub cached first -> find file in sibling SUB"), RequestUpperFile, UpperContents);
+		}
+	};
+
+	// Run both orderings in independent subtrees (distinct cache keys) so the fix is validated regardless
+	// of which of the two case-sibling directories gets cached as "canonical" first.
+	RunScenario(TEXT("QueryUpperFirst"), /*bQueryUpperDirFirst*/true);
+	RunScenario(TEXT("QueryMixedFirst"), /*bQueryUpperDirFirst*/false);
 }
 
 #endif //WITH_TESTS

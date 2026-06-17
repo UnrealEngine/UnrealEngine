@@ -839,10 +839,21 @@ public:
 			// Look on disk, starting from the cached prefix path.
 			Found = MapFileRecursively(PossiblyWrongFilename, StartDepth, MaxPathComponents, FoundFilename);
 
-			if (Found == EMapResult::BaseDirMissing && StartDepth > 0)
+			if (Found != EMapResult::Found && StartDepth > 0)
 			{
-				// BaseDirMissing means the prefix directory has been moved or removed, so drop the stale
-				// entries and retry from the root.
+				// We started the walk from a cached prefix but didn't resolve the path. Two cases:
+				//  - BaseDirMissing: the cached prefix directory has been moved or removed, so drop the
+				//    stale entries before retrying.
+				//  - NotFound: the cached prefix exists but the file wasn't under it. The file may instead
+				//    live in a different-cased sibling directory (e.g. disk has both "Parent/SUB" and
+				//    "Parent/Sub") that the cached "canonical" prefix shadows. The cached entry is still
+				//    valid for files that *are* under it, so we leave it in place.
+				// Either way, retry from the root: MapFileRecursively explores every case-insensitive
+				// sibling at every level, so a file that exists is always found. This is the slow path for
+				// the rare competing-directory case; correctly-cased lookups never reach here because their
+				// initial stat() succeeds, and case-corrected lookups that resolve via the cached prefix
+				// return above without retrying.
+				if (Found == EMapResult::BaseDirMissing)
 				{
 					FScopedFileMapCache Cache;
 					InvalidatePathAndParents(Cache.Get(), MatchedPrefix);
