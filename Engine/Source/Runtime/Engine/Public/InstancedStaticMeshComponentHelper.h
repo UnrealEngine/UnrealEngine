@@ -30,6 +30,9 @@ public:
 	static void GetNavigationPerInstanceTransforms(const T& Component, const FBox& AreaBox, TArray<FTransform>& InstanceData);
 
 	template<class T>
+	static void GetNavigationPerInstanceTransforms(const T& Component, const FBox& InstanceBounds, const FBox& AreaBox, TArray<FTransform>& InstanceData);
+
+	template<class T>
 	static FBox GetInstanceNavigationBounds(const T& Component);
 
 };
@@ -167,7 +170,12 @@ bool FInstancedStaticMeshComponentHelper::DoCustomNavigableGeometryExport(const 
 template<class T>
 void FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(const T& Component, const FBox& AreaBox, TArray<FTransform>& InstanceData)
 {
-	const FBox InstanceBounds = FInstancedStaticMeshComponentHelper::GetInstanceNavigationBounds(Component);
+	FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(Component, FInstancedStaticMeshComponentHelper::GetInstanceNavigationBounds(Component), AreaBox, InstanceData);
+}
+
+template<class T>
+void FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(const T& Component, const FBox& InstanceBounds, const FBox& AreaBox, TArray<FTransform>& InstanceData)
+{
 	if (InstanceBounds.IsValid)
 	{
 		const FBox LocalAreaBox = AreaBox.InverseTransformBy(Component.GetComponentTransform());

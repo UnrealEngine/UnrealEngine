@@ -26,6 +26,7 @@ class UAnimBank;
 struct FAnimBankRecordHandle;
 struct FPrimitiveSceneDesc;
 struct FBoneAttachmentSocket;
+struct FNavigableGeometryExport;
 class FInstancedMeshComponentBodies;
 
 USTRUCT()
@@ -86,6 +87,10 @@ protected:
 	/** Array of previous transforms. Must match the length of InstanceData. */
 	UPROPERTY(Transient)
 	TArray<FTransform3f> PerInstancePrevTransform;
+
+	/** Main transform stored to be able to send updates when component's transform changed. */
+	UPROPERTY(Transient)
+	FTransform PreviousComponentTransform;
 
 	/** Screen space footprint (in primary view) cutoff which dictates the far distance the instance will play back animation. 
 	 *  Using 0.0 (the default) falls back to a global threshold, a negative value disables the cutoff.
@@ -223,6 +228,20 @@ protected:
 	//~ End UPrimitiveComponent Interface
 
 public:
+	//~ Begin UNavRelevantInterface Interface
+	ENGINE_API virtual FBox GetNavigationBounds() const override;
+	ENGINE_API virtual bool IsNavigationRelevant() const override;
+	ENGINE_API virtual bool ShouldSkipDirtyAreaOnAddOrRemove() const override;
+	//~ End UNavRelevantInterface Interface
+
+	ENGINE_API virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
+
+	/** Request to navigation system to update only the navigation areas occupied by the specified world-space instance transforms. */
+	ENGINE_API void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceWorldTransforms);
+
+	/** Iterates on instance transform (FMatrix) */
+	ENGINE_API void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
+
 	//~ Begin USkinnedMeshComponent Interface
 	virtual const Nanite::FResources* GetNaniteResources() const;
 	virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
@@ -411,13 +430,22 @@ protected:
 
 	void CreateHitProxyData(TArray<TRefCountPtr<HHitProxy>>& HitProxies);
 
-	/** 
+	/**
 	 */
-	FPrimitiveInstanceId AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace);
+	FPrimitiveInstanceId AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace, bool bUpdateNavigation = true);
 
-	/** 
+	/**
 	 */
 	bool RemoveInstanceInternal(int32 InstanceIndex, bool InstanceAlreadyRemoved);
+
+	/** Does this component support partial navigation updates */
+	virtual bool SupportsPartialNavigationUpdate() const { return true; }
+
+	/** Request to navigation system to update everything covered by the component navigation bounds. */
+	ENGINE_API virtual void FullNavigationUpdate();
+
+	/** Handles request from navigation system to gather instance transforms in a specific area box. */
+	ENGINE_API virtual void GetNavigationPerInstanceTransforms(const FBox& AreaBox, TArray<FTransform>& OutInstanceTransforms) const;
 
 private:
 	void ApplyInheritedPerInstanceData(const UInstancedSkinnedMeshComponent* InArchetype);
@@ -438,6 +466,25 @@ private:
 
 	/** Build a merged UBodySetup that aggregates collision from all bones in the physics asset. */
 	void BuildMergedBodySetup();
+
+	/** Request to navigation system to update the navigation areas occupied by all current instances. */
+	void PartialNavigationUpdateForCurrentInstances();
+
+	/** Request to navigation system to update the navigation areas an instance occupied before and after it moved. */
+	void PartialNavigationUpdateForMovedInstance(const FTransform& PreviousWorldTransform, int32 InstanceIndex);
+
+	/** Returns the local space bounds of a single instance's navigation-relevant collision. */
+	FBox GetInstanceNavigationBounds() const;
+
+	/** Build the merged collision body setup on the game thread so navigation geometry export only reads it. */
+	void EnsureNavigationCollisionBuilt();
+
+	/** Marks the cached navigation bounds as needing recomputation on the next GetNavigationBounds() call. */
+	void MarkNavigationBoundsDirty() { bNavigationBoundsDirty = true; }
+
+	/** World-space bounds covering all instances' navigation collision, recomputed lazily when marked dirty. Game-thread only. */
+	mutable FBox CachedNavigationBounds = FBox(ForceInit);
+	mutable bool bNavigationBoundsDirty = true;
 
 	/** Cached merged body setup combining collision from all physics asset bones. */
 	UPROPERTY(Transient)

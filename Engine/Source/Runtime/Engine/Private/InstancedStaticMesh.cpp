@@ -45,6 +45,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 #include "InstancedMeshComponentBodies.h"
+#include "InstancedMeshComponentNavigationUtils.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "UObject/UObjectIterator.h"
@@ -3342,28 +3343,11 @@ int32 UInstancedStaticMeshComponent::AddInstanceInternal(int32 InstanceIndex, FI
 	}
 #endif
 
-	// Update navigation relevancy
-	bNavigationRelevant = IsNavigationRelevant();
-
-	// Perform navigation update if the component is relevant to navigation and registered.
-	// Otherwise this will be handled in OnRegister (e.g. Editor manipulations).
-	if (bNavigationRelevant && IsRegistered())
+	// Updates navigation relevancy and performs the navigation update if the component is relevant and
+	// registered. Otherwise this will be handled in OnRegister (e.g. Editor manipulations).
+	if (UE::InstancedMeshComponentNavigationUtils::OnInstancesAdded(*this, GetInstanceCount(), /*NumAddedInstances*/ 1))
 	{
-		// If it's the first instance, register the component to the navigation system
-		// since it was skipped because IsNavigationRelevant() requires at least one instance.
-		if (GetInstanceCount() == 1)
-		{
-			FNavigationSystem::RegisterComponent(*this);
-		}
-
-		if (SupportsPartialNavigationUpdate())
-		{
-			PartialNavigationUpdate(InstanceIndex);
-		}
-		else
-		{
-			FullNavigationUpdate();
-		}
+		PartialNavigationUpdate(InstanceIndex);
 	}
 
 	if (FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.IsBound())
@@ -3371,7 +3355,7 @@ int32 UInstancedStaticMeshComponent::AddInstanceInternal(int32 InstanceIndex, FI
 		FInstancedStaticMeshDelegates::FInstanceIndexUpdateData IndexUpdate{ FInstancedStaticMeshDelegates::EInstanceIndexUpdateType::Added, InstanceIndex };
 		FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Broadcast(this, MakeArrayView(&IndexUpdate, 1));
 	}
-	
+
 	return InstanceIndex;
 }
 
@@ -3426,8 +3410,6 @@ TArray<int32> UInstancedStaticMeshComponent::AddInstancesInternal(TConstArrayVie
 	{
 		NavigationUpdateTransforms.Reserve(InstanceTransforms.Num());
 	}
-	
-	bool bNeedsNavigationRegistration = false;
 
 	for (const FTransform& InstanceTransform : InstanceTransforms)
 	{
@@ -3449,19 +3431,9 @@ TArray<int32> UInstancedStaticMeshComponent::AddInstancesInternal(TConstArrayVie
 			NewInstanceIndices.Add(InstanceIndex);
 		}
 
-		if (bNavigationUpdateRequired)
+		if (bPartialNavigationUpdateRequired)
 		{
-			// If it's the first instance, register the component to the navigation system
-			// since it was skipped because IsNavigationRelevant() requires at least one instance.
-			if (GetInstanceCount() == 1)
-			{
-				bNeedsNavigationRegistration = true;
-			}
-
-			if (bPartialNavigationUpdateRequired)
-			{
-				NavigationUpdateTransforms.Emplace(InstanceTransform);
-			}
+			NavigationUpdateTransforms.Emplace(InstanceTransform);
 		}
 
 		if (FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.IsBound())
@@ -3473,21 +3445,9 @@ TArray<int32> UInstancedStaticMeshComponent::AddInstancesInternal(TConstArrayVie
 		++InstanceIndex;
 	}
 
-	if (bNavigationUpdateRequired)
+	if (bNavigationUpdateRequired && UE::InstancedMeshComponentNavigationUtils::OnInstancesAdded(*this, GetInstanceCount(), Count))
 	{
-		if (bNeedsNavigationRegistration)
-		{
-			FNavigationSystem::RegisterComponent(*this);
-		}
-
-		if (bPartialNavigationUpdateRequired)
-		{
-			PartialNavigationUpdates(NavigationUpdateTransforms);
-		}
-		else
-		{
-			FullNavigationUpdate();
-		}
+		PartialNavigationUpdates(NavigationUpdateTransforms);
 	}
 
 	return NewInstanceIndices;
@@ -3743,17 +3703,7 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 
 			if (bNavigationUpdateRequired)
 			{
-				// If it's the last instance, unregister the component since component with no instances are not registered.
-				// (because of GetInstanceCount() > 0 in UInstancedStaticMeshComponent::IsNavigationRelevant())
-				if (GetInstanceCount() == 0)
-				{
-					bNavigationRelevant = false;
-					FNavigationSystem::UnregisterComponent(*this);
-				}
-				else if (!SupportsPartialNavigationUpdate())
-				{
-					FullNavigationUpdate();
-				}
+				UE::InstancedMeshComponentNavigationUtils::OnInstancesRemoved(*this, GetInstanceCount());
 			}
 		}
 		else if (NumCustomDataFloats > 0)
@@ -4524,9 +4474,7 @@ void UInstancedStaticMeshComponent::ClearInstances()
 
 	if (bNavigationUpdateRequired)
 	{
-		// Unregister since components with no instances are not registered.
-		FNavigationSystem::UnregisterComponent(*this);
-		bNavigationRelevant = false;
+		UE::InstancedMeshComponentNavigationUtils::OnInstancesRemoved(*this, /*RemainingInstanceCount*/ 0);
 	}
 
 #if WITH_EDITOR
@@ -4682,7 +4630,7 @@ void UInstancedStaticMeshComponent::OnRegister()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnRegister())
 	Super::OnRegister();
-	
+
 	PreviousComponentTransform = GetComponentTransform();
 
 	if (FApp::CanEverRender() && !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
@@ -5114,14 +5062,7 @@ void UInstancedStaticMeshComponent::PartialNavigationUpdates(const TConstArrayVi
 			CachedBounds[static_cast<int32>(EBoundsCacheType::Navigation)].Invalidate();
 		}
 
-		// Dirty areas around the modified instances
-		TArray<FBox> DirtyAreas;
-		DirtyAreas.Reserve(InstanceTransforms.Num());
-		for (const FTransform& InstanceTransform : InstanceTransforms)
-		{
-			DirtyAreas.Emplace(InstanceBounds.TransformBy(InstanceTransform));
-		}
-		FNavigationSystem::OnObjectBoundsChanged(*this, GetNavigationBounds(), DirtyAreas);
+		UE::InstancedMeshComponentNavigationUtils::DirtyInstanceAreas(*this, InstanceBounds, InstanceTransforms);
 	}
 }
 

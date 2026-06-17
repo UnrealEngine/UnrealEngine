@@ -30,6 +30,10 @@
 #include "PrimitiveSceneDesc.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
 #include "InstancedMeshComponentBodies.h"
+#include "InstancedMeshComponentNavigationUtils.h"
+#include "InstancedStaticMeshComponentHelper.h"
+#include "AI/NavigationSystemBase.h"
+#include "AI/NavigationSystemHelpers.h"
 #include "AnimationRuntime.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -89,6 +93,7 @@ UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(FVTableHelper& He
 , InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 , InstanceDataManager(this)
 {
+	bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::Yes;
 }
 
 UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInitializer& ObjectInitializer)
@@ -99,6 +104,7 @@ UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInit
 , InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 , InstanceDataManager(this)
 {
+	bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::Yes;
 }
 
 UInstancedSkinnedMeshComponent::~UInstancedSkinnedMeshComponent()
@@ -291,6 +297,8 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 {
 	Super::OnRegister();
 
+	PreviousComponentTransform = GetComponentTransform();
+
 	// Propagate the current number of instances to the manager. Because of the various ways
 	// instance data can be populated (property copy from archetype, ApplyInheritedPerInstanceData,
 	// etc.) the manager's count can get out of sync with InstanceData. Reset if mismatched.
@@ -302,6 +310,13 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 	}
 
 	RefreshTickFunctionEnable();
+
+	// A component using partial updates will not dirty the whole area covered by the navigation bound (base class default behavior)
+	// so it needs to dirty areas around its current instances that are getting added to the scene.
+	if (bNavigationRelevant && SupportsPartialNavigationUpdate())
+	{
+		PartialNavigationUpdateForCurrentInstances();
+	}
 
 	OnRegistered.Broadcast(this);
 }
@@ -373,6 +388,13 @@ bool UInstancedSkinnedMeshComponent::CanDisableTick() const
 void UInstancedSkinnedMeshComponent::OnUnregister()
 {
 	OnUnregistered.Broadcast(this);
+
+	// A component using partial updates will not dirty the whole area covered by the navigation bound (base class default behavior)
+	// so it needs to dirty areas around its current instances that are getting removed from the scene.
+	if (bNavigationRelevant && SupportsPartialNavigationUpdate())
+	{
+		PartialNavigationUpdateForCurrentInstances();
+	}
 
 	Super::OnUnregister();
 }
@@ -549,9 +571,17 @@ void UInstancedSkinnedMeshComponent::PostAssetCompilation()
 {
 	InstanceDataManager.ClearChangeTracking();
 	MarkRenderStateDirty();
+
+	// Navigation data gathered while the asset was compiling used fallback bounds.
+	MarkNavigationBoundsDirty();
+	bNavigationRelevant = IsNavigationRelevant();
+	if (bNavigationRelevant && IsRegistered())
+	{
+		FullNavigationUpdate();
+	}
 }
 
-#endif 
+#endif
 
 FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentDesc(EShaderPlatform InShaderPlatform)
 {
@@ -1128,17 +1158,48 @@ void UInstancedSkinnedMeshComponent::OnUpdateTransform(EUpdateTransformFlags Upd
 	Super::OnUpdateTransform(UpdateTransformFlags | EUpdateTransformFlags::SkipPhysicsUpdate, Teleport);
 	InstanceDataManager.PrimitiveTransformChanged();
 
+	// The component moved, so every instance's world-space navigation bounds shifted.
+	MarkNavigationBoundsDirty();
+
 	const bool bTeleport = TeleportEnumToFlag(Teleport);
+	const bool bDoPartialNavigationUpdate = IsNavigationRelevant() && SupportsPartialNavigationUpdate();
 	const bool bUpdateBodies = bPhysicsStateCreated && !(EUpdateTransformFlags::SkipPhysicsUpdate & UpdateTransformFlags);
 
-	if (bUpdateBodies)
+	if (bUpdateBodies || bDoPartialNavigationUpdate)
 	{
+		TArray<FTransform> NavigationUpdateTransforms;
+		if (bDoPartialNavigationUpdate)
+		{
+			NavigationUpdateTransforms.Reserve(InstanceData.Num() * 2);
+		}
+
 		for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
 		{
 			const FTransform NewInstanceTransform(FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform());
-			UpdateInstanceBodyTransform(InstanceIndex, NewInstanceTransform, bTeleport);
+
+			// Append instance's previous and new transforms to dirty both areas
+			if (bDoPartialNavigationUpdate)
+			{
+				NavigationUpdateTransforms.Append(
+					{
+						FTransform(InstanceData[InstanceIndex].Transform) * PreviousComponentTransform,
+						NewInstanceTransform
+					});
+			}
+
+			if (bUpdateBodies)
+			{
+				UpdateInstanceBodyTransform(InstanceIndex, NewInstanceTransform, bTeleport);
+			}
+		}
+
+		if (bDoPartialNavigationUpdate)
+		{
+			PartialNavigationUpdates(NavigationUpdateTransforms);
 		}
 	}
+
+	PreviousComponentTransform = GetComponentTransform();
 }
 
 #if WITH_EDITOR
@@ -1340,6 +1401,14 @@ void UInstancedSkinnedMeshComponent::ApplyComponentInstanceData(struct FInstance
 		InstanceDataManager.ClearChangeTracking();
 	}
 	MarkRenderStateDirty();
+
+	// The instance data was replaced wholesale, conservatively rebuild the navigation data.
+	MarkNavigationBoundsDirty();
+	bNavigationRelevant = IsNavigationRelevant();
+	if (bNavigationRelevant && IsRegistered())
+	{
+		FullNavigationUpdate();
+	}
 #endif
 }
 
@@ -1359,6 +1428,14 @@ void UInstancedSkinnedMeshComponent::SetSkinnedAssetCallback()
 {
 	MergedBodySetup = nullptr;
 	MarkRenderStateDirty();
+
+	// The asset swap changed the navigable collision geometry and therefore the per-instance extent.
+	MarkNavigationBoundsDirty();
+	bNavigationRelevant = IsNavigationRelevant();
+	if (bNavigationRelevant && IsRegistered())
+	{
+		FullNavigationUpdate();
+	}
 }
 
 void UInstancedSkinnedMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* TickFunction)
@@ -1447,11 +1524,24 @@ TArray<FPrimitiveInstanceId> UInstancedSkinnedMeshComponent::AddInstances(const 
 	{
 		const FTransform& Transform = Transforms[AddIndex];
 		const int32 AnimationIndex = AnimationIndices[AddIndex];
-		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), Transform, AnimationIndex, bWorldSpace);
+
+		// Defer per-instance navigation updates. A single batched update is issued after the loop.
+		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), Transform, AnimationIndex, bWorldSpace, /*bUpdateNavigation*/false);
 		if (bShouldReturnIds)
 		{
 			NewInstanceIds[AddIndex] = InstanceId;
 		}
+	}
+
+	if (UE::InstancedMeshComponentNavigationUtils::OnInstancesAdded(*this, InstanceData.Num(), NumToAdd))
+	{
+		TArray<FTransform> NavigationUpdateTransforms;
+		NavigationUpdateTransforms.Reserve(NumToAdd);
+		for (const FTransform& Transform : Transforms)
+		{
+			NavigationUpdateTransforms.Add(bWorldSpace ? Transform : Transform * GetComponentTransform());
+		}
+		PartialNavigationUpdates(NavigationUpdateTransforms);
 	}
 
 	return NewInstanceIds;
@@ -1567,8 +1657,11 @@ bool UInstancedSkinnedMeshComponent::SetInstanceTransform(FPrimitiveInstanceId I
 	}
 
 	const int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const FTransform PreviousWorldTransform = FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform();
 	InstanceData[InstanceIndex].Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
 	InstanceDataManager.TransformChanged(InstanceIndex);
+	MarkNavigationBoundsDirty();
+	PartialNavigationUpdateForMovedInstance(PreviousWorldTransform, InstanceIndex);
 	return true;
 }
 
@@ -1619,12 +1712,15 @@ bool UInstancedSkinnedMeshComponent::SetInstanceTransforms(FPrimitiveInstanceId 
 	}
 
 	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const FTransform PreviousWorldTransform = FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform();
 	InstanceData[InstanceIndex].Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
 	if (bHasPreviousTransforms && PerInstancePrevTransform.Num() == InstanceData.Num())
 	{
 		PerInstancePrevTransform[InstanceIndex] = FTransform3f(bWorldSpace ? InstancePrevTransform.GetRelativeTransform(GetComponentTransform()) : InstancePrevTransform);
 	}
 	InstanceDataManager.TransformChanged(InstanceIndex);
+	MarkNavigationBoundsDirty();
+	PartialNavigationUpdateForMovedInstance(PreviousWorldTransform, InstanceIndex);
 	return true;
 }
 
@@ -1662,10 +1758,13 @@ bool UInstancedSkinnedMeshComponent::UpdateInstance(FPrimitiveInstanceId Instanc
 
 	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	FSkinnedMeshInstanceData& InstanceDataItem = InstanceData[InstanceIndex];
+	const FTransform PreviousWorldTransform = FTransform(InstanceDataItem.Transform) * GetComponentTransform();
 	InstanceDataItem.AnimationIndex = AnimationIndex;
 	InstanceDataItem.Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
 	InstanceDataManager.SkinningDataChanged(InstanceIndex);
 	InstanceDataManager.TransformChanged(InstanceIndex);
+	MarkNavigationBoundsDirty();
+	PartialNavigationUpdateForMovedInstance(PreviousWorldTransform, InstanceIndex);
 	return true;
 }
 
@@ -1699,10 +1798,18 @@ void UInstancedSkinnedMeshComponent::ClearInstances()
 {
 	Modify();
 
+	// Navigation areas must be dirtied before removal, while the instance transforms are still available.
+	const bool bNavigationUpdateRequired = bNavigationRelevant && IsRegistered();
+	if (bNavigationUpdateRequired && SupportsPartialNavigationUpdate())
+	{
+		PartialNavigationUpdateForCurrentInstances();
+	}
+
 	// Clear all the per-instance data
 	InstanceData.Empty();
 	InstanceCustomData.Empty();
 	PerInstancePrevTransform.Empty();
+	MarkNavigationBoundsDirty();
 
 	BoneAttachmentBindings.Empty();
 	BoneAttachmentSockets.Empty();
@@ -1717,6 +1824,11 @@ void UInstancedSkinnedMeshComponent::ClearInstances()
 	if (bPhysicsStateCreated)
 	{
 		ClearAllInstanceBodies();
+	}
+
+	if (bNavigationUpdateRequired)
+	{
+		UE::InstancedMeshComponentNavigationUtils::OnInstancesRemoved(*this, /*RemainingInstanceCount*/ 0);
 	}
 }
 
@@ -1788,7 +1900,7 @@ void UInstancedSkinnedMeshComponent::CreateHitProxyData(TArray<TRefCountPtr<HHit
 	}
 }
 
-FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace)
+FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace, bool bUpdateNavigation)
 {
 	// This happens because the editor modifies the InstanceData array _before_ callbacks. If we could change the UI to not do that we could remove this ugly hack.
 	if (!InstanceData.IsValidIndex(InstanceIndex))
@@ -1817,6 +1929,13 @@ FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 I
 	SelectedInstances.Add(false);
 #endif
 
+	MarkNavigationBoundsDirty();
+
+	if (bUpdateNavigation && UE::InstancedMeshComponentNavigationUtils::OnInstancesAdded(*this, InstanceData.Num(), /*NumAddedInstances*/ 1))
+	{
+		PartialNavigationUpdates({ FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform() });
+	}
+
 	return InstanceId;
 }
 
@@ -1826,6 +1945,14 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	{
 		return false;
 	}
+
+	// Navigation areas must be dirtied before removal, while the instance transform is still available.
+	const bool bNavigationUpdateRequired = !bInstanceAlreadyRemoved && bNavigationRelevant && IsRegistered();
+	if (bNavigationUpdateRequired && SupportsPartialNavigationUpdate())
+	{
+		PartialNavigationUpdates({ FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform() });
+	}
+
 	InstanceDataManager.RemoveAtSwap(InstanceIndex);
 
 	// remove instance
@@ -1833,6 +1960,7 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	{
 		InstanceData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
 	}
+	MarkNavigationBoundsDirty();
 
 	if (InstanceCustomData.IsValidIndex(InstanceIndex * NumCustomDataFloats))
 	{
@@ -1881,6 +2009,11 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	if (bPhysicsStateCreated && InstancePhysicsBodies->IsValidIndex(InstanceIndex))
 	{
 		InstancePhysicsBodies->RemoveAtSwap(InstanceIndex);
+	}
+
+	if (bNavigationUpdateRequired)
+	{
+		UE::InstancedMeshComponentNavigationUtils::OnInstancesRemoved(*this, InstanceData.Num());
 	}
 
 	return true;
@@ -2090,12 +2223,18 @@ void UInstancedSkinnedMeshComponent::OnCreatePhysicsState()
 
 	CreateAllInstanceBodies();
 	USceneComponent::OnCreatePhysicsState();
+
+	// Refresh navigation relevancy here because the base class physics state handling was bypassed.
+	bNavigationRelevant = IsNavigationRelevant();
 }
 
 void UInstancedSkinnedMeshComponent::OnDestroyPhysicsState()
 {
 	USceneComponent::OnDestroyPhysicsState();
 	ClearAllInstanceBodies();
+
+	// Refresh navigation relevancy here because the base class physics state handling was bypassed.
+	bNavigationRelevant = IsNavigationRelevant();
 }
 
 void UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
@@ -2111,6 +2250,9 @@ void UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(
 	}
 
 	InstancePhysicsBodies->BeginAsyncDestroy();
+
+	// Refresh navigation relevancy here because the base class physics state handling was bypassed.
+	bNavigationRelevant = IsNavigationRelevant();
 }
 
 bool UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
@@ -2188,5 +2330,168 @@ void UInstancedSkinnedMeshComponent::OnActorEnableCollisionChanged()
 	if (IsRegistered() && GetSkinnedAsset())
 	{
 		RecreatePhysicsState();
+	}
+}
+
+bool UInstancedSkinnedMeshComponent::IsNavigationRelevant() const
+{
+	// GPU-only instances have no CPU transforms to export and bDisableCollision means there is no merged body setup.
+	return !bIsInstanceDataGPUOnly && !bDisableCollision && GetInstanceCount() > 0 && Super::IsNavigationRelevant();
+}
+
+bool UInstancedSkinnedMeshComponent::ShouldSkipDirtyAreaOnAddOrRemove() const
+{
+	// If partial navigation updates are supported then we don't want to dirty the
+	// whole area covered by the navigation bounds when added to the navigation octree,
+	// instead we use the partial update to push the list of dirty areas.
+	return SupportsPartialNavigationUpdate();
+}
+
+FBox UInstancedSkinnedMeshComponent::GetInstanceNavigationBounds() const
+{
+	// Only reads MergedBodySetup, which is built on the game thread, because this can run on a navigation gathering thread.
+	if (MergedBodySetup)
+	{
+		const FBox CollisionBounds = MergedBodySetup->AggGeom.CalcAABB(FTransform::Identity);
+		if (CollisionBounds.IsValid)
+		{
+			return CollisionBounds;
+		}
+	}
+
+	const USkinnedAsset* Asset = GetSkinnedAsset();
+	if (Asset && !Asset->IsCompiling())
+	{
+		return Asset->GetBounds().GetBox();
+	}
+
+	return FBox(ForceInit);
+}
+
+FBox UInstancedSkinnedMeshComponent::GetNavigationBounds() const
+{
+	// Recomputing the union over all instances is expensive, so cache it and recompute only when marked dirty
+	if (bNavigationBoundsDirty)
+	{
+		CachedNavigationBounds = FBox(ForceInit);
+
+		const FBox InstanceBounds = GetInstanceNavigationBounds();
+		if (InstanceBounds.IsValid)
+		{
+			for (const FSkinnedMeshInstanceData& Instance : InstanceData)
+			{
+				CachedNavigationBounds += InstanceBounds.TransformBy(FTransform(Instance.Transform) * GetComponentTransform());
+			}
+		}
+
+		bNavigationBoundsDirty = false;
+	}
+
+	return CachedNavigationBounds;
+}
+
+bool UInstancedSkinnedMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
+{
+	// Only reads MergedBodySetup, which is built on the game thread, because this can run on a navigation gathering thread.
+	if (MergedBodySetup)
+	{
+		GeomExport.ExportRigidBodySetup(*MergedBodySetup, FTransform::Identity);
+		GeomExport.SetNavDataPerInstanceTransformDelegate(
+			FNavDataPerInstanceTransformDelegate::CreateUObject(
+				this,
+				&UInstancedSkinnedMeshComponent::GetNavigationPerInstanceTransforms
+			)
+		);
+	}
+	else
+	{
+		// MergedBodySetup was for some reason not built before getting here. EnsureNavigationCollisionBuilt() should have caught
+		// this on the game thread, unless we're missing a physics asset or it has no collision geometry.
+		UE_LOGF(LogInstancedSkinnedMesh, Warning, "Skipping navigation geometry export for '%ls'. Component has no collision "
+			"geometry built.", *GetPathName());
+	}
+
+	// Skip the default export, which would export the body setup at the component transform only.
+	return false;
+}
+
+void UInstancedSkinnedMeshComponent::GetNavigationPerInstanceTransforms(const FBox& AreaBox, TArray<FTransform>& OutInstanceTransforms) const
+{
+	FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(*this, GetInstanceNavigationBounds(), AreaBox, OutInstanceTransforms);
+}
+
+void UInstancedSkinnedMeshComponent::ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const
+{
+	for (const FSkinnedMeshInstanceData& Instance : InstanceData)
+	{
+		Func(FTransform(Instance.Transform).ToMatrixWithScale());
+	}
+}
+
+void UInstancedSkinnedMeshComponent::EnsureNavigationCollisionBuilt()
+{
+	// The merged body setup is built lazily but must be done on the game thread. This function is for navigation update points
+	// to ensure the creation of the merged body.
+	if (!MergedBodySetup && GetBodySetup())
+	{
+		// Building the collision changes the per-instance navigation extent from the asset-bounds fallback.
+		MarkNavigationBoundsDirty();
+	}
+}
+
+void UInstancedSkinnedMeshComponent::FullNavigationUpdate()
+{
+	EnsureNavigationCollisionBuilt();
+	FNavigationSystem::UpdateComponentData(*this);
+}
+
+void UInstancedSkinnedMeshComponent::PartialNavigationUpdates(TConstArrayView<FTransform> InstanceWorldTransforms)
+{
+	if (!IsNavigationRelevant() || InstanceWorldTransforms.IsEmpty())
+	{
+		return;
+	}
+
+	EnsureNavigationCollisionBuilt();
+
+	const FBox InstanceBounds = GetInstanceNavigationBounds();
+	if (InstanceBounds.IsValid)
+	{
+		UE::InstancedMeshComponentNavigationUtils::DirtyInstanceAreas(*this, InstanceBounds, InstanceWorldTransforms);
+	}
+}
+
+void UInstancedSkinnedMeshComponent::PartialNavigationUpdateForCurrentInstances()
+{
+	if (!IsNavigationRelevant() || InstanceData.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FTransform> InstanceWorldTransforms;
+	InstanceWorldTransforms.Reserve(InstanceData.Num());
+	for (const FSkinnedMeshInstanceData& Instance : InstanceData)
+	{
+		InstanceWorldTransforms.Add(FTransform(Instance.Transform) * GetComponentTransform());
+	}
+
+	PartialNavigationUpdates(InstanceWorldTransforms);
+}
+
+void UInstancedSkinnedMeshComponent::PartialNavigationUpdateForMovedInstance(const FTransform& PreviousWorldTransform, int32 InstanceIndex)
+{
+	if (!bNavigationRelevant || !IsRegistered())
+	{
+		return;
+	}
+
+	if (SupportsPartialNavigationUpdate())
+	{
+		// Dirty the areas at both the previous and the new transform.
+		PartialNavigationUpdates({ PreviousWorldTransform, FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform() });
+	}
+	else
+	{
+		FullNavigationUpdate();
 	}
 }
