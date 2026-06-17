@@ -2204,10 +2204,7 @@ void FMVVMViewBlueprintCompiler::ValidateMaterialParameterBindings(UWidgetBluepr
 			// Route both to the compiler MessageLog AND to the per-binding row
 			// UI's error overlay (via BlueprintView->AddMessageToBinding).
 			const FText Message = FormatValidationMessage(Outcome, ParameterName, ResolvedMaterial);
-			const Compiler::EMessageType MessageType = (Outcome.Severity == EMessageSeverity::Error)
-				? Compiler::EMessageType::Error
-				: Compiler::EMessageType::Warning;
-			AddMessageForBinding(Binding, Message, MessageType, FMVVMBlueprintPinId());
+			AddMessageForBinding(Binding, Message, Outcome.Severity, FMVVMBlueprintPinId());
 		};
 
 		// Both directions are validated against DestinationPath; the reverse-direction

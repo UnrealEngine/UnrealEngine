@@ -64,8 +64,13 @@ struct FWidgetMaterialPropertyPath
 };
 namespace WidgetMaterialTrackUtilities
 {
-	/** Gets a material handle from a property on a widget by the properties FName path. */
-	UMG_API FWidgetMaterialHandle GetMaterialHandle(UWidget* Widget, TArrayView<const FName> BrushPropertyNamePath);
+	/** Gets a material handle from a property on a widget by the property FName path.
+	 *  Set bTraverseWidgetBoundaries=true to follow FObjectProperty hops into nested UserWidgets. */
+	UMG_API FWidgetMaterialHandle GetMaterialHandle(UWidget* Widget, TArrayView<const FName> BrushPropertyNamePath, bool bTraverseWidgetBoundaries = false);
+
+	/** Gets a material handle from a property on a widget by the property FName path.
+	 *  May cross nested UserWidget boundaries. */
+	UMG_API FWidgetMaterialHandle GetMaterialHandleWithWidgetTraversal(UWidget* Widget, TArrayView<const FName> BrushPropertyNamePath);
 
 	/** Gets the property paths on a widget which are slate brush properties, and who's slate brush has a valid material. */
 	UMG_API void GetMaterialBrushPropertyPaths( UWidget* Widget, TArray<FWidgetMaterialPropertyPath>& MaterialBrushPropertyPaths );

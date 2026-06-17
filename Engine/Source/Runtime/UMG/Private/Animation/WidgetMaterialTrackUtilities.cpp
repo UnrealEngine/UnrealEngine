@@ -6,6 +6,8 @@
 #include "UObject/UnrealType.h"
 #include "Materials/MaterialInterface.h"
 #include "Styling/SlateBrush.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Fonts/SlateFontInfo.h"
 
@@ -143,7 +145,7 @@ void FWidgetMaterialHandle::SetMaterial(UMaterialInterface* InMaterial, UWidget*
 }
 
 
-FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* PropertySource, TArrayView<const FName> PropertyPath, int32 PathIndex )
+FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* PropertySource, TArrayView<const FName> PropertyPath, int32 PathIndex, bool bTraverseWidgetBoundaries)
 {
 	if ( DataObject != nullptr && PathIndex < PropertyPath.Num() )
 	{
@@ -152,10 +154,42 @@ FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* Property
 			FProperty* Property = *PropertyIterator;
 			if ( Property != nullptr && Property->GetFName() == PropertyPath[PathIndex] )
 			{
-				// Only struct properties are relevant for the search.
 				FStructProperty* StructProperty = CastField<FStructProperty>( Property );
 				if ( StructProperty == nullptr )
 				{
+					if ( bTraverseWidgetBoundaries )
+					{
+						if (const FObjectProperty* ObjProp = CastField<FObjectProperty>( Property ) )
+						{
+							if ( ObjProp->PropertyClass && ObjProp->PropertyClass->IsChildOf( UWidget::StaticClass() ) )
+							{
+								if (const void* ValuePtr = Property->ContainerPtrToValuePtr<void>( DataObject ) )
+								{
+									if ( UWidget* InnerWidget = Cast<UWidget>( ObjProp->GetObjectPropertyValue( ValuePtr ) ) )
+									{
+										return GetPropertyValueByPath( InnerWidget, InnerWidget->GetClass(), PropertyPath, PathIndex + 1, bTraverseWidgetBoundaries );
+									}
+
+#if WITH_EDITOR
+									// Null at design/compile time: PreCompile template instances have
+									// no BindWidget pointers initialized. Editor-only: the returned
+									// handle wraps archetype FSlateBrush memory; SetMaterial through it
+									// would corrupt the asset. Live instances always take the branch above.
+									if ( const UWidgetBlueprintGeneratedClass* WBGClass = Cast<UWidgetBlueprintGeneratedClass>( PropertySource ) )
+									{
+										if ( const UWidgetTree* ArchetypeTree = WBGClass->GetWidgetTreeArchetype() )
+										{
+											if ( UWidget* ArchetypeWidget = ArchetypeTree->FindWidget( PropertyPath[PathIndex] ) )
+											{
+												return GetPropertyValueByPath( ArchetypeWidget, ArchetypeWidget->GetClass(), PropertyPath, PathIndex + 1, bTraverseWidgetBoundaries );
+											}
+										}
+									}
+#endif // WITH_EDITOR
+								}
+							}
+						}
+					}
 					return FWidgetMaterialHandle();
 				}
 
@@ -176,7 +210,7 @@ FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* Property
 				}
 				else
 				{
-					return GetPropertyValueByPath(Property->ContainerPtrToValuePtr<void>( DataObject ), StructProperty->Struct, PropertyPath, PathIndex + 1 );
+					return GetPropertyValueByPath(Property->ContainerPtrToValuePtr<void>( DataObject ), StructProperty->Struct, PropertyPath, PathIndex + 1, bTraverseWidgetBoundaries );
 				}
 			}
 		}
@@ -184,9 +218,14 @@ FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* Property
 	return FWidgetMaterialHandle();
 }
 
-FWidgetMaterialHandle WidgetMaterialTrackUtilities::GetMaterialHandle(UWidget* Widget, TArrayView<const FName> BrushPropertyNamePath)
+FWidgetMaterialHandle WidgetMaterialTrackUtilities::GetMaterialHandle(UWidget* Widget, TArrayView<const FName> BrushPropertyNamePath, bool bTraverseWidgetBoundaries)
 {
-	return GetPropertyValueByPath(Widget, Widget->GetClass(), BrushPropertyNamePath, 0);
+	return GetPropertyValueByPath(Widget, Widget->GetClass(), BrushPropertyNamePath, 0, bTraverseWidgetBoundaries);
+}
+
+FWidgetMaterialHandle WidgetMaterialTrackUtilities::GetMaterialHandleWithWidgetTraversal(UWidget* Widget, TArrayView<const FName> BrushPropertyNamePath)
+{
+	return GetMaterialHandle(Widget, BrushPropertyNamePath, true);
 }
 
 void GetMaterialBrushPropertyPathsRecursive(void* DataObject, UStruct* PropertySource, TArray<FProperty*>& PropertyPath, TArray<FWidgetMaterialPropertyPath>& MaterialBrushPropertyPaths)

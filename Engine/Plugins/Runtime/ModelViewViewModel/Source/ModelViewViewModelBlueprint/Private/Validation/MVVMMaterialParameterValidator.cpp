@@ -11,6 +11,7 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "MVVMBlueprintViewCompilerInterface.h"
 #include "MVVMPropertyPath.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
@@ -313,7 +314,7 @@ void ResolveMaterialForBinding(
 	// GetMaterialHandle handles both FSlateBrush::ResourceObject and
 	// FSlateFontInfo::FontMaterial; invalid handle on null / non-material / unreachable.
 	const FWidgetMaterialHandle Handle =
-		::WidgetMaterialTrackUtilities::GetMaterialHandle(BoundWidget, FieldNames);
+		::WidgetMaterialTrackUtilities::GetMaterialHandleWithWidgetTraversal(BoundWidget, FieldNames);
 
 	const UMaterialInterface* Resolved = Private::MaterialFromHandle(Handle);
 
@@ -351,59 +352,59 @@ FValidationOutcome ComputeOutcome(EEdgeCaseScenario Scenario, EMVVMMaterialParam
 	// GlobalMode=Off is short-circuited by the binding loop; defensive here.
 	if (GlobalMode == EMVVMMaterialParameterValidationMode::Off)
 	{
-		Outcome.Severity = EMessageSeverity::Info;
+		Outcome.Severity = Compiler::EMessageType::Info;
 		Outcome.bEmit    = false;
 		return Outcome;
 	}
 
 	// Default severity per scenario.
-	EMessageSeverity::Type DefaultSeverity = EMessageSeverity::Info;
+	Compiler::EMessageType DefaultSeverity = Compiler::EMessageType::Info;
 	bool                   bDefaultEmit    = false;
 	switch (Scenario)
 	{
 		case EEdgeCaseScenario::Scenario_TypoOnResolvedMaterial:
-			DefaultSeverity = EMessageSeverity::Error;
+			DefaultSeverity = Compiler::EMessageType::Error;
 			bDefaultEmit    = true;
 			break;
 		case EEdgeCaseScenario::Scenario_NullResourceObject:
-			DefaultSeverity = EMessageSeverity::Warning;
+			DefaultSeverity = Compiler::EMessageType::Warning;
 			bDefaultEmit    = true;
 			break;
 		case EEdgeCaseScenario::Scenario_ChainedEmptyPath:
-			DefaultSeverity = EMessageSeverity::Warning;
+			DefaultSeverity = Compiler::EMessageType::Warning;
 			bDefaultEmit    = true;
 			break;
 		case EEdgeCaseScenario::Scenario_ViewModelSourced:
 			// Silent skip by design; no UWidget to walk.
-			DefaultSeverity = EMessageSeverity::Info;
+			DefaultSeverity = Compiler::EMessageType::Info;
 			bDefaultEmit    = false;
 			break;
 		case EEdgeCaseScenario::Scenario_NonMaterialResource:
-			DefaultSeverity = EMessageSeverity::Error;
+			DefaultSeverity = Compiler::EMessageType::Error;
 			bDefaultEmit    = true;
 			break;
 		case EEdgeCaseScenario::Scenario_CrossModeSwap:
-			DefaultSeverity = EMessageSeverity::Error;
+			DefaultSeverity = Compiler::EMessageType::Error;
 			bDefaultEmit    = true;
 			break;
 		case EEdgeCaseScenario::Scenario_AssetLoadFailed:
-			DefaultSeverity = EMessageSeverity::Warning;
+			DefaultSeverity = Compiler::EMessageType::Warning;
 			bDefaultEmit    = true;
 			break;
 		case EEdgeCaseScenario::Scenario_MidVariant:
 			// Other scenarios apply post-resolution. A direct MidVariant scenario
 			// means resolution was not attempted; skip silently.
-			DefaultSeverity = EMessageSeverity::Info;
+			DefaultSeverity = Compiler::EMessageType::Info;
 			bDefaultEmit    = false;
 			break;
 	}
 
 	// GlobalMode=Warn demotes Error to Warning; no other promotions or demotions.
 	if (bDefaultEmit
-	 && DefaultSeverity == EMessageSeverity::Error
+	 && DefaultSeverity == Compiler::EMessageType::Error
 	 && GlobalMode == EMVVMMaterialParameterValidationMode::Warn)
 	{
-		DefaultSeverity = EMessageSeverity::Warning;
+		DefaultSeverity = Compiler::EMessageType::Warning;
 	}
 
 	Outcome.Severity = DefaultSeverity;

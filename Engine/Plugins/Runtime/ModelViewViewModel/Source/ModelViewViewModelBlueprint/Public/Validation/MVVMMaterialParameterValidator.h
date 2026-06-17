@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Logging/TokenizedMessage.h"
+#include "MVVMBlueprintViewCompilerInterface.h"
 
 #define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
 
@@ -85,7 +85,7 @@ enum class EEdgeCaseScenario : uint8
 /** Classification produced by ComputeOutcome. Severity::Info + bEmit=false is the silent-skip sentinel. */
 struct FValidationOutcome
 {
-	EMessageSeverity::Type Severity = EMessageSeverity::Info;
+	Compiler::EMessageType Severity = Compiler::EMessageType::Info;
 	EEdgeCaseScenario      Scenario = EEdgeCaseScenario::Scenario_TypoOnResolvedMaterial;
 	bool                   bEmit    = false;
 };
