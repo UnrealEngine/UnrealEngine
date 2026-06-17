@@ -401,7 +401,7 @@ namespace UE::ModelContextProtocol::Private
 FModelContextProtocolServer::~FModelContextProtocolServer()
 {
 	AliveGuard.Reset();
-	StopServer();
+	Stop();
 }
 
 TSharedPtr<FModelContextProtocolSession> FModelContextProtocolServer::FindSession(const FString& SessionId) const
@@ -413,7 +413,7 @@ TSharedPtr<FModelContextProtocolSession> FModelContextProtocolServer::FindSessio
 	return SessionPtr ? *SessionPtr : nullptr;
 }
 
-void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPath)
+void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 {
 	const FHttpPath McpServerPath = UrlPath;
 	if (!McpServerPath.IsValidPath())
@@ -424,12 +424,13 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 
 	if (HttpRouter.IsValid())
 	{
-		UE_LOGF(LogModelContextProtocol, Warning, "MCP server is already running on port %u, stopping first.", ActiveServerPort);
-		StopServer();
+		UE_LOGF(LogModelContextProtocol, Warning, "MCP server is already running on port %u, stopping first.", ActivePort);
+		Stop();
 	}
 
-	ActiveServerPort = Port;
-	HttpRouter = FHttpServerModule::Get().GetHttpRouter(ActiveServerPort);
+	ActivePort = Port;
+	ActiveUrlPath = UrlPath;
+	HttpRouter = FHttpServerModule::Get().GetHttpRouter(ActivePort);
 	if (ensure(HttpRouter.IsValid()))
 	{
 		MainMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_POST,
@@ -442,7 +443,7 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessDeleteRequest));
 	}
 
-	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u (override with -ModelContextProtocolPort=N).", ActiveServerPort);
+	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u at URL path '%ls' (override with -ModelContextProtocolPort=N).", ActivePort, *ActiveUrlPath);
 	UE_LOGF(LogModelContextProtocol, Warning, "Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.");
 	FHttpServerModule::Get().StartAllListeners();
 
@@ -453,7 +454,7 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 	});
 }
 
-void FModelContextProtocolServer::StopServer()
+void FModelContextProtocolServer::Stop()
 {
 	for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
 	{
@@ -493,17 +494,32 @@ void FModelContextProtocolServer::StopServer()
 	SseMcpRoute.Reset();
 	DeleteMcpRoute.Reset();
 	HttpRouter.Reset();
-	ActiveServerPort = 0;
+	ActivePort = 0;
+	ActiveUrlPath.Reset();
 }
 
-bool FModelContextProtocolServer::IsServerRunning() const
+bool FModelContextProtocolServer::IsRunning() const
 {
 	return HttpRouter.IsValid();
 }
 
-uint32 FModelContextProtocolServer::GetServerPort() const
+uint32 FModelContextProtocolServer::GetPort() const
 {
-	return ActiveServerPort;
+	return ActivePort;
+}
+
+const FString& FModelContextProtocolServer::GetUrlPath() const
+{
+	return ActiveUrlPath;
+}
+
+FString FModelContextProtocolServer::GetUrl() const
+{
+	if (!IsRunning())
+	{
+		return FString();
+	}
+	return UE::ModelContextProtocol::FormatServerUrl(GetPort(), GetUrlPath());
 }
 
 void FModelContextProtocolServer::ScheduleToolsListChangedBroadcast()

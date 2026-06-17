@@ -62,6 +62,8 @@ public:
 	/** Returns the MCP server instance, or nullptr if not created. */
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() = 0;
 
+	// `Server` affix here disambiguates from other subsystems on this facade (tools, resources, analytics).
+
 	/** Creates and starts the MCP HTTP server on the specified port and URL path. */
 	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) = 0;
 

@@ -73,14 +73,14 @@ void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerUrlPathTests
 //
-// Verifies that `FModelContextProtocolServer::StartServer` rejects misconfigured
+// Verifies that `FModelContextProtocolServer::Start` rejects misconfigured
 // URL paths before they reach `FHttpRouter::BindRoute` and trip the
 // `HttpPath.IsValidPath()` assertion.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests, "AIAssistant.ModelContextProtocol.Server.UrlPath", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TUniquePtr<FModelContextProtocolServer> Server;
-	// Arbitrary value: every case in this spec calls StartServer with an invalid path and bails
+	// Arbitrary value: every case in this spec calls Start with an invalid path and bails
 	// before FHttpServerModule::GetHttpRouter is touched, so no listener is ever bound.
 	static constexpr uint32 TestPort = 15872;
 END_DEFINE_SPEC(FModelContextProtocolServerUrlPathTests)
@@ -97,7 +97,7 @@ void FModelContextProtocolServerUrlPathTests::Define()
 		Server.Reset();
 	});
 
-	Describe("StartServer with an invalid UrlPath", [this]()
+	Describe("Start with an invalid UrlPath", [this]()
 	{
 		// Each invalid-path case emits a `LogModelContextProtocol: Error: Invalid MCP server URL path ...`
 		// from the validation path. That is the expected behaviour; allow-list it so the automation
@@ -107,36 +107,36 @@ void FModelContextProtocolServerUrlPathTests::Define()
 		It("should not start the server when UrlPath is empty", [this, InvalidPathLogPattern]()
 		{
 			AddExpectedError(InvalidPathLogPattern, EAutomationExpectedErrorFlags::Contains, 1);
-			Server->StartServer(TestPort, TEXT(""));
-			TestFalse("IsServerRunning after empty path", Server->IsServerRunning());
+			Server->Start(TestPort, TEXT(""));
+			TestFalse("IsRunning after empty path", Server->IsRunning());
 		});
 
 		It("should not start the server when UrlPath lacks the leading slash", [this, InvalidPathLogPattern]()
 		{
 			AddExpectedError(InvalidPathLogPattern, EAutomationExpectedErrorFlags::Contains, 1);
-			Server->StartServer(TestPort, TEXT("mcp"));
-			TestFalse("IsServerRunning after path without leading slash", Server->IsServerRunning());
+			Server->Start(TestPort, TEXT("mcp"));
+			TestFalse("IsRunning after path without leading slash", Server->IsRunning());
 		});
 
 		It("should not start the server when UrlPath is just root", [this, InvalidPathLogPattern]()
 		{
 			AddExpectedError(InvalidPathLogPattern, EAutomationExpectedErrorFlags::Contains, 1);
-			Server->StartServer(TestPort, TEXT("/"));
-			TestFalse("IsServerRunning after root path", Server->IsServerRunning());
+			Server->Start(TestPort, TEXT("/"));
+			TestFalse("IsRunning after root path", Server->IsRunning());
 		});
 
 		It("should not start the server when UrlPath contains a disallowed character", [this, InvalidPathLogPattern]()
 		{
 			AddExpectedError(InvalidPathLogPattern, EAutomationExpectedErrorFlags::Contains, 1);
-			Server->StartServer(TestPort, TEXT("/mcp api"));
-			TestFalse("IsServerRunning after path with space", Server->IsServerRunning());
+			Server->Start(TestPort, TEXT("/mcp api"));
+			TestFalse("IsRunning after path with space", Server->IsRunning());
 		});
 
 		It("should not start the server when UrlPath contains a comma", [this, InvalidPathLogPattern]()
 		{
 			AddExpectedError(InvalidPathLogPattern, EAutomationExpectedErrorFlags::Contains, 1);
-			Server->StartServer(TestPort, TEXT("/mcp,v1"));
-			TestFalse("IsServerRunning after path with comma", Server->IsServerRunning());
+			Server->Start(TestPort, TEXT("/mcp,v1"));
+			TestFalse("IsRunning after path with comma", Server->IsRunning());
 		});
 	});
 }
@@ -281,6 +281,53 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 			TestTrue("Final write is SSE-framed", Final.Body.Contains(TEXT("data:")));
 			TestTrue("Final write carries the JSON-RPC result", Final.Body.Contains(TEXT("\"result\"")));
 		}
+	});
+}
+
+// ---------------------------------------------------------------------------
+// FModelContextProtocolServerGetUrlTests
+//
+// Pins `FModelContextProtocolServer::GetUrl`'s empty/non-empty contract directly
+// rather than relying on the live-HTTP specs to exercise it transitively.
+// ---------------------------------------------------------------------------
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerGetUrlTests, "AIAssistant.ModelContextProtocol.Server.GetUrl", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+	TUniquePtr<FModelContextProtocolServer> Server;
+	// Distinct from the default 8000 so the editor's own MCP server can keep running while this spec executes.
+	static constexpr uint32 TestPort = 15880;
+END_DEFINE_SPEC(FModelContextProtocolServerGetUrlTests)
+
+void FModelContextProtocolServerGetUrlTests::Define()
+{
+	BeforeEach([this]()
+	{
+		Server = MakeUnique<FModelContextProtocolServer>();
+	});
+
+	AfterEach([this]()
+	{
+		Server->Stop();
+		Server.Reset();
+	});
+
+	It("should return an empty string when the server has never started", [this]()
+	{
+		TestTrue("GetUrl() returns empty before Start", Server->GetUrl().IsEmpty());
+	});
+
+	It("should return an empty string after Stop", [this]()
+	{
+		Server->Start(TestPort, TEXT("/mcp-test"));
+		Server->Stop();
+		TestTrue("GetUrl() returns empty after Stop", Server->GetUrl().IsEmpty());
+	});
+
+	It("should compose http://127.0.0.1:<port><path> from the live port and URL path", [this]()
+	{
+		const FString TestUrlPath = TEXT("/mcp-test");
+		Server->Start(TestPort, TestUrlPath);
+		const FString ExpectedUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), TestPort, *TestUrlPath);
+		TestEqual("GetUrl() composes from GetPort() + GetUrlPath()", Server->GetUrl(), ExpectedUrl);
 	});
 }
 

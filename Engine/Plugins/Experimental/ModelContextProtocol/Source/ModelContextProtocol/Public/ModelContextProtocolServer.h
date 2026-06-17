@@ -40,21 +40,39 @@ public:
 	/**
 	 * Starts the HTTP MCP server on the specified port and URL path.
 	 */
-	MODELCONTEXTPROTOCOL_API void StartServer(uint32 Port, const FString& UrlPath);
+	MODELCONTEXTPROTOCOL_API void Start(uint32 Port, const FString& UrlPath);
 
 	/**
 	 * Stops the HTTP MCP server.
 	 */
-	MODELCONTEXTPROTOCOL_API void StopServer();
+	MODELCONTEXTPROTOCOL_API void Stop();
 
 	/** Returns true if the HTTP MCP server is currently running. */
-	MODELCONTEXTPROTOCOL_API bool IsServerRunning() const;
+	MODELCONTEXTPROTOCOL_API bool IsRunning() const;
 
-	/** Returns the port the server is currently listening on, or 0 if not running. */
-	MODELCONTEXTPROTOCOL_API uint32 GetServerPort() const;
+	/** Returns the port the server is currently listening on (e.g. 8000), or 0 if not running. */
+	MODELCONTEXTPROTOCOL_API uint32 GetPort() const;
+
+	/** Returns the URL path the server is currently serving from (e.g. "/mcp"), or an empty string if not running. */
+	MODELCONTEXTPROTOCOL_API const FString& GetUrlPath() const;
+
+	/** Returns the full base URL the server is currently serving from (e.g. "http://127.0.0.1:8000/mcp"), or an empty string if not running. */
+	MODELCONTEXTPROTOCOL_API FString GetUrl() const;
 
 	/** Schedules a notifications/tools/list_changed broadcast to all initialized sessions with active SSE streams on the next Tick. */
 	MODELCONTEXTPROTOCOL_API void ScheduleToolsListChangedBroadcast();
+
+	UE_DEPRECATED(6.0, "Use Start() instead.")
+	void StartServer(uint32 Port, const FString& UrlPath) { Start(Port, UrlPath); }
+
+	UE_DEPRECATED(6.0, "Use Stop() instead.")
+	void StopServer() { Stop(); }
+
+	UE_DEPRECATED(6.0, "Use IsRunning() instead.")
+	bool IsServerRunning() const { return IsRunning(); }
+
+	UE_DEPRECATED(6.0, "Use GetPort() instead.")
+	uint32 GetServerPort() const { return GetPort(); }
 
 private:
 
@@ -68,7 +86,8 @@ private:
 	TSharedPtr<FModelContextProtocolSession> FindSession(const FString& SessionId) const;
 
 	TSharedPtr<IHttpRouter> HttpRouter;
-	uint32 ActiveServerPort = 0;
+	uint32 ActivePort = 0;
+	FString ActiveUrlPath;
 
 	FHttpRouteHandle MainMcpRoute;
 	FHttpRouteHandle SseMcpRoute;

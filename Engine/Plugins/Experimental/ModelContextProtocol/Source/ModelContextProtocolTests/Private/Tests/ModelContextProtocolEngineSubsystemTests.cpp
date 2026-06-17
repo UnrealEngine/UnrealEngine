@@ -5,6 +5,7 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolResources.h"
+#include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 #include "Mocks/MockModelContextProtocolResourceProvider.h"
@@ -21,6 +22,7 @@
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
+	FString ServerBaseUrl;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TArray<TSharedPtr<FMockModelContextProtocolTool>> AdditionalMockTools;
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockResourceProvider;
@@ -29,7 +31,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextPro
 	{
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(UE::ModelContextProtocol::Tests::GetTestBaseUrl());
+		HttpRequest->SetURL(ServerBaseUrl);
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		if (!InSessionId.IsEmpty())
@@ -99,7 +101,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextPro
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(UE::ModelContextProtocol::Tests::GetTestBaseUrl());
+		DeleteRequest->SetURL(ServerBaseUrl);
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -120,6 +122,15 @@ void FModelContextProtocolServerTests::Define()
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockResourceProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
 		SessionId.Reset();
+		ServerBaseUrl.Reset();
+		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+		{
+			if (FModelContextProtocolServer* Server = Module->GetServer())
+			{
+				ServerBaseUrl = Server->GetUrl();
+			}
+		}
+		TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetUrl() - is the server running?"), ServerBaseUrl.IsEmpty());
 	});
 
 	AfterEach([this]()
@@ -153,7 +164,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerBaseUrl);
 			HttpRequest->SetVerb(TEXT("GET"));
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 			{
@@ -174,7 +185,7 @@ void FModelContextProtocolServerTests::Define()
 			AddExpectedError(TEXT("Invalid JSON body"), EAutomationExpectedErrorFlags::Contains);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerBaseUrl);
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetContentAsString(TEXT("{invalid json}"));
@@ -556,7 +567,7 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(GetTestBaseUrl());
+				HttpRequest->SetURL(ServerBaseUrl);
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
@@ -818,7 +829,7 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-				DeleteRequest->SetURL(GetTestBaseUrl());
+				DeleteRequest->SetURL(ServerBaseUrl);
 				DeleteRequest->SetVerb(TEXT("DELETE"));
 				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 				DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
@@ -862,7 +873,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-			DeleteRequest->SetURL(GetTestBaseUrl());
+			DeleteRequest->SetURL(ServerBaseUrl);
 			DeleteRequest->SetVerb(TEXT("DELETE"));
 			DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), TEXT("test-nonexistent-session-id"));
 			DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
@@ -890,7 +901,7 @@ void FModelContextProtocolServerTests::Define()
 				// Send tools/list with a wrong protocol version header
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(GetTestBaseUrl());
+				HttpRequest->SetURL(ServerBaseUrl);
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
@@ -926,7 +937,7 @@ void FModelContextProtocolServerTests::Define()
 				// Send tools/list with the correct protocol version header
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(GetTestBaseUrl());
+				HttpRequest->SetURL(ServerBaseUrl);
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
@@ -957,7 +968,7 @@ void FModelContextProtocolServerTests::Define()
 			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerBaseUrl);
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
@@ -977,7 +988,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerBaseUrl);
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
@@ -997,7 +1008,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(GetTestBaseUrl());
+			HttpRequest->SetURL(ServerBaseUrl);
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://127.0.0.1:8080"));
@@ -1607,7 +1618,7 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-				DeleteRequest->SetURL(GetTestBaseUrl());
+				DeleteRequest->SetURL(ServerBaseUrl);
 				DeleteRequest->SetVerb(TEXT("DELETE"));
 				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), StaleId);
 				DeleteRequest->OnProcessRequestComplete().BindLambda(

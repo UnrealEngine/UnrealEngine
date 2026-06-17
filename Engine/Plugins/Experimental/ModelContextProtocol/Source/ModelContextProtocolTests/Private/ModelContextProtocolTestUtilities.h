@@ -14,11 +14,6 @@
 
 namespace UE::ModelContextProtocol::Tests
 {
-	inline FString GetTestBaseUrl()
-	{
-		return FString::Printf(TEXT("http://127.0.0.1:%d%s"), UE::ModelContextProtocol::DefaultServerPort, UE::ModelContextProtocol::DefaultServerUrlPath);
-	}
-
 	inline FString JsonObjectToString(const TSharedRef<FJsonObject>& JsonObject)
 	{
 		FString OutputString;

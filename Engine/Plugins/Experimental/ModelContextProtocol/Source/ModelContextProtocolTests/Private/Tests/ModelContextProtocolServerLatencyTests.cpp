@@ -146,17 +146,9 @@ void FModelContextProtocolServerLatencyTests::Define()
 		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 		{
 			Module->AddTool(MockTool.ToSharedRef());
-
-			// Resolve the live server's actual port rather than assuming the default.
-			// Editors started with -ModelContextProtocolPort=N (or with the port overridden
-			// in project settings) will not be listening on UE::ModelContextProtocol::DefaultServerPort.
 			if (FModelContextProtocolServer* Server = Module->GetServer())
 			{
-				const uint32 ActivePort = Server->GetServerPort();
-				if (ActivePort != 0)
-				{
-					ServerBaseUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), ActivePort, UE::ModelContextProtocol::DefaultServerUrlPath);
-				}
+				ServerBaseUrl = Server->GetUrl();
 			}
 		}
 		SessionId.Reset();
@@ -178,7 +170,7 @@ void FModelContextProtocolServerLatencyTests::Define()
 		FTimespan::FromSeconds(30.0),
 		[this](const FDoneDelegate& Done)
 		{
-			if (!TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetServerPort() - is the server running?"), ServerBaseUrl.IsEmpty()))
+			if (!TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetUrl() - is the server running?"), ServerBaseUrl.IsEmpty()))
 			{
 				Done.Execute();
 				return;

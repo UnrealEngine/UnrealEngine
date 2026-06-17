@@ -155,7 +155,7 @@ bool UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolCli
 		return false;
 	}
 
-	const FString ServerUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), Port, *UrlPath);
+	const FString ServerUrl = UE::ModelContextProtocol::FormatServerUrl(Port, UrlPath);
 	// In source builds, FPaths::RootDir() returns the workspace root (the directory containing Engine/),
 	// which is where AI coding clients expect config files.
 	// In installed/launcher builds, RootDir() points to the engine installation, so fall back to ProjectDir().

@@ -3,6 +3,7 @@
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolAnalytics.h"
+#include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockAnalyticsProviderET.h"
 #include "Mocks/MockModelContextProtocolTool.h"
@@ -35,6 +36,7 @@ static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
+	FString ServerBaseUrl;
 	bool bSavedEnableToolSearch = false;
 	TSharedPtr<FMockAnalyticsProviderET> MockAnalyticsProvider;
 	TSharedPtr<IAnalyticsProviderET> PreviousAnalyticsProvider;
@@ -62,7 +64,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 	{
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(UE::ModelContextProtocol::Tests::GetTestBaseUrl());
+		HttpRequest->SetURL(ServerBaseUrl);
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		if (!InSessionId.IsEmpty())
@@ -131,7 +133,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(UE::ModelContextProtocol::Tests::GetTestBaseUrl());
+		DeleteRequest->SetURL(ServerBaseUrl);
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -182,6 +184,19 @@ END_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests)
 void FModelContextProtocolToolsetRegistryTests::Define()
 {
 	using namespace UE::ModelContextProtocol::Tests;
+
+	BeforeEach([this]()
+	{
+		ServerBaseUrl.Reset();
+		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+		{
+			if (FModelContextProtocolServer* Server = Module->GetServer())
+			{
+				ServerBaseUrl = Server->GetUrl();
+			}
+		}
+		TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetUrl() - is the server running?"), ServerBaseUrl.IsEmpty());
+	});
 
 	// ---- Tool search disabled: every toolset tool is registered as a native MCP tool at startup. ----
 	Describe("With tool search disabled", [this]()

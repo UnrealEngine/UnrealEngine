@@ -46,6 +46,12 @@ namespace UE::ModelContextProtocol
 	static constexpr const TCHAR* DefaultServerUrlPath = TEXT("/mcp");
 	static constexpr const TCHAR* DefaultServerName = TEXT("unreal-mcp");
 
+	/** Formats the MCP server URL from a port and URL path (e.g. (8000, "/mcp") -> "http://127.0.0.1:8000/mcp"). */
+	inline FString FormatServerUrl(uint32 Port, const FString& UrlPath)
+	{
+		return FString::Printf(TEXT("http://127.0.0.1:%u%s"), Port, *UrlPath);
+	}
+
 	/** Tool name validation result per MCP spec (2025-11-25). */
 	enum class EToolNameValidation : uint8
 	{

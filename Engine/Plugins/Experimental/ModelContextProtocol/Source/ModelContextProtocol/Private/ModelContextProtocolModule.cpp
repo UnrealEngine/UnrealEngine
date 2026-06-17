@@ -220,7 +220,7 @@ void FModelContextProtocolModule::StartServer(uint32 Port, const FString& UrlPat
 		Server = MakeUnique<FModelContextProtocolServer>();
 		OnRefreshToolsDelegateHandle = OnRefreshToolsDelegate.AddRaw(Server.Get(), &FModelContextProtocolServer::ScheduleToolsListChangedBroadcast);
 	}
-	Server->StartServer(Port, UrlPath);
+	Server->Start(Port, UrlPath);
 }
 
 void FModelContextProtocolModule::StopServer()
@@ -229,7 +229,7 @@ void FModelContextProtocolModule::StopServer()
 	{
 		OnRefreshToolsDelegate.Remove(OnRefreshToolsDelegateHandle);
 		OnRefreshToolsDelegateHandle.Reset();
-		Server->StopServer();
+		Server->Stop();
 		Server.Reset();
 	}
 }
