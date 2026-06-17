@@ -2344,8 +2344,8 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 	bool bSupportAmbientLightingVolumes = false;
 	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SupportAmbientLightingVolumes"));
-		bSupportAmbientLightingVolumes = CVar && CVar->GetBool();
+		static FShaderPlatformCachedIniValue<bool> SupportAmbientLightingVolumesIniValue(TEXT("r.SupportAmbientLightingVolumes"));
+		bSupportAmbientLightingVolumes = SupportAmbientLightingVolumesIniValue.Get(Platform);
 		if (bSupportAmbientLightingVolumes)
 		{
 			KeyGen.AppendSeparator();

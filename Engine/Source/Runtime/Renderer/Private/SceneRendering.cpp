@@ -4491,7 +4491,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bShowShadowedLightOverflowWarning = Scene->OverflowingDynamicShadowedLights.Num() > 0;
 
 		const bool bLocalFogVolumeInSceneButProjectDisabled = Scene->HasAnyLocalFogVolume() && !ProjectSupportsLocalFogVolumes();
-		const bool bAmbientLightingVolumeInSceneButProjectDisabled = Scene->HasAnyAmbientLightingVolume() && !ProjectSupportsAmbientLightingVolumes();
+		const bool bAmbientLightingVolumeInSceneButProjectDisabled = Scene->HasAnyAmbientLightingVolume() && !ProjectSupportsAmbientLightingVolumes(ShaderPlatform);
 		
 		const bool bLumenHasWarnings = Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, /*FScreenMessageWriter*/ nullptr);
 

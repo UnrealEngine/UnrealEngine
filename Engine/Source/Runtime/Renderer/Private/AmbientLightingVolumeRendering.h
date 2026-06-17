@@ -119,7 +119,7 @@ struct FAmbientLightingVolumeViewData
 	Ambient lighting volume rendering functions
 =============================================================================*/
 
-bool ProjectSupportsAmbientLightingVolumes();
+bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 

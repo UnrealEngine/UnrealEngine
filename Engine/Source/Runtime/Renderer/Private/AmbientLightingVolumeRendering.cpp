@@ -66,17 +66,17 @@ static int32 GetAmbientLightingVolumeTileDebugMode(const FEngineShowFlags& Engin
 }
 
 
-bool ProjectSupportsAmbientLightingVolumes()
+bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform)
 {
-	static bool bSupportsAmbientLightingVolumes = CVarSupportAmbientLightingVolumes.GetValueOnAnyThread();
-	return bSupportsAmbientLightingVolumes;
+	static FShaderPlatformCachedIniValue<bool> SupportAmbientLightingVolumesIniValue(TEXT("r.SupportAmbientLightingVolumes"));
+	return SupportAmbientLightingVolumesIniValue.Get(Platform);
 }
 
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	if (Scene && Scene->HasAnyAmbientLightingVolume() && !SceneViewFamily.UseDebugViewPS())
 	{
-		return ProjectSupportsAmbientLightingVolumes() && CVarAmbientLightingVolume.GetValueOnRenderThread();
+		return ProjectSupportsAmbientLightingVolumes(Scene->GetShaderPlatform()) && CVarAmbientLightingVolume.GetValueOnRenderThread();
 	}
 	return false;
 }
@@ -152,7 +152,7 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 	check(VolumeProxy);
 	FScene* Scene = this;
 
-	if (!ProjectSupportsAmbientLightingVolumes())
+	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return; // Skip adding anything to skip later culling, rendering, etc.
 	}
@@ -170,7 +170,7 @@ void FScene::RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy*
 	check(VolumeProxy);
 	FScene* Scene = this;
 
-	if (!ProjectSupportsAmbientLightingVolumes())
+	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return;
 	}
