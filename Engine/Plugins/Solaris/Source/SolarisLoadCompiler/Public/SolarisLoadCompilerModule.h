@@ -17,7 +17,7 @@ DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnBuildStatistic, const TSh
 DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnBuildDiagnostic, const TSharedRef<FSolBuildResults>& /*BuildResults*/, const FSolDiagnostic& /*Diagnostic*/);
 DECLARE_EVENT_OneParam(FSolarisLoadCompilerModule, FOnBuildComplete, const TSharedRef<FSolBuildResults>& /*BuildResults*/);
 DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnBuildAssetDigestComplete, const TSharedRef<FSolBuildResults>& /*BuildResults*/, const TSharedPtr<ISolIdeSourceProject>& /*Project*/);
-
+DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnExportedMetadataReady, const FString& /*DlcName*/, const uLang::TArray<uLang::SExportedMetadata>& /*ExportedMetadata*/);
 class ISolarisLoadCompilerModule : public IModuleInterface
 {
 public:
@@ -45,6 +45,7 @@ public:
 	virtual FOnBuildComplete& OnBuildComplete() = 0;
 	virtual FOnBuildStarted& OnBuildAssetDigestStarted() = 0;
 	virtual FOnBuildAssetDigestComplete& OnBuildAssetDigestComplete() = 0;
+	virtual FOnExportedMetadataReady& OnExportedMetadataReady() = 0;
 
 	/** Gets a handle to the Verse source project */
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const = 0;

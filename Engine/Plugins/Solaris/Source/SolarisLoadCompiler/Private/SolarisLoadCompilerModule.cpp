@@ -94,6 +94,7 @@ private:
 	virtual FOnBuildComplete& OnBuildComplete() override { return BuildComplete_Delegate; }
 	virtual FOnBuildStarted& OnBuildAssetDigestStarted() override { return BuildAssetDigestStarted_Delegate; }
 	virtual FOnBuildAssetDigestComplete& OnBuildAssetDigestComplete() override { return BuildAssetDigestComplete_Delegate; }
+	virtual FOnExportedMetadataReady& OnExportedMetadataReady() override { return ExportedMetadataReady_Delegate; }
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override { return SourceProject; }
 	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) override;
 	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override;
@@ -122,6 +123,7 @@ private:
 	void DumpMissingEntitlements(const FSolBuildResults&);
 	void DumpMissingEntitlementsToFile(const FSolBuildResults&, const FString& FilePath);
 	void DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults);
+	void SignalExportedMetadataReady();
 	void DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults);
 	AUTORTFM_DISABLE int32 BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages = nullptr);
 	AUTORTFM_DISABLE void BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults);
@@ -142,6 +144,7 @@ private:
 #if WITH_EDITOR
 	FAutoConsoleCommand CompileCommand;
 	FDelegateHandle CookFinishedHandle;
+	FDelegateHandle ExportedMetadataCookFinishedHandle;
 #endif
 
 	int32 LatestBuildId = VERSE_INVALID_BUILD_ID;
@@ -163,6 +166,7 @@ private:
 	FOnBuildComplete BuildComplete_Delegate;
 	FOnBuildStarted BuildAssetDigestStarted_Delegate;
 	FOnBuildAssetDigestComplete BuildAssetDigestComplete_Delegate;
+	FOnExportedMetadataReady ExportedMetadataReady_Delegate;
 	
 	bool bLinkOnLoadComplete = false;
 	/// This is set from outside of a Verse compile - it's indicating if there is anything in the level that makes use of an experimental definition.
@@ -290,6 +294,11 @@ void FSolarisLoadCompilerModule::ShutdownModule()
 	{
 		UE::Cook::FDelegates::CookFinished.Remove(CookFinishedHandle);
 		CookFinishedHandle.Reset();
+	}
+	if (ExportedMetadataCookFinishedHandle.IsValid())
+	{
+		UE::Cook::FDelegates::CookFinished.Remove(ExportedMetadataCookFinishedHandle);
+		ExportedMetadataCookFinishedHandle.Reset();
 	}
 #endif
 	EditorIde.Reset();
@@ -519,6 +528,7 @@ void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResu
 	{
 		DumpMissingEntitlements(*BuildResults);
 		DumpCompileDiagnostics(BuildResults);
+		SignalExportedMetadataReady();
 		FString AssetDigestFileName;
 		FString PluginName;
 		if (FParse::Value(FCommandLine::Get(), TEXT("VerseAssetDigestFile="), AssetDigestFileName) &&
@@ -673,6 +683,49 @@ void FSolarisLoadCompilerModule::DumpMissingEntitlementsToFile(const FSolBuildRe
 	{
 		UE_LOGF(LogSolLoadCompiler, Error, "Failed to write '%ls': MissingEntitlementsArchive->IsCriticalError() == true.", *MissingEntitlementsPath);
 	}
+}
+
+void FSolarisLoadCompilerModule::SignalExportedMetadataReady()
+{
+#if WITH_EDITOR
+	// see notes in DumpCompileDiagnostics: the following the same pattern to implement this on-finished-cooking DLC event
+	if (DLCPluginMounted.IsEmpty())
+	{
+		return;
+	}
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+	if (ExportedMetadataCookFinishedHandle.IsValid())
+	{
+		// Replace any previously queued callback, so that we only fire the event once with the latest data
+		UE::Cook::FDelegates::CookFinished.Remove(ExportedMetadataCookFinishedHandle);
+	}
+	ExportedMetadataCookFinishedHandle = UE::Cook::FDelegates::CookFinished.AddLambda(
+		[this](UE::Cook::ICookInfo& CookInfo)
+		{
+			// Unregister ourselves so we only run once
+			ON_SCOPE_EXIT
+			{
+				UE::Cook::FDelegates::CookFinished.Remove(ExportedMetadataCookFinishedHandle);
+				ExportedMetadataCookFinishedHandle.Reset();
+			};
+			// CookFinished fires for every cook type; restrict cook commandlets like DumpCompileDiagnostics does.
+			if (CookInfo.GetCookType() != UE::Cook::ECookType::ByTheBook)
+			{
+				return;
+			}
+
+			const TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
+			if (!Runtime.IsValid())
+			{
+				UE_LOGF(LogSolLoadCompiler, Warning, "No working Verse runtime at cook finish; exported-metadata event not broadcast.");
+				return;
+			}
+			ExportedMetadataReady_Delegate.Broadcast(CookInfo.GetDLCName(), Runtime->GetAllExportedMetadata());
+		});
+#endif
 }
 
 void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults)
@@ -1279,6 +1332,10 @@ private:
 	{
 		return BuildAssetDigestComplete_Delegate;
 	}
+	virtual FOnExportedMetadataReady& OnExportedMetadataReady() override
+	{
+		return ExportedMetadataReady_Delegate;
+	}
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override
 	{
 		return SourceProject;
@@ -1377,6 +1434,7 @@ private:
 	FOnBuildComplete BuildComplete_Delegate;
 	FOnBuildStarted BuildAssetDigestStarted_Delegate;
 	FOnBuildAssetDigestComplete BuildAssetDigestComplete_Delegate;
+	FOnExportedMetadataReady ExportedMetadataReady_Delegate;
 };
 
 #endif // WITH_VERSE_COMPILER
