@@ -22,10 +22,24 @@ class UDiffAssetsCommandlet : public UCommandlet
 	}
 	//~ End UCommandlet Interface
 	
-	/** 
-	 * The meat of the commandlet, this can be called from the editor
-	 * Format of commandline is as follow
-	 * File1.uasset File2.uasset -DiffCmd="C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}"
+	/**
+	 * The meat of the commandlet, this can be called from the editor.
+	 *
+	 * Usage: UDiffAssets <File1> <File2> -DiffCmd="<exe-path> {1} {2}"
+	 *
+	 *   <File1>, <File2>
+	 *     Absolute filesystem paths to the two asset files to compare.
+	 *     These are NOT Unreal package paths (e.g. /Game/Foo).
+	 *
+	 *   -DiffCmd template
+	 *     The command line invoked for the external diff tool. {1}
+	 *     and {2} are substituted with the two files to compare.
+	 *
+	 *   Example:
+	 *     UnrealEditor-Cmd.exe MyProject.uproject -run=DiffAssets
+	 *       "D:/Content/A.uasset" "D:/Content/B.uasset"
+	 *       -DiffCmd="C:/Program Files/FooBar/FooBarDiffTool.exe {1} {2}"
+	 *
 	 * @param Params		Command line
 	 * @return				true if success
 	**/

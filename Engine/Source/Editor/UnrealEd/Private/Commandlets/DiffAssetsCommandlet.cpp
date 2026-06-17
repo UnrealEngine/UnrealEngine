@@ -16,7 +16,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
 #include "Misc/FileHelper.h"
-#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "Templates/UnrealTemplate.h"
@@ -28,9 +27,80 @@
 #include "UObject/UObjectIterator.h"
 #include "UnrealExporter.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DiffAssetsCommandlet)
 
 DEFINE_LOG_CATEGORY_STATIC(LogDiffAssetsCommandlet, Log, All);
+
+namespace
+{
+	bool bAllowRemoteExecution = false;
+	static FAutoConsoleVariableRef CVarDiffAssetsCommandletAllowRemoteExecution(
+		TEXT("Editor.DiffAssetsCommandlet.AllowRemoteExecution"),
+		bAllowRemoteExecution,
+		TEXT("When false, only local DiffCmd paths are accepted."),
+		ECVF_Default);
+
+	FString StripEnclosingDoubleQuotes(FString In)
+	{
+		if (In.Len() >= 2 && In.StartsWith(TEXT("\"")) && In.EndsWith(TEXT("\"")))
+		{
+			In.MidInline(1, In.Len() - 2, EAllowShrinking::No);
+		}
+		return In;
+	}
+
+	FString QuoteIfHasSpace(const FString& In)
+	{
+		return In.Contains(TEXT(" ")) ? FString::Printf(TEXT("\"%s\""), *In) : In;
+	}
+
+	void LogUsage()
+	{
+		UE_LOGF(LogDiffAssetsCommandlet, Warning,
+			"Usage: UDiffAssets <File1> <File2> -DiffCmd=\"<exe-path> {1} {2}\"\n"
+			"\n"
+			"  <File1>, <File2>\n"
+			"    Absolute filesystem paths to the two asset files to compare.\n"
+			"    These are NOT Unreal package paths (e.g. /Game/Foo).\n"
+			"\n"
+			"  -DiffCmd template\n"
+			"    The command line invoked for the external diff tool. {1}\n"
+			"    and {2} are substituted with the two files to compare.\n"
+			"\n"
+			"  Example:\n"
+			"    UnrealEditor-Cmd.exe MyProject.uproject -run=DiffAssets\n"
+			"      \"D:/Content/A.uasset\" \"D:/Content/B.uasset\"\n"
+			"      -DiffCmd=\"C:/Program Files/FooBar/FooBarDiffTool.exe {1} {2}\"");
+	}
+
+	bool IsLocalFile(const FString& Path)
+	{
+		// Only windows has an API to detect whether or not a path is local or remote.
+		// Assume non-windows platforms have remote paths.
+#if !PLATFORM_WINDOWS
+		return false;
+#else
+		/* Formatting Path value from C:/Path/To/DiffCo/DiffTool.exe to C:\\Path\\To\\DiffCo\\ */
+		FString DirPath = FPaths::GetPath(FPaths::ConvertRelativePathToFull(Path));
+		FPaths::MakePlatformFilename(DirPath);
+		if (!DirPath.EndsWith(FPlatformMisc::GetDefaultPathSeparator()))
+		{
+			DirPath += FPlatformMisc::GetDefaultPathSeparator();
+		}
+
+		return GetDriveType(*DirPath) != DRIVE_REMOTE;
+#endif
+	}
+}
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 
 UDiffAssetsCommandlet::UDiffAssetsCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -66,15 +136,14 @@ bool UDiffAssetsCommandlet::ExportFilesToTextAndDiff(const FString& InParams)
 		}
 	}
 
-	const FString AssetPackageExtension = FPackageName::GetAssetPackageExtension();
 	if (DiffCmd.IsEmpty() || PositionalTokens.Num() < 2)
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Usage: UDiffAssets File1%ls File2%ls DiffCmd=\"C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}\"", *AssetPackageExtension, *AssetPackageExtension);
+		LogUsage();
 		return false;
 	}
 	if (!DiffCmd.Contains(TEXT("{1}")) || !DiffCmd.Contains(TEXT("{2}")) )
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Usage: UDiffAssets File1%ls File2%ls DiffCmd=\"C:/Program Files/Araxis/Araxis Merge/AraxisP4Diff.exe {1} {2}\"", *AssetPackageExtension, *AssetPackageExtension);
+		LogUsage();
 		return false;
 	}
 
@@ -212,19 +281,37 @@ bool UDiffAssetsCommandlet::ExportFilesToTextAndDiff(const FString& InFilename1,
 		}
 	}
 
-	FString ReplacedDiffCmd = DiffCommand.Replace(TEXT("{1}"), *TextFilename1, ESearchCase::CaseSensitive).Replace(TEXT("{2}"), *TextFilename2, ESearchCase::CaseSensitive);
+	//Sanitizing the command. Leading with double-quotes can cause crashes.
+	const FString Template = StripEnclosingDoubleQuotes(DiffCommand);
+	const int32 PlaceholderPos = Template.Find(TEXT("{1}"), ESearchCase::CaseSensitive);
 
-	int32 ArgsAt = DiffCommand.Find(TEXT("{1}"), ESearchCase::CaseSensitive) - 1;
-	FString Args;
-	if (ArgsAt > 0)
+	if (PlaceholderPos <= 0)
 	{
-		Args = *ReplacedDiffCmd + ArgsAt + 1;
-		ReplacedDiffCmd.LeftInline(ArgsAt, EAllowShrinking::No);
+		LogUsage();
+		return false;
 	}
 
-	if (!FPlatformProcess::CreateProc(*ReplacedDiffCmd, *Args, true, false, false, NULL, 0, NULL, NULL).IsValid())
+	const FString ExePath = Template.Left(PlaceholderPos).TrimEnd();
+	const FString Args = Template.Mid(PlaceholderPos)
+		.Replace(TEXT("{1}"), *QuoteIfHasSpace(TextFilename1), ESearchCase::CaseSensitive)
+		.Replace(TEXT("{2}"), *QuoteIfHasSpace(TextFilename2), ESearchCase::CaseSensitive);
+
+	if (ExePath.IsEmpty())
 	{
-		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not launch %ls.", *ReplacedDiffCmd);
+		LogUsage();
+		return false;
+	}
+		
+	// For security reasons, only execute files that are local.
+	if (!bAllowRemoteExecution && !IsLocalFile(ExePath))
+	{
+		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Remote execution is disabled. Cannot launch non-local DiffCmd: %ls", *ExePath)
+		return false;
+	}
+
+	if (!FPlatformProcess::CreateProc(*ExePath, *Args, true, false, false, nullptr, 0, nullptr, nullptr).IsValid())
+	{
+		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not launch %ls.", *ExePath);
 		return false;
 	}
 	return true;
