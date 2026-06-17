@@ -29,6 +29,8 @@ struct TWidgetTypeTraits<class SLevelOfDetailBranchNode>
 
 class SLevelOfDetailBranchNode : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET_API(SLevelOfDetailBranchNode, SCompoundWidget, UE_API)
+
 	SLATE_BEGIN_ARGS(SLevelOfDetailBranchNode)
 		: _UseLowDetailSlot(false)
 		{}
@@ -50,19 +52,28 @@ public:
 
 	UE_API void Construct(const FArguments& InArgs);
 
-	// SWidget interface
-	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	// End of SWidget interface
-
 	// Determine whether we need to show the low-detail slot or high-detail slot
 	UE_API void RefreshLODSlotContent();
 
 protected:
+	// SWidget interface
+	UE_API virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
+	// End of SWidget interface
+
+	UE_API void SetShowLowDetail(TAttribute<bool> InShowLowDetail);
+	bool GetShowLowDetail() const { return ShowLowDetailAttribute.Get(); }
+
+	TSlateAttributeRef<bool> GetShowLowDetailAttribute() const
+	{
+		return TSlateAttributeRef<bool>{SharedThis(this), ShowLowDetailAttribute};
+	}
+
 	// What kind of slot was shown last frame
 	int LastCachedValue;
 
 	// The attribute indicating the kind of slot to show
-	TAttribute<bool> ShowLowDetailAttr;
+	UE_DEPRECATED(5.9, "Use SetShowLowDetail / GetShowLowDetail / GetShowLowDetailAttribute")
+	TSlateDeprecatedTAttribute<bool> ShowLowDetailAttr;
 
 	// The low-detail child slot
 	TSharedRef<SWidget> ChildSlotLowDetail;
@@ -72,6 +83,9 @@ protected:
 
 	FOnGetActiveDetailSlotContent OnGetActiveDetailSlotContent;
 
+private:
+	// The attribute indicating the kind of slot to show
+	TSlateAttribute<bool> ShowLowDetailAttribute;
 };
 
 #undef UE_API
