@@ -24,7 +24,7 @@ enum class UE_DEPRECATED(5.6, "Use EPropertyBindingPropertyAccessType instead") 
 	IndexArray,		// Access node indexes a dynamic array
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EPropertyBindingPropertyAccessType : uint8
 {
 	Offset,						// Access node is a simple basePtr + offset

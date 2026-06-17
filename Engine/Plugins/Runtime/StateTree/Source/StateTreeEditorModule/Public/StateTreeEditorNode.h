@@ -8,7 +8,7 @@
 
 #define UE_API STATETREEEDITORMODULE_API
 
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeNodeType : uint8
 {
 	EnterCondition,

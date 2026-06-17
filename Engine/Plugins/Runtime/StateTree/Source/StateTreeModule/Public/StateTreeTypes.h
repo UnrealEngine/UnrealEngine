@@ -130,7 +130,7 @@ enum class EStateTreeStateSelectionRules : uint32
 ENUM_CLASS_FLAGS(EStateTreeStateSelectionRules);
 
 /** Operand in an expression */
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeExpressionOperand : uint8
 {
 	/** Copy result */
@@ -647,10 +647,10 @@ struct FCompactEventDesc
 };
 
 /**
- * Additional rules for if state was changed or sustained per transition. 
+ * Additional rules for if state was changed or sustained per transition.
  * This is exposed to designers as "Reactivation" w/ "Override" & "Denied" options.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeTransitionChangeTypeRules : uint8
 {
 	ForceChanged,
@@ -1091,7 +1091,7 @@ private:
 	FInstancedStruct InstancedParameters;
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeExternalDataRequirement : uint8
 {
 	Required,	// StateTree cannot be executed if the data is not present.
