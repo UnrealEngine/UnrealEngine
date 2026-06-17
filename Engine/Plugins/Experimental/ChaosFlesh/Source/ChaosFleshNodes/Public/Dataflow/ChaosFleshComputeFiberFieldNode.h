@@ -130,4 +130,9 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+private:
+	// Resolves origin/insertion vertex index arrays from the node inputs or named collection attributes; returns false (after reporting) when unavailable.
+	bool ResolveOriginInsertionIndices(UE::Dataflow::FContext& Context, const FDataflowOutput* Out,
+		const FManagedArrayCollection& InCollection, TArray<int32>& OutOrigin, TArray<int32>& OutInsertion) const;
 };

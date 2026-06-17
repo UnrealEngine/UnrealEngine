@@ -54,6 +54,8 @@ enum class EDeformableDebugDraw : uint8
 	WeightMap,
 	InpaintWeightsMatched,
 	SelfCollisionLayers,
+	MuscleActivation,
+	MuscleActivationStatistics,
 };
 
 struct FDeformableDebugDrawFilter
