@@ -34,8 +34,7 @@ public class WebBrowserTexture : ModuleRules
 					"Serialization",
 					"MediaUtils",
 					"RenderCore",
-					"Engine",
-					"WebBrowser"
+					"Engine"
 				}
 			);
 		}

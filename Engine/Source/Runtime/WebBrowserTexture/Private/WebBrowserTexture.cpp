@@ -8,7 +8,6 @@
 #include "RenderingThread.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "WebBrowserTextureResource.h"
-#include "IWebBrowserWindow.h"
 
 /* UWebBrowserTexture structors
 *****************************************************************************/

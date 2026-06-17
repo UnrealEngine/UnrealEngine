@@ -279,7 +279,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "ViewportInteraction"),
 			new("UnrealEd", "VREditor"),
 			new("UnrealEd", "WidgetRegistration"),
-			new("WebBrowser", "WebBrowserTexture"),
 		];
 
 		public UEBuildModuleCPP(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, DirectoryReference? GeneratedCodeDirectory, ILogger Logger)
