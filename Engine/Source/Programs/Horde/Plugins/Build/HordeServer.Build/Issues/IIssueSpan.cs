@@ -2,7 +2,9 @@
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using MongoDB.Bson;
@@ -85,6 +87,45 @@ namespace HordeServer.Issues
 		/// The issue that this span is assigned to
 		/// </summary>
 		public int IssueId { get; }
+	}
+
+	/// <summary>
+	/// Lightweight projection of an <see cref="IIssueSpan"/> exposing only the fields needed to summarize
+	/// an issue's per-stream status, workflows, and labels. Returned by a projected query that omits the
+	/// heavy span fields (suspects, fingerprint, first/last-success steps), so callers that only summarize
+	/// spans avoid transferring and deserializing data they never read.
+	/// </summary>
+	public interface IIssueSpanInfo
+	{
+		/// <summary>
+		/// The issue that this span is assigned to
+		/// </summary>
+		public int IssueId { get; }
+
+		/// <summary>
+		/// The unique stream id
+		/// </summary>
+		public StreamId StreamId { get; }
+
+		/// <summary>
+		/// Name of the node
+		/// </summary>
+		public string NodeName { get; }
+
+		/// <summary>
+		/// Whether a following successful build exists (i.e. the span is closed)
+		/// </summary>
+		public bool HasNextSuccess { get; }
+
+		/// <summary>
+		/// Log id of the last failing step, if any
+		/// </summary>
+		public LogId? LastFailureLogId { get; }
+
+		/// <summary>
+		/// Annotations of the last failing step (empty if none)
+		/// </summary>
+		public IReadOnlyNodeAnnotations LastFailureAnnotations { get; }
 	}
 
 	/// <summary>

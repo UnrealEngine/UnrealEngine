@@ -1249,6 +1249,25 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ContentHash>> FindRecentGraphHashesAsync(StreamId streamId, int count, DateTimeOffset? maxCreateTime, CancellationToken cancellationToken)
+		{
+			FilterDefinitionBuilder<JobDocument> filterBuilder = Builders<JobDocument>.Filter;
+			FilterDefinition<JobDocument> filter = filterBuilder.Eq(x => x.StreamId, streamId);
+			if (maxCreateTime != null)
+			{
+				filter &= filterBuilder.Lte(x => x.CreateTimeUtc!, maxCreateTime.Value.UtcDateTime);
+			}
+
+			// Project only the graph hash from the most-recent jobs and read from a secondary. This skips the
+			// full-document load (and PostLoadAsync/CreateJobObjectAsync, which would otherwise fetch each job's
+			// graph) and early-terminates at 'count' via the (StreamId asc, CreateTimeUtc desc) index.
+			IMongoCollection<JobDocument> collection = _jobs.WithReadPreference(ReadPreference.SecondaryPreferred);
+			List<ContentHash> hashes = await collection.FindWithHintAsync(filter, _streamThenCreationTimeIndex.Name,
+				f => f.SortByDescending(x => x.CreateTimeUtc!).Limit(count).Project(x => x.GraphHash).ToListAsync(cancellationToken));
+			return hashes;
+		}
+
+		/// <inheritdoc/>
 		public async IAsyncEnumerable<IJob> FindBisectTaskJobsAsync(BisectTaskId bisectTaskId, bool? running, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(JobCollection)}.{nameof(FindBisectTaskJobsAsync)}");

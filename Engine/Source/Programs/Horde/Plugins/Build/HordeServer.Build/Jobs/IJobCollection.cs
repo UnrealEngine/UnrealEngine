@@ -161,6 +161,18 @@ namespace HordeServer.Jobs
 		Task<IReadOnlyList<IJob>> FindAsync(FindJobOptions options, int? index = null, int? count = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Returns the graph hashes of the most recent jobs in a stream, projecting only the graph hash so
+		/// full job documents (and their graphs) are never materialized. Much cheaper than <see cref="FindAsync"/>
+		/// when only the set of recent graph hashes is needed (e.g. resolving node labels).
+		/// </summary>
+		/// <param name="streamId">The stream to query</param>
+		/// <param name="count">Maximum number of recent jobs to inspect</param>
+		/// <param name="maxCreateTime">Optional upper bound on job creation time</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Graph hashes of the most recent jobs (may contain duplicates; the caller dedupes)</returns>
+		Task<IReadOnlyList<ContentHash>> FindRecentGraphHashesAsync(StreamId streamId, int count = 100, DateTimeOffset? maxCreateTime = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Searches for jobs matching the given criteria
 		/// </summary>
 		/// <param name="bisectTaskId">The bisect task to find jobs for</param>

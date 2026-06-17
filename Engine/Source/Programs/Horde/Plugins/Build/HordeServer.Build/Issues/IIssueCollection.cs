@@ -185,6 +185,18 @@ namespace HordeServer.Issues
 		Task<IReadOnlyList<IIssueSpan>> FindSpansAsync(IEnumerable<ObjectId>? ids = null, IEnumerable<int>? issueIds = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, int? index = null, int? count = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Retrieves lightweight span info for the given issues, projecting only the fields needed to
+		/// summarize per-stream status, workflows, and labels. Avoids loading the full span documents
+		/// (suspects, fingerprint, first/last-success steps), so it is much cheaper than the full FindSpansAsync
+		/// overloads when the caller only needs to summarize spans. Returns spans for the given issues
+		/// regardless of resolved state (matching the full overload called with only issue ids).
+		/// </summary>
+		/// <param name="issueIds">The issue ids to retrieve span info for</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>List of span info</returns>
+		Task<IReadOnlyList<IIssueSpanInfo>> FindSpanInfoAsync(IEnumerable<int> issueIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Gets distinct issue ids from spans matching the given filter, using an aggregate pipeline to avoid transferring full span documents.
 		/// </summary>
 		/// <param name="streamId">The stream to query</param>

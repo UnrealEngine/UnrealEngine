@@ -657,6 +657,39 @@ namespace HordeServer.Issues
 			}
 		}
 
+		// Lightweight projection of IssueSpanDocument used by FindSpanInfoAsync to summarize spans
+		// (per-stream status/workflows/labels) without loading the heavy suspects/fingerprint/first-success
+		// fields. Has NO [BsonRequired] members, so the partial projection ({StreamId, NodeName, IssueId,
+		// NextSuccess._id, LastFailure.{LogId, Annotations}}) deserializes cleanly — IssueSpanDocument and
+		// IssueStepDocument cannot be reused here because their [BsonRequired] fields would throw on a
+		// partial document.
+		class IssueSpanInfoDocument : IIssueSpanInfo
+		{
+			public ObjectId Id { get; set; }
+			public StreamId StreamId { get; set; }
+			public string NodeName { get; set; } = String.Empty;
+			public int IssueId { get; set; }
+			public NextSuccessProbe? NextSuccess { get; set; }
+			public LastFailureInfo? LastFailure { get; set; }
+
+			public bool HasNextSuccess => NextSuccess != null;
+			public LogId? LastFailureLogId => LastFailure?.LogId;
+			public IReadOnlyNodeAnnotations LastFailureAnnotations => LastFailure?.Annotations ?? NodeAnnotations.Empty;
+
+			// Only the step's _id is projected, purely to detect that NextSuccess exists (span is closed).
+			public class NextSuccessProbe
+			{
+				public ObjectId Id { get; set; }
+			}
+
+			// Partial projection of the last-failure step: only the two fields the summary reads.
+			public class LastFailureInfo
+			{
+				public LogId? LogId { get; set; }
+				public NodeAnnotations? Annotations { get; set; }
+			}
+		}
+
 		// Wraps a redis lock for the issue collection
 		sealed class IssueLock : IAsyncDisposable
 		{
@@ -1911,6 +1944,20 @@ namespace HordeServer.Issues
 			}
 
 			return await _issueSpans.Find(filter).Range(index, count).ToListAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<IIssueSpanInfo>> FindSpanInfoAsync(IEnumerable<int> issueIds, CancellationToken cancellationToken)
+		{
+			FilterDefinition<IssueSpanDocument> filter = Builders<IssueSpanDocument>.Filter.In(x => x.IssueId, issueIds.Select<int, int?>(x => x));
+			ProjectionDefinition<IssueSpanDocument> projection = Builders<IssueSpanDocument>.Projection
+				.Include(x => x.StreamId)
+				.Include(x => x.NodeName)
+				.Include(x => x.IssueId)
+				.Include("NextSuccess._id")
+				.Include("LastFailure.LogId")
+				.Include("LastFailure.Annotations");
+			return await _issueSpans.Find(filter).Project<IssueSpanInfoDocument>(projection).ToListAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
