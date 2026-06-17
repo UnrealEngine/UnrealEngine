@@ -7082,7 +7082,7 @@ bool ALandscape::SelectiveRenderEditLayersHeightmaps(const FLandscapeEditLayerRe
 	const bool bWaitForStreaming = true;
 	if (!PrepareTextureResources(bWaitForStreaming) ||
 		!PrepareLayersTextureResources(bWaitForStreaming) ||
-		!PrepareLayersResources(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()), bWaitForStreaming))
+		!PrepareLayersResources(World->GetShaderPlatform(), bWaitForStreaming))
 	{
 		return false;
 	}
@@ -7141,7 +7141,7 @@ bool ALandscape::SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRe
 	const bool bWaitForStreaming = true;
 	if (!PrepareTextureResources(bWaitForStreaming) ||
 		!PrepareLayersTextureResources(bWaitForStreaming) ||
-		!PrepareLayersResources(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()), bWaitForStreaming))
+		!PrepareLayersResources(World->GetShaderPlatform(), bWaitForStreaming))
 	{
 		return false;
 	}
@@ -7309,7 +7309,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		WaitingForTexturesNotificationHelper.Reset();
 	}
 
-	bResourcesReady &= PrepareLayersResources(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()), bInWaitForStreaming);
+	bResourcesReady &= PrepareLayersResources(World->GetShaderPlatform(), bInWaitForStreaming);
 	if (!bResourcesReady && LandscapeNotificationManager)
 	{
 		WaitingForEditLayerResourcesNotificationHelper.Notify(this, LandscapeNotificationManager, ELandscapeNotificationType::LandscapeEditLayerResourcesNotReady, LOCTEXT("WaitForLandscapeEditLayerResources", "Waiting for edit layer resources to be ready"));

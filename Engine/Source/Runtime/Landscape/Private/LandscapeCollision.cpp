@@ -2030,7 +2030,7 @@ void ULandscapeHeightfieldCollisionComponent::PreSave(FObjectPreSaveContext Obje
 			{
 				if (!RenderComponent->CanRenderGrassMap())
 				{
-					RenderComponent->GetMaterialInstance(0, false)->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(GetWorld()->GetFeatureLevel()))->FinishCompilation();
+					RenderComponent->GetMaterialInstance(0, false)->GetMaterialResource(GetWorld()->GetShaderPlatform())->FinishCompilation();
 				}
 
 				ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();

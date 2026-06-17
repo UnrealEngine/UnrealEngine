@@ -6741,7 +6741,7 @@ void UEditorEngine::OnModuleCompileFinished(const FString& CompilationOutput, EC
 
 bool UEditorEngine::IsEditorShaderPlatformEmulated(UWorld* World)
 {
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(World->GetFeatureLevel());
+	const EShaderPlatform ShaderPlatform = World->GetShaderPlatform();
 
 	bool bIsSimulated = IsSimulatedPlatform(ShaderPlatform);
 
@@ -6750,7 +6750,7 @@ bool UEditorEngine::IsEditorShaderPlatformEmulated(UWorld* World)
 
 bool UEditorEngine::IsOfflineShaderCompilerAvailable(UWorld* World)
 {
-	const auto ShaderPlatform = GetFeatureLevelShaderPlatform(World->GetFeatureLevel());
+	const auto ShaderPlatform = World->GetShaderPlatform();
 
 	const auto RealPlatform = GetSimulatedPlatform(ShaderPlatform);
 

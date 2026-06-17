@@ -1134,7 +1134,7 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 		return false;
 	}
 
-	const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()));
+	const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(World->GetShaderPlatform());
 	if (MaterialResource == nullptr)
 	{
 		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource NULL for %s (%s feature level %d)"), *GetName(), *MaterialInterface->GetName(), World->GetFeatureLevel());
@@ -1183,7 +1183,7 @@ TArray<uint16> ULandscapeComponent::RenderWPOHeightmap(int32 LOD)
 	{
 		if (!CanRenderGrassMap())
 		{
-			GetMaterialInstance(0)->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(GetWorld()->GetFeatureLevel()))->FinishCompilation();
+			GetMaterialInstance(0)->GetMaterialResource(GetWorld()->GetShaderPlatform())->FinishCompilation();
 
 			if (!CanRenderGrassMap())
 			{

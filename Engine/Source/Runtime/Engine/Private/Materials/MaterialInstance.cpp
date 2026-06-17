@@ -6228,7 +6228,7 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 				const FMaterialResource* MaterialResource = nullptr;
 				if (UWorld* World = AsMaterial->GetWorld())
 				{
-					MaterialResource = AsMaterial->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()));
+					MaterialResource = AsMaterial->GetMaterialResource(World->GetShaderPlatform());
 				}
 
 				if (!MaterialResource)

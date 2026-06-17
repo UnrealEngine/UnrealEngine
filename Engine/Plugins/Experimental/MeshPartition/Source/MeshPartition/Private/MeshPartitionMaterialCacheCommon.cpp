@@ -13,7 +13,7 @@ bool UE::MeshPartition::IsMaterialCacheEnabled(UWorld* World)
 	EShaderPlatform ShaderPlatform;
 	if (World)
 	{
-		ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel());
+		ShaderPlatform = World->GetShaderPlatform();
 	}
 	else
 	{

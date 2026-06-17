@@ -207,7 +207,7 @@ namespace UE::Landscape::Grass::Private
 		{
 			if (UMaterialInstance* MaterialInstance = Component->GetMaterialInstance(0))
 			{
-				if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(Component->GetWorld()->GetFeatureLevel())))
+				if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(Component->GetWorld()->GetShaderPlatform()))
 				{
 					MaterialResource->FinishCompilation();
 				}
