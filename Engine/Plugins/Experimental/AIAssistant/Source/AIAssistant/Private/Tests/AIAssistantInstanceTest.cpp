@@ -257,8 +257,11 @@ namespace UE::AIAssistant
 
 				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
 				(void)TestEqual(TEXT("NoError"), Result->Error, FString());
+				FSendTextMessageReply Parsed;
+				if (!TestTrue(TEXT("ResultParses"), Parsed.FromJson(Result->Value))) return;
 				(void)TestEqual(
-					TEXT("AgentText"), Result->Value, TEXT("Hi from agent"));
+					TEXT("ConversationId"), Parsed.ConversationId, TEXT("conv-stmagr-002"));
+				(void)TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("Hi from agent"));
 			});
 
 			It(TEXT("should resolve with error when generation is stopped before reply"), [this]()
@@ -327,7 +330,11 @@ namespace UE::AIAssistant
 
 				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
 				(void)TestEqual(TEXT("NoError"), Result->Error, FString());
-				(void)TestEqual(TEXT("AgentText"), Result->Value, TEXT("Done"));
+				FSendTextMessageReply Parsed;
+				if (!TestTrue(TEXT("ResultParses"), Parsed.FromJson(Result->Value))) return;
+				(void)TestEqual(
+					TEXT("ConversationId"), Parsed.ConversationId, TEXT("conv-stmagr-tool-001"));
+				(void)TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("Done"));
 			});
 
 			It(TEXT("should ignore generation events for other conversations"), [this]()

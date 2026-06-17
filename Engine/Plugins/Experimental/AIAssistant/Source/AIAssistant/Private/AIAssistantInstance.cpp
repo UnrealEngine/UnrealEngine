@@ -264,7 +264,10 @@ namespace UE::AIAssistant
 				// Tool-call round or generation still in progress; wait for the next event.
 				return;
 			}
-			ResolveWithValue(MoveTemp(*AgentText));
+			FSendTextMessageReply Payload;
+			Payload.ConversationId = BoundConversationId->Id;
+			Payload.Reply = MoveTemp(*AgentText);
+			ResolveWithValue(Payload.ToJson(/*bPrettyPrint=*/false));
 		}
 
 		void ResolveWith(TValueOrError<FString, FString> Result)
@@ -278,9 +281,9 @@ namespace UE::AIAssistant
 			}
 		}
 
-		void ResolveWithValue(FString AgentText)
+		void ResolveWithValue(FString Value)
 		{
-			ResolveWith(MakeValue(MoveTemp(AgentText)));
+			ResolveWith(MakeValue(MoveTemp(Value)));
 		}
 
 		void ResolveWithError(FString Error)

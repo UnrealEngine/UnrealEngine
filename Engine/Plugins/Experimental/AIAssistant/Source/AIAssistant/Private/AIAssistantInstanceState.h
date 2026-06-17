@@ -4,6 +4,8 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Serialization/JsonSerializable.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
@@ -16,6 +18,17 @@ namespace UE::AIAssistant
 	struct FConversationUpdateEvent;
 	class FSendAndReplySession;
 	class FWebApplication;
+
+	struct FSendTextMessageReply : public FJsonSerializable
+	{
+		FString ConversationId;
+		FString Reply;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("conversationId", ConversationId);
+			JSON_SERIALIZE("reply", Reply);
+		END_JSON_SERIALIZER
+	};
 
 	/**
 	 * Internal state for UAIAssistantInstance. Tracks in-flight reply sessions
