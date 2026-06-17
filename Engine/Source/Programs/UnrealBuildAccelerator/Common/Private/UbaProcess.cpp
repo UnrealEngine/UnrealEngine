@@ -762,7 +762,7 @@ namespace uba
 
 			auto& rules = *m_startInfo.rules;
 
-			bool writeBeforeExit = true;
+			bool writeBeforeExit = rules.ShouldWriteFilesBeforeWaitOnExit();
 			bool shouldWrite = true;
 
 			if (writeBeforeExit)
